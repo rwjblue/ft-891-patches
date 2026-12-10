@@ -1,0 +1,48 @@
+name = "FT-891 Soft-Key Paging ([F]+[CLAR])"
+version = "0.1"
+note = "Toggles [A]/[B]/[C] between two independent soft-key pages (6 quick-access soft keys total) when pressing [F]+[CLAR] on the operating screen, leaving plain [CLAR] untouched for RIT/XIT. Persists both pages in external FRAM (0x5807..0x580e) and syncs stock FRAM (0x16e, 0x170). Requires patches/key-bus (slot 4 f_chord only; zero stock ROM hooks) and conflicts semantically with upstream ft891_modekeys. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+requires = ["key-bus"]
+conflicts = ["modekeys"]
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff900c
+end = 0xff9016
+note = "2 B RAM cache magic ('PG' 0x5047) + 8 B FRAM mirror ('P' + active page + Page 0/1 [A,B,C])"
+
+[[allocations.fram]]
+start = 0x5807
+end = 0x580f
+note = "Magic byte 'P' (0x50) + active page (0/1) + 3 B Page 0 [A,B,C] + 3 B Page 1 [A,B,C]"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40f00
+sources = ["entry.s"]
+over = "erased"
+size = 476
+
+# key-bus f_chord[4] ([F] + [CLAR], 0x40200 + 4 * 4)
+[[target.main.ptr]]
+address = 0x40210
+symbol = "_skp_f_chord"
+over = "erased"
+
+[target.main.symbols]
+fram_save_setting_16e = 0x002736
+fram_save_setting_170 = 0x002744
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+beep_long_hold_confirm = 0x01e83a
+key_event_flags = 0xff200f
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+softkey_focus_timer = 0xff247a
+soft_key_assignments = 0xff8cee
+skp_ram_magic = 0xff900c
+skp_ram_buf = 0xff900e
