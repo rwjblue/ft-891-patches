@@ -15,3 +15,33 @@ jobs:
         with:
           version: 2026.12.2
       - run: mise run check
+
+  h8-sim:
+    name: H8SX Build & Sim (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Cache H8SX binutils and GNU simulator
+        id: h8-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.local/share/mise/installs/http-h8300-elf
+            ~/.local/share/mise/installs/http-ft891-h8-sim
+          key: h8-sim-${{ runner.os }}-${{ hashFiles('mise.h8.toml', 'mise.sim.toml', 'mise/install-h8-binutils.sh', 'mise/build-sim.sh', 'mise/sim-single-register.patch') }}
+      - name: Install simulator build prerequisites (cache miss)
+        if: steps.h8-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgmp-dev libmpfr-dev
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        with:
+          version: 2026.12.2
+      - name: Install H8SX binutils and simulator
+        env:
+          H8_BUILD_JOBS: "4"
+        run: mise -E h8 -E sim install
+      - name: Link, statically audit, and CPU-simulate all patches
+        run: |
+          mise -E h8 run verify-patches
+          mise -E h8 -E sim run test-sim
