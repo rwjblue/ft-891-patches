@@ -4,9 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.patchbuild import Region
 from tools.verify_patches import (
     audit_disassembly,
     audit_hook_disassembly,
+    audit_ptr_region,
     verify_patch_structure,
 )
 
@@ -87,6 +89,15 @@ Disassembly of section .place0:
         )
         with self.assertRaisesRegex(ValueError, "not an instruction entry"):
             audit_hook_disassembly(listing, expected_insn="jmp", known_addrs={0x40002})
+
+    def test_audit_ptr_region_validates_target_and_length(self):
+        good = Region(0x40008, bytes.fromhex("00040400"), erased=True)
+        audit_ptr_region(good, known_addrs={0x40400, 0x40404})
+        with self.assertRaisesRegex(ValueError, "not an instruction entry"):
+            audit_ptr_region(good, known_addrs={0x40402})
+        short = Region(0x40008, b"\x00\x04", erased=True)
+        with self.assertRaisesRegex(ValueError, "expected 4-byte pointer"):
+            audit_ptr_region(short, known_addrs={0x40400})
 
     def test_structure_check_catches_missing_required_file_and_catalog_entry(self):
         with tempfile.TemporaryDirectory() as tmp:

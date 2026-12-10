@@ -93,6 +93,42 @@ class NewPatchTests(unittest.TestCase):
                 sorted(patches_dir.glob("*/patch.toml")), upstream=upstream
             )
 
+    def test_scaffold_avoids_reserved_slots_and_erased_ptrs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            patches_dir = Path(tmp)
+            upstream = load_upstream()
+            bus_dir = patches_dir / "key-bus"
+            bus_dir.mkdir()
+            (bus_dir / "entry.s").write_text(
+                ".h8300sx\n.text\n.global _e\n_e:\n\trts\n"
+            )
+            (bus_dir / "patch.toml").write_text(
+                """name = "Key Bus"
+version = "0.1"
+note = "fixture"
+
+[allocations]
+[[allocations.main_slots]]
+start = 0x40000
+end = 0x40280
+note = "slot table"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40280
+sources = ["entry.s"]
+over = "erased"
+size = 16
+""",
+                encoding="utf-8",
+            )
+            info = scaffold_patch(
+                "next-mod", patches_dir=patches_dir, upstream=upstream
+            )
+            self.assertEqual(info["cave_addr"], 0x40290)
+
 
 if __name__ == "__main__":
     unittest.main()

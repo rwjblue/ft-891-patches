@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.patchbuild import binutils_dir, link_target, read_spec
+from tools.patchbuild import PTR_SIZE, binutils_dir, link_target, read_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES_DIR = ROOT / "patches"
@@ -209,6 +209,19 @@ def audit_hook_disassembly(listing, *, expected_insn, known_addrs, label="<hook>
         )
 
 
+def audit_ptr_region(region, *, known_addrs, label="<ptr>"):
+    if len(region.data) != PTR_SIZE:
+        raise ValueError(
+            f"{label}: expected {PTR_SIZE}-byte pointer, got {len(region.data)}"
+        )
+    target = int.from_bytes(region.data, "big")
+    if target not in known_addrs:
+        raise ValueError(
+            f"{label} @ {region.address:#x}: pointer target {target:#x} is not an "
+            f"instruction entry inside a placed cave"
+        )
+
+
 def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
     spec = read_spec(patch_dir / "patch.toml")
     objdump = bindir / "h8300-elf-objdump"
@@ -252,6 +265,13 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
                     expected_insn=hook.insn,
                     known_addrs=all_insn_addrs,
                     label=f"patches/{patch_dir.name} ({board} .hook{i})",
+                )
+            ptr_regions = regions[len(target.places) + len(target.hooks) :]
+            for i, ptr_region in enumerate(ptr_regions):
+                audit_ptr_region(
+                    ptr_region,
+                    known_addrs=all_insn_addrs,
+                    label=f"patches/{patch_dir.name} ({board} .ptr{i})",
                 )
     return total_insns
 

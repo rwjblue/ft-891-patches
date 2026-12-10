@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from tools.check_allocations import load_upstream
-from tools.patchbuild import read_spec
+from tools.patchbuild import PTR_SIZE, read_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES_DIR = ROOT / "patches"
@@ -54,6 +54,13 @@ def collect_claimed_spans(patches_dir=PATCHES_DIR, upstream=None):
                         spans[key].append(
                             (place.address, place.address + (place.size or 1))
                         )
+                for ptr in target.ptrs:
+                    if ptr.over == "erased":
+                        spans[key].append((ptr.address, ptr.address + PTR_SIZE))
+            for claim in spec.allocations.main_slots:
+                spans["main_cave"].append((claim.start, claim.end))
+            for claim in spec.allocations.panel_slots:
+                spans["panel_cave"].append((claim.start, claim.end))
             for claim in spec.allocations.main_ram:
                 spans["main_ram"].append((claim.start, claim.end))
             for claim in spec.allocations.fram:

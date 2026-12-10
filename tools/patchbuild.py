@@ -17,8 +17,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_PATH = ROOT / "data" / "stock-2022-12.toml"
 HOOK_SIZE = 4
+PTR_SIZE = 4
 ROM_SECTIONS = (".text", ".rodata")
 SYMBOL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+PATCH_ID = re.compile(r"[a-z][a-z0-9_-]{1,39}")
 HEX_BYTES = re.compile(r"(?:[0-9a-fA-F]{2})+")
 GCC_FLAGS = [
     "-msx",
@@ -64,6 +66,19 @@ class Hook:
 
 
 @dataclass(frozen=True)
+class Ptr:
+    address: int
+    symbol: str
+    over: str = "stock"
+    expect: bytes | None = None
+
+    def resolved_expect(self):
+        if self.expect is not None:
+            return self.expect
+        return b"\xff" * PTR_SIZE if self.over == "erased" else None
+
+
+@dataclass(frozen=True)
 class SpanClaim:
     start: int
     end: int
@@ -74,6 +89,8 @@ class SpanClaim:
 class Allocations:
     main_ram: tuple[SpanClaim, ...] = ()
     fram: tuple[SpanClaim, ...] = ()
+    main_slots: tuple[SpanClaim, ...] = ()
+    panel_slots: tuple[SpanClaim, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -83,6 +100,7 @@ class Target:
     base_sha256: str
     places: tuple[Place, ...]
     hooks: tuple[Hook, ...]
+    ptrs: tuple[Ptr, ...]
     edits: tuple[Region, ...]
     symbols: dict[str, int]
 
@@ -95,6 +113,8 @@ class Spec:
     note: str
     targets: dict[str, Target]
     allocations: Allocations = Allocations()
+    requires: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
 
 
 def load_profile(path=PROFILE_PATH):
@@ -209,6 +229,37 @@ def _hook(value, where):
     return Hook(address, insn, _symbol(value.get("symbol"), where), expect)
 
 
+def _ptr(value, where):
+    _table(value, "address symbol over expect", where)
+    address = _address(value.get("address"), where, even=True)
+    over = value.get("over", "stock")
+    if over not in ("erased", "stock"):
+        raise ValueError(f'{where}: over must be "erased" or "stock"')
+    expect = _optional_expect(
+        value.get("expect"), f"{where}.expect", expected_len=PTR_SIZE
+    )
+    if over == "erased" and expect is not None and expect != b"\xff" * PTR_SIZE:
+        raise ValueError(f'{where}: over = "erased" conflicts with non-ff expect')
+    return Ptr(address, _symbol(value.get("symbol"), where), over, expect)
+
+
+def _patch_ids(value, where):
+    if value is None:
+        return ()
+    seen = set()
+    items = []
+    for entry in _array(value, where):
+        if not isinstance(entry, str) or not PATCH_ID.fullmatch(entry):
+            raise ValueError(
+                f"{where}: expected lowercase patch id (e.g. key-bus), got {entry!r}"
+            )
+        if entry in seen:
+            raise ValueError(f"{where}: duplicate patch id {entry!r}")
+        seen.add(entry)
+        items.append(entry)
+    return tuple(items)
+
+
 def _edit(value, where):
     _table(value, "address hex expect", where)
     address = _address(value.get("address"), where)
@@ -241,10 +292,12 @@ def _claims(value, where):
 def _allocations(value):
     if value is None:
         return Allocations()
-    _table(value, "main_ram fram", "allocations")
+    _table(value, "main_ram fram main_slots panel_slots", "allocations")
     return Allocations(
         main_ram=_claims(value.get("main_ram", []), "allocations.main_ram"),
         fram=_claims(value.get("fram", []), "allocations.fram"),
+        main_slots=_claims(value.get("main_slots", []), "allocations.main_slots"),
+        panel_slots=_claims(value.get("panel_slots", []), "allocations.panel_slots"),
     )
 
 
@@ -252,7 +305,7 @@ def _target(root, board, value, profile):
     where = f"target.{board}"
     if board not in ("main", "panel"):
         raise ValueError(f"{where}: unsupported target; use main or panel")
-    _table(value, "release place hook bytes symbols", where)
+    _table(value, "release place hook ptr bytes symbols", where)
     release = _text(value.get("release"), f"{where}.release")
     component = next(
         (
@@ -272,10 +325,11 @@ def _target(root, board, value, profile):
         _place(root, v, f"{where}.place[{i}]") for i, v in enumerate(entries("place"))
     )
     hooks = tuple(_hook(v, f"{where}.hook[{i}]") for i, v in enumerate(entries("hook")))
+    ptrs = tuple(_ptr(v, f"{where}.ptr[{i}]") for i, v in enumerate(entries("ptr")))
     edits = tuple(
         _edit(v, f"{where}.bytes[{i}]") for i, v in enumerate(entries("bytes"))
     )
-    if not (places or hooks or edits):
+    if not (places or hooks or ptrs or edits):
         raise ValueError(f"{where}: no regions")
     symbols = value.get("symbols", {})
     if not isinstance(symbols, dict):
@@ -287,11 +341,15 @@ def _target(root, board, value, profile):
     for hook in hooks:
         if not places or hook.symbol in symbols:
             raise ValueError(f"{where}.hook: {hook.symbol} must be a placed symbol")
+    for ptr in ptrs:
+        if not places or ptr.symbol in symbols:
+            raise ValueError(f"{where}.ptr: {ptr.symbol} must be a placed symbol")
     limit = component["decoded_bytes"]
     _check_spans(
         [
             *((p.address, p.size or 1) for p in places),
             *((h.address, HOOK_SIZE) for h in hooks),
+            *((p.address, PTR_SIZE) for p in ptrs),
             *((e.address, len(e.data)) for e in edits),
         ],
         limit,
@@ -303,6 +361,7 @@ def _target(root, board, value, profile):
         component["decoded_sha256"],
         places,
         hooks,
+        ptrs,
         edits,
         symbols,
     )
@@ -312,10 +371,25 @@ def read_spec(path, *, profile=None):
     path = Path(path).resolve(strict=True)
     with path.open("rb") as f:
         value = tomllib.load(f)
-    _table(value, "name version note target allocations", "spec")
+    _table(
+        value,
+        "name version note target allocations requires conflicts",
+        "spec",
+    )
     targets = value.get("target")
     if not isinstance(targets, dict) or not targets:
         raise ValueError("spec: expected at least one target table")
+    requires = _patch_ids(value.get("requires"), "spec.requires")
+    conflicts = _patch_ids(value.get("conflicts"), "spec.conflicts")
+    slug = path.parent.name
+    if slug in requires:
+        raise ValueError(f"spec.requires: patch {slug!r} cannot require itself")
+    if slug in conflicts:
+        raise ValueError(f"spec.conflicts: patch {slug!r} cannot conflict with itself")
+    if overlap := set(requires) & set(conflicts):
+        raise ValueError(
+            f"spec: patches cannot be in both requires and conflicts: {', '.join(sorted(overlap))}"
+        )
     if profile is None:
         profile = load_profile()
     return Spec(
@@ -323,6 +397,8 @@ def read_spec(path, *, profile=None):
         *(_text(value.get(k), k) for k in ("name", "version", "note")),
         {k: _target(path.parent, k, v, profile) for k, v in targets.items()},
         _allocations(value.get("allocations")),
+        requires,
+        conflicts,
     )
 
 
@@ -383,7 +459,7 @@ def compile_c(source, obj, bindir, docker_image, *, root, headers=()):
     subprocess.run([bindir / "h8300-elf-as", "-o", obj, assembler], check=True)
 
 
-def linker_script(target, place_objects, hook_objects):
+def linker_script(target, place_objects, hook_objects, ptr_objects=()):
     sections = []
     for i, (place, objects) in enumerate(
         zip(target.places, place_objects, strict=True)
@@ -392,6 +468,8 @@ def linker_script(target, place_objects, hook_objects):
         sections.append((place.address, f".place{i}", inputs))
     for i, (hook, obj) in enumerate(zip(target.hooks, hook_objects, strict=True)):
         sections.append((hook.address, f".hook{i}", [f"{obj}(.text)"]))
+    for i, (ptr, obj) in enumerate(zip(target.ptrs, ptr_objects, strict=True)):
+        sections.append((ptr.address, f".ptr{i}", [f"{obj}(.text)"]))
 
     lines = ['OUTPUT_FORMAT("elf32-h8300")', "OUTPUT_ARCH(h8300sx)"]
     lines.extend(
@@ -503,8 +581,16 @@ def link_target(target, root, bindir, gcc_image, work):
         assemble(source, obj)
         hooks.append(obj.name)
 
+    ptrs = []
+    for i, ptr in enumerate(target.ptrs):
+        source = work / f"ptr{i}.s"
+        obj = source.with_suffix(".o")
+        source.write_text(f".h8300sx\n.text\n\t.long {ptr.symbol}\n", encoding="ascii")
+        assemble(source, obj)
+        ptrs.append(obj.name)
+
     (work / "patch.x").write_text(
-        linker_script(target, places, hooks), encoding="ascii"
+        linker_script(target, places, hooks, ptrs), encoding="ascii"
     )
     subprocess.run(
         [
@@ -521,6 +607,7 @@ def link_target(target, root, bindir, gcc_image, work):
             "linked.elf",
             *(obj for group in places for obj in group),
             *hooks,
+            *ptrs,
         ],
         cwd=work,
         check=True,
@@ -536,11 +623,11 @@ def link_target(target, root, bindir, gcc_image, work):
         return raw.read_bytes()
 
     regions = [p.region(extract(f".place{i}")) for i, p in enumerate(target.places)]
-    if target.hooks:
+    if target.hooks or target.ptrs:
         listing = subprocess.check_output(
             [tool("objdump"), "-t", work / "linked.elf"], text=True
         )
-        check_hook_symbols(target.hooks, regions, listing)
+        check_hook_symbols((*target.hooks, *target.ptrs), regions, listing)
     for i, hook in enumerate(target.hooks):
         data = extract(f".hook{i}")
         if len(data) != HOOK_SIZE:
@@ -548,6 +635,20 @@ def link_target(target, root, bindir, gcc_image, work):
                 f"hook {hook.address:#x}: expected {HOOK_SIZE} bytes, got {len(data)}"
             )
         regions.append(Region(hook.address, data, expect=hook.expect))
+    for i, ptr in enumerate(target.ptrs):
+        data = extract(f".ptr{i}")
+        if len(data) != PTR_SIZE:
+            raise ValueError(
+                f"ptr {ptr.address:#x}: expected {PTR_SIZE} bytes, got {len(data)}"
+            )
+        regions.append(
+            Region(
+                ptr.address,
+                data,
+                erased=ptr.over == "erased",
+                expect=ptr.resolved_expect(),
+            )
+        )
     return regions
 
 
@@ -602,7 +703,7 @@ def patch_document(spec, linked, images, *, stackable=False):
                 original = image[span]
                 if region.erased and original != b"\xff" * len(region.data):
                     raise ValueError(
-                        f"{board}: place {region.address:#x} is not erased (0xff)"
+                        f"{board}: region {region.address:#x} is not erased (0xff)"
                     )
                 if region.expect is not None and region.expect != original:
                     raise ValueError(
@@ -620,12 +721,17 @@ def patch_document(spec, linked, images, *, stackable=False):
             rows.append(row)
         if images and not stackable:
             out["result_sha256"] = hashlib.sha256(result).hexdigest()
-    return {
+    doc = {
         "name": spec.name,
         "version": spec.version,
         "note": spec.note,
-        "targets": targets,
     }
+    if spec.requires:
+        doc["requires"] = list(spec.requires)
+    if spec.conflicts:
+        doc["conflicts"] = list(spec.conflicts)
+    doc["targets"] = targets
+    return doc
 
 
 def build_patch(
