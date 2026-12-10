@@ -4,7 +4,8 @@ Original C and H8SX assembly patch sources live under `patches/<name>/`. Each pa
 
 | Patch | Target | Cave / RAM / FRAM | Status | Issues |
 | --- | --- | --- | --- | --- |
-| [`menu-favorites`](menu-favorites/README.md) — 3 customizable Menu & F-LIST shortcuts (`[F]` + `[A]`/`[B]`/`[C]`) | MAIN `01-10` | `0x40000` (1012 B) / 6 B / 4 B | `cpu` simulated (bench untested) | [#2](https://github.com/rwjblue/ft-891-patches/issues/2), [#4](https://github.com/rwjblue/ft-891-patches/issues/4) |
+| [`key-bus`](key-bus/README.md) — Shared 32-key dispatch bus (base patch for composable key/chord features) | MAIN `01-10` | `0x40000`–`0x4027f` slots + `0x40280` (432 B) / 0 B / 0 B | `cpu` simulated (bench untested) | — |
+| [`menu-favorites`](menu-favorites/README.md) — 3 customizable Menu & F-LIST shortcuts (`[F]` + `[A]`/`[B]`/`[C]`, requires `key-bus`) | MAIN `01-10` | `0x40500` (804 B) / 6 B / 4 B | `cpu` simulated (bench untested) | [#2](https://github.com/rwjblue/ft-891-patches/issues/2), [#4](https://github.com/rwjblue/ft-891-patches/issues/4) |
 
 - Looking for **ready-to-flash mods today**? Go to [`fventuri/891flash`](https://github.com/fventuri/891flash).
 - Want to **browse or propose patch ideas**? Check the [wishlist issues](https://github.com/rwjblue/ft-891-patches/issues?q=is%3Aissue+is%3Aopen+label%3Awishlist).

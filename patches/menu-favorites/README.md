@@ -32,10 +32,12 @@ Default first-boot bindings (seeded automatically if FRAM `0x5800` is uninitiali
 
 ## Resource footprint & stackability
 
+- **Requires:** [`key-bus`](../key-bus/README.md) (shared 32-key dispatch bus).
+
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN flash hooks | `0x00cf28` (`jmp`), `0x00cf72` (`jmp`), `0x00cf8c` (`jmp`), `0x00cfa2` (`jsr`) — 4 × 4 B | All inside `key_dispatch_hook` (`0x00ce82`); clear of `bandupdown` (`0x0ce82`–`0x0ce89`), `modekeys` (`0x015ee`), and all other published `891flash` hooks. |
-| MAIN flash cave | `0x40000`–`0x403f3` (1012 B) | Inside the reserved experimental arena `[0x40000, 0x60000)`. |
+| `key-bus` pointer slots | `press`/`short_release`/`long_hold`/`multi_press`/`f_chord` keys `2` (`[A]`), `3` (`[B]`), `5` (`[C]`) — 15 × 4 B | Erased `0xFFFFFFFF` slots inside `0x40000`–`0x4027f`; never touches stock key-dispatch ROM, `[CLAR]` (slot `4`), or `MULTI` (slot `0`). |
+| MAIN flash cave | `0x40500`–`0x40823` (804 B) | Inside the reserved experimental arena `[0x40000, 0x60000)`, clear of `key-bus` and all published `891flash` patches. |
 | MAIN scratch RAM | `0xFF9000`–`0xFF9005` (6 B) | `0xFF9000`–`0xFF9001` cache magic (`0xFA55`), `0xFF9002` FRAM magic (`'F'`), `0xFF9003`–`0xFF9005` slots A/B/C. Inside `[0xFF9000, 0xFF9400)`. |
 | External SPI FRAM | `0x5800`–`0x5803` (4 B) | `0x5800` magic `'F'` (`0x46`), `0x5801`–`0x5803` persistent slots A/B/C. Inside `[0x5800, 0x6000)`. |
 | PANEL / DSP | **Untouched** | MAIN-only patch. |
