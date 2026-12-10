@@ -1,0 +1,260 @@
+/*
+ * Host C99 unit tests for patches/menu-favorites.
+ */
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "menu_favorites.h"
+
+static MenuFavState make_normal_chord(uint32_t matrix) {
+    MenuFavState s;
+    memset(&s, 0, sizeof(s));
+    s.active_key_code = KEY_CODE_F;
+    s.debounced_key_matrix = matrix;
+    s.menu_selected_index = 0x15u;
+    s.menu_cursor_row = 3u;
+    s.radio_mode_flags = 0x26u; /* unrelated bits + stale edit bit 2 */
+    s.key_event_flags = 0x1au;
+    memset(s.fram, 0xff, sizeof(s.fram)); /* erased/uninitialized FRAM */
+    return s;
+}
+
+static void test_first_boot_seeds_defaults_and_recalls_all_three(void) {
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+
+    /* [F]+[A] seeds FRAM on cold boot and opens 04-01 KEYER TYPE (0x0c) */
+    assert(fav_multi_press_step(&s));
+    assert(s.fram_read_calls == 1u);
+    assert(s.fram_write_calls == 1u);
+    assert(s.fav_ram_magic == FAV_RAM_MAGIC);
+    assert(s.fram[0] == FAV_FRAM_MAGIC);
+    assert(s.fram[1] == DEFAULT_SLOT_A);
+    assert(s.fram[2] == DEFAULT_SLOT_B);
+    assert(s.fram[3] == DEFAULT_SLOT_C);
+    assert(s.menu_selected_index == DEFAULT_SLOT_A);
+    assert(s.menu_cursor_row == 0u);
+    assert(s.radio_mode_flags == 0x2au);
+    assert(s.key_event_flags == 0x1bu);
+    assert(s.beep_confirm_calls == 1u);
+    assert(s.stock_multi_press_calls == 0u);
+
+    /* [F]+[B] hits RAM cache (no extra FRAM I/O) and opens 16-01 (0x84) */
+    s.radio_mode_flags = 0x00u;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
+    assert(fav_multi_press_step(&s));
+    assert(s.fram_read_calls == 1u);
+    assert(s.fram_write_calls == 1u);
+    assert(s.menu_selected_index == DEFAULT_SLOT_B);
+
+    /* [F]+[C] opens 11-07 SSB BFO (0x62) */
+    s.radio_mode_flags = 0x00u;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_C;
+    assert(fav_multi_press_step(&s));
+    assert(s.menu_selected_index == DEFAULT_SLOT_C);
+    assert(s.beep_confirm_calls == 3u);
+}
+
+static void test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly(void) {
+    /* Invalid gap values (0x9f..0xbf or > 0xea) force re-seed */
+    const uint8_t bad_vals[] = {0x9fu, 0xa5u, 0xbfu, 0xebu, 0xffu};
+    for (size_t i = 0; i < sizeof(bad_vals); i++) {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_C);
+        s.fram[0] = FAV_FRAM_MAGIC;
+        s.fram[1] = 0x0cu;
+        s.fram[2] = 0xc4u;
+        s.fram[3] = bad_vals[i];
+        assert(fav_multi_press_step(&s));
+        assert(s.fram_read_calls == 1u);
+        assert(s.fram_write_calls == 1u);
+        assert(s.menu_selected_index == DEFAULT_SLOT_C);
+    }
+
+    /* Valid mixed Menu + F-LIST FRAM loads without writing */
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+    s.fram[0] = FAV_FRAM_MAGIC;
+    s.fram[1] = 0x9eu; /* max valid menu index 18-03 */
+    s.fram[2] = 0xc0u; /* min valid F-LIST ID 0 (TNR) */
+    s.fram[3] = 0xeau; /* max valid F-LIST ID 42 */
+    assert(fav_multi_press_step(&s));
+    assert(s.fram_read_calls == 1u);
+    assert(s.fram_write_calls == 0u);
+    assert(s.menu_selected_index == 0x9eu);
+}
+
+static void test_menu_browse_rebind_and_short_tap_safety(void) {
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+    s.radio_mode_flags = RADIO_MODE_MENU_ACTIVE_BIT; /* browse mode: bit 3=1, bit 2=0 */
+    s.menu_selected_index = 0x42u;
+    s.active_key_code = KEY_CODE_B;
+    s.key_event_flags = 0x00u;
+
+    /* Key-down clicks and keeps bit 0 clear so hold timer runs */
+    assert(fav_key_press_step(&s));
+    assert(s.beep_click_calls == 1u);
+    assert((s.key_event_flags & KEY_EVENT_SUPPRESS_BIT) == 0u);
+
+    /* Early release suppresses without writing FRAM */
+    assert(fav_short_release_step(&s));
+    assert((s.key_event_flags & KEY_EVENT_SUPPRESS_BIT) != 0u);
+    assert(s.fram_write_calls == 0u);
+    assert(s.stock_short_release_calls == 0u);
+
+    /* Second key while holding [B] in menu browse is suppressed */
+    s.key_event_flags = 0x00u;
+    assert(fav_multi_press_step(&s));
+    assert((s.key_event_flags & KEY_EVENT_SUPPRESS_BIT) != 0u);
+    assert(s.stock_multi_press_calls == 0u);
+
+    /* Full long-hold saves menu_selected_index to slot B in RAM & FRAM */
+    s.key_event_flags = 0x00u;
+    assert(fav_long_hold_step(&s));
+    assert(s.fram[0] == FAV_FRAM_MAGIC);
+    assert(s.fram[1] == DEFAULT_SLOT_A);
+    assert(s.fram[2] == 0x42u);
+    assert(s.fram[3] == DEFAULT_SLOT_C);
+    assert(s.beep_confirm_calls == 1u);
+    assert((s.key_event_flags & KEY_EVENT_SUPPRESS_BIT) != 0u);
+
+    /* Cold-boot recall reads back 0x42u from FRAM */
+    s.fav_ram_magic = 0u;
+    s.radio_mode_flags = 0x00u;
+    s.menu_selected_index = 0x00u;
+    s.active_key_code = KEY_CODE_F;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
+    assert(fav_multi_press_step(&s));
+    assert(s.menu_selected_index == 0x42u);
+}
+
+static void test_flist_bind_and_recall_toggle_and_adjustable(void) {
+    /* Bind F-LIST function 4 (SPL) to slot B via [F]+[B] inside F-LIST */
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_B);
+    s.panel_popup_screen_flags = 0x80u; /* F-LIST open */
+    s.flist_cursor_func_id = 4u;        /* SPL */
+    assert(fav_multi_press_step(&s));
+    assert(s.fram[2] == (FLIST_TAG_BASE + 4u));
+    assert((s.panel_popup_screen_flags & 0x80u) == 0u); /* F-LIST closed */
+    assert(s.beep_confirm_calls == 1u);
+
+    /* Recall SPL on normal operating screen: runs press + short-release */
+    s.radio_mode_flags = 0x00u;
+    s.func_press_arms_toast = false;
+    s.func_press_sets_suppress = false;
+    assert(fav_multi_press_step(&s));
+    assert(s.active_function_id == 4u);
+    assert(s.func_press_calls == 1u);
+    assert(s.last_func_press_id == 4u);
+    assert((s.last_func_press_popup_flags & 0x80u) != 0u);
+    assert((s.panel_popup_screen_flags & 0x80u) == 0u);
+    assert(s.func_short_release_calls == 1u);
+    assert(s.last_func_short_release_id == 4u);
+    assert((s.cw_edit_and_list_flags & CW_TEMP_FUNC_BIT) == 0u);
+
+    /* Bind adjustable function 10 (WDH) to slot C and recall with toast armed */
+    s.panel_popup_screen_flags = 0x80u;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_C;
+    s.flist_cursor_func_id = 10u;
+    assert(fav_multi_press_step(&s));
+    assert(s.fram[3] == (FLIST_TAG_BASE + 10u));
+
+    s.func_press_arms_toast = true;
+    s.func_press_sets_suppress = true; /* simulates error/toast-handled press */
+    assert(fav_multi_press_step(&s));
+    assert(s.func_press_calls == 2u);
+    assert(s.func_short_release_calls == 1u); /* skipped because suppress bit set */
+    assert(s.softkey_temp_func_id == 10u);
+    assert((s.cw_edit_and_list_flags & CW_TEMP_FUNC_BIT) != 0u);
+
+    /* Consecutive recall: non-adjustable SPL while WDH's timer (200) is active
+       must clear prior focus instead of mistaking the leftover timer as SPL's. */
+    assert(s.softkey_focus_timer == 200u);
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
+    s.func_press_arms_toast = false;
+    s.func_press_sets_suppress = false;
+    assert(fav_multi_press_step(&s));
+    assert(s.func_press_calls == 3u);
+    assert(s.func_short_release_calls == 2u);
+    assert(s.softkey_focus_timer == 0u);
+    assert((s.cw_edit_and_list_flags & CW_TEMP_FUNC_BIT) == 0u);
+    assert(s.softkey_temp_func_id == 10u);
+}
+
+static void test_clar_and_guards_always_pass_through(void) {
+    /* [F]+[CLAR] is untouched (reserved for soft-key paging / CLAR) */
+    {
+        MenuFavState s = make_normal_chord(0x12000000u);
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+        assert(s.beep_confirm_calls == 0u);
+    }
+
+    /* [CLAR] in menu browse and edit modes passes through untouched */
+    {
+        MenuFavState s = make_normal_chord(0x12000000u);
+        s.radio_mode_flags = RADIO_MODE_MENU_ACTIVE_BIT;
+        s.active_key_code = 4u;
+        assert(!fav_key_press_step(&s));
+        assert(!fav_short_release_step(&s));
+        assert(!fav_long_hold_step(&s));
+        assert(s.stock_press_calls == 1u);
+        assert(s.stock_short_release_calls == 1u);
+        assert(s.stock_long_hold_calls == 1u);
+    }
+
+    /* Menu EDIT mode (bit 2 set) passes [A] through untouched */
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.radio_mode_flags = RADIO_MODE_MENU_ACTIVE_BIT | RADIO_MODE_MENU_EDIT_BIT;
+        s.active_key_code = KEY_CODE_A;
+        assert(!fav_key_press_step(&s));
+        assert(!fav_long_hold_step(&s));
+        assert(s.stock_press_calls == 1u);
+        assert(s.stock_long_hold_calls == 1u);
+    }
+
+    /* Non-F-LIST popups, alignment, special mode, CW edit, and list guards */
+    const uint8_t bad_popups[] = {0x40u, 0x20u, 0x10u, 0xc0u};
+    for (size_t i = 0; i < sizeof(bad_popups); i++) {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.panel_popup_screen_flags = bad_popups[i];
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+    }
+
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.panel_special_mode_flags = 0x80u;
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+    }
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.radio_mode_flags = 0x80u; /* alignment */
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+    }
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.cw_edit_and_list_flags = 0x80u;
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+    }
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.panel_list_screen_flags = 0x90u;
+        assert(!fav_multi_press_step(&s));
+        assert(s.stock_multi_press_calls == 1u);
+    }
+}
+
+int main(void) {
+    test_first_boot_seeds_defaults_and_recalls_all_three();
+    test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly();
+    test_menu_browse_rebind_and_short_tap_safety();
+    test_flist_bind_and_recall_toggle_and_adjustable();
+    test_clar_and_guards_always_pass_through();
+    puts("menu-favorites host C tests: 5/5 passed");
+    return 0;
+}

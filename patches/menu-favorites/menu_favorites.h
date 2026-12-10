@@ -1,0 +1,299 @@
+/*
+ * Behavioral model for the FT-891 Universal Favorites patch ([F]+[A]/[B]/[C]).
+ *
+ * Original code (MIT). Supports binding each of the 3 slots ([F]+[A], [F]+[B],
+ * [F]+[C]) to EITHER any of the 159 numbered menu items (0x00..0x9e) OR any of
+ * the 43 F-LIST front-panel functions (0xc0..0xea = 0xc0 + func_id), leaving
+ * [CLAR] and [F]+[CLAR] untouched for RIT/XIT and future soft-key paging (#1).
+ */
+
+#ifndef FT891_MENU_FAVORITES_H
+#define FT891_MENU_FAVORITES_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define KEY_CODE_F 1u
+#define KEY_CODE_A 2u
+#define KEY_CODE_B 3u
+#define KEY_CODE_C 5u
+
+#define KEY_MATRIX_F_PLUS_A 0x06000000u
+#define KEY_MATRIX_F_PLUS_B 0x0a000000u
+#define KEY_MATRIX_F_PLUS_C 0x22000000u
+
+#define MENU_MAX_INDEX 0x9eu /* 158 (18-03) */
+#define FLIST_TAG_BASE 0xc0u /* 0xc0..0xea -> F-LIST function ID 0..42 */
+#define FLIST_MAX_ID 0x2au   /* 42 */
+#define FLIST_TAG_MAX (FLIST_TAG_BASE + FLIST_MAX_ID)
+
+#define DEFAULT_SLOT_A 0x0cu /* 04-01 KEYER TYPE */
+#define DEFAULT_SLOT_B 0x84u /* 16-01 HF SSB PWR */
+#define DEFAULT_SLOT_C 0x62u /* 11-07 SSB BFO */
+
+#define FAV_RAM_MAGIC 0xfa55u
+#define FAV_FRAM_MAGIC 0x46u /* 'F' */
+
+#define SPECIAL_MODE_GUARD_MASK 0x80u /* bit 7: write / LED test mode */
+#define RADIO_MODE_NORMAL_GUARD 0x89u /* bit 7: align, bit 3: menu, bit 0: reset */
+#define RADIO_MODE_BROWSE_MASK 0x8du  /* bits 7, 3, 2, 0 */
+#define RADIO_MODE_BROWSE_VAL 0x08u   /* menu active, not edit, not align/reset */
+#define POPUP_SCREEN_GUARD_MASK 0xf0u /* bits 7..4: F-LIST, Band, Mode, Meter/AGC */
+#define POPUP_FLIST_ONLY_VAL 0x80u    /* F-LIST open, no other popup */
+#define CW_EDIT_GUARD_MASK 0x80u      /* bit 7: CW text editor active */
+#define CW_TEMP_FUNC_BIT 0x02u        /* bit 1: temporary focused function active */
+#define LIST_SCREEN_GUARD_MASK 0x90u  /* bit 7: Memory list, bit 4: QMB list */
+
+#define RADIO_MODE_MENU_EDIT_BIT 0x04u
+#define RADIO_MODE_MENU_ACTIVE_BIT 0x08u
+#define KEY_EVENT_SUPPRESS_BIT 0x01u
+
+typedef struct {
+    uint8_t active_key_code;
+    uint32_t debounced_key_matrix;
+    uint8_t panel_special_mode_flags;
+    uint8_t radio_mode_flags;
+    uint8_t panel_popup_screen_flags;
+    uint8_t cw_edit_and_list_flags;
+    uint8_t panel_list_screen_flags;
+    uint8_t key_event_flags;
+    uint8_t menu_selected_index;
+    uint8_t menu_cursor_row;
+    uint8_t active_function_id;
+    uint8_t softkey_temp_func_id;
+    uint16_t softkey_focus_timer;
+
+    /* Simulated F-LIST cursor return value and dispatch hooks */
+    uint8_t flist_cursor_func_id;
+    bool func_press_arms_toast;
+    bool func_press_sets_suppress;
+
+    uint16_t fav_ram_magic;
+    uint8_t fav_ram_buf[4]; /* [0] = 'F', [1..3] = slots A, B, C */
+    uint8_t fram[4];        /* FRAM 0x5800..0x5803 */
+
+    unsigned int beep_click_calls;
+    unsigned int beep_confirm_calls;
+    unsigned int fram_read_calls;
+    unsigned int fram_write_calls;
+    unsigned int func_press_calls;
+    unsigned int func_short_release_calls;
+    uint8_t last_func_press_id;
+    uint8_t last_func_press_popup_flags;
+    uint8_t last_func_short_release_id;
+    unsigned int stock_press_calls;
+    unsigned int stock_short_release_calls;
+    unsigned int stock_long_hold_calls;
+    unsigned int stock_multi_press_calls;
+} MenuFavState;
+
+static inline bool fav_entry_is_valid(uint8_t val) {
+    return (val <= MENU_MAX_INDEX) ||
+           (val >= FLIST_TAG_BASE && val <= FLIST_TAG_MAX);
+}
+
+static inline int fav_key_to_slot(uint8_t key_code) {
+    switch (key_code) {
+    case KEY_CODE_A:
+        return 0;
+    case KEY_CODE_B:
+        return 1;
+    case KEY_CODE_C:
+        return 2;
+    default:
+        return -1;
+    }
+}
+
+static inline int fav_matrix_to_slot(uint32_t matrix) {
+    switch (matrix) {
+    case KEY_MATRIX_F_PLUS_A:
+        return 0;
+    case KEY_MATRIX_F_PLUS_B:
+        return 1;
+    case KEY_MATRIX_F_PLUS_C:
+        return 2;
+    default:
+        return -1;
+    }
+}
+
+static inline int fav_menu_browse_slot(const MenuFavState *s) {
+    if ((s->panel_special_mode_flags & SPECIAL_MODE_GUARD_MASK) != 0u) {
+        return -1;
+    }
+    if ((s->radio_mode_flags & RADIO_MODE_BROWSE_MASK) != RADIO_MODE_BROWSE_VAL) {
+        return -1;
+    }
+    return fav_key_to_slot(s->active_key_code);
+}
+
+static inline void fav_ensure_loaded(MenuFavState *s) {
+    if (s->fav_ram_magic == FAV_RAM_MAGIC) {
+        return;
+    }
+    s->fram_read_calls++;
+    for (int i = 0; i < 4; i++) {
+        s->fav_ram_buf[i] = s->fram[i];
+    }
+    bool valid = (s->fav_ram_buf[0] == FAV_FRAM_MAGIC);
+    for (int i = 1; i <= 3; i++) {
+        if (!fav_entry_is_valid(s->fav_ram_buf[i])) {
+            valid = false;
+        }
+    }
+    if (!valid) {
+        s->fav_ram_buf[0] = FAV_FRAM_MAGIC;
+        s->fav_ram_buf[1] = DEFAULT_SLOT_A;
+        s->fav_ram_buf[2] = DEFAULT_SLOT_B;
+        s->fav_ram_buf[3] = DEFAULT_SLOT_C;
+        s->fram_write_calls++;
+        for (int i = 0; i < 4; i++) {
+            s->fram[i] = s->fav_ram_buf[i];
+        }
+    }
+    s->fav_ram_magic = FAV_RAM_MAGIC;
+}
+
+static inline void fav_save_slot(MenuFavState *s, int slot, uint8_t value) {
+    fav_ensure_loaded(s);
+    s->fav_ram_buf[0] = FAV_FRAM_MAGIC;
+    s->fav_ram_buf[1 + slot] = value;
+    s->fram_write_calls++;
+    for (int i = 0; i < 4; i++) {
+        s->fram[i] = s->fav_ram_buf[i];
+    }
+}
+
+static inline bool fav_key_press_step(MenuFavState *s) {
+    if (fav_menu_browse_slot(s) < 0) {
+        s->stock_press_calls++;
+        return false;
+    }
+    /* Click and leave key_event_flags bit 0 clear so long-hold timer runs. */
+    s->beep_click_calls++;
+    return true;
+}
+
+static inline bool fav_short_release_step(MenuFavState *s) {
+    if (fav_menu_browse_slot(s) < 0) {
+        s->stock_short_release_calls++;
+        return false;
+    }
+    /* Released early: consume cleanly without changing favorites or soft keys. */
+    s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+    return true;
+}
+
+static inline bool fav_long_hold_step(MenuFavState *s) {
+    int slot = fav_menu_browse_slot(s);
+    if (slot < 0) {
+        s->stock_long_hold_calls++;
+        return false;
+    }
+    if (s->menu_selected_index <= MENU_MAX_INDEX) {
+        fav_save_slot(s, slot, s->menu_selected_index);
+    }
+    s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+    s->beep_confirm_calls++;
+    return true;
+}
+
+static inline bool fav_multi_press_step(MenuFavState *s) {
+    /* Suppress accidental second-key chords while holding A/B/C in menu browse. */
+    if (fav_menu_browse_slot(s) >= 0) {
+        s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+        return true;
+    }
+
+    if (s->active_key_code != KEY_CODE_F) {
+        s->stock_multi_press_calls++;
+        return false;
+    }
+    int slot = fav_matrix_to_slot(s->debounced_key_matrix);
+    if (slot < 0) {
+        s->stock_multi_press_calls++;
+        return false;
+    }
+    if ((s->panel_special_mode_flags & SPECIAL_MODE_GUARD_MASK) != 0u ||
+        (s->radio_mode_flags & RADIO_MODE_NORMAL_GUARD) != 0u ||
+        (s->cw_edit_and_list_flags & CW_EDIT_GUARD_MASK) != 0u ||
+        (s->panel_list_screen_flags & LIST_SCREEN_GUARD_MASK) != 0u) {
+        s->stock_multi_press_calls++;
+        return false;
+    }
+
+    uint8_t popups = (uint8_t)(s->panel_popup_screen_flags & POPUP_SCREEN_GUARD_MASK);
+
+    /* Inside F-LIST (bit 7 only): bind highlighted F-LIST function to slot. */
+    if (popups == POPUP_FLIST_ONLY_VAL) {
+        uint8_t func_id = s->flist_cursor_func_id;
+        if (func_id <= FLIST_MAX_ID) {
+            fav_save_slot(s, slot, (uint8_t)(FLIST_TAG_BASE + func_id));
+            s->panel_popup_screen_flags =
+                (uint8_t)(s->panel_popup_screen_flags & (uint8_t)~0x80u);
+            s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+            s->beep_confirm_calls++;
+            return true;
+        }
+        s->stock_multi_press_calls++;
+        return false;
+    }
+
+    /* Any other popup active -> pass through untouched. */
+    if (popups != 0u) {
+        s->stock_multi_press_calls++;
+        return false;
+    }
+
+    /* Normal operating screen: recall saved Menu item or F-LIST function. */
+    fav_ensure_loaded(s);
+    uint8_t entry = s->fav_ram_buf[1 + slot];
+    if (entry >= FLIST_TAG_BASE && entry <= FLIST_TAG_MAX) {
+        uint8_t func_id = (uint8_t)(entry - FLIST_TAG_BASE);
+        s->active_function_id = func_id;
+        /* Isolate this dispatch from any pre-existing focus timer/temp focus. */
+        s->softkey_focus_timer = 0u;
+        s->cw_edit_and_list_flags =
+            (uint8_t)(s->cw_edit_and_list_flags & (uint8_t)~CW_TEMP_FUNC_BIT);
+        s->key_event_flags =
+            (uint8_t)(s->key_event_flags & (uint8_t)~KEY_EVENT_SUPPRESS_BIT);
+        s->panel_popup_screen_flags = (uint8_t)(s->panel_popup_screen_flags | 0x80u);
+
+        s->func_press_calls++;
+        s->last_func_press_id = func_id;
+        s->last_func_press_popup_flags = s->panel_popup_screen_flags;
+        if (s->func_press_arms_toast) {
+            s->softkey_focus_timer = 200u;
+        }
+        if (s->func_press_sets_suppress) {
+            s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+        }
+
+        s->panel_popup_screen_flags =
+            (uint8_t)(s->panel_popup_screen_flags & (uint8_t)~0x80u);
+
+        if ((s->key_event_flags & KEY_EVENT_SUPPRESS_BIT) == 0u) {
+            s->func_short_release_calls++;
+            s->last_func_short_release_id = func_id;
+        }
+        if (s->softkey_focus_timer != 0u) {
+            s->softkey_temp_func_id = func_id;
+            s->cw_edit_and_list_flags =
+                (uint8_t)(s->cw_edit_and_list_flags | CW_TEMP_FUNC_BIT);
+        }
+        s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+        return true;
+    }
+
+    s->menu_selected_index = entry;
+    s->menu_cursor_row = 0u;
+    s->radio_mode_flags =
+        (uint8_t)((s->radio_mode_flags & (uint8_t)~RADIO_MODE_MENU_EDIT_BIT) |
+                  RADIO_MODE_MENU_ACTIVE_BIT);
+    s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+    s->beep_confirm_calls++;
+    return true;
+}
+
+#endif
