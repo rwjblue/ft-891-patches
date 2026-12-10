@@ -1,0 +1,177 @@
+# Snapshot of published fventuri/891flash flash-cave, scratch-RAM, and FRAM claims
+# (audited against fventuri/891flash @ 80c6c283 + PR #2).
+# All ranges are half-open [start, end).
+
+[arenas]
+main_cave = [0x2F12E, 0x60000]
+panel_cave = [0x0C637, 0x60000]
+# Experimental high-cave defaults reserved for ft-891-patches development:
+experimental_main_cave = [0x40000, 0x60000]
+experimental_panel_cave = [0x10000, 0x60000]
+experimental_main_ram = [0xFF9000, 0xFF9400]
+experimental_fram = [0x5800, 0x6000]
+
+[[main_cave]]
+start = 0x2F130
+end = 0x2F15A
+patch = "FT-891 Live Supply-Voltage Mod"
+
+[[main_cave]]
+start = 0x2F160
+end = 0x2F178
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F180
+end = 0x2F192
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F1A0
+end = 0x2F22C
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F240
+end = 0x2F29A
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F2A0
+end = 0x2F2CC
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F2D0
+end = 0x2F2D8
+patch = "FT-891 QUICK DIAL Fine Steps"
+
+[[main_cave]]
+start = 0x2F2E0
+end = 0x2F340
+patch = "FT-891 WAIT Defer (FC-50 scanning)"
+
+[[main_cave]]
+start = 0x2F480
+end = 0x2F532
+patch = "FT-891 Band Up/Down"
+
+[[main_cave]]
+start = 0x2F540
+end = 0x2F596
+patch = "FT-891 IF-SHIFT/WIDTH preserve"
+
+[[main_cave]]
+start = 0x2F600
+end = 0x2F740
+patch = "FT-891 Per-Mode Soft Keys"
+
+[[main_cave]]
+start = 0x2F860
+end = 0x2F928
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_cave]]
+start = 0x2FA00
+end = 0x2FA44
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_cave]]
+start = 0x2FB00
+end = 0x2FCA0
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_cave]]
+start = 0x2FD00
+end = 0x2FD62
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_cave]]
+start = 0x2FE00
+end = 0x300D6
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[panel_cave]]
+start = 0x0C640
+end = 0x0C73E
+patch = "FT-891 Live Supply-Voltage Mod"
+
+[[main_ram]]
+start = 0xFF2EA0
+end = 0xFF2EA3
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF2EA4
+end = 0xFF2EA8
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF2EB1
+end = 0xFF2EB4
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF2EB6
+end = 0xFF2EBE
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF2ED0
+end = 0xFF2EE8
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF6000
+end = 0xFF6200
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF6200
+end = 0xFF6400
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF6400
+end = 0xFF6401
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF6404
+end = 0xFF6408
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[main_ram]]
+start = 0xFF8F00
+end = 0xFF8F02
+patch = "FT-891 WAIT Defer (FC-50 scanning)"
+
+[[main_ram]]
+start = 0xFF8F02
+end = 0xFF8F03
+patch = "FT-891 Band Up/Down"
+
+[[main_ram]]
+start = 0xFF8F08
+end = 0xFF8F09
+patch = "FT-891 Per-Mode Soft Keys"
+
+[[main_ram]]
+start = 0xFF8F0A
+end = 0xFF8F0E
+patch = "FT-891 Per-Mode Soft Keys"
+
+[[main_ram]]
+start = 0xFF8F20
+end = 0xFF8F2B
+patch = "FT-891 IF-SHIFT/WIDTH preserve"
+
+[[fram]]
+start = 0x5600
+end = 0x5601
+patch = "FT-891 Per-Mode Soft Keys"
+
+[[fram]]
+start = 0x5602
+end = 0x560E
+patch = "FT-891 Per-Mode Soft Keys"

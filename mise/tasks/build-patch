@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Compile a patch.toml spec into an 891flash JSON file"
+set -euo pipefail
+
+exec python -m tools.patchbuild "$@"

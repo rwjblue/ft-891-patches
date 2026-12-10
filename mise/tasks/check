@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-#MISE description="Run unit tests, ruff lint/format checks, and public-file inventory check"
+#MISE description="Run unit tests, host C tests, allocation checks, ruff, and public-file checks"
 set -euo pipefail
 
 python -m unittest discover -s tests -v
+bash mise/tasks/test-c
+python -m tools.check_allocations
 ruff check .
 ruff format --check .
 python tools/check_public_files.py
