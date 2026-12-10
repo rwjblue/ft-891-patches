@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Link every patches/*/patch.toml and run H8SX static disassembly safety audits"
+set -euo pipefail
+
+exec python -m tools.verify_patches "$@"

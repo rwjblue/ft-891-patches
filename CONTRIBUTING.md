@@ -12,15 +12,21 @@ mise install
 mise run check
 ```
 
-`mise run check` runs Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), cave/RAM/FRAM collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check_public_files.py` completely offline with no Yaesu firmware or radio required.
+`mise run check` runs Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), patch structure and catalog checks (`tools/verify_patches.py --structure-only`), cave/RAM/FRAM/hook collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check_public_files.py` completely offline with no Yaesu firmware or radio required.
+
+To start a new patch with automatically chosen non-overlapping cave/RAM/FRAM addresses and working host + simulator test templates:
+
+```sh
+mise run new-patch my-feature --ram-bytes 4 --fram-bytes 4
+```
 
 ### Optional H8SX cross-toolchain and CPU simulator
 
-For building H8SX binaries and running `patches/*/test_sim.s` in the patched GNU H8SX simulator:
+For building H8SX binaries, auditing linked disassembly (branch-target cave bounds, declared symbol calls, hook targets, and simulator hazard opcodes), and running `patches/*/test_sim.s` in the patched GNU H8SX simulator:
 
 ```sh
 mise -E h8 -E sim install
-mise -E h8 -E sim run test-sim
+mise -E h8 -E sim run verify-all
 ```
 
 For patches with `.c` sources when `h8300-linux-gnu-gcc` is not installed natively, build the offline Fedora compiler image once and pass `--gcc-image ft891-h8-cc:16.2.1`:
