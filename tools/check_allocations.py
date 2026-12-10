@@ -4,7 +4,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from tools.patchbuild import read_spec
+from tools.patchbuild import HOOK_SIZE, read_spec
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM_PATH = ROOT / "data" / "upstream-allocations.toml"
@@ -57,28 +57,55 @@ def validate_allocations(patch_specs, upstream=None):
         ],
     }
 
+    flash_hooks: dict[str, list[tuple[int, int, str]]] = {
+        "main_hooks": [],
+        "panel_hooks": [],
+    }
+
     for spec_path in sorted(patch_specs):
         spec = read_spec(spec_path)
         label = f"patch:{spec_path.parent.name}"
         for board, target in spec.targets.items():
             key = f"{board}_cave"
+            hook_key = f"{board}_hooks"
             lo, hi = arenas[key]
             for place in target.places:
                 if place.over == "erased":
-                    size = place.size or 1
-                    end = place.address + size
+                    if place.size is None:
+                        raise ValueError(
+                            f"{key}: {label} cave at {place.address:#x} must set an "
+                            f"explicit size for allocation checking"
+                        )
+                    end = place.address + place.size
                     if place.address < lo or end > hi:
                         raise ValueError(
                             f"{key}: {label} cave [{place.address:#x}, {end:#x}) "
                             f"outside arena [{lo:#x}, {hi:#x})"
                         )
                     buckets[key].append((place.address, end, label))
+                elif place.size is not None:
+                    flash_hooks[hook_key].append(
+                        (place.address, place.address + place.size, label)
+                    )
+                else:
+                    raise ValueError(
+                        f"{hook_key}: {label} stock placement at {place.address:#x} "
+                        f"must set an explicit size for allocation checking"
+                    )
+            for hook in target.hooks:
+                flash_hooks[hook_key].append(
+                    (hook.address, hook.address + HOOK_SIZE, label)
+                )
+            for edit in target.edits:
+                flash_hooks[hook_key].append(
+                    (edit.address, edit.address + len(edit.data), label)
+                )
         for claim in spec.allocations.main_ram:
             buckets["main_ram"].append((claim.start, claim.end, label))
         for claim in spec.allocations.fram:
             buckets["fram"].append((claim.start, claim.end, label))
 
-    for kind, items in buckets.items():
+    for kind, items in (*buckets.items(), *flash_hooks.items()):
         check_no_overlaps(items, kind)
     return {kind: len(items) for kind, items in buckets.items()}
 

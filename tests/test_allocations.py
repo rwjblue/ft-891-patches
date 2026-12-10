@@ -8,10 +8,21 @@ from tools.check_allocations import load_upstream, validate_allocations
 
 
 class AllocationCheckTests(unittest.TestCase):
-    def _make_patch(self, root, name, cave_addr, cave_size, ram_range=None):
+    def _make_patch(
+        self, root, name, cave_addr, cave_size, ram_range=None, hook_addr=None
+    ):
         pdir = root / name
         pdir.mkdir()
         (pdir / "entry.s").write_text(".h8300sx\n.text\n.global _e\n_e:\n\trts\n")
+        size_line = f"size = {cave_size}\n" if cave_size is not None else ""
+        hook_block = ""
+        if hook_addr is not None:
+            hook_block = f"""
+[[target.main.hook]]
+address = {hook_addr:#x}
+insn = "jmp"
+symbol = "_e"
+"""
         ram_block = ""
         if ram_range:
             ram_block = f"""
@@ -34,8 +45,7 @@ release = "01-10"
 address = {cave_addr:#x}
 sources = ["entry.s"]
 over = "erased"
-size = {cave_size}
-{ram_block}
+{size_line}{hook_block}{ram_block}
 """,
             encoding="utf-8",
         )
@@ -66,6 +76,19 @@ size = {cave_size}
             b = self._make_patch(Path(tmp), "mod_b", 0x40040, 64, (0xFF9004, 0xFF9008))
             counts = validate_allocations([a, b], upstream=load_upstream())
             self.assertGreaterEqual(counts["main_cave"], 18)
+
+    def test_rejects_erased_cave_without_explicit_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self._make_patch(Path(tmp), "unsized", 0x2F5FE, None)
+            with self.assertRaisesRegex(ValueError, "must set an explicit size"):
+                validate_allocations([spec], upstream=load_upstream())
+
+    def test_rejects_overlapping_hooks_across_patches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self._make_patch(Path(tmp), "mod_a", 0x40000, 64, hook_addr=0x00CF8C)
+            b = self._make_patch(Path(tmp), "mod_b", 0x40040, 64, hook_addr=0x00CF8E)
+            with self.assertRaisesRegex(ValueError, "main_hooks: overlap"):
+                validate_allocations([a, b], upstream=load_upstream())
 
 
 if __name__ == "__main__":
