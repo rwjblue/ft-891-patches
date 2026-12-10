@@ -16,3 +16,9 @@ commit-message-default: auto
 
 - Coordinate flash caves, scratch RAM, and external FRAM allocations against [`fventuri/891flash`](https://github.com/fventuri/891flash) (`docs/cave_main.tsv`, `docs/cave_panel.tsv`, `docs/ram_main.tsv`, `docs/fram.tsv`) before picking addresses so patches stack cleanly.
 - Use [rwjblue/ft-891-firmware-study](https://github.com/rwjblue/ft-891-firmware-study) for firmware maps, H8SX simulation, and `build-patch` (`docs/patch-workflow.md`). Never flash a radio from this repo; apply and flash via `891flash`.
+
+## Changelog
+
+- This repository does not cut versioned releases and does **not** use an `[Unreleased]` section in [`CHANGELOG.md`](CHANGELOG.md).
+- Add entries directly under today's `## YYYY-MM-DD` heading (`### Added`, `### Changed`, `### Fixed`), creating the date heading at the top of `CHANGELOG.md` if it does not exist yet. Keep entries concise and scoped to meaningful patch additions/changes, tooling updates, or docs updates.
+- If a follow-up change supersedes or replaces an earlier entry from the same day, coalesce them into a single entry describing the resulting state (linking both PRs if helpful).
