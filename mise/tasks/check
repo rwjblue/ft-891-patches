@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Run unit tests, ruff lint/format checks, and public-file inventory check"
+set -euo pipefail
+
+python -m unittest discover -s tests -v
+ruff check .
+ruff format --check .
+python tools/check_public_files.py
