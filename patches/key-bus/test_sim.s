@@ -1,0 +1,294 @@
+; H8SX CPU simulator test harness for patches/key-bus/entry.s.
+;
+; Verifies real H8SX assembly execution in GNU h8300-elf-run:
+;   1. Erased (0xffffffff) and null (0x00000000) slots pass through to stock.
+;   2. Populated press/short_release/long_hold/multi_press slots invoke the
+;      handler with key_code in r0l and preserve er0..er3 across the call.
+;   3. Handler returning r0l == 0 falls through cleanly to stock.
+;   4. [F] + key across bytes 0..3 dispatches through f_chord[second_key],
+;      rejects 3-key holds, and falls back to multi_press[1] then stock.
+;   5. Out-of-range key_code (>= 32) passes through cleanly to stock.
+
+	.h8300sx
+
+	.section .data
+	.align 4
+	.global key_bus_press_table
+key_bus_press_table:
+	.fill 32, 4, 0xffffffff
+
+	.global key_bus_short_release_table
+key_bus_short_release_table:
+	.fill 32, 4, 0xffffffff
+
+	.global key_bus_long_hold_table
+key_bus_long_hold_table:
+	.fill 32, 4, 0xffffffff
+
+	.global key_bus_multi_press_table
+key_bus_multi_press_table:
+	.fill 32, 4, 0xffffffff
+
+	.global key_bus_f_chord_table
+key_bus_f_chord_table:
+	.fill 32, 4, 0xffffffff
+
+	.section .bss
+	.align 4
+	.global debounced_key_matrix
+debounced_key_matrix:
+	.space 4
+
+	.global active_key_code
+active_key_code:
+	.space 1
+
+	.align 2
+stock_press_calls:
+	.space 1
+stock_short_calls:
+	.space 1
+stock_long_calls:
+	.space 1
+stock_multi_calls:
+	.space 1
+handler_calls:
+	.space 1
+handler_last_key:
+	.space 1
+handler_return_val:
+	.space 1
+multi_f_calls:
+	.space 1
+
+	.section .text
+	.align 2
+
+; Stub stock dispatchers
+	.global key_press_dispatch
+key_press_dispatch:
+	mov.b	@stock_press_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stock_press_calls:24
+	rts
+
+	.global key_short_release_dispatch
+key_short_release_dispatch:
+	mov.b	@stock_short_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stock_short_calls:24
+	rts
+
+	.global key_long_hold_dispatch
+key_long_hold_dispatch:
+	mov.b	@stock_long_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stock_long_calls:24
+	rts
+
+	.global key_multi_press_dispatch
+key_multi_press_dispatch:
+	mov.b	@stock_multi_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stock_multi_calls:24
+	rts
+
+; Test spy handler: records key_code, clobbers er1..er3 to test caller save,
+; returns @handler_return_val in r0l.
+spy_handler:
+	mov.b	r0l, @handler_last_key:24
+	mov.b	@handler_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @handler_calls:24
+	mov.l	#0xdeadbeef, er1
+	mov.l	#0xcafebabe, er2
+	mov.l	#0x12345678, er3
+	mov.b	@handler_return_val:24, r0l
+	rts
+
+multi_f_handler:
+	mov.b	@multi_f_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @multi_f_calls:24
+	sub.b	r0l, r0l		; pass through to stock
+	rts
+
+	.global _main
+_main:
+	; 1. Erased slot passes through to stock press
+	mov.b	#2, r0l
+	mov.b	r0l, @active_key_code:24
+	jsr	@_kb_key_press:24
+	mov.b	@stock_press_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail1:16
+
+	; 2. Null slot (0x00000000) passes through cleanly
+	sub.l	er0, er0
+	mov.l	er0, @key_bus_press_table+8:24
+	jsr	@_kb_key_press:24
+	mov.b	@stock_press_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail2:16
+
+	; 3. Out-of-range active_key_code (32) passes through cleanly
+	mov.b	#32, r0l
+	mov.b	r0l, @active_key_code:24
+	jsr	@_kb_long_hold:24
+	mov.b	@stock_long_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail3:16
+
+	; 4. Populated press[2] handler consumes event & preserves er0..er3
+	mov.l	#spy_handler, er0
+	mov.l	er0, @key_bus_press_table+8:24
+	mov.b	#1, r0l
+	mov.b	r0l, @handler_return_val:24
+	mov.b	#2, r0l
+	mov.b	r0l, @active_key_code:24
+
+	mov.l	#0x11111111, er0
+	mov.l	#0x22222222, er1
+	mov.l	#0x33333333, er2
+	mov.l	#0x44444444, er3
+	jsr	@_kb_key_press:24
+	cmp.l	#0x11111111, er0
+	bne	.Lfail4:16
+	cmp.l	#0x22222222, er1
+	bne	.Lfail4:16
+	cmp.l	#0x33333333, er2
+	bne	.Lfail4:16
+	cmp.l	#0x44444444, er3
+	bne	.Lfail4:16
+	mov.b	@handler_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail4:16
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail4:16
+	mov.b	@stock_press_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail4:16
+
+	; 5. Handler returning 0 falls through to stock
+	sub.b	r0l, r0l
+	mov.b	r0l, @handler_return_val:24
+	jsr	@_kb_key_press:24
+	mov.b	@handler_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail5:16
+	mov.b	@stock_press_calls:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail5:16
+
+	; 6. Short release & long hold tables
+	mov.l	#spy_handler, er0
+	mov.l	er0, @key_bus_short_release_table+12:24	; key 3
+	mov.l	er0, @key_bus_long_hold_table+20:24	; key 5
+	mov.b	#1, r0l
+	mov.b	r0l, @handler_return_val:24
+
+	mov.b	#3, r0l
+	mov.b	r0l, @active_key_code:24
+	jsr	@_kb_short_release:24
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail6:16
+	mov.b	@stock_short_calls:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail6:16
+
+	mov.b	#5, r0l
+	mov.b	r0l, @active_key_code:24
+	jsr	@_kb_long_hold:24
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#5, r0l
+	bne	.Lfail6:16
+	mov.b	@stock_long_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail6:16
+
+	; 7. [F] + MULTI (key 0, byte 0 bit 0) dispatches to f_chord[0]
+	mov.l	#spy_handler, er0
+	mov.l	er0, @key_bus_f_chord_table:24		; key 0
+	mov.l	er0, @key_bus_f_chord_table+108:24	; key 27 (byte 3 bit 3)
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.l	#0x03000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_kb_multi_press:24
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail7:16
+	mov.b	@stock_multi_calls:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail7:16
+
+	; 8. [F] + mic key 27 (byte 3 bit 3 = 0x08) dispatches to f_chord[27]
+	mov.l	#0x02000008, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_kb_multi_press:24
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#27, r0l
+	bne	.Lfail8:16
+
+	; 9. 3-key chord ([F] + [A] + [B] = 0x0e000000) is NOT dispatched to f_chord
+	;    and falls through to multi_press[1] -> stock
+	mov.l	#multi_f_handler, er0
+	mov.l	er0, @key_bus_multi_press_table+4:24	; key 1 ([F])
+	mov.l	#0x0e000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_kb_multi_press:24
+	mov.b	@multi_f_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail9:16
+	mov.b	@stock_multi_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail9:16
+
+	; 10. f_chord[0] returning 0 falls back to multi_press[1] -> stock
+	sub.b	r0l, r0l
+	mov.b	r0l, @handler_return_val:24
+	mov.l	#0x03000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_kb_multi_press:24
+	mov.b	@multi_f_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail10:16
+	mov.b	@stock_multi_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail10:16
+
+	sub.b	r0l, r0l
+	rts
+
+.Lfail1:
+	mov.b	#1, r0l
+	rts
+.Lfail2:
+	mov.b	#2, r0l
+	rts
+.Lfail3:
+	mov.b	#3, r0l
+	rts
+.Lfail4:
+	mov.b	#4, r0l
+	rts
+.Lfail5:
+	mov.b	#5, r0l
+	rts
+.Lfail6:
+	mov.b	#6, r0l
+	rts
+.Lfail7:
+	mov.b	#7, r0l
+	rts
+.Lfail8:
+	mov.b	#8, r0l
+	rts
+.Lfail9:
+	mov.b	#9, r0l
+	rts
+.Lfail10:
+	mov.b	#10, r0l
+	rts

@@ -1,26 +1,18 @@
 ; FT-891 MAIN 01-10: Customizable 3-slot Universal Favorites ([F]+[A]/[B]/[C]).
 ;
+; Requires patches/key-bus (registers 4-byte erased handler pointers in
+; key-bus slots 2=[A], 3=[B], 5=[C] across press, short_release, long_hold,
+; multi_press, and f_chord; never hooks stock key-dispatch ROM directly).
+;
 ; Each slot stores either a numbered menu item (0x00..0x9e = 01-01..18-03) or
 ; an F-LIST front-panel function (0xc0..0xea = 0xc0 + func_id 0..42), persisted
 ; in SPI FRAM 0x5800..0x5803 and cached in MAIN RAM 0xFF9000..0xFF9005.
-; Leaves [CLAR] and [F]+[CLAR] untouched for RIT/XIT and soft-key paging (#1).
+; Leaves [CLAR], [F]+[CLAR], MULTI, and [F]+MULTI untouched.
 ;
-; Recall from normal operating screen:
-;   Hold [F] and tap [A], [B], or [C].
-;   - Menu slot: jumps directly to that numbered menu on row 0 (browse mode).
-;   - F-LIST slot: invokes that function directly (with temporary toast/MULTI
-;     focus when applicable) without disturbing [A]/[B]/[C] soft-key bindings.
-;
-; Rebind on-radio:
-;   - Numbered Menu item: browse to any item in Menu mode, hold [A]/[B]/[C]
-;     for ~1 s until confirmation beep.
-;   - F-LIST function: open F-LIST, highlight any function, press [F]+[A]/[B]/[C]
-;     until confirmation beep (stock long-hold [A]/[B]/[C] still binds soft keys).
-;
-; Default first-boot bindings (seeded if FRAM 0x5800 is uninitialized/corrupt):
-;   Slot 0 ([F]+[A]): 0x0c = 04-01 KEYER TYPE
-;   Slot 1 ([F]+[B]): 0x84 = 16-01 HF SSB PWR
-;   Slot 2 ([F]+[C]): 0x62 = 11-07 SSB BFO
+; Handler ABI (called by key-bus):
+;   Input:  r0l = key code (2=[A], 3=[B], 5=[C]).
+;   Scratch: er0..er3 are saved/restored by key-bus; er4..er6 preserved.
+;   Return: r0l = 1 if handled, r0l = 0 to fall through to stock.
 
 	.h8300sx
 	.section .text
@@ -30,6 +22,31 @@
 	.global _fav_short_release
 	.global _fav_long_hold
 	.global _fav_multi_press
+	.global _fav_f_chord
+
+; ---------------------------------------------------------------------------
+; Internal helper: key_to_slot
+;   Input:  r0l = key code
+;   Output: r0l = 0 ([A]=2), 1 ([B]=3), 2 ([C]=5), else 0xff.
+; ---------------------------------------------------------------------------
+key_to_slot:
+	cmp.b	#2, r0l
+	beq	.Lkts_0:16
+	cmp.b	#3, r0l
+	beq	.Lkts_1:16
+	cmp.b	#5, r0l
+	beq	.Lkts_2:16
+	mov.b	#0xff, r0l
+	rts
+.Lkts_0:
+	sub.b	r0l, r0l
+	rts
+.Lkts_1:
+	mov.b	#1, r0l
+	rts
+.Lkts_2:
+	mov.b	#2, r0l
+	rts
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
@@ -52,11 +69,11 @@ entry_is_valid:
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: menu_browse_slot
-;   Returns slot index 0..2 in r0l if in menu browse mode (not write/test mode,
-;   menu bit 3 set, edit bit 2 clear, alignment bit 7 clear, reset bit 0 clear)
-;   and active_key_code is A(2), B(3), or C(5). Otherwise returns 0xff.
+;   Input:  r0l = key code
+;   Output: r0l = slot 0..2 if in menu browse mode and key is A/B/C, else 0xff.
 ; ---------------------------------------------------------------------------
 menu_browse_slot:
+	mov.b	r0l, r0h		; preserve key code in r0h
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
 	bne	.Lmbs_none:16
@@ -66,25 +83,11 @@ menu_browse_slot:
 	cmp.b	#0x08, r0l
 	bne	.Lmbs_none:16
 
-	mov.b	@active_key_code:24, r0l
-	cmp.b	#2, r0l
-	beq	.Lmbs_slot0:16
-	cmp.b	#3, r0l
-	beq	.Lmbs_slot1:16
-	cmp.b	#5, r0l
-	beq	.Lmbs_slot2:16
+	mov.b	r0h, r0l
+	jmp	@key_to_slot:24
 
 .Lmbs_none:
 	mov.b	#0xff, r0l
-	rts
-.Lmbs_slot0:
-	mov.b	#0, r0l
-	rts
-.Lmbs_slot1:
-	mov.b	#1, r0l
-	rts
-.Lmbs_slot2:
-	mov.b	#2, r0l
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -152,7 +155,6 @@ ensure_loaded:
 ; Internal helper: save_slot
 ;   Input: r1l = slot index (0..2), r1h = validated encoded entry byte
 ;   Saves into RAM cache and persists 4 bytes to FRAM 0x5800..0x5803.
-;   Clobbers er0..er3 (callers preserve er1..er3).
 ; ---------------------------------------------------------------------------
 save_slot:
 	jsr	@ensure_loaded:24
@@ -173,67 +175,39 @@ save_slot:
 	rts
 
 ; ---------------------------------------------------------------------------
-; Hook 1 (0x00cf28, jmp): _fav_key_press
-;   In menu browse mode, arm long-hold for [A]/[B]/[C] with a key click and
-;   leave key_event_flags bit 0 clear so key_hold_timer counts down.
+; key-bus press[2,3,5]: _fav_key_press
 ; ---------------------------------------------------------------------------
 _fav_key_press:
-	mov.l	er0, @-er7
 	jsr	@menu_browse_slot:24
 	cmp.b	#0xff, r0l
-	beq	.Lkp_pass:16
+	beq	.Lret_pass:16
 
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
 	jsr	@beep_key_click:24
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-
-	mov.l	@er7+, er0
+	mov.b	#1, r0l
 	rts
 
-.Lkp_pass:
-	mov.l	@er7+, er0
-	jmp	@key_press_dispatch:24
-
 ; ---------------------------------------------------------------------------
-; Hook 2 (0x00cfa2, jsr): _fav_short_release
-;   In menu browse mode, releasing [A]/[B]/[C] early suppresses follow-up
-;   release events without overwriting any favorite or invoking soft keys.
+; key-bus short_release[2,3,5] & multi_press[2,3,5]: suppress in menu browse
 ; ---------------------------------------------------------------------------
 _fav_short_release:
-	mov.l	er0, @-er7
+_fav_multi_press:
 	jsr	@menu_browse_slot:24
 	cmp.b	#0xff, r0l
-	beq	.Lsr_pass:16
+	beq	.Lret_pass:16
 
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
-
-	mov.l	@er7+, er0
+	mov.b	#1, r0l
 	rts
 
-.Lsr_pass:
-	mov.l	@er7+, er0
-	jmp	@key_short_release_dispatch:24
-
 ; ---------------------------------------------------------------------------
-; Hook 3 (0x00cf72, jmp): _fav_long_hold
-;   In menu browse mode, holding [A]/[B]/[C] for ~1 s saves the current
-;   menu_selected_index into that slot in RAM & FRAM and plays a confirm beep.
+; key-bus long_hold[2,3,5]: _fav_long_hold
 ; ---------------------------------------------------------------------------
 _fav_long_hold:
-	mov.l	er0, @-er7
 	jsr	@menu_browse_slot:24
 	cmp.b	#0xff, r0l
-	beq	.Llh_pass:16
-
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
+	beq	.Lret_pass:16
 
 	mov.b	r0l, r1l		; slot 0..2
 	mov.b	@menu_selected_index:24, r0l
@@ -249,91 +223,43 @@ _fav_long_hold:
 	mov.b	r0l, @key_event_flags:24
 
 	jsr	@beep_long_hold_confirm:24
-
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-	mov.l	@er7+, er0
+	mov.b	#1, r0l
 	rts
 
-.Llh_pass:
-	mov.l	@er7+, er0
-	jmp	@key_long_hold_dispatch:24
-
 ; ---------------------------------------------------------------------------
-; Hook 4 (0x00cf8c, jmp): _fav_multi_press
-;   1. In menu browse mode, suppress second-key chords while holding A/B/C.
-;   2. In F-LIST (panel_popup_screen_flags & 0xf0 == 0x80), [F]+[A]/[B]/[C]
-;      saves the highlighted F-LIST function (0xc0 + func_id) into that slot.
-;   3. In normal operating mode, [F]+[A]/[B]/[C] recalls that slot's Menu item
-;      or F-LIST function.
+; key-bus f_chord[2,3,5]: _fav_f_chord
+;   Input: r0l = second key code (2=[A], 3=[B], 5=[C]).
 ; ---------------------------------------------------------------------------
-_fav_multi_press:
-	mov.l	er0, @-er7
-
-	jsr	@menu_browse_slot:24
+_fav_f_chord:
+	jsr	@key_to_slot:24
 	cmp.b	#0xff, r0l
-	beq	.Lmp_check_f_chord:16
+	beq	.Lret_pass:16
+	mov.b	r0l, r1l		; slot 0..2
 
-	mov.b	@key_event_flags:24, r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @key_event_flags:24
-	mov.l	@er7+, er0
-	rts
-
-.Lmp_check_f_chord:
-	mov.b	@active_key_code:24, r0l
-	cmp.b	#1, r0l			; [F] pressed first
-	bne	.Lmp_pass:16
-
-	mov.l	@debounced_key_matrix:24, er0
-	cmp.l	#0x06000000, er0	; [F] + [A]
-	beq	.Lmp_slot0:16
-	cmp.l	#0x0a000000, er0	; [F] + [B]
-	beq	.Lmp_slot1:16
-	cmp.l	#0x22000000, er0	; [F] + [C]
-	beq	.Lmp_slot2:16
-	bra	.Lmp_pass:16
-
-.Lmp_slot0:
-	mov.b	#0, r0h
-	bra	.Lmp_common_guards:16
-.Lmp_slot1:
-	mov.b	#1, r0h
-	bra	.Lmp_common_guards:16
-.Lmp_slot2:
-	mov.b	#2, r0h
-
-.Lmp_common_guards:
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lmp_pass:16
+	bne	.Lret_pass:16
 
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x89, r0l
-	bne	.Lmp_pass:16
+	bne	.Lret_pass:16
 
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lmp_pass:16
+	bne	.Lret_pass:16
 
 	mov.b	@panel_list_screen_flags:24, r0l
 	and.b	#0x90, r0l
-	bne	.Lmp_pass:16
+	bne	.Lret_pass:16
 
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
 	cmp.b	#0x80, r0l		; F-LIST open alone -> bind F-LIST item
-	beq	.Lmp_bind_flist:16
+	beq	.Lfc_bind_flist:16
 	cmp.b	#0x00, r0l		; normal operating screen -> recall slot
-	bne	.Lmp_pass:16
+	bne	.Lret_pass:16
 
 	; --- Recall from normal operating screen ---
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-
-	mov.b	r0h, r1l		; slot 0..2
 	jsr	@ensure_loaded:24
 
 	mov.b	r1l, r0l
@@ -343,7 +269,7 @@ _fav_multi_press:
 	mov.b	@er0, r0l
 
 	cmp.b	#0xc0, r0l
-	bhs	.Lmp_recall_flist:16
+	bhs	.Lfc_recall_flist:16
 
 	; Recall numbered menu item (0x00..0x9e)
 	mov.b	r0l, @menu_selected_index:24
@@ -360,12 +286,14 @@ _fav_multi_press:
 	mov.b	r0l, @key_event_flags:24
 
 	jsr	@beep_long_hold_confirm:24
-	bra	.Lmp_done_regs:16
+	mov.b	#1, r0l
+	rts
 
-.Lmp_recall_flist:
+.Lfc_recall_flist:
 	; Recall F-LIST function (func_id = entry - 0xc0, 0..42)
+	mov.l	er4, @-er7
 	add.b	#0x40, r0l		; -0xc0 mod 256
-	mov.b	r0l, r1l		; save func_id in r1l
+	mov.b	r0l, r4l		; callee-saved across stock dispatch calls
 	mov.b	r0l, @active_function_id:24
 
 	; Clear any pre-existing temporary focus/toast timer so we only assign
@@ -386,7 +314,7 @@ _fav_multi_press:
 	or.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
 
-	mov.b	r1l, r0l
+	mov.b	r4l, r0l
 	jsr	@function_press_dispatch:24
 
 	mov.b	@panel_popup_screen_flags:24, r0l
@@ -396,42 +324,40 @@ _fav_multi_press:
 	; Complete short-release functions (TNR, SPL, ZIN) unless suppressed.
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
-	bne	.Lmp_check_toast:16
+	bne	.Lfc_check_toast:16
 
-	mov.b	r1l, r0l
+	mov.b	r4l, r0l
 	jsr	@function_short_release_dispatch:24
 
-.Lmp_check_toast:
-	; If function_press_dispatch armed the toast/focus timer, bind MULTI
-	; knob & toast overlay to this temporary function ID without touching A/B/C.
+.Lfc_check_toast:
 	mov.w	@softkey_focus_timer:24, r0
 	cmp.w	#0, r0
-	beq	.Lmp_flist_finish:16
+	beq	.Lfc_flist_finish:16
 
-	mov.b	r1l, r0l
+	mov.b	r4l, r0l
 	mov.b	r0l, @softkey_temp_func_id:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_edit_and_list_flags:24
 
-.Lmp_flist_finish:
+.Lfc_flist_finish:
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
-	bra	.Lmp_done_regs:16
+	mov.l	@er7+, er4
+	mov.b	#1, r0l
+	rts
 
-.Lmp_bind_flist:
+.Lfc_bind_flist:
 	; --- Inside F-LIST: bind highlighted function to slot 0..2 ---
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-
-	mov.b	r0h, r1l		; slot 0..2
+	mov.l	er4, @-er7
+	mov.b	r1l, r4l		; preserve slot 0..2 across stock call
 	jsr	@function_grid_cursor_to_func_id:24
 	cmp.b	#0x2a, r0l
-	bhi	.Lmp_bind_flist_pass:16
+	bhi	.Lfc_bind_pass:16
 
 	or.b	#0xc0, r0l		; tag as F-LIST entry (0xc0..0xea)
+	mov.b	r4l, r1l
 	mov.b	r0l, r1h
 	jsr	@save_slot:24
 
@@ -444,19 +370,13 @@ _fav_multi_press:
 	mov.b	r0l, @key_event_flags:24
 
 	jsr	@beep_long_hold_confirm:24
-
-.Lmp_done_regs:
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-	mov.l	@er7+, er0
+	mov.l	@er7+, er4
+	mov.b	#1, r0l
 	rts
 
-.Lmp_bind_flist_pass:
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
+.Lfc_bind_pass:
+	mov.l	@er7+, er4
 
-.Lmp_pass:
-	mov.l	@er7+, er0
-	jmp	@key_multi_press_dispatch:24
+.Lret_pass:
+	sub.b	r0l, r0l
+	rts

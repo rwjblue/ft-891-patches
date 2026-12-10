@@ -4,8 +4,10 @@ Use this checklist when testing `patches/menu-favorites` on a physical FT-891 ru
 
 ## Pre-flight
 
-- [ ] Built `.patch.json` against your verified local `AH065_M_V0110.bin` via `mise -E h8 run build-patch patches/menu-favorites/patch.toml --image "$MAIN" --out /tmp/ft891_menu_favorites.patch.json`.
-- [ ] Confirmed `891flash` (`ft891patch`) reports clean `base_sha256`, matching `expect` bytes at `0x00cf28`, `0x00cf72`, `0x00cf8c`, and `0x00cfa2`, and `0xFF` erased cave at `0x40000`.
+- [ ] Built stackable `.patch.json` files for **`key-bus`** and **`menu-favorites`** against your verified local `AH065_M_V0110.bin`:
+  - `mise -E h8 run build-patch patches/key-bus/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_key_bus.patch.json`
+  - `mise -E h8 run build-patch patches/menu-favorites/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_menu_favorites.patch.json`
+- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_key_bus.patch.json` + `ft891_menu_favorites.patch.json` with clean `base_sha256`, matching `key-bus` hook `expect` bytes, and `0xFF` erased pointer slots (`0x40008`–`0x40217`) and cave (`0x40500`).
 - [ ] Noted current `[A]`/`[B]`/`[C]` soft keys and menu values (`04-01`, `11-07`, `16-01`) before flashing.
 - [ ] Flashed patched MAIN image via `891flash` and confirmed clean power-on boot.
 

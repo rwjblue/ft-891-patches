@@ -1,0 +1,54 @@
+name = "FT-891 Shared 32-Key Dispatch Bus"
+version = "0.1"
+note = "Base hook bus for MAIN 01-10 that wraps the 4 stock key_dispatch_hook call sites and exposes five 32-entry erased (0xFF) handler pointer tables at 0x40000..0x4027f (press, short_release, long_hold, multi_press, and [F]-chord). Uses 0 B RAM and 0 B FRAM. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+
+[allocations]
+main_ram = []
+fram = []
+
+[[allocations.main_slots]]
+start = 0x40000
+end = 0x40280
+note = "Five 32x4 B erased handler pointer tables: press (0x40000), short_release (0x40080), long_hold (0x40100), multi_press (0x40180), f_chord (0x40200)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40280
+sources = ["entry.s"]
+over = "erased"
+size = 432
+
+[[target.main.hook]]
+address = 0x00cf28
+insn = "jmp"
+symbol = "_kb_key_press"
+
+[[target.main.hook]]
+address = 0x00cf72
+insn = "jmp"
+symbol = "_kb_long_hold"
+
+[[target.main.hook]]
+address = 0x00cf8c
+insn = "jmp"
+symbol = "_kb_multi_press"
+
+[[target.main.hook]]
+address = 0x00cfa2
+insn = "jsr"
+symbol = "_kb_short_release"
+
+[target.main.symbols]
+key_bus_press_table = 0x40000
+key_bus_short_release_table = 0x40080
+key_bus_long_hold_table = 0x40100
+key_bus_multi_press_table = 0x40180
+key_bus_f_chord_table = 0x40200
+key_press_dispatch = 0x00d23c
+key_short_release_dispatch = 0x00d2c8
+key_long_hold_dispatch = 0x00d354
+key_multi_press_dispatch = 0x00d46c
+active_key_code = 0xff2409
+debounced_key_matrix = 0xff2410

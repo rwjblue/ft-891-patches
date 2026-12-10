@@ -1,20 +1,14 @@
 ; H8SX CPU simulator test harness for patches/menu-favorites/entry.s.
 ;
-; Links against the real entry.s object file, provides RAM symbols in .bss and
-; instrumented stubs for SPI FRAM, F-LIST dispatchers, beep helpers, and stock
-; key dispatchers, and exits 0 on pass or a non-zero test code on failure.
+; Exercises all 5 key-bus handlers (_fav_key_press, _fav_short_release,
+; _fav_long_hold, _fav_multi_press, _fav_f_chord) using the key-bus ABI
+; (r0l = key code 2/3/5 on entry; returns r0l = 1 handled or 0 pass-through;
+; preserves callee-saved er4..er6 and stack pointer).
 
 	.h8300sx
 
 	.section .bss
 	.align 4
-	.global debounced_key_matrix
-debounced_key_matrix:
-	.space 4
-
-	.global active_key_code
-active_key_code:
-	.space 1
 	.global panel_special_mode_flags
 panel_special_mode_flags:
 	.space 1
@@ -62,12 +56,10 @@ fav_ram_buf:
 fav_ram_slots:
 	.space 3
 
-	; Simulated 4-byte external FRAM slice backing 0x5800..0x5803
 	.align 4
 sim_fram:
 	.space 4
 
-	; Stub observability counters & config
 	.align 4
 saved_sp:
 	.space 4
@@ -78,14 +70,6 @@ fram_write_calls:
 beep_click_calls:
 	.space 1
 beep_confirm_calls:
-	.space 1
-stock_press_calls:
-	.space 1
-stock_sr_calls:
-	.space 1
-stock_lh_calls:
-	.space 1
-stock_mp_calls:
 	.space 1
 func_press_calls:
 	.space 1
@@ -107,7 +91,7 @@ sim_func_sets_suppress:
 	.section .text
 	.align 2
 
-; --- FRAM stubs: verify r1 == 0x5800, r2 == 4, copy 4 bytes, clobber regs ---
+; --- FRAM stubs: verify r1 == 0x5800, r2 == 4, copy 4 bytes, clobber er0..er3 ---
 	.global fram_read_block
 fram_read_block:
 	cmp.w	#0x5800, r1
@@ -166,9 +150,12 @@ fram_write_block:
 	mov.b	#99, r0l
 	rts
 
-; --- F-LIST stubs ---
+; --- F-LIST stubs (intentionally clobber er0..er3 to verify callee-save safety) ---
 	.global function_grid_cursor_to_func_id
 function_grid_cursor_to_func_id:
+	mov.l	#0x55aa1111, er1
+	mov.l	#0x55aa2222, er2
+	mov.l	#0x55aa3333, er3
 	mov.b	@sim_flist_cursor_id:24, r0l
 	rts
 
@@ -192,7 +179,9 @@ function_press_dispatch:
 	mov.b	r0l, @key_event_flags:24
 .Lfp_done:
 	mov.l	#0x11223344, er0
+	mov.l	#0x22334455, er1
 	mov.l	#0x55667788, er2
+	mov.l	#0x66778899, er3
 	rts
 
 	.global function_short_release_dispatch
@@ -203,7 +192,6 @@ function_short_release_dispatch:
 	mov.b	r0l, @func_sr_calls:24
 	rts
 
-; --- Beep & stock key dispatch stubs ---
 	.global beep_key_click
 beep_key_click:
 	mov.b	@beep_click_calls:24, r0l
@@ -220,38 +208,8 @@ beep_long_hold_confirm:
 	mov.l	#0xbbbb2222, er2
 	rts
 
-	.global key_press_dispatch
-key_press_dispatch:
-	mov.b	@stock_press_calls:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stock_press_calls:24
-	rts
-
-	.global key_short_release_dispatch
-key_short_release_dispatch:
-	mov.b	@stock_sr_calls:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stock_sr_calls:24
-	rts
-
-	.global key_long_hold_dispatch
-key_long_hold_dispatch:
-	mov.b	@stock_lh_calls:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stock_lh_calls:24
-	rts
-
-	.global key_multi_press_dispatch
-key_multi_press_dispatch:
-	mov.b	@stock_mp_calls:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stock_mp_calls:24
-	rts
-
-; --- Helper: zero all RAM state & counters (preserves sim_fram) ---
 reset_state:
 	sub.b	r0l, r0l
-	mov.b	r0l, @active_key_code:24
 	mov.b	r0l, @panel_special_mode_flags:24
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	r0l, @panel_popup_screen_flags:24
@@ -266,10 +224,6 @@ reset_state:
 	mov.b	r0l, @fram_write_calls:24
 	mov.b	r0l, @beep_click_calls:24
 	mov.b	r0l, @beep_confirm_calls:24
-	mov.b	r0l, @stock_press_calls:24
-	mov.b	r0l, @stock_sr_calls:24
-	mov.b	r0l, @stock_lh_calls:24
-	mov.b	r0l, @stock_mp_calls:24
 	mov.b	r0l, @func_press_calls:24
 	mov.b	r0l, @func_sr_calls:24
 	mov.b	r0l, @func_press_seen_id:24
@@ -280,43 +234,32 @@ reset_state:
 	mov.b	r0l, @sim_func_sets_suppress:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
-	sub.l	er0, er0
-	mov.l	er0, @debounced_key_matrix:24
 	rts
 
 	.global _main
 _main:
-	; Seed erased FRAM (0xff x 4) and cold RAM magic (0x0000)
 	mov.l	#0xffffffff, er0
 	mov.l	er0, @sim_fram:24
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
 
-	; === Test 1: First-boot [F]+[A] seeds FRAM & recalls 04-01 (0x0c) ===
+	; === Test 1: First-boot [F]+[A] (key 2) seeds FRAM & recalls 04-01 (0x0c) ===
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x06000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	mov.b	#0x26, r0l		; unrelated bits + stale edit bit 2
+	mov.b	#0x26, r0l
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	#0x03, r0l
 	mov.b	r0l, @menu_cursor_row:24
 
 	mov.l	er7, @saved_sp:24
-	mov.l	#0x12345678, er0
-	mov.l	#0x23456789, er1
-	mov.l	#0x3456789a, er2
-	mov.l	#0x456789ab, er3
-	jsr	@_fav_multi_press
-
-	cmp.l	#0x12345678, er0
+	mov.l	#0x44444444, er4
+	mov.l	#0x55555555, er5
+	mov.b	#2, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
 	bne	.Lfail_1:16
-	cmp.l	#0x23456789, er1
+	cmp.l	#0x44444444, er4
 	bne	.Lfail_1:16
-	cmp.l	#0x3456789a, er2
-	bne	.Lfail_1:16
-	cmp.l	#0x456789ab, er3
+	cmp.l	#0x55555555, er5
 	bne	.Lfail_1:16
 	mov.l	@saved_sp:24, er0
 	cmp.l	er0, er7
@@ -340,13 +283,12 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail_3:16
 
-	; === Test 2: Warm cache [F]+[B] (0x84) & [F]+[C] (0x62) do zero FRAM I/O ===
+	; === Test 2: Warm cache [F]+[B] (key 3) & [F]+[C] (key 5) do zero FRAM I/O ===
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x0a000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
+	mov.b	#3, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_4:16
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x84, r0l
 	bne	.Lfail_4:16
@@ -354,45 +296,58 @@ _main:
 	bne	.Lfail_4:16
 
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x22000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
+	mov.b	#5, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_5:16
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x62, r0l
 	bne	.Lfail_5:16
 
-	; === Test 3: Menu browse press -> short-release safety -> long-hold rebind ===
+	; === Test 3: Menu browse press -> short-release -> multi_press -> long-hold ===
 	jsr	@reset_state
 	mov.b	#0x08, r0l		; menu browse mode
 	mov.b	r0l, @radio_mode_flags:24
-	mov.b	#2, r0l			; [A]
-	mov.b	r0l, @active_key_code:24
 	mov.b	#0x86, r0l		; 16-03 HF OTHER PWR
 	mov.b	r0l, @menu_selected_index:24
 
+	mov.b	#2, r0l			; [A]
 	jsr	@_fav_key_press
+	cmp.b	#1, r0l
+	bne	.Lfail_6:16
 	mov.b	@beep_click_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_6:16
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
-	bne	.Lfail_6:16		; must stay clear for hold timer
+	bne	.Lfail_6:16
 
+	mov.b	#2, r0l
 	jsr	@_fav_short_release
+	cmp.b	#1, r0l
+	bne	.Lfail_7:16
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
-	beq	.Lfail_7:16		; must suppress follow-up
+	beq	.Lfail_7:16
 	mov.b	@fram_write_calls:24, r0l
-	bne	.Lfail_7:16		; short tap must NOT overwrite FRAM
-	mov.b	@stock_sr_calls:24, r0l
 	bne	.Lfail_7:16
 
-	; Full long-hold saves 0x86 into slot 0 (FRAM + RAM)
 	sub.b	r0l, r0l
 	mov.b	r0l, @key_event_flags:24
+	mov.b	#2, r0l
+	jsr	@_fav_multi_press
+	cmp.b	#1, r0l
+	bne	.Lfail_7:16
+	mov.b	@key_event_flags:24, r0l
+	and.b	#0x01, r0l
+	beq	.Lfail_7:16
+
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_event_flags:24
+	mov.b	#2, r0l
 	jsr	@_fav_long_hold
+	cmp.b	#1, r0l
+	bne	.Lfail_8:16
 	mov.b	@fram_write_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_8:16
@@ -403,15 +358,14 @@ _main:
 	cmp.b	#0x86, r0l
 	bne	.Lfail_8:16
 
-	; Simulate cold reboot & recall [F]+[A] -> must load 0x86 from FRAM without re-seeding
+	; Cold reboot & recall [F]+[A] -> loads 0x86 without re-seeding
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x06000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
+	mov.b	#2, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_9:16
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x86, r0l
 	bne	.Lfail_9:16
@@ -421,36 +375,32 @@ _main:
 	mov.b	@fram_write_calls:24, r0l
 	bne	.Lfail_9:16
 
-	; === Test 4: F-LIST bind ([F]+[B] with cursor=4 SPL) & recall toggle ===
+	; === Test 4: F-LIST bind ([F]+[B], cursor=4 SPL) & recall toggle ===
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x0a000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	mov.b	#0x80, r0l		; F-LIST open
+	mov.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
-	mov.b	#4, r0l			; SPL
+	mov.b	#4, r0l
 	mov.b	r0l, @sim_flist_cursor_id:24
-	jsr	@_fav_multi_press
-
+	mov.b	#3, r0l			; [B]
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
 	mov.b	@sim_fram+2:24, r0l
-	cmp.b	#0xc4, r0l		; 0xc0 + 4
+	cmp.b	#0xc4, r0l
 	bne	.Lfail_10:16
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lfail_10:16		; F-LIST closed
+	bne	.Lfail_10:16
 	mov.b	@beep_confirm_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_10:16
 
-	; Recall slot B (SPL = 4) from normal operating screen
+	; Recall slot B (SPL = 4)
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x0a000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
-
+	mov.b	#3, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_11:16
 	mov.b	@active_function_id:24, r0l
 	cmp.b	#4, r0l
 	bne	.Lfail_11:16
@@ -462,10 +412,10 @@ _main:
 	bne	.Lfail_11:16
 	mov.b	@func_press_seen_popup:24, r0l
 	and.b	#0x80, r0l
-	beq	.Lfail_11:16		; F-LIST bit 7 must be set during dispatch
+	beq	.Lfail_11:16
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lfail_11:16		; and cleared afterward
+	bne	.Lfail_11:16
 	mov.b	@func_sr_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_11:16
@@ -473,51 +423,41 @@ _main:
 	cmp.b	#4, r0l
 	bne	.Lfail_11:16
 
-	; === Test 5: F-LIST bind & recall adjustable function (10 = WDH, arms toast) ===
+	; === Test 5: F-LIST WDH (arms toast) then consecutive SPL clears stale timer ===
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x22000000, er0
-	mov.l	er0, @debounced_key_matrix:24
 	mov.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
 	mov.b	#10, r0l		; WDH
 	mov.b	r0l, @sim_flist_cursor_id:24
-	jsr	@_fav_multi_press
+	mov.b	#5, r0l			; [C]
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_12:16
 
 	jsr	@reset_state
 	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x22000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	mov.b	#1, r0l
 	mov.b	r0l, @sim_func_arms_toast:24
 	mov.b	r0l, @sim_func_sets_suppress:24
-	jsr	@_fav_multi_press
-
-	mov.b	@func_press_calls:24, r0l
+	mov.b	#5, r0l
+	jsr	@_fav_f_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_12:16
 	mov.b	@func_sr_calls:24, r0l
-	bne	.Lfail_12:16		; skipped because suppress bit set
+	bne	.Lfail_12:16
 	mov.b	@softkey_temp_func_id:24, r0l
 	cmp.b	#10, r0l
 	bne	.Lfail_12:16
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	and.b	#0x02, r0l
-	beq	.Lfail_12:16		; temp func bit 1 must be set
+	beq	.Lfail_12:16
 
-	; Consecutive recall: non-adjustable SPL (slot B) while WDH timer (200)
-	; is still running must clear prior focus instead of binding SPL to MULTI.
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x0a000000, er0	; [F]+[B] = SPL (4)
-	mov.l	er0, @debounced_key_matrix:24
 	sub.b	r0l, r0l
 	mov.b	r0l, @sim_func_arms_toast:24
 	mov.b	r0l, @sim_func_sets_suppress:24
-	jsr	@_fav_multi_press
-
+	mov.b	#3, r0l			; [B] = SPL (4)
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
 	mov.w	@softkey_focus_timer:24, r0
 	cmp.w	#0, r0
 	bne	.Lfail_17:16
@@ -525,66 +465,51 @@ _main:
 	and.b	#0x02, r0l
 	bne	.Lfail_17:16
 	mov.b	@softkey_temp_func_id:24, r0l
-	cmp.b	#10, r0l		; must NOT be overwritten with 4
+	cmp.b	#10, r0l
 	bne	.Lfail_17:16
 	mov.b	@func_sr_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_17:16
 
-	; === Test 6: [F]+[CLAR] and menu-edit [A] pass straight through to stock ===
+	; === Test 6: Pass-through cases return r0l == 0 ===
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x12000000, er0	; [F]+[CLAR]
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
-	mov.b	@stock_mp_calls:24, r0l
-	cmp.b	#1, r0l
-	bne	.Lfail_13:16
-	mov.b	@beep_confirm_calls:24, r0l
+	mov.b	#4, r0l			; [CLAR] -> not our key
+	jsr	@_fav_f_chord
+	cmp.b	#0, r0l
 	bne	.Lfail_13:16
 
-	; Menu edit mode (bit 2 set) passes [A] press & long-hold through to stock
 	jsr	@reset_state
-	mov.b	#0x0c, r0l
+	mov.b	#0x0c, r0l		; menu edit mode
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	#2, r0l
-	mov.b	r0l, @active_key_code:24
 	jsr	@_fav_key_press
-	jsr	@_fav_long_hold
-	mov.b	@stock_press_calls:24, r0l
-	cmp.b	#1, r0l
+	cmp.b	#0, r0l
 	bne	.Lfail_14:16
-	mov.b	@stock_lh_calls:24, r0l
-	cmp.b	#1, r0l
+	mov.b	#2, r0l
+	jsr	@_fav_long_hold
+	cmp.b	#0, r0l
 	bne	.Lfail_14:16
 
-	; Alignment mode guard passes [F]+[A] through untouched
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x06000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	mov.b	#0x80, r0l
+	mov.b	#0x80, r0l		; alignment mode
 	mov.b	r0l, @radio_mode_flags:24
-	jsr	@_fav_multi_press
-	mov.b	@stock_mp_calls:24, r0l
-	cmp.b	#1, r0l
+	mov.b	#2, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#0, r0l
 	bne	.Lfail_15:16
 
-	; === Test 7: Corrupt FRAM gap byte (0xa5) forces clean re-seed on cold boot ===
-	mov.l	#0x460ca562, er0	; 'F', 0x0c, invalid 0xa5, 0x62
+	; === Test 7: Corrupt FRAM gap byte forces re-seed on cold boot ===
+	mov.l	#0x460ca562, er0
 	mov.l	er0, @sim_fram:24
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
 	jsr	@reset_state
-	mov.b	#1, r0l
-	mov.b	r0l, @active_key_code:24
-	mov.l	#0x0a000000, er0	; [F]+[B]
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_fav_multi_press
+	mov.b	#3, r0l			; [F]+[B]
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_16:16
 	mov.b	@menu_selected_index:24, r0l
-	cmp.b	#0x84, r0l		; re-seeded to default slot B (16-01)
+	cmp.b	#0x84, r0l
 	bne	.Lfail_16:16
 	mov.b	@fram_write_calls:24, r0l
 	cmp.b	#1, r0l
