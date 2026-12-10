@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Compile and run all patches/*/test_host.c unit tests on the host"
+set -euo pipefail
+
+shopt -s nullglob
+tests=(patches/*/test_host.c)
+if [ "${#tests[@]}" -eq 0 ]; then
+  echo "No patches/*/test_host.c tests yet."
+  exit 0
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+for t in "${tests[@]}"; do
+  dir="$(dirname "$t")"
+  name="$(basename "$dir")"
+  bin="$tmp/${name}_host_test"
+  cc -std=c99 -Wall -Wextra -Werror -I"$dir" "$t" -o "$bin"
+  "$bin"
+  echo "PASS host C test: $t"
+done

@@ -19,17 +19,25 @@ Have an FT-891 quirk you want fixed or a quality-of-life feature you wish existe
 - Browse the current **[wishlist issues](https://github.com/rwjblue/ft-891-patches/issues?q=is%3Aissue+is%3Aopen+label%3Awishlist)** to see what is already tracked.
 - Open a **[new patch idea issue](https://github.com/rwjblue/ft-891-patches/issues/new?template=patch-idea.md)** describing what feels painful on stock firmware and how you'd like it to behave.
 
-## Local checks
+## Local checks and toolchain
 
 Install [mise](https://mise.jdx.dev/) and run the offline checks (no Yaesu firmware or radio needed):
 
 ```sh
 mise trust
 mise install
-mise run check
+mise run check             # Python tests, host C tests, allocation checks, ruff, public-file check
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, simulator testing, and cave/RAM/FRAM allocation hygiene.
+To assemble/link H8SX patches and run CPU simulator tests locally (shares the same `mise` cache as `891flash` and `ft-891-firmware-study`):
+
+```sh
+mise -E h8 -E sim install
+mise -E h8 -E sim run test-sim
+mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, H8 GCC container setup, simulator testing, and cave/RAM/FRAM allocation hygiene.
 
 ## Changelog & license
 

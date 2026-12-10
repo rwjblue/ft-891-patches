@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run the H8SX CPU simulator gate and per-patch test_sim.s suites"
+set -euo pipefail
+
+exec python -m tools.simrun "$@"

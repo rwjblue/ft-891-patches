@@ -12,7 +12,24 @@ mise install
 mise run check
 ```
 
-`mise run check` runs Python lint/format checks (`ruff`), unit tests, and `tools/check_public_files.py` completely offline with no Yaesu firmware or radio required.
+`mise run check` runs Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), cave/RAM/FRAM collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check_public_files.py` completely offline with no Yaesu firmware or radio required.
+
+### Optional H8SX cross-toolchain and CPU simulator
+
+For building H8SX binaries and running `patches/*/test_sim.s` in the patched GNU H8SX simulator:
+
+```sh
+mise -E h8 -E sim install
+mise -E h8 -E sim run test-sim
+```
+
+For patches with `.c` sources when `h8300-linux-gnu-gcc` is not installed natively, build the offline Fedora compiler image once and pass `--gcc-image ft891-h8-cc:16.2.1`:
+
+```sh
+docker build -t ft891-h8-cc:16.2.1 - < tools/h8cc.Containerfile
+mise -E h8 run build-patch patches/<name>/patch.toml --stackable \
+  --gcc-image ft891-h8-cc:16.2.1 --out /tmp/<name>.patch.json
+```
 
 ## Patch directory layout
 
