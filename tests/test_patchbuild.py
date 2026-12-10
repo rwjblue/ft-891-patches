@@ -187,6 +187,7 @@ expect = "0000d280"
                 ]
             }
             doc = pb.patch_document(spec, linked, {}, stackable=True)
+            self.assertEqual(doc["id"], "my-feature")
             self.assertEqual(doc["requires"], ["key-bus"])
             self.assertEqual(doc["conflicts"], ["other-feature"])
             self.assertEqual(doc["targets"]["main"]["regions"][0]["offset"], "0x40008")
