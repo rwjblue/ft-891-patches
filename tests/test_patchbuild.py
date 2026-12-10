@@ -122,6 +122,142 @@ expect = "5e00"
             with self.assertRaisesRegex(ValueError, "needs expect bytes"):
                 pb.patch_document(spec, linked, {}, stackable=True)
 
+    def test_reads_ptrs_slots_and_dependency_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "my-feature"
+            root.mkdir()
+            (root / "entry.s").write_text(
+                ".h8300sx\n.text\n.global _entry\n_entry:\n\trts\n"
+            )
+            spec_path = root / "patch.toml"
+            spec_path.write_text(
+                """name = "Feature Patch"
+version = "0.1"
+note = "Uses key-bus ptr slot."
+requires = ["key-bus"]
+conflicts = ["other-feature"]
+
+[allocations]
+[[allocations.main_slots]]
+start = 0x41000
+end = 0x41010
+note = "sub-slots"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40400
+sources = ["entry.s"]
+over = "erased"
+size = 2
+
+[[target.main.ptr]]
+address = 0x40008
+symbol = "_entry"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x00d248
+symbol = "_entry"
+over = "stock"
+expect = "0000d280"
+""",
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path)
+            self.assertEqual(spec.requires, ("key-bus",))
+            self.assertEqual(spec.conflicts, ("other-feature",))
+            self.assertEqual(len(spec.allocations.main_slots), 1)
+            self.assertEqual(spec.allocations.main_slots[0].start, 0x41000)
+            ptrs = spec.targets["main"].ptrs
+            self.assertEqual(len(ptrs), 2)
+            self.assertEqual(ptrs[0].resolved_expect(), b"\xff\xff\xff\xff")
+            self.assertEqual(ptrs[1].resolved_expect(), bytes.fromhex("0000d280"))
+
+            linked = {
+                "main": [
+                    pb.Region(0x40400, b"\x54\x70", erased=True, expect=b"\xff\xff"),
+                    pb.Region(
+                        0x40008,
+                        b"\x00\x04\x04\x00",
+                        erased=True,
+                        expect=b"\xff\xff\xff\xff",
+                    ),
+                ]
+            }
+            doc = pb.patch_document(spec, linked, {}, stackable=True)
+            self.assertEqual(doc["requires"], ["key-bus"])
+            self.assertEqual(doc["conflicts"], ["other-feature"])
+            self.assertEqual(doc["targets"]["main"]["regions"][0]["offset"], "0x40008")
+            self.assertEqual(doc["targets"]["main"]["regions"][0]["expect"], "ffffffff")
+
+    def test_rejects_invalid_ptr_and_dependency_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bad-mod"
+            root.mkdir()
+            (root / "entry.s").write_text(
+                ".h8300sx\n.text\n.global _entry\n_entry:\n\trts\n"
+            )
+
+            cases = [
+                (
+                    'requires = ["bad-mod"]',
+                    "cannot require itself",
+                ),
+                (
+                    'requires = ["key-bus"]\nconflicts = ["key-bus"]',
+                    "both requires and conflicts",
+                ),
+            ]
+            for header, pattern in cases:
+                spec_path = root / "patch.toml"
+                spec_path.write_text(
+                    f"""name = "Bad"
+version = "0.1"
+note = "Bad metadata."
+{header}
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40400
+sources = ["entry.s"]
+over = "erased"
+size = 2
+""",
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, pattern):
+                    pb.read_spec(spec_path)
+
+            spec_path = root / "patch.toml"
+            spec_path.write_text(
+                """name = "Bad Ptr"
+version = "0.1"
+note = "Erased ptr with non-ff expect."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40400
+sources = ["entry.s"]
+over = "erased"
+size = 2
+
+[[target.main.ptr]]
+address = 0x40008
+symbol = "_entry"
+over = "erased"
+expect = "00001234"
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "conflicts with non-ff expect"):
+                pb.read_spec(spec_path)
+
 
 if __name__ == "__main__":
     unittest.main()
