@@ -721,11 +721,12 @@ def patch_document(spec, linked, images, *, stackable=False):
             rows.append(row)
         if images and not stackable:
             out["result_sha256"] = hashlib.sha256(result).hexdigest()
-    doc = {
-        "name": spec.name,
-        "version": spec.version,
-        "note": spec.note,
-    }
+    doc = {}
+    if PATCH_ID.fullmatch(spec.root.name):
+        doc["id"] = spec.root.name
+    doc["name"] = spec.name
+    doc["version"] = spec.version
+    doc["note"] = spec.note
     if spec.requires:
         doc["requires"] = list(spec.requires)
     if spec.conflicts:
