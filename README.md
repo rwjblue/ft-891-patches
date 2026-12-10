@@ -26,14 +26,15 @@ Install [mise](https://mise.jdx.dev/) and run the offline checks (no Yaesu firmw
 ```sh
 mise trust
 mise install
-mise run check             # Python tests, host C tests, allocation checks, ruff, public-file check
+mise run check                       # Python tests, host C tests, structure & allocation checks, ruff, public-file check
+mise run new-patch my-feature        # Scaffold patches/my-feature/ with free cave/RAM/FRAM allocations
 ```
 
-To assemble/link H8SX patches and run CPU simulator tests locally (shares the same `mise` cache as `891flash` and `ft-891-firmware-study`):
+To assemble/link H8SX patches, run static disassembly safety audits, and run CPU simulator tests locally (shares the same `mise` cache as `891flash` and `ft-891-firmware-study`):
 
 ```sh
 mise -E h8 -E sim install
-mise -E h8 -E sim run test-sim
+mise -E h8 -E sim run verify-all     # Full check + H8SX link/disassembly audit + CPU simulator tests
 mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
 ```
 

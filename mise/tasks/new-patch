@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Scaffold a new patch under patches/<slug>/ with free cave, RAM, and FRAM allocations"
+set -euo pipefail
+
+exec python -m tools.new_patch "$@"

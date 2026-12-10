@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Run full H8SX patch verification: check + link/disassembly audit + CPU simulator tests"
+set -euo pipefail
+
+bash mise/tasks/check
+python -m tools.verify_patches "$@"
+python -m tools.simrun "$@"
