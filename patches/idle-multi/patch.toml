@@ -1,0 +1,94 @@
+name = "FT-891 Two-Dial Idle & Shifted MULTI Knob"
+version = "0.1"
+note = "Adds two on-radio customizable MULTI knob dials for MAIN 01-10: Dial 1 fires only when plain MULTI would otherwise be a stock no-op (non-adjustable focused soft key), and Dial 2 ([F] + turn MULTI) is always available on the operating screen. Both dials support any adjustable F-LIST item or editable Menu item (e.g., 16-01 HF SSB PWR) with a live operating-screen toast. Stacks cleanly with patches/key-bus and patches/menu-favorites. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+requires = ["key-bus"]
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9006
+end = 0xff900c
+note = "2 B RAM cache magic (0x1D1E) + 3 B FRAM mirror ('M' + Dial 1/2) + 1 B sentinel toast entry"
+
+[[allocations.fram]]
+start = 0x5804
+end = 0x5807
+note = "Magic byte 'M' (0x4D) + Dial 1 (plain idle MULTI) + Dial 2 ([F] + turn MULTI)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40900
+sources = ["entry.s"]
+over = "erased"
+size = 1476
+
+# key-bus slot 0 (MULTI push) across all 5 tables (0x40000..0x40200)
+[[target.main.ptr]]
+address = 0x40000
+symbol = "_im_key_press"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x40080
+symbol = "_im_short_release"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x40100
+symbol = "_im_long_hold"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x40180
+symbol = "_im_multi_press"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x40200
+symbol = "_im_f_chord"
+over = "erased"
+
+# Stock MULTI rotation & operating-screen toast call sites
+[[target.main.hook]]
+address = 0x00b98c
+insn = "jsr"
+symbol = "_im_multi_knob"
+
+[[target.main.hook]]
+address = 0x022f6c
+insn = "jsr"
+symbol = "_im_toast_overlay"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+function_grid_cursor_to_func_id = 0x0042e0
+menu_save_if_dirty = 0x004e38
+multi_knob_adjust_dispatch = 0x00bd20
+key_press_dispatch = 0x00d23c
+key_short_release_dispatch = 0x00d2c8
+menu_edit_step = 0x00fe20
+menu_item_format_value = 0x0129fe
+menu_labels = 0x0138f0
+beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
+panel_build_toast_overlay = 0x0234c8
+key_event_flags = 0xff200f
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+tuner_active_flags = 0xff202b
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+active_key_code = 0xff2409
+debounced_key_matrix = 0xff2410
+softkey_temp_func_id = 0xff2426
+softkey_focus_timer = 0xff247a
+menu_selected_index = 0xff8cd6
+softkey_and_scope_flags = 0xff8ced
+soft_key_assignments = 0xff8cee
+im_ram_magic = 0xff9006
+im_ram_buf = 0xff9008
+im_ram_dials = 0xff9009
+im_ram_toast_entry = 0xff900b
