@@ -59,3 +59,8 @@ patches/
 - Never commit Yaesu firmware (`.zip`, `.sfl`, `.dat`, `.bin`), manuals, disassembly, Ghidra projects, or decompiled C exports.
 - Check [`fventuri/891flash`](https://github.com/fventuri/891flash)'s flash-cave, scratch-RAM, and FRAM ledgers before choosing addresses so patches remain stackable.
 - When publishing stackable `891flash` `.patch.json` artifacts, include short `expect` byte preconditions on hooks (matching `891flash`'s stacking convention) and omit `result_sha256` if the patch is meant to be stacked.
+
+## Changelog
+
+- This repository tracks patches and tooling directly on `main` without versioned releases.
+- Update [`CHANGELOG.md`](CHANGELOG.md) directly under today's `## YYYY-MM-DD` heading (`### Added` / `### Changed` / `### Fixed`) rather than an `[Unreleased]` section, coalescing same-day entries when a follow-up supersedes an earlier change.
