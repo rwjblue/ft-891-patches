@@ -14,3 +14,4 @@ export MAKEINFO=true
 make -j"${H8_BUILD_JOBS:-4}" all-sim
 install -d "$prefix/bin"
 install -m 755 sim/h8300/run "$prefix/bin/h8300-elf-run"
+rm -rf "$src"
