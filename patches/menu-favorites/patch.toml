@@ -1,0 +1,72 @@
+name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
+version = "0.1"
+note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold either any numbered menu item (01-01..18-03) or any F-LIST function (0..42), backed by 4 bytes of external FRAM (0x5800..0x5803) and 6 bytes of MAIN scratch RAM (0xFF9000..0xFF9005). Leaves [CLAR] and [F]+[CLAR] untouched for RIT/XIT and future soft-key paging (#1). Simulator-tested; NOT yet bench-tested on a physical FT-891."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9000
+end = 0xff9006
+note = "2-byte RAM cache magic (0xFA55) + 4-byte FRAM mirror ('F' + 3 favorite slots A/B/C)"
+
+[[allocations.fram]]
+start = 0x5800
+end = 0x5804
+note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 0xc0..0xea F-LIST)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x40000
+sources = ["entry.s"]
+over = "erased"
+size = 1012
+
+[[target.main.hook]]
+address = 0x00cf28
+insn = "jmp"
+symbol = "_fav_key_press"
+
+[[target.main.hook]]
+address = 0x00cf72
+insn = "jmp"
+symbol = "_fav_long_hold"
+
+[[target.main.hook]]
+address = 0x00cf8c
+insn = "jmp"
+symbol = "_fav_multi_press"
+
+[[target.main.hook]]
+address = 0x00cfa2
+insn = "jsr"
+symbol = "_fav_short_release"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+function_grid_cursor_to_func_id = 0x0042e0
+function_press_dispatch = 0x00570c
+function_short_release_dispatch = 0x0057be
+key_press_dispatch = 0x00d23c
+key_short_release_dispatch = 0x00d2c8
+key_long_hold_dispatch = 0x00d354
+key_multi_press_dispatch = 0x00d46c
+beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
+key_event_flags = 0xff200f
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+active_key_code = 0xff2409
+debounced_key_matrix = 0xff2410
+active_function_id = 0xff241c
+softkey_temp_func_id = 0xff2426
+softkey_focus_timer = 0xff247a
+menu_selected_index = 0xff8cd6
+menu_cursor_row = 0xff8cd7
+fav_ram_magic = 0xff9000
+fav_ram_buf = 0xff9002
+fav_ram_slots = 0xff9003
