@@ -22,6 +22,7 @@ See **[`patches/README.md`](patches/README.md)** for the full catalog, resource 
 - **[`idle-multi`](patches/idle-multi/README.md)** — Two customizable **MULTI** knob dials (idle fallback + shifted `[F]` + turn) supporting `F-LIST` and Menu items with live toasts.
 - **[`dual-tx-meter`](patches/dual-tx-meter/README.md)** — Simultaneous dual TX meters on Page 4 (`PO`+`SWR`, `ALC`+`PO`, `COMP`+`ALC`, `ID`+`PO`), stacking cleanly with `voltmeter`.
 - **[`band-filters`](patches/band-filters/README.md)** — Preserves all 6 modes' filters, DNR, CW APF, and per-band Clarifier across band changes and `[A/B]` swaps (`0 B` cave/RAM/FRAM).
+- **[`data-wide-default`](patches/data-wide-default/README.md)** — Defaults `DATA-U` / `DATA-L` IF filter width to **3000 Hz** instead of 500 Hz for full FT8/JS8/VARA waterfalls while keeping `NAR` at 300 Hz (`0 B` cave/RAM/FRAM).
 - **[`profiles`](patches/profiles/README.md)** — 4 on-radio user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` with a live Page 4 picker.
 
 ## Propose a patch idea

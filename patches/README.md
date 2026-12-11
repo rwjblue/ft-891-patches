@@ -10,6 +10,7 @@ Original C and H8SX assembly patch sources live under `patches/<name>/`. Each pa
 | [`dual-tx-meter`](dual-tx-meter/README.md) — Simultaneous dual TX meters on Page 4 (`PO`+`SWR`, `ALC`+`PO`, `COMP`+`ALC`, `ID`+`PO`; stacks with `voltmeter`) | MAIN `01-10` + PANEL `01-01` | MAIN `0x41100` (148 B), PANEL `0x10000` (200 B) / 0 B / 0 B | — | `cpu` simulated (bench untested) |
 | [`idle-multi`](idle-multi/README.md) — Two-dial idle & shifted (`[F]` + turn) MULTI knob with live toasts and `MLT:` Shift preview | MAIN `01-10` | `0x41200` (1628 B) / 6 B / 3 B | Requires `key-bus` | `cpu` simulated (bench untested) |
 | [`band-filters`](band-filters/README.md) — Preserve all 6 modes' filters, DNR, APF & Clarifier per band & VFO across band changes and `[A/B]` swaps | MAIN `01-10` | 2 B in-place (`0x324A`) / 0 B / 0 B | Conflicts `ifshift-preserve` | `cpu` simulated (bench untested) |
+| [`data-wide-default`](data-wide-default/README.md) — Default `DATA-U` / `DATA-L` IF filter width to 3000 Hz instead of 500 Hz (keeps `NAR` at 300 Hz) | MAIN `01-10` | 4 × 1 B in-place / 0 B / 0 B | — | `cpu` simulated (bench untested) |
 | [`profiles`](profiles/README.md) — 4 user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` | MAIN `01-10` | `0x41E00` (1720 B) / 18 B / 848 B | Requires `key-bus` | `cpu` simulated (bench untested) |
 
 - Looking for **ready-to-flash mods today**? Go to [`fventuri/891flash`](https://github.com/fventuri/891flash).

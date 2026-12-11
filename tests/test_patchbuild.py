@@ -259,6 +259,40 @@ expect = "00001234"
             with self.assertRaisesRegex(ValueError, "conflicts with non-ff expect"):
                 pb.read_spec(spec_path)
 
+    def test_bytes_only_target_skips_linking_and_emits_edit_regions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "bytes-only"
+            root.mkdir()
+            spec_path = root / "patch.toml"
+            spec_path.write_text(
+                """name = "Bytes Only"
+version = "0.1"
+note = "Single-byte ROM edits."
+
+[target.main]
+release = "01-10"
+
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path)
+            linked = pb.link_target(
+                spec.targets["main"],
+                spec.root,
+                Path("/nonexistent-binutils"),
+                None,
+                root / "work",
+            )
+            self.assertEqual(linked, [])
+            doc = pb.patch_document(spec, {"main": linked}, {})
+            self.assertEqual(
+                doc["targets"]["main"]["regions"],
+                [{"offset": "0x1000", "hex": "10"}],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

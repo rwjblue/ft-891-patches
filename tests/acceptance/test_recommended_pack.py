@@ -1,6 +1,6 @@
-"""Full 11-mod Recommended Pack integration acceptance tests.
+"""Full 12-mod Recommended Pack integration acceptance tests.
 
-Stacks all 7 local rwjblue/ft-891-patches mods together with 4 upstream
+Stacks all 8 local rwjblue/ft-891-patches mods together with 4 upstream
 fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine, waitdefer)
 and verifies they compose with zero byte collisions, pass strict WDT
 watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
@@ -19,6 +19,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "idle-multi",
         "dual-tx-meter",
         "band-filters",
+        "data-wide-default",
         "profiles",
     )
     upstream_patches = (
@@ -108,5 +109,10 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertFalse(self.dsp().tx_active)
         self.assertFalse(self.sim.status().tx_led)
 
-        # 8. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
+        # 8. Verify DATA-U defaults to 3000 Hz via data-wide-default alongside band-filters
+        self.cat("FA014074000;MD0C;", wait_ms=150)
+        self.assertEqual(self.cat("SH0;"), "SH0017;")
+        self.assertEqual(self.dsp().width_code[4], 16)
+
+        # 9. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)

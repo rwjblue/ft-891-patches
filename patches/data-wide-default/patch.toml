@@ -1,0 +1,32 @@
+name = "FT-891 DATA Mode 3000 Hz Default Width"
+version = "0.1"
+note = "Changes the stock DATA-U / DATA-L default IF filter width from 500 Hz (table index 9) to 3000 Hz (table index 16 / 0x10) across data_width_selector (WDH-off normal fallback at 0x01f62d), filter_reset (0x0033f9), function_reset_to_default (0x004867), and the factory-reset VFO template (0x001e75), while keeping NAR narrow fallback at stock 300 Hz (index 5) and preserving full 50 Hz..3000 Hz manual WDH adjustment. Uses 0 B code cave, 0 B RAM, and 0 B FRAM; stacks cleanly with band-filters and all other mods. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+# Factory-reset VFO template: DATA normal width code (0x001e50 + 0x25 -> 0x001e75: 500 Hz -> 3000 Hz).
+[[target.main.bytes]]
+address = 0x001e75
+hex = "10"
+
+# Stock filter_reset (0x00324a): DATA normal width immediate (0x0033f9: 500 Hz -> 3000 Hz).
+# Disjoint from band-filters (0x00324a..0x00324b).
+[[target.main.bytes]]
+address = 0x0033f9
+hex = "10"
+
+# Stock function_reset_to_default (0x004646): DATA WDH long-press reset immediate (0x004867).
+[[target.main.bytes]]
+address = 0x004867
+hex = "10"
+
+# Stock data_width_selector (0x01f5fe): WDH-off non-narrow fallback immediate (0x01f62d).
+# NAR fallback at 0x01f639 remains stock 0x05 (300 Hz).
+[[target.main.bytes]]
+address = 0x01f62d
+hex = "10"

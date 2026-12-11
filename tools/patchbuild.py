@@ -543,6 +543,8 @@ def check_hook_symbols(hooks, places, listing):
 
 
 def link_target(target, root, bindir, gcc_image, work):
+    if not (target.places or target.hooks or target.ptrs):
+        return []
     work.mkdir()
 
     def tool(name):
