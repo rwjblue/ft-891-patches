@@ -1,36 +1,55 @@
-# `softkey-pages` — Two-Page Soft-Key Toggle (`[F]` + `[CLAR]`, MAIN `01-10`)
+# Two-Page Soft-Key Toggle (`softkey-pages`)
 
-Addresses [#1](https://github.com/rwjblue/ft-891-patches/issues/1). Lets **`[F]` + `[CLAR]`** flip `[A]`/`[B]`/`[C]` between two independent soft-key pages (6 total front-panel soft keys) while leaving plain **`[CLAR]`** completely untouched for RIT/XIT (`05-18 CLAR SELECT`) and Menu default-reset.
+Doubles your front-panel `[A]`/`[B]`/`[C]` soft keys from **3 to 6** by letting **`[F]` + `[CLAR]`** flip between two independent customizable pages — while leaving plain **`[CLAR]`** 100% stock for RIT/XIT (`05-18 CLAR SELECT`) and Menu default-reset.
 
-## Status
+![FT-891 160x48 LCD mockup showing Page 1 soft keys, holding [F] to preview PG2 above [CLAR], and the toggled Page 2 soft keys WDH DNR MON](../../docs/mockups/softkey-pages.png)
 
-- **Evidence:** `stock-binary` (MAIN `01-10` symbols, FRAM helpers `0x002736`/`0x002744`, live `soft_key_assignments` `0xff8cee`–`0xff8cf0`), `cpu` (host C99 unit tests + GNU `h8300-elf-run` H8SX CPU simulation + static disassembly audit passing).
-- **Hardware bench status:** **Untested on a physical FT-891.** Follow [`bench-card.md`](bench-card.md) before relying on this patch or proposing it upstream to `fventuri/891flash`.
+*(Mockup highlights the Shift-layer `PG2` preview and Page 2 soft keys in red for clarity; they render monochrome black on the actual 160×48 LCD.)*
 
-## Operator behavior
+> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
 
-- **Flip soft-key page:** From the normal operating screen (no menu, popup, or list open), hold **`[F]`** and tap **`[CLAR]`**. After holding `[F]` for ~250 ms, the 4th bottom box (`CLA`, right above `[CLAR]`) flips to inverted **`PG2`** (on Page 0) or **`PG1`** (on Page 1) so you can see the target page before tapping `[CLAR]`.
-  - On first boot, **Page 0** is seeded automatically from your current live `[A]`/`[B]`/`[C]` soft keys (so nothing is lost), and **Page 1** starts with `WDH`, `DNR`, `MON`.
-  - Both on-screen labels and key actions update immediately, and the confirmation beep plays.
-- **Customize either page:** Use the **stock `F-LIST` gesture** (short-tap `[F]`, highlight any function, long-hold `[A]`/`[B]`/`[C]`) while on Page 0 or Page 1. Whenever you flip pages, `softkey-pages` snapshots your live `[A]`/`[B]`/`[C]` into the departing page, loads the incoming page, and persists both pages to FRAM (`0x5807`–`0x580e`) as well as stock FRAM (`0x16e`, `0x170`).
-- **Plain `[CLAR]` stays 100% stock:** RIT/XIT toggle on the operating screen and reset-to-default in Menu Edit mode are unaffected.
+## How to use it
 
-## Resource footprint & stackability
+- **Flip between Page 1 and Page 2:** From the normal receive operating screen (no menu, pop-up, or list open), **hold `[F]`** and **tap `[CLAR]`**.
+  - After holding `[F]` for ~250 ms, the 4th bottom box (`CLA`, directly above `[CLAR]`) flips to an inverted **`PG2`** (while on Page 1) or **`PG1`** (while on Page 2) so you can see which page you are switching to.
+  - Tapping `[CLAR]` plays the confirmation beep and swaps both the `[A]`/`[B]`/`[C]` labels and their button actions immediately.
+- **First-boot defaults:**
+  - **Page 1** is seeded automatically from whatever `[A]`/`[B]`/`[C]` soft keys you already have configured on your radio (so nothing is overwritten).
+  - **Page 2** starts with **`WDH`**, **`DNR`**, **`MON`**.
+- **Customize either page on the radio:** Use the normal stock **`F-LIST`** gesture (short-tap `[F]`, highlight any function, long-hold `[A]`, `[B]`, or `[C]`) on whichever page is active. Whenever you flip pages, `softkey-pages` snapshots your current `[A]`/`[B]`/`[C]` assignments into the departing page, loads the incoming page, and saves both pages to FRAM so they survive power cycles.
+- **Plain `[CLAR]` is untouched:** Quick-tapping `[CLAR]` still toggles RIT/XIT on the operating screen, and pressing `[CLAR]` while editing a Menu item still resets it to default.
 
+## Stacking & compatibility
+
+- **Target:** MAIN `01-10` only (no PANEL or DSP patch).
 - **Requires:** [`key-bus`](../key-bus/README.md).
-- **Conflicts:** `modekeys` (upstream [`ft891_modekeys`](https://github.com/fventuri/891flash/tree/main/patch-src/modekeys) also swaps `0xFF8CEE`–`0xFF8CF0` on mode changes).
-- **Stacks cleanly with:** [`menu-favorites`](../menu-favorites/README.md), [`idle-multi`](../idle-multi/README.md), and all other published `fventuri/891flash` patches (`bandupdown`, `voltmeter`, `ifshift_preserve`, `quickdial_fine`, `waitdefer`, `scope`).
+- **Conflicts:** `modekeys` (upstream [`ft891_modekeys`](https://github.com/fventuri/891flash/tree/main/patch-src/modekeys) also swaps `0xFF8CEE`–`0xFF8CF0` automatically on mode changes).
+- **Stacks cleanly with:** [`menu-favorites`](../menu-favorites/README.md), [`idle-multi`](../idle-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), [`band-filters`](../band-filters/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `quickdial_fine`, `waitdefer`, `ifshift_preserve`, `scope`).
+
+## Technical details
+
+### How it works
+
+`softkey-pages` attaches exclusively to two `key-bus` slots (`f_chord[4]` for `[F]` + `[CLAR]` and `f_preview[1]` for the live `PG1`/`PG2` label), writing zero stock ROM hooks:
+
+- On first toggle after boot (detected via a 2-byte RAM magic `'PG'` at `0xFF900C`), it reads FRAM `0x5807`–`0x580E`. If uninitialized (magic != `'P'`), it copies the live `soft_key_assignments` (`0xFF8CEE`–`0xFF8CF0`) into Page 0 and seeds Page 1 with `[10, 15, 3]` (`WDH`, `DNR`, `MON`).
+- On each `[F]` + `[CLAR]` chord, it snapshots the live `soft_key_assignments` into the active page, flips `active_page ^= 1`, writes the incoming page into `0xFF8CEE`–`0xFF8CF0`, persists the 8-byte block to FRAM `0x5807`–`0x580E`, and calls stock `fram_save_setting_16e` (`0x002736`) and `fram_save_setting_170` (`0x002744`) so stock FRAM stays in sync across cold boots.
+- During `[F]`-hold preview (`≥ 250 ms`), `f_preview[1]` rewrites the 4th soft-key box (`payload + 118..123`) to inverted `"PG2"` or `"PG1"`.
+
+### Resource footprint
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| `key-bus` pointer slots | `f_chord[4]` (`0x40210`) + `f_preview[1]` (`0x40284`) — 2 × 4 B | Zero stock ROM hooks; leaves `press`/`short_release`/`long_hold`/`multi_press` on `[CLAR]` completely untouched. |
-| MAIN flash cave | `0x40d00`–`0x40f17` (536 B) | Clear of `key-bus`, `menu-favorites`, `idle-multi`, `dual-tx-meter`, and all upstream `891flash` caves. |
-| MAIN scratch RAM | `0xFF900c`–`0xFF9015` (10 B) | Follows `idle-multi` (`0xFF9006`–`0xFF900b`). |
-| External SPI FRAM | `0x5807`–`0x580e` (8 B) | Magic `'P'` + active page + Page 0/1 `[A,B,C]`; follows `idle-multi` (`0x5804`–`0x5806`). |
+| `key-bus` pointer slots | `f_chord[4]` (`0x40210`) + `f_preview[1]` (`0x40284`) — 2 × 4 B | Zero stock ROM hooks; leaves plain `[CLAR]` untouched. |
+| MAIN flash cave | `0x40D00`–`0x40F17` (536 B) | High erased arena. |
+| MAIN scratch RAM | `0xFF900C`–`0xFF9015` (10 B) | 2 B cache magic (`'PG'`) + 8 B FRAM mirror. |
+| External SPI FRAM | `0x5807`–`0x580E` (8 B) | Magic `'P'` (`0x50`) + active page (`0`/`1`) + 3 B Page 0 + 3 B Page 1. |
 
-## Tests and build
+### Build & verify
 
 ```sh
-mise run check
+mise run test-c softkey-pages
 mise -E h8 -E sim run verify-all softkey-pages
+mise -E h8 run build-patch patches/softkey-pages/patch.toml \
+  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/softkey-pages.patch.json
 ```
