@@ -63,6 +63,10 @@ mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 mise -E h8 run bench-kit --zip /path/to/FT-891_Firmware_Update_2022_12.zip --out-dir /tmp/ft891-bench-kit
 ```
 
+Each kit candidate starts from stock, not the previous stage. Stage 2A offers separate two-byte `band-filters` and DATA width trials. Stage 2B separates the UI suite, Profiles, Quick Tune and ATAS; each of the last three includes only `key-bus` and the plugin under test. These are MAIN-only: leave PANEL untouched even on rollback. Stage 2C tests `dual-tx-meter` alone on both boards.
+
+RadioSim boots every combination of complete MAIN and PANEL binaries emitted by the kit, including stock, and checks CAT, RX and both watchdogs. This does not test recovery from an interrupted write. Track physical trials in [#25](https://github.com/rwjblue/ft-891-patches/issues/25).
+
 Stage 2D combines ten local patches with `voltmeter`, `bandupdown` and `quickdial_fine`. Leave [waitdefer](https://github.com/fventuri/891flash/issues/6) and [scope](https://github.com/fventuri/891flash/issues/7) out until upstream fixes are released. The kit checks raw and decoded stock images from the ZIP, rejects incompatible stacks and lists per-image User MAT sums and board-specific recovery steps in `BENCH_COMMANDS.md`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, H8 GCC container setup, simulator testing, and cave/RAM/FRAM allocation hygiene.

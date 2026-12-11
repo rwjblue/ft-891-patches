@@ -517,7 +517,7 @@ def _apply_region_checked(
 
 
 def _load_upstream_patch_regions(
-    patch_name: str, flash_patches_dir: Path
+    patch_name: str, flash_patches_dir: Path, stock: dict[str, bytes]
 ) -> dict[str, list[Region]]:
     filename = (
         patch_name if patch_name.endswith(".patch.json") else f"{patch_name}.patch.json"
@@ -525,18 +525,40 @@ def _load_upstream_patch_regions(
     path = flash_patches_dir / filename
     if not path.is_file():
         raise FileNotFoundError(f"upstream patch JSON not found: {path}")
-    return patch_regions(json.loads(path.read_text(encoding="utf-8")))
+    return patch_regions(json.loads(path.read_bytes()), stock, patch_name)
 
 
-def patch_regions(doc: dict) -> dict[str, list[Region]]:
-    """Read the same patch JSON regions for simulation and bench composition."""
+def patch_regions(
+    doc: dict, stock: dict[str, bytes], name: str
+) -> dict[str, list[Region]]:
+    """Bind every target to pristine stock, never to a partly composed buffer."""
+    targets = doc.get("targets")
+    if not isinstance(targets, dict) or not targets:
+        raise ValueError(f"{name}: missing patch targets")
     out: dict[str, list[Region]] = {}
-    for board, target in doc.get("targets", {}).items():
+    for board, target in targets.items():
+        if board not in stock:
+            raise ValueError(f"{name}: unexpected board {board!r}")
+        if (
+            not isinstance(target, dict)
+            or not target.get("regions")
+            or type(target.get("base_size")) is not int
+            or not isinstance(target.get("base_sha256"), str)
+        ):
+            raise ValueError(f"{name}: missing {board} regions or stock fingerprint")
+        _verify_board_image(
+            stock[board],
+            target["base_size"],
+            target["base_sha256"],
+            f"{name} ({board})",
+        )
         regions: list[Region] = []
         for row in target.get("regions", []):
             off_raw = row["offset"]
             addr = int(off_raw, 0) if isinstance(off_raw, str) else int(off_raw)
             data = bytes.fromhex(row["hex"])
+            if not data:
+                raise ValueError(f"{name}: empty {board} region at {addr:#x}")
             expect_hex = row.get("expect")
             expect = bytes.fromhex(expect_hex) if expect_hex else None
             regions.append(Region(addr, data, erased=False, expect=expect))
@@ -645,7 +667,11 @@ class AcceptanceSession:
                 )
             apply_map(
                 f"891flash/{up_name}",
-                _load_upstream_patch_regions(up_name, self.flash_patches_dir),
+                _load_upstream_patch_regions(
+                    up_name,
+                    self.flash_patches_dir,
+                    {"main": self.stock_main, "panel": self.stock_panel},
+                ),
             )
 
         return bytes(main_buf), bytes(panel_buf)

@@ -74,15 +74,24 @@ class BenchKitTests(unittest.TestCase):
 
         docs = {
             "p1": doc("main", stock_main, 4, "11"),
-            "p2": doc("panel", stock_panel, 8, "22"),
+            "p2": doc("main", stock_main, 8, "22"),
             "ft891_up1": doc("main", stock_main, 16, "33"),
         }
-        stage = BenchStage("test", "Test Stage", ("p1", "p2"), ("ft891_up1",), True)
+        docs["p2"]["targets"].update(doc("panel", stock_panel, 8, "22")["targets"])
+        stage = BenchStage("test", "Test Stage", ("p1", "p2"), ("ft891_up1",), ("p2",))
         docs["p1"]["requires"] = ["up1"]
         out_m, out_p = compose_stage_images(stock_main, stock_panel, docs, stage)
         self.assertEqual(out_m[4], 0x11)
         self.assertEqual(out_m[16], 0x33)
         self.assertEqual(out_p[8], 0x22)
+        with self.assertRaisesRegex(ValueError, "unexpected board"):
+            compose_stage_images(
+                stock_main, stock_panel, docs, BenchStage("test", "Test", ("p2",))
+            )
+        docs["ft891_up1"]["targets"]["main"]["base_size"] = 63
+        with self.assertRaisesRegex(ValueError, "expected 63 bytes"):
+            compose_stage_images(stock_main, stock_panel, docs, stage)
+        docs["ft891_up1"]["targets"]["main"]["base_size"] = 64
         docs["ft891_up1"]["targets"]["main"]["base_sha256"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             compose_stage_images(stock_main, stock_panel, docs, stage)
@@ -92,7 +101,7 @@ class BenchKitTests(unittest.TestCase):
 
     def test_stage_metadata_is_checked_before_any_writes(self):
         stage = BenchStage(
-            "test", "Test", ("band-filters",), ("ft891_ifshift_preserve",), False
+            "test", "Test", ("band-filters",), ("ft891_ifshift_preserve",)
         )
         local, upstream = {}, {}
         docs = {
@@ -175,6 +184,37 @@ class BenchKitTests(unittest.TestCase):
             BENCH_STAGES[-1].upstream_patches,
             ("ft891_voltmeter", "ft891_bandupdown", "ft891_quickdial_fine"),
         )
+        self.assertEqual(
+            [s.main_patches for s in BENCH_STAGES[:-1]],
+            [
+                ("band-filters",),
+                ("data-wide-default",),
+                ("key-bus", "menu-favorites", "idle-multi", "softkey-pages"),
+                ("key-bus", "profiles"),
+                ("key-bus", "quick-tune"),
+                ("key-bus", "atas-tune"),
+                ("dual-tx-meter",),
+            ],
+        )
+        self.assertEqual(
+            [s.panel_patches for s in BENCH_STAGES],
+            [()] * 6 + [("dual-tx-meter",), ("dual-tx-meter", "ft891_voltmeter")],
+        )
+        for stage in BENCH_STAGES:
+            section = md.split("### " + stage.title + "\n")[1].split("\n#")[0]
+            self.assertIn("- MAIN: " + ", ".join(stage.main_patches) + "\n", section)
+            self.assertIn(f"{stage.slug}/AH065_M_V0110.bin", section)
+            if stage.panel_patches:
+                self.assertIn(
+                    "- PANEL: " + ", ".join(stage.panel_patches) + "\n", section
+                )
+                self.assertIn(f"{stage.slug}/AH065_P_V0101.bin", section)
+            else:
+                self.assertIn("restore stock MAIN only", section)
+                self.assertNotIn("--panel", section)
+        self.assertIn(
+            "mixed pair of complete images is not an interrupted-write test", md
+        )
         self.assertIn("stage-2a-band-filters/AH065_M_V0110.bin", md)
         self.assertIn("stage-2d-recommended-13mod/AH065_P_V0101.bin", md)
         self.assertIn("stock/AH065_M_V0110.bin", md)
@@ -186,6 +226,7 @@ class BenchKitTests(unittest.TestCase):
             has_upstream=False,
             flash_sums={},
         )
+        self.assertNotIn("--panel", md_no_up)
         self.assertIn("Stage 2D (13-mod Recommended Pack) was omitted", md_no_up)
 
     def test_clean_managed_outputs_and_reject_descendant_symlinks(self) -> None:
