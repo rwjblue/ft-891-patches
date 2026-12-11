@@ -125,19 +125,19 @@ class BenchKitTests(unittest.TestCase):
         self.assertIn("shasum -a 256 -c SHA256SUMS.txt", md)
         self.assertIn("891flash -patches", md)
         self.assertIn("stage-2a-band-filters/AH065_M_V0110.bin", md)
-        self.assertIn("stage-2d-recommended-11mod/AH065_P_V0101.bin", md)
+        self.assertIn("stage-2d-recommended-12mod/AH065_P_V0101.bin", md)
         self.assertIn("stock/AH065_M_V0110.bin", md)
-        self.assertNotIn("Stage 2D (11-mod Recommended Pack) was omitted", md)
+        self.assertNotIn("Stage 2D (12-mod Recommended Pack) was omitted", md)
 
         md_no_up = _format_bench_commands(
             Path("/tmp/ft891-bench-kit"), BENCH_STAGES[:3], has_upstream=False
         )
-        self.assertIn("Stage 2D (11-mod Recommended Pack) was omitted", md_no_up)
+        self.assertIn("Stage 2D (12-mod Recommended Pack) was omitted", md_no_up)
 
     def test_clean_managed_outputs_and_reject_descendant_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / "kit"
-            stale = root / "stages" / "stage-2d-recommended-11mod" / "AH065_M_V0110.bin"
+            stale = root / "stages" / "stage-2d-recommended-12mod" / "AH065_M_V0110.bin"
             stale.parent.mkdir(parents=True)
             stale.write_bytes(b"stale")
             stale_patch = root / "patches" / "ft891_voltmeter.patch.json"

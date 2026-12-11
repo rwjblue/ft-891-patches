@@ -247,6 +247,8 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
         for board, target in spec.targets.items():
             work = tmp_path / board
             regions = link_target(target, spec.root, bindir, gcc_image, work)
+            if not (target.places or target.hooks or target.ptrs):
+                continue
             place_regions = regions[: len(target.places)]
             symtab = subprocess.check_output(
                 [objdump, "-t", work / "linked.elf"], text=True

@@ -10,6 +10,7 @@ from tools.verify_patches import (
     audit_hook_disassembly,
     audit_ptr_region,
     parse_place_text_ends,
+    verify_patch_build_and_audit,
     verify_patch_structure,
 )
 
@@ -137,6 +138,27 @@ size = 2
 00041200 g       .place1\t00000000 __place1_text_end
 """
         self.assertEqual(parse_place_text_ends(symtab), {0: 0x40984, 1: 0x41200})
+
+    def test_verify_patch_build_and_audit_accepts_bytes_only_patch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp) / "bytes-only"
+            pdir.mkdir()
+            (pdir / "patch.toml").write_text(
+                """name = "Bytes Only"
+version = "0.1"
+note = "Single-byte ROM edits."
+
+[target.main]
+release = "01-10"
+
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                encoding="utf-8",
+            )
+            insns = verify_patch_build_and_audit(pdir, Path("/nonexistent-binutils"))
+            self.assertEqual(insns, 0)
 
 
 if __name__ == "__main__":
