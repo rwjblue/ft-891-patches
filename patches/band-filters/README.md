@@ -1,47 +1,56 @@
-# `band-filters` — Per-Band / Per-VFO Filter, DSP & Clarifier Preserve
+# Per-Band / Per-VFO Filter, DSP & Clarifier Preserve (`band-filters`)
 
-> **Status:** `cpu` simulated (not yet bench-tested on a physical FT-891). Addresses [#6](https://github.com/rwjblue/ft-891-patches/issues/6).
+Stops the FT-891 from wiping your receive filter, DSP, and clarifier settings back to factory defaults every time you change bands, press **`[A/B]`**, or recall a memory/QMB channel. Each band and VFO automatically remembers its own settings across band changes and power cycles.
 
-Keeps your per-band and per-VFO receive filter, DSP, and clarifier settings from being wiped back to factory defaults every time you change bands, press `[A/B]`, or recall a memory/QMB channel.
+> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
 
-## Why stock FT-891 loses these settings
+## How it works on the radio
 
-Stock MAIN `01-10` already saves every band's and VFO's 90-byte (`0x5a`) record (`0xFF2070`–`0xFF20C9`) to SPI FRAM (`0x089E + band * 90` for VFO-A, `0x1654 + band * 90` for VFO-B) as soon as you tweak a filter or DSP setting. On band change or `[A/B]` swap, `vfo_apply_band_record` (`0x0031FA`) and `vfo_reset_inactive_filters` (`0x003220`) load that saved 90-byte record back from FRAM — and then immediately call `filter_reset` (`0x00324A`), which overwrites the loaded filters with factory defaults (unless `vfo_synth_flags` bit 0 is set, as during cold boot).
-
-Replacing `filter_reset` (`0x00324A`) with a 2-byte `rts` (`0x54 0x70`) matches stock firmware's own cold-boot early-return path on every recall.
-
-## What is preserved per band & per VFO
+Dial in your filters on any band (for example, narrow CW width + APF + DNR on 40 m, and wide SSB width + IF shift + Contour on 20 m) and change bands via `[BAND]`, CAT `BD`/`BU`/`BS`, or `[A/B]` swap. Every band and VFO keeps its own saved receive setup independently:
 
 | Setting | Modes | Stock band change / `[A/B]` | With `band-filters` |
 | --- | --- | --- | --- |
-| **IF WIDTH** (`WDH` on/off + normal & narrow codes) | SSB, CW, RTTY, DATA | Wiped to factory defaults | Preserved per band & VFO |
+| **IF WIDTH** (`WDH` on/off + normal & narrow) | SSB, CW, RTTY, DATA | Wiped to factory defaults | Preserved per band & VFO |
 | **IF SHIFT** (`SFT` on/off + Hz offset) | SSB, CW, RTTY, DATA | Zeroed / turned off | Preserved per band & VFO |
 | **DNR** (on/off + level `1..15`) | All non-FM | Reset to OFF + level `1` | Preserved per band & VFO |
 | **CONTOUR** (on/off + frequency) | SSB, CW, RTTY, DATA, AM, FM | Turned off + reset to 300 Hz | Preserved per band & VFO |
 | **MANUAL NOTCH & DNF** (on/off + frequency) | SSB, CW, RTTY, DATA, AM, FM | Turned off + reset to 1500 Hz | Preserved per band & VFO |
 | **CW APF** (on/off) | CW, CW-R | Turned off | Preserved per band & VFO |
-| **Clarifier (RIT/XIT)** (on/off bit + offset Hz) | All | Turned off (offset kept) | Preserved per band & VFO |
+| **Clarifier (RIT/XIT)** (on/off + offset Hz) | All | Turned off (offset kept) | Preserved per band & VFO |
 
-Stock already preserved frequency, mode, `NB`, `IPO/AMP`, `ATT`, `NAR`, `AGC`, and `CW BK-IN` inside the same 90-byte FRAM record; those continue working identically.
+Stock firmware already kept frequency, mode, `NB`, `IPO/AMP`, `ATT`, `NAR`, `AGC`, and `CW BK-IN` per band; those continue working identically.
 
-> **Clarifier note:** Because `clarifier_flags` (`0xFF2072` bit 7) is stored inside each band's 90-byte FRAM record, leaving Clarifier ON on 40 m will **not** bleed onto 20 m (20 m loads its own Clarifier state). Returning to 40 m restores 40 m's Clarifier ON state — the same behavior stock firmware already has across a power cycle.
+> **Clarifier (RIT/XIT) note:** Because Clarifier on/off is stored inside each band's own record, leaving Clarifier ON on 40 m will **not** bleed onto 20 m (20 m loads its own Clarifier state). Returning to 40 m restores 40 m's Clarifier ON state — matching what stock firmware already does across a power cycle.
 
 ### What stays global (unchanged)
 
-Settings outside the 90-byte VFO record remain global as stock: RF power (`16-01`–`16-06`), CW speed/pitch/keyer type (`04-01`), VOX/PROC/MONI/mic gain/TX EQ, meter selection, and soft-key assignments (see `softkey-pages` or upstream `modekeys`).
+Settings outside the per-band record remain global as stock: RF power (`16-01`–`16-06`), CW speed/pitch/keyer type (`04-01`), VOX/PROC/MONI/mic gain/TX EQ, meter selection, and soft-key assignments.
 
-## Resources & stacking
+## Stacking & compatibility
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).
-- **In-place edit:** 2 bytes at `0x00324A` (`rts`).
-- **Code cave:** `0 B`.
-- **MAIN RAM:** `0 B`.
-- **SPI FRAM:** `0 B` (uses stock per-band/per-VFO FRAM records).
-- **Conflicts:** `ifshift-preserve` (`ft891_ifshift_preserve.patch.json`). `band-filters` is a strict superset covering all 6 modes, DNR, Contour, Notch/DNF, APF, and Clarifier instead of SSB width/shift alone.
-- **Stacks cleanly with:** `voltmeter`, `bandupdown`, `quickdial_fine`, `waitdefer`, `key-bus`, `menu-favorites`, `softkey-pages`, `idle-multi`, and `dual-tx-meter`.
-- **Factory reset:** Unaffected — full factory reset initializes all FRAM band/QMB/memory records directly via `factory_reset_init_vfo_bands` (`0x001AC2`) without calling `filter_reset`.
+- **Requires:** None (standalone).
+- **Conflicts:** `ifshift-preserve` (upstream [`ft891_ifshift_preserve`](https://github.com/fventuri/891flash/tree/main/patch-src/ifshift) only preserves SSB width/shift `0xFF207B`–`0xFF2085`; `band-filters` supersedes it across all 6 modes plus DNR, Contour, Notch/DNF, APF, and Clarifier).
+- **Stacks cleanly with:** [`key-bus`](../key-bus/README.md), [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`idle-multi`](../idle-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `modekeys`, `quickdial_fine`, `waitdefer`, `scope`).
 
-## Build & verify
+## Technical details
+
+### Why stock FT-891 loses these settings
+
+Stock MAIN `01-10` already saves every band's and VFO's 90-byte (`0x5A`) record (`0xFF2070`–`0xFF20C9`) to SPI FRAM (`0x089E + band * 90` for VFO-A, `0x1654 + band * 90` for VFO-B) as soon as you tweak a filter or DSP control. On band change, `[A/B]` swap, or memory/QMB recall, `vfo_apply_band_record` (`0x0031FA`) and `vfo_reset_inactive_filters` (`0x003220`) load that saved 90-byte record back from FRAM — and then immediately call `filter_reset` (`0x00324A`), which overwrites the loaded filters with factory defaults unless `vfo_synth_flags` bit 0 is set (as during cold boot).
+
+Replacing the entry of `filter_reset` (`0x00324A`, its only two callers in MAIN are `0x003202` and `0x00323C`) with a 2-byte `rts` (`0x54 0x70`) matches stock firmware's own cold-boot early-return path (`0x003252` → `0x00346E`) on every recall. Full factory reset is unaffected because `factory_reset_init_vfo_bands` (`0x001AC2`) initializes all FRAM band/QMB/memory records directly without calling `filter_reset`.
+
+### Resource footprint
+
+| Resource | Usage | Notes |
+| --- | --- | --- |
+| MAIN in-place edit | `0x00324A` (2 B: `54 70` `rts`) | Stock `filter_reset` entry. |
+| MAIN flash cave | `0 B` | No cave needed. |
+| MAIN scratch RAM | `0 B` | — |
+| External SPI FRAM | `0 B` | Uses stock per-band/per-VFO 90-byte FRAM records. |
+
+### Build & verify
 
 ```sh
 mise run test-c band-filters

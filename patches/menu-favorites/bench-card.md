@@ -48,4 +48,4 @@ Use this checklist when testing `patches/menu-favorites` on a physical FT-891 ru
 
 ## Recording results
 
-Record date, radio firmware versions, stacked patches (if any), and pass/fail observations in [#2](https://github.com/rwjblue/ft-891-patches/issues/2) and [#4](https://github.com/rwjblue/ft-891-patches/issues/4) before promoting evidence from `cpu` to `bench`.
+Record date, radio firmware versions, stacked patches (if any), and pass/fail observations before promoting evidence from `cpu` to `bench`.

@@ -12,6 +12,17 @@ Original freestanding C and H8SX assembly firmware patches — and an open patch
 
 See [Patch development workflow](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/patch-workflow.md) for the full 7-step lifecycle from firmware mapping to bench testing.
 
+## Available patches
+
+See **[`patches/README.md`](patches/README.md)** for the full catalog, resource footprints, and stacking compatibility. Each patch folder includes an operator guide, LCD mockups where applicable, host & H8SX CPU simulator tests, and a hardware bench checklist:
+
+- **[`key-bus`](patches/key-bus/README.md)** — Shared 32-key dispatch bus, 2 s `[F]` Menu hold, and live 250 ms `[F]`-Shift previews.
+- **[`menu-favorites`](patches/menu-favorites/README.md)** — 3 on-radio customizable Menu & `F-LIST` shortcuts on `[F]` + `[A]`/`[B]`/`[C]` with live inverted Shift labels.
+- **[`softkey-pages`](patches/softkey-pages/README.md)** — Two independent pages of `[A]`/`[B]`/`[C]` soft keys toggled on `[F]` + `[CLAR]` (leaving plain `[CLAR]` untouched).
+- **[`idle-multi`](patches/idle-multi/README.md)** — Two customizable **MULTI** knob dials (idle fallback + shifted `[F]` + turn) supporting `F-LIST` and Menu items with live toasts.
+- **[`dual-tx-meter`](patches/dual-tx-meter/README.md)** — Simultaneous dual TX meters on Page 4 (`PO`+`SWR`, `ALC`+`PO`, `COMP`+`ALC`, `ID`+`PO`), stacking cleanly with `voltmeter`.
+- **[`band-filters`](patches/band-filters/README.md)** — Preserves all 6 modes' filters, DNR, CW APF, and per-band Clarifier across band changes and `[A/B]` swaps (`0 B` cave/RAM/FRAM).
+
 ## Propose a patch idea
 
 Have an FT-891 quirk you want fixed or a quality-of-life feature you wish existed?
