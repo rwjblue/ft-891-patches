@@ -1,6 +1,6 @@
 name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
 version = "0.2"
-note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold either any numbered menu item (01-01..18-03) or any F-LIST function (0..42), backed by 4 bytes of external FRAM (0x5800..0x5803) and 6 bytes of MAIN scratch RAM (0xFF9000..0xFF9005). Attaches to patches/key-bus slots 2/3/5 ([A]/[B]/[C]), leaving [CLAR], MULTI, and stock key-dispatch ROM untouched. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold either any numbered menu item (01-01..18-03) or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803) and 6 bytes of MAIN scratch RAM (0xFF9000..0xFF9005). Attaches to patches/key-bus slots 2/3/5 ([A]/[B]/[C]), leaving [CLAR], MULTI, and stock key-dispatch ROM untouched. Simulator-tested; NOT yet bench-tested on a physical FT-891."
 requires = ["key-bus"]
 
 [allocations]
@@ -116,6 +116,10 @@ function_grid_cursor_to_func_id = 0x0042e0
 function_press_dispatch = 0x00570c
 function_short_release_dispatch = 0x0057be
 function_labels = 0x005b38
+beep_error_tone = 0x01e86c
+panel_popup_aux_close = 0x004024
+wait_display_flags = 0xff2011
+panel_popup_aux_timer = 0xff247e
 beep_key_click = 0x01e7f4
 beep_long_hold_confirm = 0x01e83a
 key_event_flags = 0xff200f

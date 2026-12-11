@@ -78,3 +78,71 @@ class MenuFavoritesAcceptanceTests(RadioTestCase):
             sk_b = self.softkeys()[1]
             self.assertTrue(sk_b.inverted)
             self.assertNotEqual(sk_b.label, "PWR")
+
+    def test_recall_adjustable_favorites_and_turn_multi(self):
+        for slot, fid in enumerate((3, 8, 10)):  # MON, NB, WDH
+            with self.subTest(fid=fid):
+                self.sim.restore(self._boot_snapshot)
+                key = "ABC"[slot]
+                self.tap("F")
+                self.turn_multi(fid)
+                self.chord("F", key, pre_ms=150)
+                self.assert_fram(FRAM_FAV_BASE + 1 + slot, bytes([0xC0 + fid]))
+                self.assert_on_operating_screen()
+                self.chord("F", key)
+                self.assert_ram(0xFF2426, bytes([fid]))
+                self.assertTrue(self.ram(0xFF2024)[0] & 2)
+                if fid == 10:
+                    self.assertNotEqual(self.ram(0xFF247E, 2), bytes(2))
+                    before = self.cat("SH0;")
+                    self.turn_multi(1)
+                    self.assertNotEqual(self.cat("SH0;"), before)
+                else:
+                    addr = 0xFF8CE6 if fid == 3 else 0xFF8DC5
+                    level = self.ram(addr)[0]
+                    self.turn_multi(1)
+                    self.assertEqual(self.ram(addr)[0], level + 1)
+                self.assert_ram(0xFF2426, bytes([fid]))
+
+    def test_momentary_bind_rejected(self):
+        for fid in (18, 19):
+            with self.subTest(fid=fid):
+                self.sim.restore(self._boot_snapshot)
+                with self.hold("F"):
+                    self.assert_softkey(0, "KEY", inverted=True)
+                saved = self.fram(FRAM_FAV_BASE, 4)
+                self.tap("F")
+                self.tap("F")  # second grid starts at function 12
+                self.turn_multi(fid - 12)
+                self.assert_ram(0xFF8CF3, bytes([fid - 12]))
+                self.chord("F", "A", pre_ms=150)
+                self.assert_fram(FRAM_FAV_BASE, saved)
+                self.assertFalse(self.ram(0xFF2018)[0] & 0x40)
+                self.assertFalse(self.dsp().tx_active)
+
+    def test_old_momentary_slots_cannot_key_or_hold_tx_watch(self):
+        image = bytearray(self.sim.fram_bytes())
+        image[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = bytes([0x46, 0xD2, 0xD3, 0x0C])
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+        self.cat("ST1;")
+        for key in ("B", "A"):
+            with self.subTest(key=key):
+                self.chord("F", key)
+                self.assertFalse(self.ram(0xFF2018)[0] & 0x40)
+                self.assertFalse(self.ram(0xFF201C)[0] & 0x80)
+                self.assertNotIn(self.ram(0xFF241C)[0], (18, 19))
+                self.assertFalse(self.dsp().tx_active)
+                self.assert_on_operating_screen()
+
+    def test_ptt_after_shift_blocks_recall(self):
+        for key in "ABC":
+            with self.subTest(key=key):
+                self.sim.restore(self._boot_snapshot)
+                with self.hold("F", hold_ms=300):
+                    self.ptt(True)
+                    self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
+                    self.tap(key, settle_ms=50)
+                    self.assertFalse(self.ram(0xFF2023)[0] & 8)
+                self.ptt(False)
+                self.assert_on_operating_screen()

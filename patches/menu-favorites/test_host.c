@@ -275,13 +275,38 @@ static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
     assert(payload[112] == 0x83u && memcmp(&payload[113], "VLC  ", 5) == 0);
 }
 
+static void test_reject_hold_actions_and_honor_tx_and_aux_focus(void) {
+    const uint8_t blocked[] = {18, 19, 41, 42};
+    for (unsigned i = 0; i < sizeof(blocked); i++) {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_B);
+        s.panel_popup_screen_flags = 0x80u;
+        s.flist_cursor_func_id = blocked[i];
+        uint8_t before = s.fram[2];
+        assert(fav_multi_press_step(&s));
+        assert(s.fram[2] == before && s.beep_error_calls == 1u);
+        s.panel_popup_screen_flags = 0u;
+        fav_save_slot(&s, 1, FLIST_TAG_BASE + blocked[i]);
+        assert(fav_multi_press_step(&s));
+        assert(!s.func_press_calls && !s.func_short_release_calls && s.beep_error_calls == 2u);
+    }
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_B);
+    s.wait_display_flags = 0x80u;
+    assert(!fav_multi_press_step(&s));
+    s.wait_display_flags = 0u;
+    fav_save_slot(&s, 1, FLIST_TAG_BASE + 10u);
+    s.func_press_arms_aux = true;
+    assert(fav_multi_press_step(&s));
+    assert(s.softkey_temp_func_id == 10u && (s.cw_edit_and_list_flags & CW_TEMP_FUNC_BIT));
+}
+
 int main(void) {
+    test_reject_hold_actions_and_honor_tx_and_aux_focus();
     test_first_boot_seeds_defaults_and_recalls_all_three();
     test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly();
     test_menu_browse_rebind_and_short_tap_safety();
     test_flist_bind_and_recall_toggle_and_adjustable();
     test_clar_and_guards_always_pass_through();
     test_f_preview_renders_menu_mnemonics_and_flist_labels();
-    puts("menu-favorites host C tests: 6/6 passed");
+    puts("menu-favorites host C tests: 7/7 passed");
     return 0;
 }

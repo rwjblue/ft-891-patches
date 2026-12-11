@@ -12,13 +12,14 @@ class ProfilesAcceptanceTests(RadioTestCase):
     def save(self):
         self.chord("F", "QMB")
         self.long_hold("MULTI")
-        self.assert_sub_line("SAVED  P1:SSB")
+        # MAIN rebuilds its scratch payload while PANEL displays the last frame.
+        self.assert_sub_line("SAVED  P1:SSB", board="panel")
         self.assert_fram(SLOT, b"P\x01")
 
     def recall(self):
         self.chord("F", "QMB")
         self.tap("MULTI")
-        self.assert_sub_line("LOADED P1:SSB")
+        self.assert_sub_line("LOADED P1:SSB", board="panel")
 
     def overwrite(self, offset, data):
         image = bytearray(self.sim.fram_bytes())

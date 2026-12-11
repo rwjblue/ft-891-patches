@@ -32,11 +32,11 @@
 ; ---------------------------------------------------------------------------
 key_to_slot:
 	cmp.b	#2, r0l
-	beq	.Lkts_0:16
+	beq	.Lkts_0:8
 	cmp.b	#3, r0l
-	beq	.Lkts_1:16
+	beq	.Lkts_1:8
 	cmp.b	#5, r0l
-	beq	.Lkts_2:16
+	beq	.Lkts_2:8
 	mov.b	#0xff, r0l
 	rts
 .Lkts_0:
@@ -56,11 +56,11 @@ key_to_slot:
 ; ---------------------------------------------------------------------------
 entry_is_valid:
 	cmp.b	#0x9e, r0l
-	bls	.Leiv_ok:16
+	bls	.Leiv_ok:8
 	cmp.b	#0xc0, r0l
-	blo	.Leiv_bad:16
+	blo	.Leiv_bad:8
 	cmp.b	#0xea, r0l
-	bls	.Leiv_ok:16
+	bls	.Leiv_ok:8
 .Leiv_bad:
 	sub.b	r0l, r0l
 	rts
@@ -77,12 +77,12 @@ menu_browse_slot:
 	mov.b	r0l, r0h		; preserve key code in r0h
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lmbs_none:16
+	bne	.Lmbs_none:8
 
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x8d, r0l
 	cmp.b	#0x08, r0l
-	bne	.Lmbs_none:16
+	bne	.Lmbs_none:8
 
 	mov.b	r0h, r0l
 	jmp	@key_to_slot:24
@@ -113,18 +113,18 @@ ensure_loaded:
 
 	mov.b	@fav_ram_buf:24, r0l
 	cmp.b	#0x46, r0l		; 'F'
-	bne	.Lel_seed:16
+	bne	.Lel_seed:8
 
 	mov.b	@fav_ram_slots:24, r0l
 	jsr	@entry_is_valid:24
-	beq	.Lel_seed:16
+	beq	.Lel_seed:8
 	mov.b	@fav_ram_slots+1:24, r0l
 	jsr	@entry_is_valid:24
-	beq	.Lel_seed:16
+	beq	.Lel_seed:8
 	mov.b	@fav_ram_slots+2:24, r0l
 	jsr	@entry_is_valid:24
-	beq	.Lel_seed:16
-	bra	.Lel_mark:16
+	beq	.Lel_seed:8
+	bra	.Lel_mark:8
 
 .Lel_seed:
 	mov.b	#0x46, r0l
@@ -213,7 +213,7 @@ _fav_long_hold:
 	mov.b	r0l, r1l		; slot 0..2
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x9e, r0l
-	bhi	.Llh_finish:16
+	bhi	.Llh_finish:8
 
 	mov.b	r0l, r1h
 	jsr	@save_slot:24
@@ -232,6 +232,17 @@ _fav_long_hold:
 ;   Input: r0l = second key code (2=[A], 3=[B], 5=[C]).
 ; ---------------------------------------------------------------------------
 _fav_f_chord:
+	; key-bus saves only er0..er3. Preserve the caller independently of
+	; the per-dispatch slot and function ID on every return path.
+	stm.l	er4-er6, @-er7
+	jsr	@fav_chord_body:24
+	ldm.l	@er7+, er4-er6
+	rts
+
+fav_chord_body:
+	mov.b	@wait_display_flags:24, r1l
+	btst	#7, r1l
+	bne	.Lret_pass:16
 	jsr	@key_to_slot:24
 	cmp.b	#0xff, r0l
 	beq	.Lret_pass:16
@@ -270,7 +281,7 @@ _fav_f_chord:
 	mov.b	@er0, r0l
 
 	cmp.b	#0xc0, r0l
-	bhs	.Lfc_recall_flist:16
+	bhs	.Lfc_recall_flist:8
 
 	; Recall numbered menu item (0x00..0x9e)
 	mov.b	r0l, @menu_selected_index:24
@@ -281,25 +292,32 @@ _fav_f_chord:
 	and.b	#0xfb, r0l
 	or.b	#0x08, r0l
 	mov.b	r0l, @radio_mode_flags:24
+	bra	.Llh_finish:16		; share release suppression and confirmation
 
-	mov.b	@key_event_flags:24, r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @key_event_flags:24
-
-	jsr	@beep_long_hold_confirm:24
-	mov.b	#1, r0l
-	rts
-
+	; A favorite has no matching hold/release. Reject MOX, TXW and both
+	; manual ATAS directions, including old bindings still in FRAM.
+	.macro reject_momentary
+	cmp.b	#18, r0l
+	beq	.Lfc_error:16
+	cmp.b	#19, r0l
+	beq	.Lfc_error:16
+	cmp.b	#41, r0l
+	bhs	.Lfc_error:16
+	.endm
 .Lfc_recall_flist:
-	; Recall F-LIST function (func_id = entry - 0xc0, 0..42)
-	mov.l	er4, @-er7
 	add.b	#0x40, r0l		; -0xc0 mod 256
-	mov.b	r0l, r4l		; callee-saved across stock dispatch calls
+	reject_momentary
+	mov.w	r0, @-er7		; stock calls can clobber er4..er6
 	mov.b	r0l, @active_function_id:24
 
-	; Clear any pre-existing temporary focus/toast timer so we only assign
-	; softkey_temp_func_id if THIS dispatch arms softkey_focus_timer.
+	; Discard stale toast and DSP bar focus before dispatch.
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#3, r0l
+	beq	.Lfc_clear:8
+	jsr	@panel_popup_aux_close:24
+.Lfc_clear:
 	sub.w	r0, r0
+	mov.w	r0, @panel_popup_aux_timer:24
 	mov.w	r0, @softkey_focus_timer:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	and.b	#0xfd, r0l
@@ -315,7 +333,7 @@ _fav_f_chord:
 	or.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
 
-	mov.b	r4l, r0l
+	mov.w	@er7, r0
 	jsr	@function_press_dispatch:24
 
 	mov.b	@panel_popup_screen_flags:24, r0l
@@ -325,40 +343,41 @@ _fav_f_chord:
 	; Complete short-release functions (TNR, SPL, ZIN) unless suppressed.
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
-	bne	.Lfc_check_toast:16
+	bne	.Lfc_check_toast:8
 
-	mov.b	r4l, r0l
+	mov.w	@er7, r0
 	jsr	@function_short_release_dispatch:24
 
 .Lfc_check_toast:
 	mov.w	@softkey_focus_timer:24, r0
-	cmp.w	#0, r0
-	beq	.Lfc_flist_finish:16
-
-	mov.b	r4l, r0l
+	bne	.Lfc_focus:8
+	mov.w	@panel_popup_aux_timer:24, r0
+	beq	.Lfc_flist_finish:8
+.Lfc_focus:
+	mov.w	@er7, r0
 	mov.b	r0l, @softkey_temp_func_id:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_edit_and_list_flags:24
 
 .Lfc_flist_finish:
+	adds	#2, er7
+.Lfc_consume:
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
-	mov.l	@er7+, er4
 	mov.b	#1, r0l
 	rts
 
 .Lfc_bind_flist:
 	; --- Inside F-LIST: bind highlighted function to slot 0..2 ---
-	mov.l	er4, @-er7
-	mov.b	r1l, r4l		; preserve slot 0..2 across stock call
+	mov.w	r1, @-er7		; save slot across cursor lookup
 	jsr	@function_grid_cursor_to_func_id:24
+	mov.w	@er7+, r1
 	cmp.b	#0x2a, r0l
-	bhi	.Lfc_bind_pass:16
-
-	or.b	#0xc0, r0l		; tag as F-LIST entry (0xc0..0xea)
-	mov.b	r4l, r1l
+	bhi	.Lret_pass:8
+	reject_momentary
+	or.b	#0xc0, r0l		; tag as F-LIST entry
 	mov.b	r0l, r1h
 	jsr	@save_slot:24
 
@@ -366,17 +385,12 @@ _fav_f_chord:
 	and.b	#0x7f, r0l		; close F-LIST cleanly
 	mov.b	r0l, @panel_popup_screen_flags:24
 
-	mov.b	@key_event_flags:24, r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @key_event_flags:24
-
 	jsr	@beep_long_hold_confirm:24
-	mov.l	@er7+, er4
-	mov.b	#1, r0l
-	rts
+	bra	.Lfc_consume:8
 
-.Lfc_bind_pass:
-	mov.l	@er7+, er4
+.Lfc_error:
+	jsr	@beep_error_tone:24
+	bra	.Lfc_consume:8
 
 .Lret_pass:
 	sub.b	r0l, r0l
@@ -425,7 +439,7 @@ _fav_f_preview:
 	mov.b	r1l, @er2+
 	mov.b	@er0+, r1l
 	mov.b	r1l, @er2+
-	bra	.Lfp_next:16
+	bra	.Lfp_next:8
 
 .Lfp_menu:
 	; Menu item 0..158: copy 3-char mnemonic from fav_menu_abbr_table, inverted
@@ -444,7 +458,7 @@ _fav_f_preview:
 	mov.b	#0x20, r1l
 	mov.b	r1l, @er2+
 	mov.b	r1l, @er2+
-	bra	.Lfp_next:16
+	bra	.Lfp_next:8
 
 .Lfp_skip:
 	add.l	#6, er2
