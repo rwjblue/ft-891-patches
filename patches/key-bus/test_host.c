@@ -99,6 +99,7 @@ static void test_phase_dispatch_and_fallthrough(void) {
 
     s.active_key_code = 3u;
     assert(key_bus_short_release(&s, &spy));
+    assert(s.key_event_flags & 1u);
     assert(spy.calls == 2u && spy.last_key == 3u && s.stock_short_release_calls == 0u);
 
     s.active_key_code = 5u;
@@ -128,6 +129,19 @@ static void test_f_chord_priority_and_fallback_to_multi_press(void) {
     Spy spy = {0, 0xffu, 0xffu, true, 0, 0, false};
 
     s.f_chord[0] = spy_handler;
+    s.active_key_code = KEY_BUS_KEY_F;
+    s.debounced_key_matrix[0] = 0x03u;
+    uint8_t *flags[] = {&s.panel_special_mode_flags, &s.vfo_temp_and_tx_flags,
+                        &s.panel_test_mode_flags, &s.panel_tx_trigger_flags};
+    const uint8_t masks[] = {2, 64, 8, 128};
+    for (unsigned i = 0; i < sizeof(masks); ++i) {
+        *flags[i] = masks[i];
+        assert(!key_bus_is_normal_screen(&s));
+        assert(!key_bus_multi_press(&s, &spy));
+        assert(!spy.calls);
+        *flags[i] = 0;
+    }
+    s.stock_multi_press_calls = 0;
     s.multi_press[KEY_BUS_KEY_F] = spy_handler;
 
     s.active_key_code = KEY_BUS_KEY_F;

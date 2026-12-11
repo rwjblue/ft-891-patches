@@ -48,15 +48,15 @@ Common front-panel key codes (`byte 0` of `debounced_key_matrix`): `0` = `MULTI`
 
 Dependent patches declare `requires = ["key-bus"]` and populate their slots via `[[target.main.ptr]]` with `over = "erased"`:
 
-- **Key handlers:** `r0l` holds the key index (`0..31`; for `f_chord`, the second key held with `[F]`). `key-bus` preserves `er0`–`er3` across calls; plugins may use `er0`–`er3` as scratch and must preserve `er4`–`er6`. Return `r0l != 0` (`1`) if handled, or `0` to fall through cleanly to stock.
-- **Preview callbacks (`f_preview[0..7]`):** Called on every operating-screen frame while `[F]` is held ≥ 250 ms with `er2 = 0xFF2494` (start of the `0x20` PANEL payload). Callbacks may rewrite soft-key boxes (`er2 + 100..123`) or the Page 4 sub-display line (`er2 + 69..99`) before the packet is sent to PANEL.
+- **Key handlers:** `r0l` holds the key index (`0..31`; for `f_chord`, the second key held with `[F]`). `key-bus` preserves `er0`–`er3` across calls; plugins may use `er0`–`er3` as scratch and must preserve `er4`–`er6`. Return `r0l != 0` (`1`) if handled, or `0` to fall through cleanly to stock. On a consumed short release (including a modal handler), the bus also suppresses stock final release dispatch. Shift previews and chords skip Version Info, Memory Temp, panel test and startup screens.
+- **Preview callbacks (`f_preview[0..7]`):** Called on every operating-screen frame while `[F]` is held ≥ 250 ms with `er2 = 0xFF2494` (start of the `0x20` PANEL payload). Callbacks may rewrite soft-key boxes (`er2 + 100..123`) or the Page 4 sub-display line (flags at `er2 + 36`, text at `er2 + 41..55`; `+69..99` holds status badges) before the packet is sent to PANEL.
 
 ### Resource footprint
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
 | MAIN reserved erased slots | `0x40000`–`0x402AF` (688 B) | Left erased (`0xFF`) for dependent plugins. |
-| MAIN flash cave | `0x41900`–`0x41CC3` (964 B) | High erased arena; clear of all published `891flash` caves. |
+| MAIN flash cave | `0x41900`–`0x41CF3` (1012 B) | High erased arena; clear of all published `891flash` caves. |
 | MAIN flash hooks | `0x00CF28`, `0x00CF72`, `0x00CF8C`, `0x00CFA2`, `0x022F62` (5 × 4 B) | Four `key_dispatch_hook` phase sites + tail soft-key formatter. |
 | MAIN scratch RAM | `0xFF9016` (1 B) | `[F]` 2-second hold extension state (`0` = first 1 s, `1` = second 1 s). |
 | External SPI FRAM | `0 B` | — |

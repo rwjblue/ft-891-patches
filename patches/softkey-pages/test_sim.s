@@ -14,6 +14,8 @@
 
 	.section .bss
 	.align 4
+	.global wait_display_flags
+wait_display_flags: .space 1
 	.global panel_special_mode_flags
 panel_special_mode_flags:
 	.space 1
@@ -129,6 +131,12 @@ beep_long_hold_confirm:
 	mov.b	r0l, @beep_confirm_calls:24
 	rts
 
+	.global panel_popup_aux_close
+panel_popup_aux_close:
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
+	rts
+
 reset_flags:
 	sub.b	r0l, r0l
 	mov.b	r0l, @panel_special_mode_flags:24
@@ -160,10 +168,23 @@ _main:
 	mov.b	#0x02, r0l
 	mov.b	r0l, @cw_edit_and_list_flags:24
 
+	mov.b	#0x80, r0l
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	#4, r0l
+	jsr	@_skp_f_chord
+	cmp.b	#0, r0l
+	bne	.Lfail_1:16
+	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_1:16
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	#8, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
 	; === Test 1: First [F]+[CLAR] snapshots Page 0 & loads Page 1 defaults ===
 	mov.b	#4, r0l
 	jsr	@_skp_f_chord
 	cmp.b	#1, r0l
+	bne	.Lfail_1:16
+	mov.b	@panel_popup_screen_flags:24, r0l
 	bne	.Lfail_1:16
 	mov.b	@soft_key_assignments:24, r0l
 	cmp.b	#10, r0l		; WDH

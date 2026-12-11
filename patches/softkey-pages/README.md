@@ -23,6 +23,7 @@ Doubles your front-panel `[A]`/`[B]`/`[C]` soft keys from **3 to 6** by letting 
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).
 - **Requires:** [`key-bus`](../key-bus/README.md).
+- Page changes are blocked during TX, even if `[F]` was pressed in RX. A page change closes any active DSP auxiliary bar.
 - **Conflicts:** `modekeys` (upstream [`ft891_modekeys`](https://github.com/fventuri/891flash/tree/main/patch-src/modekeys) also swaps `0xFF8CEE`–`0xFF8CF0` automatically on mode changes).
 - **Stacks cleanly with:** [`menu-favorites`](../menu-favorites/README.md), [`idle-multi`](../idle-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), [`band-filters`](../band-filters/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `quickdial_fine`, `waitdefer`, `ifshift_preserve`, `scope`).
 
@@ -41,7 +42,7 @@ Doubles your front-panel `[A]`/`[B]`/`[C]` soft keys from **3 to 6** by letting 
 | Resource | Usage | Notes |
 | --- | --- | --- |
 | `key-bus` pointer slots | `f_chord[4]` (`0x40210`) + `f_preview[1]` (`0x40284`) — 2 × 4 B | Zero stock ROM hooks; leaves plain `[CLAR]` untouched. |
-| MAIN flash cave | `0x40D00`–`0x40F17` (536 B) | High erased arena. |
+| MAIN flash cave | `0x40D00`–`0x40F27` (552 B) | High erased arena. |
 | MAIN scratch RAM | `0xFF900C`–`0xFF9015` (10 B) | 2 B cache magic (`'PG'`) + 8 B FRAM mirror. |
 | External SPI FRAM | `0x5807`–`0x580E` (8 B) | Magic `'P'` (`0x50`) + active page (`0`/`1`) + 3 B Page 0 + 3 B Page 1. |
 

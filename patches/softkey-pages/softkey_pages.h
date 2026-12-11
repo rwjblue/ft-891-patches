@@ -37,6 +37,7 @@
 #define SKP_KEY_SUPPRESS_BIT 0x01u
 
 typedef struct {
+    uint8_t wait_display_flags;
     uint8_t panel_special_mode_flags;
     uint8_t radio_mode_flags;
     uint8_t panel_popup_screen_flags;
@@ -100,7 +101,8 @@ static inline bool skp_f_chord(SoftkeyPagesState *s, uint8_t second_key) {
     if (second_key != SKP_KEY_CLAR) {
         return false;
     }
-    if ((s->panel_special_mode_flags & SKP_SPECIAL_GUARD) != 0u ||
+    if ((s->wait_display_flags & 0x80u) != 0u ||
+        (s->panel_special_mode_flags & SKP_SPECIAL_GUARD) != 0u ||
         (s->radio_mode_flags & SKP_RADIO_NORMAL_GUARD) != 0u ||
         (s->cw_edit_and_list_flags & SKP_CW_EDIT_GUARD) != 0u ||
         (s->panel_list_screen_flags & SKP_LIST_GUARD) != 0u ||
@@ -138,6 +140,7 @@ static inline bool skp_f_chord(SoftkeyPagesState *s, uint8_t second_key) {
     s->save_170_calls++;
 
     /* Clear any stale focus/toast and suppress [F] release. */
+    s->panel_popup_screen_flags &= (uint8_t)~0x08u;
     s->softkey_focus_timer = 0u;
     s->cw_edit_and_list_flags =
         (uint8_t)(s->cw_edit_and_list_flags & (uint8_t)~SKP_CW_TEMP_FUNC_BIT);

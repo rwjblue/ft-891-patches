@@ -22,7 +22,7 @@ release = "01-10"
 address = 0x40d00
 sources = ["entry.s"]
 over = "erased"
-size = 536
+size = 552
 
 # key-bus f_chord[4] ([F] + [CLAR], 0x40200 + 4 * 4)
 [[target.main.ptr]]
@@ -42,6 +42,8 @@ fram_save_setting_170 = 0x002744
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
 beep_long_hold_confirm = 0x01e83a
+panel_popup_aux_close = 0x004024
+wait_display_flags = 0xff2011
 key_event_flags = 0xff200f
 radio_mode_flags = 0xff2023
 cw_edit_and_list_flags = 0xff2024

@@ -40,6 +40,9 @@ typedef struct {
     uint8_t cw_edit_and_list_flags;   /* 0xff2024 */
     uint8_t panel_popup_screen_flags; /* 0xff2031 */
     uint8_t panel_list_screen_flags;  /* 0xff2032 */
+    uint8_t vfo_temp_and_tx_flags;
+    uint8_t panel_test_mode_flags;
+    uint8_t panel_tx_trigger_flags;
     uint8_t panel_special_mode_flags; /* 0xff2045 */
     uint8_t f_hold_flags;             /* 0xff9016 (bit 0 = 2nd 1 s phase) */
 
@@ -58,8 +61,15 @@ typedef struct {
     unsigned int stock_softkey_format_calls;
 } KeyBusState;
 
+static inline bool key_bus_allows_shift(const KeyBusState *s) {
+    return !(s->panel_special_mode_flags & 0x82u) &&
+           !(s->vfo_temp_and_tx_flags & 0x40u) &&
+           !(s->panel_test_mode_flags & 0x08u) &&
+           !(s->panel_tx_trigger_flags & 0x80u);
+}
+
 static inline bool key_bus_is_normal_screen(const KeyBusState *s) {
-    if ((s->panel_special_mode_flags & 0x80u) != 0u) {
+    if (!key_bus_allows_shift(s)) {
         return false;
     }
     if ((s->radio_mode_flags & 0x89u) != 0u) {
@@ -164,10 +174,9 @@ static inline bool key_bus_press(KeyBusState *s, void *ctx) {
 }
 
 static inline bool key_bus_short_release(KeyBusState *s, void *ctx) {
-    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_SHORT_RELEASE)) {
-        return true;
-    }
-    if (key_bus_call_slot(s->short_release, ctx, s->active_key_code)) {
+    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_SHORT_RELEASE) ||
+        key_bus_call_slot(s->short_release, ctx, s->active_key_code)) {
+        s->key_event_flags |= 1u;
         return true;
     }
     if (s->active_key_code == KEY_BUS_KEY_F) {
@@ -206,7 +215,7 @@ static inline bool key_bus_multi_press(KeyBusState *s, void *ctx) {
         return true;
     }
     uint8_t second_key = key_bus_decode_f_chord(s);
-    if (second_key != KEY_BUS_NO_KEY &&
+    if (key_bus_allows_shift(s) && second_key != KEY_BUS_NO_KEY &&
         key_bus_call_slot(s->f_chord, ctx, second_key)) {
         s->f_hold_flags = 0u;
         return true;
