@@ -1,5 +1,6 @@
 """Offline unit tests for tools/verify_patches.py."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,6 +138,27 @@ size = 2
 00041200 g       .place1\t00000000 __place1_text_end
 """
         self.assertEqual(parse_place_text_ends(symtab), {0: 0x40984, 1: 0x41200})
+
+    def test_menu_favorites_abbreviations_doc_matches_asm_and_c_table(self):
+        root = Path(__file__).resolve().parents[1] / "patches" / "menu-favorites"
+        asm_text = (root / "entry.s").read_text(encoding="utf-8")
+        c_text = (root / "menu_favorites.h").read_text(encoding="utf-8")
+        doc_text = (root / "menu-abbreviations.md").read_text(encoding="utf-8")
+
+        asm_section = asm_text.split("fav_menu_abbr_table:", 1)[1]
+        asm_joined = "".join(re.findall(r'\.ascii\s+"([^"]+)"', asm_section))
+
+        c_section = c_text.split("FAV_MENU_ABBR_TABLE", 1)[1].split(";", 1)[0]
+        c_joined = "".join(re.findall(r'"([^"]+)"', c_section))
+
+        doc_rows = re.findall(
+            r"^\|\s*`\d\d-\d\d`\s*\|\s*`([^`]{3})`\s*\|", doc_text, re.M
+        )
+        doc_joined = "".join(doc_rows)
+
+        self.assertEqual(len(doc_rows), 159)
+        self.assertEqual(asm_joined, doc_joined)
+        self.assertEqual(c_joined, doc_joined)
 
 
 if __name__ == "__main__":
