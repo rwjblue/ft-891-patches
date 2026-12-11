@@ -15,12 +15,18 @@
 
 #define KEY_BUS_NUM_KEYS 32u
 #define KEY_BUS_NUM_PREVIEW 8u
+#define KEY_BUS_NUM_MODAL 4u
+#define KEY_BUS_PHASE_PRESS 0u
+#define KEY_BUS_PHASE_SHORT_RELEASE 1u
+#define KEY_BUS_PHASE_LONG_HOLD 2u
+#define KEY_BUS_PHASE_MULTI_PRESS 3u
 #define KEY_BUS_KEY_F 1u
 #define KEY_BUS_NO_KEY 0xffu
 #define KEY_BUS_HOLD_RELOAD 200u
 #define KEY_BUS_PREVIEW_THRESHOLD 150u /* 200 - 50 ticks = 250 ms */
 
 typedef bool (*KeyBusHandler)(void *ctx, uint8_t key_code);
+typedef bool (*KeyBusModalHandler)(void *ctx, uint8_t key_code, uint8_t phase);
 typedef void (*KeyBusPreviewHandler)(void *ctx, uint8_t *payload);
 
 typedef struct {
@@ -43,6 +49,7 @@ typedef struct {
     KeyBusHandler multi_press[KEY_BUS_NUM_KEYS];
     KeyBusHandler f_chord[KEY_BUS_NUM_KEYS];
     KeyBusPreviewHandler f_preview[KEY_BUS_NUM_PREVIEW];
+    KeyBusModalHandler modal_key[KEY_BUS_NUM_MODAL];
 
     unsigned int stock_press_calls;
     unsigned int stock_short_release_calls;
@@ -128,9 +135,26 @@ static inline bool key_bus_call_slot(
     return fn(ctx, key_code);
 }
 
+static inline bool key_bus_call_modal(
+    const KeyBusState *s,
+    void *ctx,
+    uint8_t phase
+) {
+    for (uint8_t i = 0u; i < KEY_BUS_NUM_MODAL; i++) {
+        if (s->modal_key[i] != 0 &&
+            s->modal_key[i](ctx, s->active_key_code, phase)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline bool key_bus_press(KeyBusState *s, void *ctx) {
     if (s->active_key_code == KEY_BUS_KEY_F) {
         s->f_hold_flags = 0u;
+    }
+    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_PRESS)) {
+        return true;
     }
     if (key_bus_call_slot(s->press, ctx, s->active_key_code)) {
         return true;
@@ -140,6 +164,9 @@ static inline bool key_bus_press(KeyBusState *s, void *ctx) {
 }
 
 static inline bool key_bus_short_release(KeyBusState *s, void *ctx) {
+    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_SHORT_RELEASE)) {
+        return true;
+    }
     if (key_bus_call_slot(s->short_release, ctx, s->active_key_code)) {
         return true;
     }
@@ -156,6 +183,9 @@ static inline bool key_bus_short_release(KeyBusState *s, void *ctx) {
 }
 
 static inline bool key_bus_long_hold(KeyBusState *s, void *ctx) {
+    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_LONG_HOLD)) {
+        return true;
+    }
     if (s->active_key_code == KEY_BUS_KEY_F) {
         if (key_bus_is_normal_screen(s) && s->f_hold_flags == 0u) {
             s->f_hold_flags = 1u;
@@ -172,6 +202,9 @@ static inline bool key_bus_long_hold(KeyBusState *s, void *ctx) {
 }
 
 static inline bool key_bus_multi_press(KeyBusState *s, void *ctx) {
+    if (key_bus_call_modal(s, ctx, KEY_BUS_PHASE_MULTI_PRESS)) {
+        return true;
+    }
     uint8_t second_key = key_bus_decode_f_chord(s);
     if (second_key != KEY_BUS_NO_KEY &&
         key_bus_call_slot(s->f_chord, ctx, second_key)) {

@@ -39,6 +39,10 @@ key_bus_f_chord_table:
 key_bus_f_preview_table:
 	.fill 8, 4, 0xffffffff
 
+	.global key_bus_modal_key_table
+key_bus_modal_key_table:
+	.fill 4, 4, 0xffffffff
+
 	.section .bss
 	.align 4
 	.global debounced_key_matrix
@@ -103,6 +107,14 @@ handler_return_val:
 multi_f_calls:
 	.space 1
 preview_calls:
+	.space 1
+modal_calls:
+	.space 1
+modal_last_key:
+	.space 1
+modal_last_phase:
+	.space 1
+modal_return_val:
 	.space 1
 
 	.section .text
@@ -176,6 +188,16 @@ preview_spy:
 	mov.l	#0xbbbbbbbb, er1
 	mov.l	#0xcccccccc, er2
 	mov.l	#0xdddddddd, er3
+	rts
+
+; Modal spy: records (key, phase) and returns modal_return_val
+modal_spy:
+	mov.b	r0l, @modal_last_key:24
+	mov.b	r0h, @modal_last_phase:24
+	mov.b	@modal_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @modal_calls:24
+	mov.b	@modal_return_val:24, r0l
 	rts
 
 	.global _main
@@ -390,7 +412,64 @@ _main:
 	cmp.b	#0, r0l
 	bne	.Lfail10:16
 
+	; 11. modal_key[0..3] intercepts all phases when active, falls through when 0
+	mov.l	#modal_spy, er0
+	mov.l	er0, @key_bus_modal_key_table:24
+	mov.b	#1, r0l
+	mov.b	r0l, @modal_return_val:24
+	mov.b	#0, r0l
+	mov.b	r0l, @active_key_code:24
+	jsr	@_kb_short_release:24
+	mov.b	@modal_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail11:16
+	mov.b	@modal_last_key:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail12:16
+	mov.b	@modal_last_phase:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail13:16
+
+	jsr	@_kb_long_hold:24
+	mov.b	@modal_last_phase:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail14:16
+
+	; Returning 0 falls through cleanly to normal press[2] handler
 	sub.b	r0l, r0l
+	mov.b	r0l, @modal_return_val:24
+	mov.b	#2, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.b	#1, r0l
+	mov.b	r0l, @handler_return_val:24
+	jsr	@_kb_key_press:24
+	mov.b	@modal_calls:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail15:16
+	mov.b	@handler_last_key:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail16:16
+
+	sub.b	r0l, r0l
+	rts
+
+.Lfail11:
+	mov.b	#11, r0l
+	rts
+.Lfail12:
+	mov.b	#12, r0l
+	rts
+.Lfail13:
+	mov.b	#13, r0l
+	rts
+.Lfail14:
+	mov.b	#14, r0l
+	rts
+.Lfail15:
+	mov.b	#15, r0l
+	rts
+.Lfail16:
+	mov.b	#16, r0l
 	rts
 
 .Lfail1:

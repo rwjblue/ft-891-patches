@@ -1,0 +1,83 @@
+name = "FT-891 Operating Profiles / Mode Presets ([F]+[QMB])"
+version = "0.1"
+note = "Adds 4 on-radio user-recordable operating profiles (P1:SSB, P2:CW, P3:FT8, P4:USR) for MAIN 01-10. Press [F]+[QMB] to open a Page 4 profile bar, turn MULTI to select P1..P4, short-tap MULTI to load, long-hold MULTI (~1 s) to save current settings, or tap [F]/[QMB] to cancel. Snapshots and restores the 200-byte numbered menu block (excluding 14 protected global/calibration/CAT/memory-group bytes), active operating mode (via vfo_set_operating_mode), MEQ/PROC/MONI, VOX/KEYER, monitor levels, CW pitch/speed, speech processor level, and TX meter choice in 848 B of unused SPI FRAM (0x5810..0x5b5f). All slots start empty until saved. Requires patches/key-bus v0.3; stacks cleanly with menu-favorites, softkey-pages, idle-multi, dual-tx-meter, band-filters, and voltmeter. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+requires = ["key-bus"]
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9018
+end = 0xff902a
+note = "2 B RAM cache magic ('PR' 0x5052) + 4 B picker state (ui_mode, cursor, timer, populated_mask) + 12 B FRAM header scratch"
+
+[[allocations.fram]]
+start = 0x5810
+end = 0x5b60
+note = "4 operating profile slots x 212 B (12 B header/toggles + 200 B numbered menu snapshot)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x41e00
+sources = ["entry.s"]
+over = "erased"
+size = 1720
+
+# key-bus f_chord[6] ([F] + [QMB], 0x40200 + 6 * 4)
+[[target.main.ptr]]
+address = 0x40218
+symbol = "_pr_f_chord"
+over = "erased"
+
+# key-bus modal_key[0] (0x402a0)
+[[target.main.ptr]]
+address = 0x402a0
+symbol = "_pr_modal_key"
+over = "erased"
+
+# display_task (0x00b51e): jsr multi_knob_handler (0x00b902)
+[[target.main.hook]]
+address = 0x00b52c
+insn = "jsr"
+symbol = "_pr_multi_knob"
+
+# panel_build_operating_payload: jsr status_overlay_builder (0x0242b0)
+[[target.main.hook]]
+address = 0x022f80
+insn = "jsr"
+symbol = "_pr_overlay"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+vfo_mark_full_refresh = 0x003b90
+vfo_set_operating_mode = 0x006c1c
+multi_knob_handler = 0x00b902
+beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
+status_overlay_builder = 0x0242b0
+key_event_flags = 0xff200f
+wait_display_flags = 0xff2011
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+operating_mode = 0xff2070
+multi_encoder_shadow = 0xff2421
+multi_encoder_count = 0xff2422
+proc_eq_and_split_flags = 0xff8cd3
+vox_and_keyer_flags = 0xff8cd4
+monitor_level_voice = 0xff8ce6
+monitor_level_cw = 0xff8ce7
+cw_pitch_setting = 0xff8ce8
+cw_key_speed_wpm = 0xff8d18
+speech_proc_level = 0xff8d1a
+tx_meter_select = 0xff8d1f
+menu_settings_base = 0xff8d66
+pr_ram_magic = 0xff9018
+pr_ui_mode = 0xff901a
+pr_cursor = 0xff901b
+pr_timer = 0xff901c
+pr_pop_mask = 0xff901d
+pr_hdr_buf = 0xff901e

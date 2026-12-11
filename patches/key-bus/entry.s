@@ -10,6 +10,7 @@
 ;   0x40180..0x401ff  multi_press[0..31]    (key_multi_press_dispatch)
 ;   0x40200..0x4027f  f_chord[0..31]        ([F] + second key 0..31)
 ;   0x40280..0x4029f  f_preview[0..7]       (live Shift preview while [F] held >= 250 ms)
+;   0x402a0..0x402af  modal_key[0..3]       (modal key interceptors: r0l=key, r0h=phase 0..3)
 ;
 ; Built-in [F] ergonomics on the normal operating screen (RX, no menu/popup/list):
 ;   - Quick tap [F] (< 250 ms, key_hold_timer > 150) -> stock F-LIST.
@@ -91,6 +92,42 @@ kb_f_past_preview:
 	sub.b	r0l, r0l
 	rts
 .Lfpp_yes:
+	mov.b	#1, r0l
+	rts
+
+; ---------------------------------------------------------------------------
+; Internal helper: kb_call_modal_key
+;   Input:  r0l = active_key_code, r0h = phase (0=press, 1=short_release,
+;           2=long_hold, 3=multi_press).
+;   Output: r0l != 0 if a populated modal_key[0..3] handler consumed the event.
+; ---------------------------------------------------------------------------
+kb_call_modal_key:
+	mov.w	r0, r2			; save (phase, key_code) in r2h/r2l
+	mov.l	#key_bus_modal_key_table, er3
+
+.Lmk_loop:
+	mov.l	@er3+, er1
+	mov.l	er1, er0
+	beq	.Lmk_next:16
+	inc.l	#1, er0
+	beq	.Lmk_next:16
+
+	mov.w	r2, @-er7
+	mov.l	er3, @-er7
+	mov.w	r2, r0			; pass r0l=key, r0h=phase
+	jsr	@er1
+	mov.l	@er7+, er3
+	mov.w	@er7+, r2
+	cmp.b	#0, r0l
+	bne	.Lmk_hit:16
+
+.Lmk_next:
+	cmp.l	#key_bus_modal_key_table + 16, er3
+	bne	.Lmk_loop:16
+	sub.b	r0l, r0l
+	rts
+
+.Lmk_hit:
 	mov.b	#1, r0l
 	rts
 
@@ -203,6 +240,11 @@ _kb_key_press:
 	mov.b	r1l, @kb_f_hold_flags:24
 
 .Lkp_disp:
+	mov.b	#0, r0h			; phase 0 = press
+	jsr	@kb_call_modal_key:24
+	cmp.b	#0, r0l
+	bne	.Lkb_handled:16
+	mov.b	@active_key_code:24, r0l
 	mov.l	#key_bus_press_table, er1
 	jsr	@kb_call_slot:24
 	cmp.b	#0, r0l
@@ -222,6 +264,11 @@ _kb_short_release:
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
 
+	mov.b	@active_key_code:24, r0l
+	mov.b	#1, r0h			; phase 1 = short_release
+	jsr	@kb_call_modal_key:24
+	cmp.b	#0, r0l
+	bne	.Lkb_handled:16
 	mov.b	@active_key_code:24, r0l
 	mov.l	#key_bus_short_release_table, er1
 	jsr	@kb_call_slot:24
@@ -269,6 +316,12 @@ _kb_long_hold:
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
 
+	mov.b	@active_key_code:24, r0l
+	mov.b	#2, r0h			; phase 2 = long_hold
+	jsr	@kb_call_modal_key:24
+	cmp.b	#0, r0l
+	bne	.Lkb_handled:16
+
 	; Extend [F] Menu long-hold from 1.0 s to 2.0 s on the normal screen
 	mov.b	@active_key_code:24, r0l
 	cmp.b	#1, r0l
@@ -313,6 +366,12 @@ _kb_multi_press:
 	mov.l	er1, @-er7
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
+
+	mov.b	@active_key_code:24, r0l
+	mov.b	#3, r0h			; phase 3 = multi_press
+	jsr	@kb_call_modal_key:24
+	cmp.b	#0, r0l
+	bne	.Lkb_handled:16
 
 	jsr	@kb_decode_f_chord:24
 	cmp.b	#0xff, r0l
