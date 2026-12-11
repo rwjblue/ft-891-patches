@@ -79,6 +79,11 @@ class _FakeRadioSim:
         self.keys: dict[str, bool] = {}
         self.sim_ms = 0
         self.closed = False
+        self.wdt_timeouts = (0, 0)
+        self.cw_state = (False, False, False)
+        self.fc50_state = (False, 0)
+        self.af_pot = 0x80
+        self.enc3_steps = 0
 
     def __enter__(self) -> _FakeRadioSim:
         return self
@@ -101,6 +106,14 @@ class _FakeRadioSim:
             sim_ms = self.sim_ms
             tx_led = False
             rx_led = True
+            main_wdt_enabled = True
+            panel_wdt_enabled = True
+            main_wdt_kicks = 500
+            panel_wdt_kicks = 500
+            main_wdt_max_gap_ms = 12
+            panel_wdt_max_gap_ms = 3
+            main_wdt_overflows = 0
+            panel_wdt_overflows = 0
 
         return _St()
 
@@ -127,6 +140,23 @@ class _FakeRadioSim:
 
     def set_ptt(self, **_kwargs: object) -> None:
         pass
+
+    def set_cw_key(
+        self, *, dot: bool = False, dash: bool = False, tx_req: bool = False
+    ) -> None:
+        self.cw_state = (dot, dash, tx_req)
+
+    def set_fc50(self, *, attached: bool = True, wait_ms: int = 250) -> None:
+        self.fc50_state = (attached, wait_ms)
+
+    def turn_enc3(self, steps: int, **_kwargs: object) -> None:
+        self.enc3_steps += steps
+
+    def set_af_pot(self, value: int) -> None:
+        self.af_pot = value
+
+    def set_wdt_timeout(self, *, main_ms: int = 0, panel_ms: int = 0) -> None:
+        self.wdt_timeouts = (main_ms, panel_ms)
 
     def set_meters(self, **_kwargs: object) -> None:
         pass
@@ -308,6 +338,18 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
                     self.sim.panel_ram[poff + OP_OFF_DUAL_TX_MODE] = 0x82
                     self.sim.panel_ram[poff + OP_OFF_DUAL_TX_BAR] = 18
                     self.assert_dual_tx_meter("SWR", min_bar=10, max_bar=30)
+
+                    # New WDT, CW key, FC-50, enc3, and AF pot helpers
+                    self.assertEqual(self.sim.wdt_timeouts, (500, 500))
+                    self.assert_wdt_healthy()
+                    self.cw_key(dot=True, dash=False, settle_ms=10)
+                    self.assertEqual(self.sim.cw_state, (True, False, False))
+                    self.set_fc50(attached=True, wait_ms=300, settle_ms=10)
+                    self.assertEqual(self.sim.fc50_state, (True, 300))
+                    self.turn_enc3(2, settle_ms=10)
+                    self.assertEqual(self.sim.enc3_steps, 2)
+                    self.set_af_pot(0x9A, settle_ms=10)
+                    self.assertEqual(self.sim.af_pot, 0x9A)
 
                     self.sim.main_ram[MAIN_RADIO_MODE_FLAGS - 0xFF0000] = 0x08
                     self.sim.main_ram[MAIN_MENU_SELECTED_INDEX - 0xFF0000] = 0x84

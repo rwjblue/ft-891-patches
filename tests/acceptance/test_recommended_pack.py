@@ -1,9 +1,9 @@
-"""Full 10-mod Recommended Pack integration acceptance tests.
+"""Full 11-mod Recommended Pack integration acceptance tests.
 
-Stacks all 6 local rwjblue/ft-891-patches mods together with 4 upstream
+Stacks all 7 local rwjblue/ft-891-patches mods together with 4 upstream
 fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine, waitdefer)
-and verifies they compose with zero byte collisions and coexist cleanly on
-the same booted virtual FT-891.
+and verifies they compose with zero byte collisions, pass strict WDT
+watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "idle-multi",
         "dual-tx-meter",
         "band-filters",
+        "profiles",
     )
     upstream_patches = (
         "ft891_voltmeter",
@@ -91,3 +92,21 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assert_lcd_changed(rx_lcd, region=(20, 32, 120, 8), min_diff_pixels=20)
         self.ptt(False, settle_ms=350)
         self.assert_dual_tx_meter("NONE", min_bar=0, max_bar=0)
+
+        # 6. Open Operating Profiles ([F] + [QMB]), verify P1:SSB picker, and cancel cleanly
+        self.chord("F", "QMB")
+        self.assert_sub_line("P1:SSB", contains=True)
+        self.tap("QMB")
+        self.assert_on_operating_screen()
+
+        # 7. Switch to CW with break-in and verify live CW paddle keying (IO_PORT2 bit 3)
+        self.cat("FA014060000;MD03;BI1;", wait_ms=200)
+        self.cw_key(dot=True, settle_ms=250)
+        self.assertTrue(self.dsp().tx_active)
+        self.assertTrue(self.sim.status().tx_led)
+        self.cw_key(dot=False, settle_ms=600)
+        self.assertFalse(self.dsp().tx_active)
+        self.assertFalse(self.sim.status().tx_led)
+
+        # 8. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
+        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
