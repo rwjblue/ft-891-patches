@@ -93,6 +93,10 @@ static void test_guards_and_non_clar_pass_through(void) {
     SoftkeyPagesState s = make_state();
     assert(!skp_f_chord(&s, 2u)); /* [A], not [CLAR] */
 
+    s.wait_display_flags = 0x80;
+    assert(!skp_f_chord(&s, SKP_KEY_CLAR));
+    assert(!s.fram_write_calls && !s.save_16e_calls && !s.save_170_calls);
+
     const uint8_t popups[] = {0x80u, 0x40u, 0x20u, 0x10u};
     for (size_t i = 0; i < sizeof(popups); i++) {
         s = make_state();

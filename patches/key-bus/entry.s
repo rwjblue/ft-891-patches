@@ -47,10 +47,6 @@
 ;   Otherwise returns r0l = 0.
 ; ---------------------------------------------------------------------------
 kb_is_normal_screen:
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lns_no:16
-
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x89, r0l
 	bne	.Lns_no:16
@@ -71,6 +67,20 @@ kb_is_normal_screen:
 	and.b	#0x80, r0l
 	bne	.Lns_no:16
 
+; Chords can also bind in Menu or F-LIST, but never on secondary screens.
+kb_allows_shift:
+	mov.b	@panel_special_mode_flags:24, r0l
+	and.b	#0x82, r0l		; special mode or Version Info
+	bne	.Lns_no:16
+	mov.b	@vfo_temp_and_tx_flags:24, r0l
+	btst	#6, r0l			; Memory Temp list
+	bne	.Lns_no:16
+	mov.b	@panel_test_mode_flags:24, r0l
+	btst	#3, r0l
+	bne	.Lns_no:16
+	mov.b	@panel_tx_trigger_flags:24, r0l
+	btst	#7, r0l			; startup message
+	bne	.Lns_no:16
 	mov.b	#1, r0l
 	rts
 .Lns_no:
@@ -268,12 +278,12 @@ _kb_short_release:
 	mov.b	#1, r0h			; phase 1 = short_release
 	jsr	@kb_call_modal_key:24
 	cmp.b	#0, r0l
-	bne	.Lkb_handled:16
+	bne	.Lsr_consumed:16
 	mov.b	@active_key_code:24, r0l
 	mov.l	#key_bus_short_release_table, er1
 	jsr	@kb_call_slot:24
 	cmp.b	#0, r0l
-	bne	.Lkb_handled:16
+	bne	.Lsr_consumed:16
 
 	; Peek-and-cancel: releasing [F] after >= 250 ms on the normal screen
 	; cancels the Shift preview quietly instead of opening F-LIST.
@@ -291,6 +301,7 @@ _kb_short_release:
 
 	sub.b	r0l, r0l
 	mov.b	r0l, @kb_f_hold_flags:24
+.Lsr_consumed:
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l		; suppress final release too
 	mov.b	r0l, @key_event_flags:24
@@ -373,6 +384,9 @@ _kb_multi_press:
 	cmp.b	#0, r0l
 	bne	.Lkb_handled:16
 
+	jsr	@kb_allows_shift:24
+	cmp.b	#0, r0l
+	beq	.Lmp_try_multi:16
 	jsr	@kb_decode_f_chord:24
 	cmp.b	#0xff, r0l
 	beq	.Lmp_try_multi:16

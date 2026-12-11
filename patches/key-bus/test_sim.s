@@ -76,6 +76,12 @@ panel_popup_screen_flags:
 	.global panel_list_screen_flags
 panel_list_screen_flags:
 	.space 1
+	.global panel_tx_trigger_flags
+panel_tx_trigger_flags: .space 1
+	.global panel_test_mode_flags
+panel_test_mode_flags: .space 1
+	.global vfo_temp_and_tx_flags
+vfo_temp_and_tx_flags: .space 1
 	.global panel_special_mode_flags
 panel_special_mode_flags:
 	.space 1
@@ -277,7 +283,14 @@ _main:
 
 	mov.b	#3, r0l
 	mov.b	r0l, @active_key_code:24
+	mov.b	#0x40, r0l
+	mov.b	r0l, @key_event_flags:24
 	jsr	@_kb_short_release:24
+	mov.b	@key_event_flags:24, r0l
+	cmp.b	#0x41, r0l
+	bne	.Lfail6:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_event_flags:24
 	mov.b	@handler_last_key:24, r0l
 	cmp.b	#3, r0l
 	bne	.Lfail6:16
@@ -419,7 +432,11 @@ _main:
 	mov.b	r0l, @modal_return_val:24
 	mov.b	#0, r0l
 	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @key_event_flags:24
 	jsr	@_kb_short_release:24
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	beq	.Lfail11:16
 	mov.b	@modal_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail11:16

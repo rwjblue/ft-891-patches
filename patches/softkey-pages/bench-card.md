@@ -7,7 +7,7 @@ Use this checklist when testing `patches/softkey-pages` (stacked with `patches/k
 - [ ] Built stackable `.patch.json` files against your verified local `AH065_M_V0110.bin`:
   - `mise -E h8 run build-patch patches/key-bus/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_key_bus.patch.json`
   - `mise -E h8 run build-patch patches/softkey-pages/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_softkey_pages.patch.json`
-- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `key-bus` + `softkey-pages` (+ `menu-favorites` / `idle-multi`) and rejects stacking with `ft891_modekeys.patch.json` via `conflicts`.
+- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `key-bus` + `softkey-pages` (+ `menu-favorites` / `idle-multi`) and manually excluded `ft891_modekeys.patch.json`. `891flash` does not enforce the `conflicts` metadata; the two patches can overwrite each other’s assignments.
 - [ ] Noted current `[A]`/`[B]`/`[C]` soft keys before flashing; flashed via `891flash` and confirmed clean power-on boot.
 
 ## Functional checks

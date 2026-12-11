@@ -22,7 +22,7 @@ release = "01-10"
 address = 0x41900
 sources = ["entry.s"]
 over = "erased"
-size = 964
+size = 1012
 
 [[target.main.hook]]
 address = 0x00cf28
@@ -64,6 +64,9 @@ key_multi_press_dispatch = 0x00d46c
 panel_format_function_label = 0x0230fe
 key_event_flags = 0xff200f
 wait_display_flags = 0xff2011
+vfo_temp_and_tx_flags = 0xff201a
+panel_tx_trigger_flags = 0xff2030
+panel_test_mode_flags = 0xff2033
 radio_mode_flags = 0xff2023
 cw_edit_and_list_flags = 0xff2024
 panel_popup_screen_flags = 0xff2031

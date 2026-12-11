@@ -5,6 +5,23 @@ from __future__ import annotations
 from tools.acceptance import RadioTestCase
 
 
+class PluginReleaseTests(RadioTestCase):
+    patches = ("key-bus", "idle-multi", "profiles")
+
+    def test_consumed_release_suppresses_stock_final_dispatch(self) -> None:
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("MULTI")  # idle-multi short_release
+        self.assert_in_menu(editing=True)
+        self.assertEqual(self.ram(0xFF200F)[0] & 1, 1)
+
+    def test_modal_release_suppresses_stock_final_dispatch(self) -> None:
+        self.chord("F", "QMB")
+        self.assert_sub_line("P1", contains=True)
+        self.tap("MULTI")  # profiles modal_key
+        self.assertEqual(self.ram(0xFF200F)[0] & 1, 1)
+
+
 class KeyBusAcceptanceTests(RadioTestCase):
     patches = ("key-bus",)
 

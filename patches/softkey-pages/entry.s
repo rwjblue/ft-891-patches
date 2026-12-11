@@ -119,6 +119,10 @@ _skp_f_chord:
 	cmp.b	#4, r0l
 	bne	.Lpass:16
 
+	mov.b	@wait_display_flags:24, r0l
+	btst	#7, r0l			; TX may have started since [F] went down
+	bne	.Lpass:16
+
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
 	bne	.Lpass:16
@@ -194,6 +198,7 @@ _skp_f_chord:
 	jsr	@fram_save_setting_16e:24
 	jsr	@fram_save_setting_170:24
 
+	jsr	@panel_popup_aux_close:24
 	; Clear any stale focus/toast timer and suppress [F] release
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
