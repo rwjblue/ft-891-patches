@@ -2,6 +2,16 @@
 
 This repository tracks FT-891 firmware patches and tooling directly on `main` without versioned releases. Entries are grouped under reverse-chronological `YYYY-MM-DD` headings rather than an `Unreleased` section.
 
+## 2026-12-11
+
+### Changed
+
+- Extend `patches/key-bus` with a 2.0 s normal-screen `[F]` Menu long-hold (`0xFF9016`, 1 B RAM), 250 ms peek-and-cancel release suppression (keeping quick-tap `< 250 ms` `F-LIST` stock), and an 8-slot erased `f_preview` callback table (`0x40280`–`0x4029f`, hooked at `0x022f62`); wire live Shift-layer previews into `menu-favorites` (inverted 3-char mnemonics for all 159 menu items in `.rodata` + stock `F-LIST` labels), `softkey-pages` (inverted `PG1`/`PG2` above `[CLAR]`), and `idle-multi` (`MLT:<Dial 2>` on Page 4), plus `.rodata` boundary isolation in `tools/patchbuild.py` and `tools/verify_patches.py`.
+
+### Fixed
+
+- Fix `patches/idle-multi` menu-dial toast label offset (`menu_labels + 15` instead of `+ 6`) so live menu toasts display the 20-char item title rather than the group prefix.
+
 ## 2026-12-10
 
 ### Added

@@ -11,7 +11,7 @@ Addresses [#2](https://github.com/rwjblue/ft-891-patches/issues/2) and [#4](http
 
 ### Recalling a favorite (from the normal operating screen)
 
-Hold **`[F]`** and tap **`[A]`**, **`[B]`**, or **`[C]`** (before `[F]`'s 1-second menu long-press timer expires):
+Hold **`[F]`** and tap **`[A]`**, **`[B]`**, or **`[C]`** (before `[F]`'s 2-second menu long-press timer expires). After holding `[F]` for ~250 ms, `key-bus` activates the live Shift preview and `[A]`/`[B]`/`[C]` switch to inverted labels showing each bound favorite (a curated 3-character mnemonic such as `KYR` / `PWR` / `BFO` for all 159 numbered menu items, or the exact stock label such as `WDH` / `MTR` / `NAR` for `F-LIST` items):
 
 - **If the slot holds a numbered Menu item (`01-01`–`18-03`):** plays the confirmation beep and jumps directly into the numbered menu with that item highlighted on row 0 (browse mode). Push **MULTI** to edit, rotate, push **MULTI** to save, and tap **`[F]`** to return.
 - **If the slot holds an F-LIST function (`TNR`, `VOX`, `MON`, `SPL`, `NAR`, `WDH`, `MTR`, `SCP`, `SHF`, `DNR`, `NB`, `SPD`, `WGT`, `ZIN`, etc.):** invokes that function directly without disturbing your `[A]`/`[B]`/`[C]` soft keys. Toggle functions (`VOX`, `NAR`, `SPL`, `TNR`, `ZIN`, etc.) act immediately; adjustable functions (`MON`, `WDH`, `SHF`, `DNR`, `NB`, `SPD`, `WGT`, etc.) pop up their live toast overlay and focus the **MULTI** knob via stock `softkey_temp_func_id`.
@@ -36,8 +36,8 @@ Default first-boot bindings (seeded automatically if FRAM `0x5800` is uninitiali
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| `key-bus` pointer slots | `press`/`short_release`/`long_hold`/`multi_press`/`f_chord` keys `2` (`[A]`), `3` (`[B]`), `5` (`[C]`) — 15 × 4 B | Erased `0xFFFFFFFF` slots inside `0x40000`–`0x4027f`; never touches stock key-dispatch ROM, `[CLAR]` (slot `4`), or `MULTI` (slot `0`). |
-| MAIN flash cave | `0x40500`–`0x40823` (804 B) | Inside the reserved experimental arena `[0x40000, 0x60000)`, clear of `key-bus` and all published `891flash` patches. |
+| `key-bus` pointer slots | `press`/`short_release`/`long_hold`/`multi_press`/`f_chord` keys `2` (`[A]`), `3` (`[B]`), `5` (`[C]`) + `f_preview[0]` (`0x40280`) — 16 × 4 B | Erased `0xFFFFFFFF` slots inside `0x40000`–`0x4029f`; never touches stock key-dispatch ROM, `[CLAR]` (slot `4`), or `MULTI` (slot `0`). |
+| MAIN flash cave | `0x40600`–`0x40ba3` (1444 B, includes 478 B 159-entry 3-char menu mnemonic table) | Inside the reserved experimental arena `[0x40000, 0x60000)`, clear of `key-bus` and all published `891flash` patches. |
 | MAIN scratch RAM | `0xFF9000`–`0xFF9005` (6 B) | `0xFF9000`–`0xFF9001` cache magic (`0xFA55`), `0xFF9002` FRAM magic (`'F'`), `0xFF9003`–`0xFF9005` slots A/B/C. Inside `[0xFF9000, 0xFF9400)`. |
 | External SPI FRAM | `0x5800`–`0x5803` (4 B) | `0x5800` magic `'F'` (`0x46`), `0x5801`–`0x5803` persistent slots A/B/C. Inside `[0x5800, 0x6000)`. |
 | PANEL / DSP | **Untouched** | MAIN-only patch. |

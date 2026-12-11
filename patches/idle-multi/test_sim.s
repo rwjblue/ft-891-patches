@@ -21,14 +21,25 @@
 	.section .data
 	.align 4
 	; Minimal fake menu_labels table covering index 0x84 (132 * 35 = 4620 B)
+	; Real stock layout: 5-char ID + 10-char group + 20-char item title
 	.global menu_labels
 menu_labels:
 	.space 132 * 35, 0x20
-	.ascii "16-01 HF SSB PWR                   "
+	.ascii "16-01TX GNRL   HF SSB PWR          "
 	.space 27 * 35, 0x20
+
+	.align 4
+	.global function_labels
+function_labels:
+	.space 30 * 6, 0x20
+	.byte 0x33
+	.ascii "SPD  "
+	.space 12 * 6, 0x20
 
 	.section .bss
 	.align 4
+sim_payload:
+	.space 132
 	.global debounced_key_matrix
 debounced_key_matrix:
 	.space 4
@@ -549,6 +560,33 @@ _main:
 	bne	.Lfail_10:16
 	mov.b	@sim_fram+2:24, r0l
 	cmp.b	#0xde, r0l		; 0xc0 + 30 (SPD)
+	bne	.Lfail_10:16
+
+	; === Test 6: _im_f_preview renders Dial 2 F-LIST ("MLT:SPD") & Menu ("MLT:HF SSB PWR") ===
+	mov.l	#sim_payload, er2
+	jsr	@_im_f_preview
+	mov.b	@sim_payload+36:24, r0l
+	and.b	#0x01, r0l
+	beq	.Lfail_10:16
+	mov.b	@sim_payload+41:24, r0l
+	cmp.b	#0x4d, r0l		; 'M'
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+44:24, r0l
+	cmp.b	#0x3a, r0l		; ':'
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+45:24, r0l
+	cmp.b	#0x53, r0l		; 'S' (SPD)
+	bne	.Lfail_10:16
+
+	mov.b	#0x84, r0l		; Menu 16-01 HF SSB PWR
+	mov.b	r0l, @im_ram_dials+1:24
+	mov.l	#sim_payload, er2
+	jsr	@_im_f_preview
+	mov.b	@sim_payload+45:24, r0l
+	cmp.b	#0x48, r0l		; 'H' (HF SSB PWR)
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+52:24, r0l
+	cmp.b	#0x50, r0l		; 'P'
 	bne	.Lfail_10:16
 
 	sub.b	r0l, r0l

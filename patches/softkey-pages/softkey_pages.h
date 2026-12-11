@@ -146,4 +146,14 @@ static inline bool skp_f_chord(SoftkeyPagesState *s, uint8_t second_key) {
     return true;
 }
 
+static inline void skp_f_preview(SoftkeyPagesState *s, uint8_t *payload) {
+    skp_ensure_loaded(s);
+    payload[118] = 0x83u; /* 3 chars, inverted */
+    payload[119] = 'P';
+    payload[120] = 'G';
+    payload[121] = (s->ram_buf[1] == 0u) ? '2' : '1';
+    payload[122] = ' ';
+    payload[123] = ' ';
+}
+
 #endif

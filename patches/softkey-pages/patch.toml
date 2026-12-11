@@ -19,15 +19,21 @@ note = "Magic byte 'P' (0x50) + active page (0/1) + 3 B Page 0 [A,B,C] + 3 B Pag
 release = "01-10"
 
 [[target.main.place]]
-address = 0x40f00
+address = 0x40d00
 sources = ["entry.s"]
 over = "erased"
-size = 476
+size = 536
 
 # key-bus f_chord[4] ([F] + [CLAR], 0x40200 + 4 * 4)
 [[target.main.ptr]]
 address = 0x40210
 symbol = "_skp_f_chord"
+over = "erased"
+
+# key-bus f_preview[1] (0x40280 + 1 * 4)
+[[target.main.ptr]]
+address = 0x40284
+symbol = "_skp_f_preview"
 over = "erased"
 
 [target.main.symbols]

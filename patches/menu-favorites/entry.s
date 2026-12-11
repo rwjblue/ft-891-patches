@@ -23,6 +23,7 @@
 	.global _fav_long_hold
 	.global _fav_multi_press
 	.global _fav_f_chord
+	.global _fav_f_preview
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: key_to_slot
@@ -380,3 +381,124 @@ _fav_f_chord:
 .Lret_pass:
 	sub.b	r0l, r0l
 	rts
+
+; ---------------------------------------------------------------------------
+; key-bus f_preview[0] ([F] held >= 250 ms): _fav_f_preview
+;   Input: er2 = operating payload base (0xff2494).
+;   Writes inverted 3-char mnemonics (menu items) or inverted stock labels
+;   (F-LIST items) into op_softkey_0..2 (@(100..117, er2)).
+; ---------------------------------------------------------------------------
+_fav_f_preview:
+	jsr	@ensure_loaded:24	; preserves er1..er3
+
+	mov.l	er4, @-er7
+	add.l	#100, er2		; er2 = &op_softkey_0
+	mov.l	#fav_ram_slots, er4	; er4 = &fav_ram_slots[0..2]
+	mov.b	#3, r3h			; slot countdown (3..1)
+
+.Lfp_slot_loop:
+	mov.b	@er4+, r0l		; entry byte
+	cmp.b	#0x9e, r0l
+	bls	.Lfp_menu:16
+	cmp.b	#0xc0, r0l
+	blo	.Lfp_skip:16
+	cmp.b	#0xea, r0l
+	bhi	.Lfp_skip:16
+
+	; F-LIST item: copy stock 6-byte function_labels[fid] with invert bit 7
+	add.b	#0x40, r0l		; fid = entry - 0xc0 (0..42)
+	mov.b	#6, r0h
+	mulxu.b	r0h, r0
+	extu.l	er0
+	add.l	#function_labels, er0
+	mov.b	@er0+, r1l
+	and.b	#0x07, r1l
+	or.b	#0x80, r1l		; inverted box
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	bra	.Lfp_next:16
+
+.Lfp_menu:
+	; Menu item 0..158: copy 3-char mnemonic from fav_menu_abbr_table, inverted
+	mov.b	#3, r0h
+	mulxu.b	r0h, r0			; r0 = idx * 3 (0..474)
+	extu.l	er0
+	add.l	#fav_menu_abbr_table, er0
+	mov.b	#0x83, r1l		; 3 chars, inverted
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	@er0+, r1l
+	mov.b	r1l, @er2+
+	mov.b	#0x20, r1l
+	mov.b	r1l, @er2+
+	mov.b	r1l, @er2+
+	bra	.Lfp_next:16
+
+.Lfp_skip:
+	add.l	#6, er2
+
+.Lfp_next:
+	dec.b	r3h
+	bne	.Lfp_slot_loop:16
+
+	mov.l	@er7+, er4
+	rts
+
+; ---------------------------------------------------------------------------
+; Original 3-char menu mnemonic table for all 159 FT-891 menu items (01-01..18-03)
+; ---------------------------------------------------------------------------
+	.section .rodata
+	.align 2
+fav_menu_abbr_table:
+	; 01-01..01-03 (3)
+	.ascii "AGFAGMAGS"
+	; 02-01..02-07 (7)
+	.ascii "CTRBKLDIMDTXPKHZINPOP"
+	; 03-01..03-02 (2)
+	.ascii "DVRDVT"
+	; 04-01..04-11 (11)
+	.ascii "KYRD/DWGTBCNNUMCNTCM1CM2CM3CM4CM5"
+	; 05-01..05-20 (20)
+	.ascii "NBWNBRNBLBEPRFSCATCTORTSMGPFMSRECATAQSPTOTMSCMSRREFCLRAPOFAN"
+	; 06-01..06-07 (7)
+	.ascii "AMLAMSAMHAMKAMMAMOAMP"
+	; 07-01..07-13 (13)
+	.ascii "CWLCWSCWHCWKCWOCWACWBBKIBKDSHPCWFPCKQSK"
+	; 08-01..08-12 (12)
+	.ascii "DATPSKODSOSHDTLDTSDTHDTKDINDPTDTODBF"
+	; 09-01..09-06 (6)
+	.ascii "FMMFMOPKPR28R50DCS"
+	; 10-01..10-11 (11)
+	.ascii "RTLRTSRTHRTKRSPRRXRTXRTO"
+	.ascii "RSFRMKRBF"
+	; 11-01..11-09 (9)
+	.ascii "SBLSBSSBHSBKSBMSBOBFOSBPBPF"
+	; 12-01..12-04 (4)
+	.ascii "APFCNLCNWNTW"
+	; 13-01..13-02 (2)
+	.ascii "SCCSPN"
+	; 14-01..14-07 (7)
+	.ascii "QDLSSTASTFSTDSTACHFCH"
+	; 15-01..15-18 (18)
+	.ascii "E1FE1LE1WE2FE2LE2WE3FE3LE3W"
+	.ascii "P1FP1LP1WP2FP2LP2WP3FP3LP3W"
+	; 16-01..16-23 (23)
+	.ascii "PWRAMPHFP6SP6AP6PWMICAMCFMCDMC"
+	.ascii "SDGADGFDGDDGTUNVXSVXGVXDAVXDVGDVDADVEMG"
+	; 17-01 (1)
+	.ascii "RST"
+	; 18-01..18-03 (3)
+	.ascii "VMNVDPVLC"
+	.byte 0x00			; pad to even length (478 B)

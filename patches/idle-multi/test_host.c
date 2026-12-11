@@ -193,11 +193,36 @@ static void test_on_radio_binding_menu_and_flist(void) {
     assert((s.panel_popup_screen_flags & IM_POPUP_FLIST_ONLY) == 0u);
 }
 
+static void test_f_preview_renders_dial2_menu_and_flist(void) {
+    uint8_t menu_labels[159][35];
+    uint8_t func_labels[43][6];
+    uint8_t payload[128];
+    memset(menu_labels, ' ', sizeof(menu_labels));
+    memset(func_labels, ' ', sizeof(func_labels));
+    memset(payload, 0, sizeof(payload));
+
+    memcpy(&menu_labels[0x84][0], "16-01TX GNRL   HF SSB PWR          ", 35);
+    func_labels[30][0] = 0x33u;
+    memcpy(&func_labels[30][1], "SPD  ", 5);
+
+    /* Default Dial 2 = 16-01 HF SSB PWR -> "MLT:HF SSB PWR " */
+    IdleMultiState s = make_base_state();
+    im_f_preview(&s, payload, menu_labels, func_labels);
+    assert((payload[36] & 0x01u) != 0u);
+    assert(memcmp(&payload[41], "MLT:HF SSB PWR ", 15) == 0);
+
+    /* F-LIST Dial 2 = SPD -> "MLT:SPD        " */
+    s.ram_buf[2] = IM_FLIST_TAG_BASE + 30u;
+    im_f_preview(&s, payload, menu_labels, func_labels);
+    assert(memcmp(&payload[41], "MLT:SPD        ", 15) == 0);
+}
+
 int main(void) {
     test_adjustable_bitmask_and_validity();
     test_dial1_idle_only_and_same_id_favorite_isolation();
     test_dial2_shifted_menu_dial_and_toast();
     test_on_radio_binding_menu_and_flist();
-    puts("idle-multi host C tests: 4/4 passed");
+    test_f_preview_renders_dial2_menu_and_flist();
+    puts("idle-multi host C tests: 5/5 passed");
     return 0;
 }

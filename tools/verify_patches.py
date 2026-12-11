@@ -222,6 +222,21 @@ def audit_ptr_region(region, *, known_addrs, label="<ptr>"):
         )
 
 
+def parse_place_text_ends(symtab_listing):
+    ends = {}
+    for line in symtab_listing.splitlines():
+        fields = line.split()
+        if (
+            len(fields) >= 5
+            and fields[-1].startswith("__place")
+            and fields[-1].endswith("_text_end")
+        ):
+            match = re.fullmatch(r"__place(\d+)_text_end", fields[-1])
+            if match:
+                ends[int(match.group(1))] = int(fields[0], 16)
+    return ends
+
+
 def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
     spec = read_spec(patch_dir / "patch.toml")
     objdump = bindir / "h8300-elf-objdump"
@@ -233,13 +248,30 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
             work = tmp_path / board
             regions = link_target(target, spec.root, bindir, gcc_image, work)
             place_regions = regions[: len(target.places)]
-            place_ranges = [(r.address, r.address + len(r.data)) for r in place_regions]
+            symtab = subprocess.check_output(
+                [objdump, "-t", work / "linked.elf"], text=True
+            )
+            text_ends = parse_place_text_ends(symtab)
+            place_ranges = [
+                (r.address, text_ends.get(i, r.address + len(r.data)))
+                for i, r in enumerate(place_regions)
+            ]
             allowed_symbols = set(target.symbols.values())
             listings = []
             all_insn_addrs = set()
-            for i in range(len(target.places)):
+            for i, (lo, hi) in enumerate(place_ranges):
+                if hi <= lo:
+                    listings.append(None)
+                    continue
                 listing = subprocess.check_output(
-                    [objdump, "-d", "-j", f".place{i}", work / "linked.elf"],
+                    [
+                        objdump,
+                        "-d",
+                        "-j",
+                        f".place{i}",
+                        f"--stop-address={hi:#x}",
+                        work / "linked.elf",
+                    ],
                     text=True,
                 )
                 listings.append(listing)
@@ -247,6 +279,8 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
                     addr for addr, _, _, _ in parse_instructions(listing)
                 )
             for i, listing in enumerate(listings):
+                if listing is None:
+                    continue
                 total_insns += audit_disassembly(
                     listing,
                     place_range=place_ranges[i],

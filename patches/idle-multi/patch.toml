@@ -18,10 +18,10 @@ note = "Magic byte 'M' (0x4D) + Dial 1 (plain idle MULTI) + Dial 2 ([F] + turn M
 release = "01-10"
 
 [[target.main.place]]
-address = 0x40900
+address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1476
+size = 1628
 
 # key-bus slot 0 (MULTI push) across all 5 tables (0x40000..0x40200)
 [[target.main.ptr]]
@@ -49,6 +49,12 @@ address = 0x40200
 symbol = "_im_f_chord"
 over = "erased"
 
+# key-bus f_preview[2] (0x40280 + 2 * 4)
+[[target.main.ptr]]
+address = 0x40288
+symbol = "_im_f_preview"
+over = "erased"
+
 # Stock MULTI rotation & operating-screen toast call sites
 [[target.main.hook]]
 address = 0x00b98c
@@ -65,6 +71,7 @@ fram_read_block = 0x00379c
 fram_write_block = 0x00387c
 function_grid_cursor_to_func_id = 0x0042e0
 menu_save_if_dirty = 0x004e38
+function_labels = 0x005b38
 multi_knob_adjust_dispatch = 0x00bd20
 key_press_dispatch = 0x00d23c
 key_short_release_dispatch = 0x00d2c8

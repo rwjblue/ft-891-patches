@@ -464,8 +464,15 @@ def linker_script(target, place_objects, hook_objects, ptr_objects=()):
     for i, (place, objects) in enumerate(
         zip(target.places, place_objects, strict=True)
     ):
-        inputs = [f"{obj}({kind} {kind}.*)" for kind in ROM_SECTIONS for obj in objects]
-        sections.append((place.address, f".place{i}", inputs))
+        text_inputs = [f"{obj}(.text .text.*)" for obj in objects]
+        rodata_inputs = [f"{obj}(.rodata .rodata.*)" for obj in objects]
+        sections.append(
+            (
+                place.address,
+                f".place{i}",
+                [*text_inputs, f"__place{i}_text_end = .;", *rodata_inputs],
+            )
+        )
     for i, (hook, obj) in enumerate(zip(target.hooks, hook_objects, strict=True)):
         sections.append((hook.address, f".hook{i}", [f"{obj}(.text)"]))
     for i, (ptr, obj) in enumerate(zip(target.ptrs, ptr_objects, strict=True)):

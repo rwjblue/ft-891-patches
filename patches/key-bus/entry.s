@@ -1,21 +1,33 @@
-; FT-891 MAIN 01-10: Shared 32-key dispatch bus (patches/key-bus).
+; FT-891 MAIN 01-10: Shared 32-key dispatch bus & [F]-Shift preview (patches/key-bus).
 ;
 ; Hooks the 4 verified key_dispatch_hook call sites (0x00cf28, 0x00cf72,
-; 0x00cf8c, 0x00cfa2) and dispatches through five 32-entry erased (0xFF)
-; 4-byte handler pointer tables at 0x40000..0x4027f:
+; 0x00cf8c, 0x00cfa2) plus the tail soft-key formatter in
+; panel_build_operating_payload (0x022f62), and exposes erased (0xFF) 4-byte
+; handler pointer tables at 0x40000..0x4029f:
 ;   0x40000..0x4007f  press[0..31]          (key_press_dispatch)
 ;   0x40080..0x400ff  short_release[0..31]  (key_short_release_dispatch)
 ;   0x40100..0x4017f  long_hold[0..31]      (key_long_hold_dispatch)
 ;   0x40180..0x401ff  multi_press[0..31]    (key_multi_press_dispatch)
 ;   0x40200..0x4027f  f_chord[0..31]        ([F] + second key 0..31)
+;   0x40280..0x4029f  f_preview[0..7]       (live Shift preview while [F] held >= 250 ms)
+;
+; Built-in [F] ergonomics on the normal operating screen (RX, no menu/popup/list):
+;   - Quick tap [F] (< 250 ms, key_hold_timer > 150) -> stock F-LIST.
+;   - Hold [F] >= 250 ms (key_hold_timer <= 150 or second 1 s phase):
+;       * Calls all populated f_preview[0..7] callbacks with er2 = payload base
+;         (0xff2494: sub_freq_flags=+36, sub_text_line=+41, softkey_0..3=+100/+106/+112/+118).
+;       * Extends Menu long-hold from 1.0 s to 2.0 s by reloading key_hold_timer = 200
+;         once on the first 1.0 s expiry (kb_f_hold_flags = 1).
+;       * Releasing [F] between 250 ms and 2.0 s without pressing another key
+;         quietly cancels the preview (suppresses accidental F-LIST).
+;       * Holding [F] to 2.0 s opens stock numbered Menu.
 ;
 ; Handler ABI:
-;   Input:  r0l = key index (0..31; second key index for f_chord).
-;   Scratch: er0..er3 are saved/restored by key-bus; preserve er4..er6.
-;   Return: r0l != 0 if event was handled; r0l == 0 to fall through to stock.
-;
-; Resource footprint: 0 B RAM, 0 B FRAM, 640 B reserved erased slot tables,
-; ~220 B flash cave at 0x40280.
+;   Key/chord handlers: r0l = key index (0..31; second key for f_chord).
+;     Scratch er0..er3 saved/restored by key-bus; preserve er4..er6.
+;     Return r0l != 0 if handled; r0l == 0 to fall through to stock.
+;   f_preview handlers: er2 = operating payload base (0xff2494).
+;     Scratch er0..er3 saved/restored by key-bus; preserve er4..er6.
 
 	.h8300sx
 	.section .text
@@ -25,6 +37,62 @@
 	.global _kb_short_release
 	.global _kb_long_hold
 	.global _kb_multi_press
+	.global _kb_softkey_preview
+
+; ---------------------------------------------------------------------------
+; Internal helper: kb_is_normal_screen
+;   Returns r0l = 1 when on the normal RX operating screen (no menu, align,
+;   reset, CW edit, memory/QMB list, F-LIST/band/mode/meter popup, or TX).
+;   Otherwise returns r0l = 0.
+; ---------------------------------------------------------------------------
+kb_is_normal_screen:
+	mov.b	@panel_special_mode_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lns_no:16
+
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0x89, r0l
+	bne	.Lns_no:16
+
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lns_no:16
+
+	mov.b	@panel_list_screen_flags:24, r0l
+	and.b	#0x90, r0l
+	bne	.Lns_no:16
+
+	mov.b	@panel_popup_screen_flags:24, r0l
+	and.b	#0xf0, r0l
+	bne	.Lns_no:16
+
+	mov.b	@wait_display_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lns_no:16
+
+	mov.b	#1, r0l
+	rts
+.Lns_no:
+	sub.b	r0l, r0l
+	rts
+
+; ---------------------------------------------------------------------------
+; Internal helper: kb_f_past_preview
+;   Returns r0l = 1 if [F] has been held >= 250 ms (kb_f_hold_flags != 0 or
+;   key_hold_timer <= 150), else 0.
+; ---------------------------------------------------------------------------
+kb_f_past_preview:
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfpp_yes:16
+	mov.b	@key_hold_timer:24, r0l
+	cmp.b	#150, r0l
+	bls	.Lfpp_yes:16
+	sub.b	r0l, r0l
+	rts
+.Lfpp_yes:
+	mov.b	#1, r0l
+	rts
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: kb_call_slot
@@ -127,7 +195,14 @@ _kb_key_press:
 	mov.l	er1, @-er7
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
+
 	mov.b	@active_key_code:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lkp_disp:16
+	sub.b	r1l, r1l
+	mov.b	r1l, @kb_f_hold_flags:24
+
+.Lkp_disp:
 	mov.l	#key_bus_press_table, er1
 	jsr	@kb_call_slot:24
 	cmp.b	#0, r0l
@@ -146,11 +221,39 @@ _kb_short_release:
 	mov.l	er1, @-er7
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
+
 	mov.b	@active_key_code:24, r0l
 	mov.l	#key_bus_short_release_table, er1
 	jsr	@kb_call_slot:24
 	cmp.b	#0, r0l
 	bne	.Lkb_handled:16
+
+	; Peek-and-cancel: releasing [F] after >= 250 ms on the normal screen
+	; cancels the Shift preview quietly instead of opening F-LIST.
+	mov.b	@active_key_code:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lsr_stock:16
+
+	jsr	@kb_is_normal_screen:24
+	cmp.b	#0, r0l
+	beq	.Lsr_clear_stock:16
+
+	jsr	@kb_f_past_preview:24
+	cmp.b	#0, r0l
+	beq	.Lsr_clear_stock:16
+
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+	mov.b	@key_event_flags:24, r0l
+	or.b	#0x01, r0l		; suppress final release too
+	mov.b	r0l, @key_event_flags:24
+	bra	.Lkb_handled:16
+
+.Lsr_clear_stock:
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+
+.Lsr_stock:
 	mov.l	@er7+, er3
 	mov.l	@er7+, er2
 	mov.l	@er7+, er1
@@ -165,6 +268,32 @@ _kb_long_hold:
 	mov.l	er1, @-er7
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
+
+	; Extend [F] Menu long-hold from 1.0 s to 2.0 s on the normal screen
+	mov.b	@active_key_code:24, r0l
+	cmp.b	#1, r0l
+	bne	.Llh_disp:16
+
+	jsr	@kb_is_normal_screen:24
+	cmp.b	#0, r0l
+	beq	.Llh_clear_disp:16
+
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#0, r0l
+	bne	.Llh_clear_disp:16
+
+	; First 1.0 s tick: arm second 1.0 s phase and stay in state 1
+	mov.b	#1, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+	mov.b	#200, r0l
+	mov.b	r0l, @key_hold_timer:24
+	bra	.Lkb_handled:16
+
+.Llh_clear_disp:
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+
+.Llh_disp:
 	mov.b	@active_key_code:24, r0l
 	mov.l	#key_bus_long_hold_table, er1
 	jsr	@kb_call_slot:24
@@ -191,7 +320,10 @@ _kb_multi_press:
 	mov.l	#key_bus_f_chord_table, er1
 	jsr	@kb_call_slot:24
 	cmp.b	#0, r0l
-	bne	.Lkb_handled:16
+	beq	.Lmp_try_multi:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+	bra	.Lkb_handled:16
 
 .Lmp_try_multi:
 	mov.b	@active_key_code:24, r0l
@@ -205,6 +337,62 @@ _kb_multi_press:
 	mov.l	@er7+, er1
 	mov.l	@er7+, er0
 	jmp	@key_multi_press_dispatch:24
+
+; ---------------------------------------------------------------------------
+; Hook 5 (0x022f62, jsr): _kb_softkey_preview
+;   Wraps the 4th panel_format_function_label call (slot 3 = [CLA]).
+;   After stock finishes, er2 points to payload + 124 (0xff2510 on hardware).
+;   When [F] has been held >= 250 ms on the normal screen, calls each
+;   populated f_preview[0..7] callback with er2 = payload base (0xff2494).
+; ---------------------------------------------------------------------------
+_kb_softkey_preview:
+	jsr	@panel_format_function_label:24
+
+	mov.l	er0, @-er7
+	mov.l	er1, @-er7
+	mov.l	er2, @-er7
+	mov.l	er3, @-er7
+
+	mov.b	@key_dispatch_state:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lkb_handled:16
+
+	mov.b	@active_key_code:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lkb_handled:16
+
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	bne	.Lkb_handled:16
+
+	jsr	@kb_f_past_preview:24
+	cmp.b	#0, r0l
+	beq	.Lkb_handled:16
+
+	jsr	@kb_is_normal_screen:24
+	cmp.b	#0, r0l
+	beq	.Lkb_handled:16
+
+	; er2 = payload_base (er2_after_slot3 - 124)
+	sub.l	#124, er2
+	mov.l	#key_bus_f_preview_table, er3
+
+.Lfp_loop:
+	mov.l	@er3+, er1
+	mov.l	er1, er0
+	beq	.Lfp_next:16
+	inc.l	#1, er0
+	beq	.Lfp_next:16
+
+	mov.l	er2, @-er7
+	mov.l	er3, @-er7
+	jsr	@er1
+	mov.l	@er7+, er3
+	mov.l	@er7+, er2
+
+.Lfp_next:
+	cmp.l	#key_bus_f_preview_table + 32, er3
+	bne	.Lfp_loop:16
 
 .Lkb_handled:
 	mov.l	@er7+, er3

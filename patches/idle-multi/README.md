@@ -17,7 +17,7 @@ Addresses [#3](https://github.com/rwjblue/ft-891-patches/issues/3). Gives the **
    - **Rebind on-radio:** **Long-hold `MULTI` (~1 s)** while highlighting any adjustable `F-LIST` function (`WDH`, `SHF`, `MON`, `NB`, `DNR`, `CNT`, `SPD`, `WGT`, `PIT`, `APF`, etc.) or any editable numbered Menu item (`01-01`–`16-16`) in browse mode until the confirmation beep plays. Short-tapping `MULTI` still works identically to stock (opens Menu Edit or selects the `F-LIST` item).
 
 2. **Dial 2 — `[F]` + turn `MULTI` (always-available shifted dial):**
-   - Hold **`[F]`** and turn **`MULTI`** anywhere on the normal operating screen — even when Quick Dial or another adjustable soft key is focused. Turning `MULTI` sets the key-event suppress bit so releasing `[F]` stays on the operating screen instead of opening `F-LIST` or Menu.
+   - Hold **`[F]`** and turn **`MULTI`** anywhere on the normal operating screen — even when Quick Dial or another adjustable soft key is focused. After holding `[F]` for ~250 ms, Page 4 previews **`MLT:<Dial 2 label>`** (e.g. `MLT:HF SSB PWR` or `MLT:SPD`) right above the soft-key row. Turning `MULTI` sets the key-event suppress bit so releasing `[F]` stays on the operating screen instead of opening `F-LIST` or Menu.
    - **First-boot default:** `16-01 HF SSB PWR` (numbered Menu item `0x84`).
    - **Rebind on-radio:** Press **`[F]` + push `MULTI`** while highlighting any adjustable `F-LIST` function or editable numbered Menu item (`01-01`–`16-16`).
 
@@ -34,9 +34,9 @@ Addresses [#3](https://github.com/rwjblue/ft-891-patches/issues/3). Gives the **
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| `key-bus` pointer slots | `press`/`short_release`/`long_hold`/`multi_press`/`f_chord` key `0` (`MULTI`) — 5 × 4 B | Erased `0xFFFFFFFF` slots at `0x40000`, `0x40080`, `0x40100`, `0x40180`, `0x40200`. |
+| `key-bus` pointer slots | `press`/`short_release`/`long_hold`/`multi_press`/`f_chord` key `0` (`MULTI`) + `f_preview[2]` (`0x40288`) — 6 × 4 B | Erased `0xFFFFFFFF` slots at `0x40000`, `0x40080`, `0x40100`, `0x40180`, `0x40200`, `0x40288`. |
 | MAIN flash hooks | `0x00b98c` (`jsr`), `0x022f6c` (`jsr`) — 2 × 4 B | Inside `multi_knob_route_dispatch` and `panel_build_operating_payload`. |
-| MAIN flash cave | `0x40900`–`0x40ec3` (1476 B) | Clear of `key-bus`, `menu-favorites`, and all upstream `891flash` caves. |
+| MAIN flash cave | `0x41200`–`0x4185b` (1628 B) | Clear of `key-bus`, `menu-favorites`, `softkey-pages`, `dual-tx-meter`, and all upstream `891flash` caves. |
 | MAIN scratch RAM | `0xFF9006`–`0xFF900b` (6 B) | Immediately follows `menu-favorites` (`0xFF9000`–`0xFF9005`). |
 | External SPI FRAM | `0x5804`–`0x5806` (3 B) | Magic `'M'` (`0x4d`) + Dial 1 + Dial 2; follows `menu-favorites` (`0x5800`–`0x5803`). |
 

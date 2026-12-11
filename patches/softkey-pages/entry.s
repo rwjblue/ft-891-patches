@@ -22,6 +22,7 @@
 	.align 2
 
 	.global _skp_f_chord
+	.global _skp_f_preview
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: buf_is_valid
@@ -210,4 +211,33 @@ _skp_f_chord:
 
 .Lpass:
 	sub.b	r0l, r0l
+	rts
+
+; ---------------------------------------------------------------------------
+; key-bus f_preview[1] ([F] held >= 250 ms): _skp_f_preview
+;   Input: er2 = operating payload base (0xff2494).
+;   Writes inverted "PG2" (when on Page 0) or "PG1" (when on Page 1) into
+;   op_softkey_3 (@(118, er2), above [CLAR]).
+; ---------------------------------------------------------------------------
+_skp_f_preview:
+	mov.l	er2, @-er7
+	jsr	@ensure_loaded:24
+	mov.l	@er7+, er2
+
+	mov.b	#0x83, r0l		; 3 chars, inverted
+	mov.b	r0l, @(118:16, er2)
+	mov.b	#0x50, r0l		; 'P'
+	mov.b	r0l, @(119:16, er2)
+	mov.b	#0x47, r0l		; 'G'
+	mov.b	r0l, @(120:16, er2)
+	mov.b	#0x32, r0l		; '2' (switching from Page 0 -> Page 2)
+	mov.b	@skp_ram_buf+1:24, r0h
+	cmp.b	#0, r0h
+	beq	.Lfp_pg_store:16
+	mov.b	#0x31, r0l		; '1' (switching from Page 1 -> Page 1)
+.Lfp_pg_store:
+	mov.b	r0l, @(121:16, er2)
+	mov.b	#0x20, r0l
+	mov.b	r0l, @(122:16, er2)
+	mov.b	r0l, @(123:16, er2)
 	rts

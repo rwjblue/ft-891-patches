@@ -388,4 +388,33 @@ static inline bool im_toast_overlay(IdleMultiState *s) {
     return false;
 }
 
+static inline void im_f_preview(
+    IdleMultiState *s,
+    uint8_t *payload,
+    const uint8_t (*menu_labels)[35],
+    const uint8_t (*function_labels)[6]
+) {
+    im_ensure_loaded(s);
+    payload[36] = (uint8_t)(payload[36] | 0x01u);
+    for (int i = 0; i < 15; i++) {
+        payload[41 + i] = ' ';
+    }
+    payload[41] = 'M';
+    payload[42] = 'L';
+    payload[43] = 'T';
+    payload[44] = ':';
+
+    uint8_t dial2 = s->ram_buf[2];
+    if (dial2 <= IM_MENU_MAX_EDITABLE) {
+        for (int i = 0; i < 11; i++) {
+            payload[45 + i] = menu_labels[dial2][15 + i];
+        }
+    } else if (dial2 >= IM_FLIST_TAG_BASE && dial2 <= (IM_FLIST_TAG_BASE + IM_FLIST_MAX_ID)) {
+        uint8_t fid = (uint8_t)(dial2 - IM_FLIST_TAG_BASE);
+        for (int i = 0; i < 5; i++) {
+            payload[45 + i] = function_labels[fid][1 + i];
+        }
+    }
+}
+
 #endif

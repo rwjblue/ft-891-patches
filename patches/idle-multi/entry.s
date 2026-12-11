@@ -32,6 +32,7 @@
 	.global _im_f_chord
 	.global _im_multi_knob
 	.global _im_toast_overlay
+	.global _im_f_preview
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: is_stock_adjustable
@@ -601,12 +602,12 @@ _im_toast_overlay:
 	dec.b	r1l
 	bne	.Lto_fill:16
 
-	; Compute &menu_labels[idx] + 6 (stride = 35 = 0x23 bytes)
+	; Compute &menu_labels[idx] + 15 (stride = 35 = 0x23 bytes: 5 ID + 10 group + 20 title)
 	mov.b	@im_ram_toast_entry:24, r0l
 	mov.b	#35, r0h
 	mulxu.b	r0h, r0			; r0 = idx * 35 (0..5390)
 	extu.l	er0
-	add.l	#menu_labels+6, er0	; er0 = source label (after "NN-NN ")
+	add.l	#menu_labels+15, er0	; er0 = item title (20-char field)
 
 	; Copy 12 chars of menu name into toast[0..11]
 	mov.l	er4, er2		; dst = toast[0]
@@ -636,3 +637,78 @@ _im_toast_overlay:
 	mov.l	@er7+, er1
 	mov.l	@er7+, er0
 	jmp	@panel_build_toast_overlay:24
+
+; ---------------------------------------------------------------------------
+; key-bus f_preview[2] ([F] held >= 250 ms): _im_f_preview
+;   Input: er2 = operating payload base (0xff2494).
+;   Enables Page 4 15-char op_sub_text_line (@(41, er2)) and renders
+;   "MLT:<Dial 2 label>" so the operator sees what [F] + turn MULTI adjusts.
+; ---------------------------------------------------------------------------
+_im_f_preview:
+	mov.l	er2, @-er7
+	jsr	@ensure_loaded:24
+	mov.l	@er7+, er2
+
+	; Enable op_sub_text_line (op_sub_freq_flags bit 0)
+	mov.b	@(36:16, er2), r0l
+	or.b	#0x01, r0l
+	mov.b	r0l, @(36:16, er2)
+
+	; Space-fill all 15 bytes of op_sub_text_line (@(41..55, er2))
+	mov.l	er2, er3
+	add.l	#41, er3
+	mov.b	#15, r1l
+	mov.b	#0x20, r0h
+.Lfp_fill:
+	mov.b	r0h, @er3+
+	dec.b	r1l
+	bne	.Lfp_fill:16
+
+	; Prefix "MLT:" at @(41..44, er2)
+	mov.b	#0x4d, r0l		; 'M'
+	mov.b	r0l, @(41:16, er2)
+	mov.b	#0x4c, r0l		; 'L'
+	mov.b	r0l, @(42:16, er2)
+	mov.b	#0x54, r0l		; 'T'
+	mov.b	r0l, @(43:16, er2)
+	mov.b	#0x3a, r0l		; ':'
+	mov.b	r0l, @(44:16, er2)
+
+	add.l	#45, er2		; dst = @(45, payload) (11 chars remaining)
+	mov.b	@im_ram_dials+1:24, r0l	; Dial 2 ([F] + turn MULTI)
+	cmp.b	#0x9a, r0l
+	bls	.Lfp_menu:16
+	cmp.b	#0xc0, r0l
+	blo	.Lfp_done:16
+	cmp.b	#0xea, r0l
+	bhi	.Lfp_done:16
+
+	; F-LIST Dial 2: copy 5-char label from function_labels[fid] + 1
+	add.b	#0x40, r0l		; fid = entry - 0xc0 (0..42)
+	mov.b	#6, r0h
+	mulxu.b	r0h, r0
+	extu.l	er0
+	add.l	#function_labels+1, er0
+	mov.b	#5, r1l
+.Lfp_copy_fl:
+	mov.b	@er0+, r1h
+	mov.b	r1h, @er2+
+	dec.b	r1l
+	bne	.Lfp_copy_fl:16
+	rts
+
+.Lfp_menu:
+	; Menu Dial 2: copy 11 chars of item title from menu_labels[idx] + 15
+	mov.b	#35, r0h
+	mulxu.b	r0h, r0
+	extu.l	er0
+	add.l	#menu_labels+15, er0
+	mov.b	#11, r1l
+.Lfp_copy_mn:
+	mov.b	@er0+, r1h
+	mov.b	r1h, @er2+
+	dec.b	r1l
+	bne	.Lfp_copy_mn:16
+
+.Lfp_done:
+	rts

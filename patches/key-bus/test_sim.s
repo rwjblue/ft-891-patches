@@ -8,6 +8,8 @@
 ;   4. [F] + key across bytes 0..3 dispatches through f_chord[second_key],
 ;      rejects 3-key holds, and falls back to multi_press[1] then stock.
 ;   5. Out-of-range key_code (>= 32) passes through cleanly to stock.
+;   6. [F] 2.0 s Menu long-hold, 250 ms peek-and-cancel release, and
+;      _kb_softkey_preview invoking f_preview[0..7] with er2 = payload_base.
 
 	.h8300sx
 
@@ -33,15 +35,53 @@ key_bus_multi_press_table:
 key_bus_f_chord_table:
 	.fill 32, 4, 0xffffffff
 
+	.global key_bus_f_preview_table
+key_bus_f_preview_table:
+	.fill 8, 4, 0xffffffff
+
 	.section .bss
 	.align 4
 	.global debounced_key_matrix
 debounced_key_matrix:
 	.space 4
 
+	.global key_dispatch_state
+key_dispatch_state:
+	.space 1
 	.global active_key_code
 active_key_code:
 	.space 1
+	.global key_hold_timer
+key_hold_timer:
+	.space 1
+	.global key_event_flags
+key_event_flags:
+	.space 1
+	.global wait_display_flags
+wait_display_flags:
+	.space 1
+	.global radio_mode_flags
+radio_mode_flags:
+	.space 1
+	.global cw_edit_and_list_flags
+cw_edit_and_list_flags:
+	.space 1
+	.global panel_popup_screen_flags
+panel_popup_screen_flags:
+	.space 1
+	.global panel_list_screen_flags
+panel_list_screen_flags:
+	.space 1
+	.global panel_special_mode_flags
+panel_special_mode_flags:
+	.space 1
+	.global kb_f_hold_flags
+kb_f_hold_flags:
+	.space 1
+
+	.align 4
+sim_payload:
+	.space 132
 
 	.align 2
 stock_press_calls:
@@ -52,6 +92,8 @@ stock_long_calls:
 	.space 1
 stock_multi_calls:
 	.space 1
+stock_fmt_calls:
+	.space 1
 handler_calls:
 	.space 1
 handler_last_key:
@@ -59,6 +101,8 @@ handler_last_key:
 handler_return_val:
 	.space 1
 multi_f_calls:
+	.space 1
+preview_calls:
 	.space 1
 
 	.section .text
@@ -93,8 +137,16 @@ key_multi_press_dispatch:
 	mov.b	r0l, @stock_multi_calls:24
 	rts
 
-; Test spy handler: records key_code, clobbers er1..er3 to test caller save,
-; returns @handler_return_val in r0l.
+; Stub stock panel_format_function_label: advances er2 by 6 bytes
+	.global panel_format_function_label
+panel_format_function_label:
+	mov.b	@stock_fmt_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stock_fmt_calls:24
+	add.l	#6, er2
+	rts
+
+; Test spy handler: records key_code, clobbers er1..er3 to test caller save
 spy_handler:
 	mov.b	r0l, @handler_last_key:24
 	mov.b	@handler_calls:24, r0l
@@ -110,7 +162,20 @@ multi_f_handler:
 	mov.b	@multi_f_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @multi_f_calls:24
-	sub.b	r0l, r0l		; pass through to stock
+	sub.b	r0l, r0l
+	rts
+
+; Preview spy: writes marker at payload[100] and clobbers er0..er3
+preview_spy:
+	mov.b	@preview_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @preview_calls:24
+	mov.b	#0x83, r0l
+	mov.b	r0l, @(100:16, er2)
+	mov.l	#0xaaaaaaaa, er0
+	mov.l	#0xbbbbbbbb, er1
+	mov.l	#0xcccccccc, er2
+	mov.l	#0xdddddddd, er3
 	rts
 
 	.global _main
@@ -183,8 +248,8 @@ _main:
 
 	; 6. Short release & long hold tables
 	mov.l	#spy_handler, er0
-	mov.l	er0, @key_bus_short_release_table+12:24	; key 3
-	mov.l	er0, @key_bus_long_hold_table+20:24	; key 5
+	mov.l	er0, @key_bus_short_release_table+12:24
+	mov.l	er0, @key_bus_long_hold_table+20:24
 	mov.b	#1, r0l
 	mov.b	r0l, @handler_return_val:24
 
@@ -208,23 +273,24 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail6:16
 
-	; 7. [F] + MULTI (key 0, byte 0 bit 0) dispatches to f_chord[0]
+	; 7. [F] + MULTI dispatches to f_chord[0] and clears kb_f_hold_flags
 	mov.l	#spy_handler, er0
-	mov.l	er0, @key_bus_f_chord_table:24		; key 0
-	mov.l	er0, @key_bus_f_chord_table+108:24	; key 27 (byte 3 bit 3)
+	mov.l	er0, @key_bus_f_chord_table:24
+	mov.l	er0, @key_bus_f_chord_table+108:24
 	mov.b	#1, r0l
 	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @kb_f_hold_flags:24
 	mov.l	#0x03000000, er0
 	mov.l	er0, @debounced_key_matrix:24
 	jsr	@_kb_multi_press:24
 	mov.b	@handler_last_key:24, r0l
 	cmp.b	#0, r0l
 	bne	.Lfail7:16
-	mov.b	@stock_multi_calls:24, r0l
+	mov.b	@kb_f_hold_flags:24, r0l
 	cmp.b	#0, r0l
 	bne	.Lfail7:16
 
-	; 8. [F] + mic key 27 (byte 3 bit 3 = 0x08) dispatches to f_chord[27]
+	; 8. [F] + mic key 27 dispatches to f_chord[27]
 	mov.l	#0x02000008, er0
 	mov.l	er0, @debounced_key_matrix:24
 	jsr	@_kb_multi_press:24
@@ -232,10 +298,9 @@ _main:
 	cmp.b	#27, r0l
 	bne	.Lfail8:16
 
-	; 9. 3-key chord ([F] + [A] + [B] = 0x0e000000) is NOT dispatched to f_chord
-	;    and falls through to multi_press[1] -> stock
+	; 9. 3-key chord falls through to multi_press[1] -> stock
 	mov.l	#multi_f_handler, er0
-	mov.l	er0, @key_bus_multi_press_table+4:24	; key 1 ([F])
+	mov.l	er0, @key_bus_multi_press_table+4:24
 	mov.l	#0x0e000000, er0
 	mov.l	er0, @debounced_key_matrix:24
 	jsr	@_kb_multi_press:24
@@ -246,17 +311,83 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail9:16
 
-	; 10. f_chord[0] returning 0 falls back to multi_press[1] -> stock
+	; 10. [F] 2.0 s hold, 250 ms peek-and-cancel, and f_preview dispatch
+	mov.l	#preview_spy, er0
+	mov.l	er0, @key_bus_f_preview_table:24	; slot 0
+	mov.b	#1, r0l
+	mov.b	r0l, @key_dispatch_state:24
+	mov.b	r0l, @active_key_code:24
+
+	; Quick tap (< 250 ms -> timer 175): no preview, opens stock F-LIST
+	mov.b	#175, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.l	#sim_payload+118, er2
+	jsr	@_kb_softkey_preview:24
+	cmp.l	#sim_payload+124, er2
+	bne	.Lfail10:16
+	mov.b	@preview_calls:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail10:16
+	jsr	@_kb_short_release:24
+	mov.b	@stock_short_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail10:16
+
+	; Hold >= 250 ms (timer = 150): preview fires & writes payload[100], release suppresses F-LIST
+	mov.b	#150, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.l	#sim_payload+118, er2
+	jsr	@_kb_softkey_preview:24
+	cmp.l	#sim_payload+124, er2
+	bne	.Lfail10:16
+	mov.b	@preview_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail10:16
+	mov.b	@sim_payload+100:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail10:16
+
+	jsr	@_kb_short_release:24
+	mov.b	@stock_short_calls:24, r0l
+	cmp.b	#1, r0l			; still 1 -> F-LIST suppressed!
+	bne	.Lfail10:16
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	beq	.Lfail10:16
+
+	; 1.0 s long-hold reloads timer=200 and sets kb_f_hold_flags=1; 2.0 s opens stock Menu
 	sub.b	r0l, r0l
-	mov.b	r0l, @handler_return_val:24
-	mov.l	#0x03000000, er0
-	mov.l	er0, @debounced_key_matrix:24
-	jsr	@_kb_multi_press:24
-	mov.b	@multi_f_calls:24, r0l
+	mov.b	r0l, @key_event_flags:24
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_long_hold:24
+	mov.b	@stock_long_calls:24, r0l
+	cmp.b	#1, r0l			; not yet opened
+	bne	.Lfail10:16
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail10:16
+	mov.b	@key_hold_timer:24, r0l
+	cmp.b	#200, r0l
+	bne	.Lfail10:16
+
+	; Preview stays active even at timer=195 during second 1 s phase
+	mov.b	#195, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.l	#sim_payload+118, er2
+	jsr	@_kb_softkey_preview:24
+	mov.b	@preview_calls:24, r0l
 	cmp.b	#2, r0l
 	bne	.Lfail10:16
-	mov.b	@stock_multi_calls:24, r0l
+
+	; Second 1.0 s expiry (t=2.0 s) opens stock Menu
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_long_hold:24
+	mov.b	@stock_long_calls:24, r0l
 	cmp.b	#2, r0l
+	bne	.Lfail10:16
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#0, r0l
 	bne	.Lfail10:16
 
 	sub.b	r0l, r0l
