@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Generate menu-favorites Shift-preview asm/C/Markdown tables from shift-labels.toml"
+set -euo pipefail
+
+python -m tools.gen_menu_labels "$@"

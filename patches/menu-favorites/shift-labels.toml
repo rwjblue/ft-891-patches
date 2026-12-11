@@ -1,0 +1,1112 @@
+# Single source of truth for FT-891 [F]-Shift preview labels (patches/menu-favorites).
+#
+# Edit this file and run `mise run gen-menu-labels` to regenerate:
+#   - patches/menu-favorites/menu_abbr_table.s   (linked .rodata table for entry.s)
+#   - patches/menu-favorites/menu_abbr_table.h   (C99 table for host tests)
+#   - patches/menu-favorites/menu-abbreviations.md (human-readable lookup guide)
+#
+# Invariants enforced by tools/gen_menu_labels.py and CI:
+#   - Exactly 159 numbered menu entries in stock index order (01-01..18-03)
+#   - Every menu abbreviation is 3 printable ASCII chars and globally unique
+#   - Zero menu abbreviations collide with any stock F-LIST label or reserved label
+
+reserved = ["PG1", "PG2"]
+
+[[group]]
+code = "01"
+name = "AGC"
+
+[[group]]
+code = "02"
+name = "Display"
+
+[[group]]
+code = "03"
+name = "DVS (Voice Memory)"
+
+[[group]]
+code = "04"
+name = "Keyer"
+
+[[group]]
+code = "05"
+name = "General"
+
+[[group]]
+code = "06"
+name = "AM Mode"
+
+[[group]]
+code = "07"
+name = "CW Mode"
+
+[[group]]
+code = "08"
+name = "Data Mode"
+
+[[group]]
+code = "09"
+name = "FM Mode"
+
+[[group]]
+code = "10"
+name = "RTTY Mode"
+
+[[group]]
+code = "11"
+name = "SSB Mode"
+
+[[group]]
+code = "12"
+name = "RX DSP"
+
+[[group]]
+code = "13"
+name = "Spectrum Scope"
+
+[[group]]
+code = "14"
+name = "Tuning"
+
+[[group]]
+code = "15"
+name = "TX Audio Equalizer"
+
+[[group]]
+code = "16"
+name = "TX General"
+
+[[group]]
+code = "17"
+name = "Reset"
+
+[[group]]
+code = "18"
+name = "Firmware Versions"
+
+# ---------------------------------------------------------------------------
+# Stock F-LIST front-panel functions (0..42, plus slot 43 = CLA).
+# F-LIST favorites render their native stock label directly from MAIN
+# function_labels (0x005b38) — not from the menu abbreviation table.
+# Listed here so the reference guide is complete and CI guarantees zero
+# collisions between menu abbreviations and F-LIST labels.
+# ---------------------------------------------------------------------------
+
+[[flist]]
+id = 0
+label = "TNR"
+description = "Antenna tuner enable / tune"
+
+[[flist]]
+id = 1
+label = "VOX"
+description = "Voice-operated transmit toggle"
+
+[[flist]]
+id = 2
+label = "PRC"
+description = "Speech processor toggle / level"
+
+[[flist]]
+id = 3
+label = "MON"
+description = "TX audio monitor toggle / level"
+
+[[flist]]
+id = 4
+label = "SPL"
+description = "Split frequency operation"
+
+[[flist]]
+id = 5
+label = "IPO"
+description = "RF preamp bypass (IPO / AMP)"
+
+[[flist]]
+id = 6
+label = "ATT"
+description = "RF input attenuator"
+
+[[flist]]
+id = 7
+label = "NAR"
+description = "Narrow IF filter toggle"
+
+[[flist]]
+id = 8
+label = "NB"
+description = "Noise blanker toggle / level"
+
+[[flist]]
+id = 9
+label = "SFT"
+description = "IF shift offset"
+
+[[flist]]
+id = 10
+label = "WDH"
+description = "IF filter bandwidth"
+
+[[flist]]
+id = 11
+label = "NCH"
+description = "Manual IF notch toggle / frequency"
+
+[[flist]]
+id = 12
+label = "MTR"
+description = "TX meter scale selector (PO/ALC/SWR/COMP/ID)"
+
+[[flist]]
+id = 13
+label = "SCP"
+description = "Spectrum scope screen"
+
+[[flist]]
+id = 14
+label = "AGC"
+description = "AGC mode selector (AUTO/FAST/MID/SLOW)"
+
+[[flist]]
+id = 15
+label = "DNR"
+description = "Digital noise reduction toggle / level"
+
+[[flist]]
+id = 16
+label = "DNF"
+description = "Digital auto-notch filter"
+
+[[flist]]
+id = 17
+label = "CNT"
+description = "Contour filter toggle / frequency"
+
+[[flist]]
+id = 18
+label = "MOX"
+description = "Manual transmit toggle"
+
+[[flist]]
+id = 19
+label = "TXW"
+description = "TX frequency watch (listen on TX VFO)"
+
+[[flist]]
+id = 20
+label = "MEQ"
+description = "Microphone equalizer toggle"
+
+[[flist]]
+id = 21
+label = "QMB"
+description = "Quick Memory Bank recall / store"
+
+[[flist]]
+id = 22
+label = "DEC"
+description = "Voice / CW memory decode & playback"
+
+[[flist]]
+id = 23
+label = "PB"
+description = "Voice memory playback"
+
+[[flist]]
+id = 24
+label = "MEM"
+description = "Memory channel list"
+
+[[flist]]
+id = 25
+label = "CH1"
+description = "CW / voice memory channel 1"
+
+[[flist]]
+id = 26
+label = "CH2"
+description = "CW / voice memory channel 2"
+
+[[flist]]
+id = 27
+label = "CH3"
+description = "CW / voice memory channel 3"
+
+[[flist]]
+id = 28
+label = "CH4"
+description = "CW / voice memory channel 4"
+
+[[flist]]
+id = 29
+label = "CH5"
+description = "CW / voice memory channel 5"
+
+[[flist]]
+id = 30
+label = "SPD"
+description = "CW keyer speed (WPM)"
+
+[[flist]]
+id = 31
+label = "ZIN"
+description = "CW Zero-In auto-tuning"
+
+[[flist]]
+id = 32
+label = "APF"
+description = "CW Audio Peak Filter toggle / frequency"
+
+[[flist]]
+id = 33
+label = "PTC"
+description = "CW sidetone pitch frequency"
+
+[[flist]]
+id = 34
+label = "KYR"
+description = "Internal CW keyer enable"
+
+[[flist]]
+id = 35
+label = "BKI"
+description = "CW break-in enable"
+
+[[flist]]
+id = 36
+label = "T/D"
+description = "FM tone / DCS squelch mode"
+
+[[flist]]
+id = 37
+label = "TNE"
+description = "FM CTCSS tone frequency"
+
+[[flist]]
+id = 38
+label = "DCS"
+description = "FM DCS code"
+
+[[flist]]
+id = 39
+label = "RPT"
+description = "FM repeater shift direction"
+
+[[flist]]
+id = 40
+label = "REV"
+description = "FM repeater reverse (listen on input)"
+
+[[flist]]
+id = 41
+label = "(up)"
+description = "ATAS antenna manual up (LCD arrow glyph)"
+
+[[flist]]
+id = 42
+label = "(dn)"
+description = "ATAS antenna manual down (LCD arrow glyph)"
+
+[[flist]]
+id = 43
+label = "CLA"
+description = "Stock 4th soft-key label above [CLAR]"
+
+# ---------------------------------------------------------------------------
+# All 159 numbered menu items (01-01..18-03) in stock MAIN index order (0..158)
+# ---------------------------------------------------------------------------
+
+[[menu]]
+id = "01-01"
+abbr = "AGF"
+description = "AGC fast delay"
+
+[[menu]]
+id = "01-02"
+abbr = "AGM"
+description = "AGC mid delay"
+
+[[menu]]
+id = "01-03"
+abbr = "AGS"
+description = "AGC slow delay"
+
+[[menu]]
+id = "02-01"
+abbr = "CTR"
+description = "LCD contrast"
+
+[[menu]]
+id = "02-02"
+abbr = "BKL"
+description = "Key/panel backlight dimmer"
+
+[[menu]]
+id = "02-03"
+abbr = "DIM"
+description = "LCD brightness dimmer"
+
+[[menu]]
+id = "02-04"
+abbr = "DTX"
+description = "TX/BUSY LED dimmer"
+
+[[menu]]
+id = "02-05"
+abbr = "PKH"
+description = "Meter peak hold duration"
+
+[[menu]]
+id = "02-06"
+abbr = "ZLD"
+description = "CW Zero-In LED indicator"
+
+[[menu]]
+id = "02-07"
+abbr = "POP"
+description = "Pop-up banner display"
+
+[[menu]]
+id = "03-01"
+abbr = "DVR"
+description = "DVS RX playback output level"
+
+[[menu]]
+id = "03-02"
+abbr = "DVT"
+description = "DVS TX playback output level"
+
+[[menu]]
+id = "04-01"
+abbr = "KEY"
+description = "Internal CW keyer type (default [F]+[A])"
+
+[[menu]]
+id = "04-02"
+abbr = "D/D"
+description = "Paddle dot/dash polarity"
+
+[[menu]]
+id = "04-03"
+abbr = "WGT"
+description = "CW dot:dash weight ratio"
+
+[[menu]]
+id = "04-04"
+abbr = "BCN"
+description = "CW beacon repeat interval"
+
+[[menu]]
+id = "04-05"
+abbr = "NUM"
+description = "Contest serial cut-number style"
+
+[[menu]]
+id = "04-06"
+abbr = "CNO"
+description = "Contest serial number counter"
+
+[[menu]]
+id = "04-07"
+abbr = "CM1"
+description = "CW memory slot 1 input mode"
+
+[[menu]]
+id = "04-08"
+abbr = "CM2"
+description = "CW memory slot 2 input mode"
+
+[[menu]]
+id = "04-09"
+abbr = "CM3"
+description = "CW memory slot 3 input mode"
+
+[[menu]]
+id = "04-10"
+abbr = "CM4"
+description = "CW memory slot 4 input mode"
+
+[[menu]]
+id = "04-11"
+abbr = "CM5"
+description = "CW memory slot 5 input mode"
+
+[[menu]]
+id = "05-01"
+abbr = "NBW"
+description = "Noise blanker pulse width"
+
+[[menu]]
+id = "05-02"
+abbr = "NBR"
+description = "Noise blanker rejection"
+
+[[menu]]
+id = "05-03"
+abbr = "NBL"
+description = "Noise blanker level"
+
+[[menu]]
+id = "05-04"
+abbr = "BEP"
+description = "Key beep volume"
+
+[[menu]]
+id = "05-05"
+abbr = "RFS"
+description = "RF gain vs squelch knob function"
+
+[[menu]]
+id = "05-06"
+abbr = "CAT"
+description = "CAT serial baud rate"
+
+[[menu]]
+id = "05-07"
+abbr = "CTO"
+description = "CAT command timeout"
+
+[[menu]]
+id = "05-08"
+abbr = "RTS"
+description = "CAT RTS flow control"
+
+[[menu]]
+id = "05-09"
+abbr = "MGP"
+description = "Memory grouping enable"
+
+[[menu]]
+id = "05-10"
+abbr = "FMS"
+description = "FM quick-setting option"
+
+[[menu]]
+id = "05-11"
+abbr = "REC"
+description = "Voice recorder option"
+
+[[menu]]
+id = "05-12"
+abbr = "ATA"
+description = "ATAS antenna option"
+
+[[menu]]
+id = "05-13"
+abbr = "QSP"
+description = "Quick Split TX offset frequency"
+
+[[menu]]
+id = "05-14"
+abbr = "TOT"
+description = "Transmit time-out timer"
+
+[[menu]]
+id = "05-15"
+abbr = "MSC"
+description = "Microphone up/down scan enable"
+
+[[menu]]
+id = "05-16"
+abbr = "MSR"
+description = "Microphone scan resume behavior"
+
+[[menu]]
+id = "05-17"
+abbr = "REF"
+description = "Master reference oscillator trim"
+
+[[menu]]
+id = "05-18"
+abbr = "CLR"
+description = "Clarifier mode (RX / TX / TRX)"
+
+[[menu]]
+id = "05-19"
+abbr = "APO"
+description = "Auto power-off timer"
+
+[[menu]]
+id = "05-20"
+abbr = "FAN"
+description = "Cooling fan mode"
+
+[[menu]]
+id = "06-01"
+abbr = "AML"
+description = "AM RX low-cut frequency"
+
+[[menu]]
+id = "06-02"
+abbr = "AMS"
+description = "AM RX low-cut filter slope"
+
+[[menu]]
+id = "06-03"
+abbr = "AMH"
+description = "AM RX high-cut frequency"
+
+[[menu]]
+id = "06-04"
+abbr = "AMK"
+description = "AM RX high-cut filter slope"
+
+[[menu]]
+id = "06-05"
+abbr = "AMM"
+description = "AM microphone audio source"
+
+[[menu]]
+id = "06-06"
+abbr = "AMO"
+description = "AM RTTY/DATA jack output level"
+
+[[menu]]
+id = "06-07"
+abbr = "APT"
+description = "AM PTT source selection"
+
+[[menu]]
+id = "07-01"
+abbr = "CWL"
+description = "CW RX low-cut frequency"
+
+[[menu]]
+id = "07-02"
+abbr = "CWS"
+description = "CW RX low-cut filter slope"
+
+[[menu]]
+id = "07-03"
+abbr = "CWH"
+description = "CW RX high-cut frequency"
+
+[[menu]]
+id = "07-04"
+abbr = "CWK"
+description = "CW RX high-cut filter slope"
+
+[[menu]]
+id = "07-05"
+abbr = "CWO"
+description = "CW RTTY/DATA jack output level"
+
+[[menu]]
+id = "07-06"
+abbr = "CWA"
+description = "CW auto-keying in SSB mode"
+
+[[menu]]
+id = "07-07"
+abbr = "CWB"
+description = "CW BFO injection sideband"
+
+[[menu]]
+id = "07-08"
+abbr = "BKT"
+description = "CW break-in type (semi / full)"
+
+[[menu]]
+id = "07-09"
+abbr = "BKD"
+description = "CW break-in hang delay"
+
+[[menu]]
+id = "07-10"
+abbr = "SHP"
+description = "CW keying envelope rise time"
+
+[[menu]]
+id = "07-11"
+abbr = "CWF"
+description = "CW displayed frequency offset"
+
+[[menu]]
+id = "07-12"
+abbr = "PCK"
+description = "PC/USB serial CW keying line"
+
+[[menu]]
+id = "07-13"
+abbr = "QSK"
+description = "Full break-in QSK TX delay"
+
+[[menu]]
+id = "08-01"
+abbr = "DAT"
+description = "Data sub-mode (PSK / OTHER)"
+
+[[menu]]
+id = "08-02"
+abbr = "PSK"
+description = "PSK audio tone frequency"
+
+[[menu]]
+id = "08-03"
+abbr = "ODS"
+description = "Data OTHER display offset"
+
+[[menu]]
+id = "08-04"
+abbr = "OSH"
+description = "Data OTHER carrier shift"
+
+[[menu]]
+id = "08-05"
+abbr = "DTL"
+description = "Data RX low-cut frequency"
+
+[[menu]]
+id = "08-06"
+abbr = "DTS"
+description = "Data RX low-cut filter slope"
+
+[[menu]]
+id = "08-07"
+abbr = "DTH"
+description = "Data RX high-cut frequency"
+
+[[menu]]
+id = "08-08"
+abbr = "DTK"
+description = "Data RX high-cut filter slope"
+
+[[menu]]
+id = "08-09"
+abbr = "DIN"
+description = "Data TX audio input source"
+
+[[menu]]
+id = "08-10"
+abbr = "DPT"
+description = "Data PTT source selection"
+
+[[menu]]
+id = "08-11"
+abbr = "DTO"
+description = "Data RTTY/DATA jack output level"
+
+[[menu]]
+id = "08-12"
+abbr = "DBF"
+description = "Data BFO sideband (LSB / USB)"
+
+[[menu]]
+id = "09-01"
+abbr = "FMM"
+description = "FM microphone audio source"
+
+[[menu]]
+id = "09-02"
+abbr = "FMO"
+description = "FM RTTY/DATA jack output level"
+
+[[menu]]
+id = "09-03"
+abbr = "PKP"
+description = "FM packet PTT source selection"
+
+[[menu]]
+id = "09-04"
+abbr = "R28"
+description = "28 MHz FM repeater shift"
+
+[[menu]]
+id = "09-05"
+abbr = "R50"
+description = "50 MHz FM repeater shift"
+
+[[menu]]
+id = "09-06"
+abbr = "DCP"
+description = "FM DCS code polarity"
+
+[[menu]]
+id = "10-01"
+abbr = "RTL"
+description = "RTTY RX low-cut frequency"
+
+[[menu]]
+id = "10-02"
+abbr = "RLS"
+description = "RTTY RX low-cut filter slope"
+
+[[menu]]
+id = "10-03"
+abbr = "RTH"
+description = "RTTY RX high-cut frequency"
+
+[[menu]]
+id = "10-04"
+abbr = "RTK"
+description = "RTTY RX high-cut filter slope"
+
+[[menu]]
+id = "10-05"
+abbr = "RSP"
+description = "RTTY keying port selection"
+
+[[menu]]
+id = "10-06"
+abbr = "RRX"
+description = "RTTY RX polarity (normal / rev)"
+
+[[menu]]
+id = "10-07"
+abbr = "RTX"
+description = "RTTY TX polarity (normal / rev)"
+
+[[menu]]
+id = "10-08"
+abbr = "RTO"
+description = "RTTY jack output level"
+
+[[menu]]
+id = "10-09"
+abbr = "RSF"
+description = "RTTY FSK shift width"
+
+[[menu]]
+id = "10-10"
+abbr = "RMK"
+description = "RTTY mark tone frequency"
+
+[[menu]]
+id = "10-11"
+abbr = "RBF"
+description = "RTTY BFO sideband"
+
+[[menu]]
+id = "11-01"
+abbr = "SBL"
+description = "SSB RX low-cut frequency"
+
+[[menu]]
+id = "11-02"
+abbr = "SBS"
+description = "SSB RX low-cut filter slope"
+
+[[menu]]
+id = "11-03"
+abbr = "SBH"
+description = "SSB RX high-cut frequency"
+
+[[menu]]
+id = "11-04"
+abbr = "SBK"
+description = "SSB RX high-cut filter slope"
+
+[[menu]]
+id = "11-05"
+abbr = "SBM"
+description = "SSB microphone audio source"
+
+[[menu]]
+id = "11-06"
+abbr = "SBO"
+description = "SSB RTTY/DATA jack output level"
+
+[[menu]]
+id = "11-07"
+abbr = "BFO"
+description = "SSB BFO sideband (default [F]+[C])"
+
+[[menu]]
+id = "11-08"
+abbr = "SBP"
+description = "SSB PTT source selection"
+
+[[menu]]
+id = "11-09"
+abbr = "BPF"
+description = "SSB TX bandpass filter"
+
+[[menu]]
+id = "12-01"
+abbr = "APW"
+description = "CW Audio Peak Filter width"
+
+[[menu]]
+id = "12-02"
+abbr = "CNL"
+description = "Contour gain/cut level"
+
+[[menu]]
+id = "12-03"
+abbr = "CNW"
+description = "Contour Q / width"
+
+[[menu]]
+id = "12-04"
+abbr = "NTW"
+description = "Manual IF Notch width"
+
+[[menu]]
+id = "13-01"
+abbr = "SCC"
+description = "Scope sweep interval"
+
+[[menu]]
+id = "13-02"
+abbr = "SPN"
+description = "Scope frequency span"
+
+[[menu]]
+id = "14-01"
+abbr = "QDL"
+description = "Quick Dial MULTI tuning step"
+
+[[menu]]
+id = "14-02"
+abbr = "SST"
+description = "SSB/CW main dial step"
+
+[[menu]]
+id = "14-03"
+abbr = "AST"
+description = "AM main dial step"
+
+[[menu]]
+id = "14-04"
+abbr = "FST"
+description = "FM main dial step"
+
+[[menu]]
+id = "14-05"
+abbr = "DST"
+description = "Main dial fine/coarse step mode"
+
+[[menu]]
+id = "14-06"
+abbr = "ACH"
+description = "AM channel step"
+
+[[menu]]
+id = "14-07"
+abbr = "FCH"
+description = "FM channel step"
+
+[[menu]]
+id = "15-01"
+abbr = "E1F"
+description = "Mic EQ band 1 center frequency"
+
+[[menu]]
+id = "15-02"
+abbr = "E1L"
+description = "Mic EQ band 1 gain/cut level"
+
+[[menu]]
+id = "15-03"
+abbr = "E1W"
+description = "Mic EQ band 1 bandwidth"
+
+[[menu]]
+id = "15-04"
+abbr = "E2F"
+description = "Mic EQ band 2 center frequency"
+
+[[menu]]
+id = "15-05"
+abbr = "E2L"
+description = "Mic EQ band 2 gain/cut level"
+
+[[menu]]
+id = "15-06"
+abbr = "E2W"
+description = "Mic EQ band 2 bandwidth"
+
+[[menu]]
+id = "15-07"
+abbr = "E3F"
+description = "Mic EQ band 3 center frequency"
+
+[[menu]]
+id = "15-08"
+abbr = "E3L"
+description = "Mic EQ band 3 gain/cut level"
+
+[[menu]]
+id = "15-09"
+abbr = "E3W"
+description = "Mic EQ band 3 bandwidth"
+
+[[menu]]
+id = "15-10"
+abbr = "P1F"
+description = "Processor EQ band 1 frequency"
+
+[[menu]]
+id = "15-11"
+abbr = "P1L"
+description = "Processor EQ band 1 level"
+
+[[menu]]
+id = "15-12"
+abbr = "P1W"
+description = "Processor EQ band 1 bandwidth"
+
+[[menu]]
+id = "15-13"
+abbr = "P2F"
+description = "Processor EQ band 2 frequency"
+
+[[menu]]
+id = "15-14"
+abbr = "P2L"
+description = "Processor EQ band 2 level"
+
+[[menu]]
+id = "15-15"
+abbr = "P2W"
+description = "Processor EQ band 2 bandwidth"
+
+[[menu]]
+id = "15-16"
+abbr = "P3F"
+description = "Processor EQ band 3 frequency"
+
+[[menu]]
+id = "15-17"
+abbr = "P3L"
+description = "Processor EQ band 3 level"
+
+[[menu]]
+id = "15-18"
+abbr = "P3W"
+description = "Processor EQ band 3 bandwidth"
+
+[[menu]]
+id = "16-01"
+abbr = "PWR"
+description = "HF SSB TX power (default [F]+[B])"
+
+[[menu]]
+id = "16-02"
+abbr = "AMP"
+description = "HF AM TX power"
+
+[[menu]]
+id = "16-03"
+abbr = "HFP"
+description = "HF CW/FM/Data TX power"
+
+[[menu]]
+id = "16-04"
+abbr = "6SP"
+description = "50 MHz SSB TX power"
+
+[[menu]]
+id = "16-05"
+abbr = "6AP"
+description = "50 MHz AM TX power"
+
+[[menu]]
+id = "16-06"
+abbr = "6PW"
+description = "50 MHz CW/FM/Data TX power"
+
+[[menu]]
+id = "16-07"
+abbr = "MIC"
+description = "SSB microphone gain"
+
+[[menu]]
+id = "16-08"
+abbr = "AMC"
+description = "AM microphone gain"
+
+[[menu]]
+id = "16-09"
+abbr = "FMC"
+description = "FM microphone gain"
+
+[[menu]]
+id = "16-10"
+abbr = "DMC"
+description = "Data microphone gain"
+
+[[menu]]
+id = "16-11"
+abbr = "SDG"
+description = "SSB rear-panel data gain"
+
+[[menu]]
+id = "16-12"
+abbr = "ADG"
+description = "AM rear-panel data gain"
+
+[[menu]]
+id = "16-13"
+abbr = "FDG"
+description = "FM rear-panel data gain"
+
+[[menu]]
+id = "16-14"
+abbr = "DDG"
+description = "Data-mode rear-panel data gain"
+
+[[menu]]
+id = "16-15"
+abbr = "TUN"
+description = "Antenna tuner / ATAS selection"
+
+[[menu]]
+id = "16-16"
+abbr = "VXS"
+description = "VOX input source (MIC / DATA)"
+
+[[menu]]
+id = "16-17"
+abbr = "VXG"
+description = "Voice VOX trigger gain"
+
+[[menu]]
+id = "16-18"
+abbr = "VXD"
+description = "Voice VOX hang delay"
+
+[[menu]]
+id = "16-19"
+abbr = "AVX"
+description = "Voice anti-VOX level"
+
+[[menu]]
+id = "16-20"
+abbr = "DVG"
+description = "Data VOX trigger gain"
+
+[[menu]]
+id = "16-21"
+abbr = "DVD"
+description = "Data VOX hang delay"
+
+[[menu]]
+id = "16-22"
+abbr = "ADV"
+description = "Data anti-VOX level"
+
+[[menu]]
+id = "16-23"
+abbr = "EMG"
+description = "Emergency channel enable"
+
+[[menu]]
+id = "17-01"
+abbr = "RST"
+description = "Factory / partial reset"
+
+[[menu]]
+id = "18-01"
+abbr = "VMN"
+description = "MAIN firmware version"
+
+[[menu]]
+id = "18-02"
+abbr = "VDP"
+description = "DSP firmware version"
+
+[[menu]]
+id = "18-03"
+abbr = "VLC"
+description = "PANEL (LCD) firmware version"

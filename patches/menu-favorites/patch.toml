@@ -19,7 +19,7 @@ release = "01-10"
 
 [[target.main.place]]
 address = 0x40600
-sources = ["entry.s"]
+sources = ["entry.s", "menu_abbr_table.s"]
 over = "erased"
 size = 1444
 

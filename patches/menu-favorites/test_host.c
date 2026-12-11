@@ -261,9 +261,9 @@ static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
     uint8_t payload[128];
     memset(payload, 0, sizeof(payload));
 
-    /* First-boot defaults: 04-01 (KYR), 16-01 (PWR), 11-07 (BFO) */
+    /* First-boot defaults: 04-01 (KEY), 16-01 (PWR), 11-07 (BFO) */
     fav_f_preview(&s, payload, flist_labels);
-    assert(payload[100] == 0x83u && memcmp(&payload[101], "KYR  ", 5) == 0);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "KEY  ", 5) == 0);
     assert(payload[106] == 0x83u && memcmp(&payload[107], "PWR  ", 5) == 0);
     assert(payload[112] == 0x83u && memcmp(&payload[113], "BFO  ", 5) == 0);
 

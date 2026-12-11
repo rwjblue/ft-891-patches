@@ -4,6 +4,7 @@ set -euo pipefail
 
 python -m unittest discover -s tests -v
 bash mise/tasks/test-c
+python -m tools.gen_menu_labels --check
 python -m tools.verify_patches --structure-only
 python -m tools.check_allocations
 ruff check .

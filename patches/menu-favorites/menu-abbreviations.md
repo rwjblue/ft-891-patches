@@ -1,11 +1,16 @@
-# Menu Item 3-Character Shift-Preview Abbreviations
+<!-- AUTO-GENERATED from patches/menu-favorites/shift-labels.toml. -->
+<!-- Do not edit by hand — run `mise run gen-menu-labels`. -->
+
+# Shift-Preview Labels (Menu Abbreviations & `F-LIST` Reference)
 
 When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` activates the live Shift-layer preview and `menu-favorites` displays an inverted **3-character** label inside each of the three bottom soft-key boxes (`[A]`, `[B]`, `[C]`).
 
-- Slots bound to an **`F-LIST` function** show their exact stock 1–3 character label (`WDH`, `MTR`, `NAR`, `DNR`, `SPD`, etc.), inverted.
-- Slots bound to a **numbered Menu item** (`01-01`–`18-03`) use the 159-entry mnemonic table below (`fav_menu_abbr_table` in [`entry.s`](entry.s), mirrored in [`menu_favorites.h`](menu_favorites.h) and checked for exact sync in CI).
+- **Numbered Menu favorites (`01-01`–`18-03`):** rendered from the 159-entry mnemonic table below (`menu_abbr_table.s`, 478 B in `.rodata`, generated from [`shift-labels.toml`](shift-labels.toml)). Every menu code is globally unique and guaranteed not to collide with any `F-LIST` label or reserved soft-key label (`PG1`, `PG2`).
+- **`F-LIST` favorites (`0`–`42`):** rendered directly from stock MAIN `function_labels` (`0x005b38`) with the box inverted — never copied into our table. Listed below for one-stop reference.
 
-## 01 — AGC
+## Numbered Menu Abbreviations (`01-01`–`18-03`)
+
+### 01 — AGC
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -13,7 +18,7 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `01-02` | `AGM` | AGC mid delay |
 | `01-03` | `AGS` | AGC slow delay |
 
-## 02 — Display
+### 02 — Display
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -22,33 +27,33 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `02-03` | `DIM` | LCD brightness dimmer |
 | `02-04` | `DTX` | TX/BUSY LED dimmer |
 | `02-05` | `PKH` | Meter peak hold duration |
-| `02-06` | `ZIN` | CW Zero-In LED indicator |
+| `02-06` | `ZLD` | CW Zero-In LED indicator |
 | `02-07` | `POP` | Pop-up banner display |
 
-## 03 — DVS (Voice Memory)
+### 03 — DVS (Voice Memory)
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
 | `03-01` | `DVR` | DVS RX playback output level |
 | `03-02` | `DVT` | DVS TX playback output level |
 
-## 04 — Keyer
+### 04 — Keyer
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
-| `04-01` | `KYR` | Internal CW keyer type (default `[F]` + `[A]`) |
+| `04-01` | `KEY` | Internal CW keyer type (default [F]+[A]) |
 | `04-02` | `D/D` | Paddle dot/dash polarity |
 | `04-03` | `WGT` | CW dot:dash weight ratio |
 | `04-04` | `BCN` | CW beacon repeat interval |
 | `04-05` | `NUM` | Contest serial cut-number style |
-| `04-06` | `CNT` | Contest serial number counter |
+| `04-06` | `CNO` | Contest serial number counter |
 | `04-07` | `CM1` | CW memory slot 1 input mode |
 | `04-08` | `CM2` | CW memory slot 2 input mode |
 | `04-09` | `CM3` | CW memory slot 3 input mode |
 | `04-10` | `CM4` | CW memory slot 4 input mode |
 | `04-11` | `CM5` | CW memory slot 5 input mode |
 
-## 05 — General
+### 05 — General
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -73,7 +78,7 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `05-19` | `APO` | Auto power-off timer |
 | `05-20` | `FAN` | Cooling fan mode |
 
-## 06 — AM Mode
+### 06 — AM Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -83,9 +88,9 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `06-04` | `AMK` | AM RX high-cut filter slope |
 | `06-05` | `AMM` | AM microphone audio source |
 | `06-06` | `AMO` | AM RTTY/DATA jack output level |
-| `06-07` | `AMP` | AM PTT source selection |
+| `06-07` | `APT` | AM PTT source selection |
 
-## 07 — CW Mode
+### 07 — CW Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -96,14 +101,14 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `07-05` | `CWO` | CW RTTY/DATA jack output level |
 | `07-06` | `CWA` | CW auto-keying in SSB mode |
 | `07-07` | `CWB` | CW BFO injection sideband |
-| `07-08` | `BKI` | CW break-in type (semi / full) |
+| `07-08` | `BKT` | CW break-in type (semi / full) |
 | `07-09` | `BKD` | CW break-in hang delay |
 | `07-10` | `SHP` | CW keying envelope rise time |
 | `07-11` | `CWF` | CW displayed frequency offset |
 | `07-12` | `PCK` | PC/USB serial CW keying line |
 | `07-13` | `QSK` | Full break-in QSK TX delay |
 
-## 08 — Data Mode
+### 08 — Data Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -120,7 +125,7 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `08-11` | `DTO` | Data RTTY/DATA jack output level |
 | `08-12` | `DBF` | Data BFO sideband (LSB / USB) |
 
-## 09 — FM Mode
+### 09 — FM Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -129,14 +134,14 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `09-03` | `PKP` | FM packet PTT source selection |
 | `09-04` | `R28` | 28 MHz FM repeater shift |
 | `09-05` | `R50` | 50 MHz FM repeater shift |
-| `09-06` | `DCS` | FM DCS code polarity |
+| `09-06` | `DCP` | FM DCS code polarity |
 
-## 10 — RTTY Mode
+### 10 — RTTY Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
 | `10-01` | `RTL` | RTTY RX low-cut frequency |
-| `10-02` | `RTS` | RTTY RX low-cut filter slope |
+| `10-02` | `RLS` | RTTY RX low-cut filter slope |
 | `10-03` | `RTH` | RTTY RX high-cut frequency |
 | `10-04` | `RTK` | RTTY RX high-cut filter slope |
 | `10-05` | `RSP` | RTTY keying port selection |
@@ -147,7 +152,7 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `10-10` | `RMK` | RTTY mark tone frequency |
 | `10-11` | `RBF` | RTTY BFO sideband |
 
-## 11 — SSB Mode
+### 11 — SSB Mode
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -157,27 +162,27 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `11-04` | `SBK` | SSB RX high-cut filter slope |
 | `11-05` | `SBM` | SSB microphone audio source |
 | `11-06` | `SBO` | SSB RTTY/DATA jack output level |
-| `11-07` | `BFO` | SSB BFO sideband (default `[F]` + `[C]`) |
+| `11-07` | `BFO` | SSB BFO sideband (default [F]+[C]) |
 | `11-08` | `SBP` | SSB PTT source selection |
 | `11-09` | `BPF` | SSB TX bandpass filter |
 
-## 12 — RX DSP
+### 12 — RX DSP
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
-| `12-01` | `APF` | CW Audio Peak Filter width |
+| `12-01` | `APW` | CW Audio Peak Filter width |
 | `12-02` | `CNL` | Contour gain/cut level |
 | `12-03` | `CNW` | Contour Q / width |
 | `12-04` | `NTW` | Manual IF Notch width |
 
-## 13 — Spectrum Scope
+### 13 — Spectrum Scope
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
 | `13-01` | `SCC` | Scope sweep interval |
 | `13-02` | `SPN` | Scope frequency span |
 
-## 14 — Tuning
+### 14 — Tuning
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -189,7 +194,7 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `14-06` | `ACH` | AM channel step |
 | `14-07` | `FCH` | FM channel step |
 
-## 15 — TX Audio Equalizer
+### 15 — TX Audio Equalizer
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
@@ -212,11 +217,11 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `15-17` | `P3L` | Processor EQ band 3 level |
 | `15-18` | `P3W` | Processor EQ band 3 bandwidth |
 
-## 16 — TX General
+### 16 — TX General
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
-| `16-01` | `PWR` | HF SSB TX power (default `[F]` + `[B]`) |
+| `16-01` | `PWR` | HF SSB TX power (default [F]+[B]) |
 | `16-02` | `AMP` | HF AM TX power |
 | `16-03` | `HFP` | HF CW/FM/Data TX power |
 | `16-04` | `6SP` | 50 MHz SSB TX power |
@@ -240,16 +245,67 @@ When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` ac
 | `16-22` | `ADV` | Data anti-VOX level |
 | `16-23` | `EMG` | Emergency channel enable |
 
-## 17 — Reset
+### 17 — Reset
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
 | `17-01` | `RST` | Factory / partial reset |
 
-## 18 — Firmware Versions
+### 18 — Firmware Versions
 
 | Menu | Label | Meaning |
 | --- | :---: | --- |
 | `18-01` | `VMN` | MAIN firmware version |
 | `18-02` | `VDP` | DSP firmware version |
 | `18-03` | `VLC` | PANEL (LCD) firmware version |
+
+## Stock `F-LIST` Labels (`0`–`43`)
+
+These native stock labels appear inverted when bound as an `F-LIST` favorite (or in slot 43 as the stock `[CLAR]` box label before `softkey-pages` replaces it with `PG1`/`PG2`):
+
+| ID | Label | Meaning |
+| ---: | :---: | --- |
+| `0` | `TNR` | Antenna tuner enable / tune |
+| `1` | `VOX` | Voice-operated transmit toggle |
+| `2` | `PRC` | Speech processor toggle / level |
+| `3` | `MON` | TX audio monitor toggle / level |
+| `4` | `SPL` | Split frequency operation |
+| `5` | `IPO` | RF preamp bypass (IPO / AMP) |
+| `6` | `ATT` | RF input attenuator |
+| `7` | `NAR` | Narrow IF filter toggle |
+| `8` | `NB` | Noise blanker toggle / level |
+| `9` | `SFT` | IF shift offset |
+| `10` | `WDH` | IF filter bandwidth |
+| `11` | `NCH` | Manual IF notch toggle / frequency |
+| `12` | `MTR` | TX meter scale selector (PO/ALC/SWR/COMP/ID) |
+| `13` | `SCP` | Spectrum scope screen |
+| `14` | `AGC` | AGC mode selector (AUTO/FAST/MID/SLOW) |
+| `15` | `DNR` | Digital noise reduction toggle / level |
+| `16` | `DNF` | Digital auto-notch filter |
+| `17` | `CNT` | Contour filter toggle / frequency |
+| `18` | `MOX` | Manual transmit toggle |
+| `19` | `TXW` | TX frequency watch (listen on TX VFO) |
+| `20` | `MEQ` | Microphone equalizer toggle |
+| `21` | `QMB` | Quick Memory Bank recall / store |
+| `22` | `DEC` | Voice / CW memory decode & playback |
+| `23` | `PB` | Voice memory playback |
+| `24` | `MEM` | Memory channel list |
+| `25` | `CH1` | CW / voice memory channel 1 |
+| `26` | `CH2` | CW / voice memory channel 2 |
+| `27` | `CH3` | CW / voice memory channel 3 |
+| `28` | `CH4` | CW / voice memory channel 4 |
+| `29` | `CH5` | CW / voice memory channel 5 |
+| `30` | `SPD` | CW keyer speed (WPM) |
+| `31` | `ZIN` | CW Zero-In auto-tuning |
+| `32` | `APF` | CW Audio Peak Filter toggle / frequency |
+| `33` | `PTC` | CW sidetone pitch frequency |
+| `34` | `KYR` | Internal CW keyer enable |
+| `35` | `BKI` | CW break-in enable |
+| `36` | `T/D` | FM tone / DCS squelch mode |
+| `37` | `TNE` | FM CTCSS tone frequency |
+| `38` | `DCS` | FM DCS code |
+| `39` | `RPT` | FM repeater shift direction |
+| `40` | `REV` | FM repeater reverse (listen on input) |
+| `41` | `(up)` | ATAS antenna manual up (LCD arrow glyph) |
+| `42` | `(dn)` | ATAS antenna manual down (LCD arrow glyph) |
+| `43` | `CLA` | Stock 4th soft-key label above [CLAR] |
