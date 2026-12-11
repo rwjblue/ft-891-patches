@@ -25,6 +25,7 @@ See **[`patches/README.md`](patches/README.md)** for the full catalog, resource 
 - **[`data-wide-default`](patches/data-wide-default/README.md)** — Defaults `DATA-U` / `DATA-L` IF filter width to **3000 Hz** instead of 500 Hz for full FT8/JS8/VARA waterfalls while keeping `NAR` at 300 Hz (`0 B` cave/RAM/FRAM).
 - **[`profiles`](patches/profiles/README.md)** — 4 on-radio user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` with a live Page 4 picker.
 - **[`quick-tune`](patches/quick-tune/README.md)** — One-button **`[F]` + `[A/B]`** 5 W CW tune carrier from any mode with live SWR (auto-paired SWR+PO with `dual-tx-meter`), 10 s auto-stop, instant safety aborts, and 0 V DC coax bias.
+- **[`atas-tune`](patches/atas-tune/README.md)** — Smart **ATAS-120A** tuning eliminating 40 m overshoot and 2-minute runaway cycles: `< 2.8:1` coarse capture, band-aware pulsed fine-tune (`20 ms` on 40 m / `40 ms` on 30 m–6 m) with 1-tap reverse step-back, and configurable FRAM-persisted SWR stop target on **`[F]` + `[V/M]`** (`1.5`/`1.8`/`2.0`/`MIN`/`1.3:1`).
 
 ## Propose a patch idea
 

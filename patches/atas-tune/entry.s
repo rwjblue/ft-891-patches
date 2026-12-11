@@ -1,0 +1,581 @@
+; FT-891 MAIN 01-10: Smart ATAS-120A Tuning (patches/atas-tune).
+;
+; Solves 40 m ATAS-120A overshoot and 2-minute runaway cycles:
+;   - Wider coarse capture in State 4 (< 2.8:1 instead of stock < 2.1:1),
+;     catching narrow 40 m nulls and marginal ~2.2:1 mobile ground planes.
+;   - Immediate brake (0x60 stop voltage) upon coarse capture, followed by
+;     band-aware pulsed fine-tune micro-steps (20 ms on < 10 MHz, 40 ms on
+;     30 m-6 m) with 80 ms coast+ADC settle and 1-tap reverse step-back.
+;   - Configurable SWR stop target cycled via [F] + [V/M] (key-bus f_chord[9]
+;     at 0x40224) and persisted in 2 B FRAM (0x5B60..0x5B61):
+;       0 = <= 1.5:1 (default)   "ATAS SWR<=1.5  "
+;       1 = <= 1.8:1             "ATAS SWR<=1.8  "
+;       2 = <= 2.0:1             "ATAS SWR<=2.0  "
+;       3 = MIN dip-seek         "ATAS: MIN DIP  "
+;       4 = <= 1.3:1             "ATAS SWR<=1.3  "
+;   - Caps per-direction coarse search timeout to 45 s (4500 x 10 ms).
+;   - Leaves atas_overcurrent_check (0x01dfa4), 10 W TX cap (0x02bd4c),
+;     State 8 cooldown, and manual UP/DOWN (States 9-15) 100% stock.
+;
+; Scratch RAM (0xFF9036..0xFF903F, 10 B):
+;   0xFF9036..0xFF9037  at_ram_magic   (uint16_t: 0x4154 'AT' cold-boot guard)
+;   0xFF9038            at_target_idx  (uint8_t: 0..4 preset index)
+;   0xFF9039            at_toast_ticks (uint8_t: 0..150 live banner timer)
+;   0xFF903A            at_fine_phase  (uint8_t: 0=SETTLE 1=PULSE 2=FINAL_P 3=FINAL_S)
+;   0xFF903B            at_fine_timer  (uint8_t: 10 ms countdown)
+;   0xFF903C            at_best_swr    (uint8_t: best settled swr10, 99=none)
+;   0xFF903D            at_step_count  (uint8_t: total fine pulses, max 40)
+;   0xFF903E            at_rev_flags   (uint8_t: bit0=reversed, bits7..1=rev_steps)
+;   0xFF903F            at_flat_cnt    (uint8_t: consecutive equal-SWR samples)
+
+	.h8300sx
+	.section .text
+	.align 2
+
+	.global _at_f_chord
+	.global _at_seq_step
+	.global _at_toast_overlay
+
+; ---------------------------------------------------------------------------
+; Helper: at_reset_fine
+;   Clears fine-tune sub-FSM scratch bytes. Clobbers: r0l.
+; ---------------------------------------------------------------------------
+at_reset_fine:
+	sub.b	r0l, r0l
+	mov.b	r0l, @at_fine_phase:24
+	mov.b	r0l, @at_fine_timer:24
+	mov.b	r0l, @at_step_count:24
+	mov.b	r0l, @at_rev_flags:24
+	mov.b	r0l, @at_flat_cnt:24
+	mov.b	#99, r0l
+	mov.b	r0l, @at_best_swr:24
+	rts
+
+; ---------------------------------------------------------------------------
+; Helper: at_ensure_loaded
+;   Loads persisted preset index from FRAM 0x5B60..0x5B61 on cold boot.
+;   Preserves: er2, er4-er6. Clobbers: er0, er1, er3.
+; ---------------------------------------------------------------------------
+at_ensure_loaded:
+	mov.w	@at_ram_magic:24, r0
+	cmp.w	#0x4154, r0		; 'AT'
+	beq	.Lel_done:16
+
+	mov.l	er2, @-er7
+	sub.l	#4, er7			; 2 B stack scratch buffer
+	mov.w	#0x5b60, r1
+	mov.w	#2, r2
+	mov.l	er7, er3
+	jsr	@fram_read_block:24
+
+	mov.b	@er7, r0l
+	cmp.b	#0xa7, r0l
+	bne	.Lel_default:16
+	mov.b	@(1:16, er7), r0l
+	cmp.b	#5, r0l
+	blo	.Lel_store:16
+.Lel_default:
+	sub.b	r0l, r0l		; default preset 0 (<= 1.5:1)
+.Lel_store:
+	mov.b	r0l, @at_target_idx:24
+	add.l	#4, er7
+	mov.l	@er7+, er2
+
+	sub.b	r0l, r0l
+	mov.b	r0l, @at_toast_ticks:24
+	jsr	@at_reset_fine:24
+	mov.w	#0x4154, r0
+	mov.w	r0, @at_ram_magic:24
+.Lel_done:
+	rts
+
+; ---------------------------------------------------------------------------
+; Helper: at_calc_swr10
+;   Computes swr10 = clamp(10 * (fwd + rev) / (fwd - rev), 10, 99) using
+;   32/16-bit unsigned division (divxu.w) so zero overflow is possible.
+;   Output: r0l = swr10 (10..99). Clobbers: er0, er1.
+; ---------------------------------------------------------------------------
+at_calc_swr10:
+	sub.l	er0, er0
+	sub.l	er1, er1
+	mov.b	@adc_fwd_power_raw:24, r0l
+	mov.b	@tx_rev_power_cal:24, r1l
+	cmp.b	#0, r0l
+	beq	.Lswr_max:16
+	cmp.b	r0l, r1l		; rev >= fwd?
+	bhs	.Lswr_max:16
+
+	; r1 = den = fwd - rev (1..255); r0 = fwd + rev (1..509)
+	mov.w	r0, e1			; save fwd in e1
+	add.w	r1, r0			; r0 = fwd + rev
+	sub.w	r1, e1			; e1 = fwd - rev
+	mov.w	e1, r1			; r1 = den
+
+	mov.w	#10, e1
+	mulxu.w	e1, er0			; er0 = 10 * (fwd + rev) (<= 5090)
+	divxu.w	r1, er0			; r0 = quotient, e0 = remainder
+
+	cmp.w	#10, r0
+	blo	.Lswr_min:16
+	cmp.w	#99, r0
+	bhi	.Lswr_max:16
+	rts				; r0l holds 10..99
+.Lswr_min:
+	mov.b	#10, r0l
+	rts
+.Lswr_max:
+	mov.b	#99, r0l
+	rts
+
+; ---------------------------------------------------------------------------
+; key-bus f_chord[9] (0x40224): _at_f_chord ([F] + [V/M])
+;   Cycles ATAS SWR target preset (0..4), persists to FRAM 0x5B60..0x5B61,
+;   triggers 1.5 s banner, and beeps confirmation.
+;   Output: r0l = 1 (consumed) or 0 (fall through to stock).
+; ---------------------------------------------------------------------------
+_at_f_chord:
+	; Only act on normal RX operating screen (idle RX, no popups/menus/TX).
+	mov.b	@wait_display_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lfc_pass:16
+
+	mov.b	@panel_special_mode_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lfc_pass:16
+
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0x89, r0l
+	bne	.Lfc_pass:16
+
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lfc_pass:16
+
+	mov.b	@panel_list_screen_flags:24, r0l
+	and.b	#0x90, r0l
+	bne	.Lfc_pass:16
+
+	mov.b	@panel_popup_screen_flags:24, r0l
+	and.b	#0xf0, r0l
+	bne	.Lfc_pass:16
+
+	mov.l	er2, @-er7
+	mov.l	er3, @-er7
+	jsr	@at_ensure_loaded:24
+
+	mov.b	@at_target_idx:24, r0l
+	inc.b	r0l
+	cmp.b	#5, r0l
+	blo	.Lfc_wrap_ok:16
+	sub.b	r0l, r0l
+.Lfc_wrap_ok:
+	mov.b	r0l, @at_target_idx:24
+
+	; Persist 2 B [0xA7, target_idx] to FRAM 0x5B60
+	sub.l	#4, er7
+	mov.b	#0xa7, r1l
+	mov.b	r1l, @er7
+	mov.b	r0l, @(1:16, er7)
+	mov.w	#0x5b60, r1
+	mov.w	#2, r2
+	mov.l	er7, er3
+	jsr	@fram_write_block:24
+	add.l	#4, er7
+
+	mov.b	#35, r0l		; ~1.75 s live banner (~20 Hz payload frames)
+	mov.b	r0l, @at_toast_ticks:24
+	jsr	@beep_key_click:24
+
+	mov.l	@er7+, er3
+	mov.l	@er7+, er2
+	mov.b	#1, r0l
+	rts
+
+.Lfc_pass:
+	sub.b	r0l, r0l
+	rts
+
+; ---------------------------------------------------------------------------
+; MAIN hook (0x022f4e, jsr): _at_toast_overlay
+;   Wraps 2nd panel_format_function_label call (slot 1 = [B]) in
+;   panel_build_operating_payload. After stock returns, er2 = payload + 112.
+;   While at_toast_ticks > 0, writes 15-char ATAS target banner into
+;   op_sub_text_line (payload + 41..55) and sets op_sub_freq_flags bit 0.
+; ---------------------------------------------------------------------------
+_at_toast_overlay:
+	jsr	@panel_format_function_label:24
+
+	mov.l	er0, @-er7
+	mov.l	er1, @-er7
+	mov.l	er2, @-er7
+	mov.l	er3, @-er7
+
+	jsr	@at_ensure_loaded:24
+
+	mov.b	@at_toast_ticks:24, r0l
+	cmp.b	#0, r0l
+	beq	.Lto_done:16
+	dec.b	r0l
+	mov.b	r0l, @at_toast_ticks:24
+
+	; er2 = payload base (current er2 - 112)
+	sub.l	#112, er2
+	mov.b	@(36:16, er2), r0l
+	or.b	#0x01, r0l
+	mov.b	r0l, @(36:16, er2)
+
+	; er1 = &at_banner_table[target_idx * 15]
+	sub.l	er0, er0
+	mov.b	@at_target_idx:24, r0l
+	cmp.b	#5, r0l
+	blo	.Lto_idx_ok:16
+	sub.b	r0l, r0l
+.Lto_idx_ok:
+	mov.b	#15, r1l
+	mulxu.b	r1l, r0
+	mov.l	#at_banner_table, er1
+	add.l	er0, er1
+
+	mov.l	er2, er3
+	add.l	#41, er3
+	mov.b	#15, r0h
+.Lto_copy:
+	mov.b	@er1+, r0l
+	mov.b	r0l, @er3+
+	dec.b	r0h
+	bne	.Lto_copy:16
+
+.Lto_done:
+	mov.l	@er7+, er3
+	mov.l	@er7+, er2
+	mov.l	@er7+, er1
+	mov.l	@er7+, er0
+	rts
+
+; ---------------------------------------------------------------------------
+; MAIN hook (0x01df50, jsr): _at_seq_step
+;   Called on every 10 ms tick inside atas_tuner_task AFTER stock
+;   atas_overcurrent_check (0x01dfa4) has already run.
+;   Delegates States 0-3, 5, 7, 8, and 9-15 (manual UP/DOWN) directly to
+;   stock atas_sequencer_step (0x01e042). Enhances States 4 and 6.
+; ---------------------------------------------------------------------------
+_at_seq_step:
+	jsr	@at_ensure_loaded:24
+
+	mov.b	@atas_seq_state:24, r0l
+	cmp.b	#4, r0l
+	beq	.Lss_active:16
+	cmp.b	#6, r0l
+	beq	.Lss_active:16
+
+	jsr	@at_reset_fine:24
+	jmp	@atas_sequencer_step:24
+
+.Lss_active:
+	; Stock safety check for States 4 and 6: PLL unlock or TX drop -> abort
+	mov.b	@swr_display_flags:24, r1l
+	and.b	#0x40, r1l
+	bne	.Lss_abort:16
+	mov.b	@tx_rx_seq_state:24, r1l
+	cmp.b	#3, r1l
+	bne	.Lss_abort:16
+
+	cmp.b	#4, r0l
+	bne	.Lss_state6:16
+
+; --- State 4: Enhanced Coarse Search ---
+	; Cap per-direction timeout at 4500 ticks (45 s) instead of 60 s
+	mov.w	@atas_delay_timer:24, r0
+	cmp.w	#4500, r0
+	bls	.Ls4_swr:16
+	mov.w	#4500, r0
+	mov.w	r0, @atas_delay_timer:24
+
+.Ls4_swr:
+	jsr	@at_calc_swr10:24	; r0l = swr10 (10..99)
+	cmp.b	#28, r0l		; < 28 => <= 2.7:1 coarse capture
+	bhs	.Ls4_timer:16
+
+	; Captured valley! Brake motor immediately and enter pulsed State 6.
+	jsr	@atas_motor_stop_voltage:24
+	jsr	@at_reset_fine:24
+	mov.b	#8, r0l			; 80 ms coast+ADC settle
+	mov.b	r0l, @at_fine_timer:24
+	mov.b	#6, r0l
+	mov.b	r0l, @atas_seq_state:24
+	rts
+
+.Ls4_timer:
+	mov.w	@atas_delay_timer:24, r0
+	cmp.w	#0, r0
+	beq	.Ls4_expired:16
+	dec.w	#1, r0
+	mov.w	r0, @atas_delay_timer:24
+	bne	.Lss_ret:16
+
+.Ls4_expired:
+	jsr	@atas_motor_stop_voltage:24
+	mov.b	@atas_active_and_tx_flags:24, r0l
+	btst	#2, r0l
+	bne	.Lss_abort:16		; already flipped direction once -> error
+
+	; Flip direction once, persist, and enter stock State 5 (1 s pause)
+	mov.b	@atas_persisted_flags:24, r0l
+	xor.b	#0x80, r0l
+	mov.b	r0l, @atas_persisted_flags:24
+	jsr	@fram_save_setting_17c:24
+	mov.b	@atas_active_and_tx_flags:24, r0l
+	or.b	#0x04, r0l
+	mov.b	r0l, @atas_active_and_tx_flags:24
+	mov.b	#5, r0l
+	mov.b	r0l, @atas_seq_state:24
+	mov.w	#100, r0
+	mov.w	r0, @atas_delay_timer:24
+.Lss_ret:
+	rts
+
+.Lss_abort:
+	jsr	@at_reset_fine:24
+	jmp	@atas_abort_error:24
+
+; --- State 6: Pulsed Fine-Tune + Configurable SWR Target + 1-Tap Step-Back ---
+.Lss_state6:
+	mov.b	@at_fine_phase:24, r0l
+	cmp.b	#1, r0l
+	beq	.Ls6_phase_pulse:16
+	cmp.b	#2, r0l
+	beq	.Ls6_phase_final_pulse:16
+	cmp.b	#3, r0l
+	beq	.Ls6_phase_final_settle:16
+	bra	.Ls6_phase_settle:16
+
+.Ls6_phase_pulse:
+	mov.b	@at_fine_timer:24, r0l
+	cmp.b	#0, r0l
+	beq	.Ls6_pp_stop:16
+	dec.b	r0l
+	mov.b	r0l, @at_fine_timer:24
+	bne	.Lss_ret:16
+.Ls6_pp_stop:
+	jsr	@atas_motor_stop_voltage:24
+	mov.b	@at_step_count:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @at_step_count:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @at_fine_phase:24	; PHASE_SETTLE
+	mov.b	#8, r0l			; 80 ms settle
+	mov.b	r0l, @at_fine_timer:24
+	rts
+
+.Ls6_phase_final_pulse:
+	mov.b	@at_fine_timer:24, r0l
+	cmp.b	#0, r0l
+	beq	.Ls6_fp_stop:16
+	dec.b	r0l
+	mov.b	r0l, @at_fine_timer:24
+	bne	.Lss_ret:16
+.Ls6_fp_stop:
+	jsr	@atas_motor_stop_voltage:24
+	mov.b	#3, r0l
+	mov.b	r0l, @at_fine_phase:24	; PHASE_FINAL_SETTLE
+	mov.b	#8, r0l
+	mov.b	r0l, @at_fine_timer:24
+	rts
+
+.Ls6_phase_final_settle:
+	mov.b	@at_fine_timer:24, r0l
+	cmp.b	#0, r0l
+	beq	.Ls6_complete:16
+	dec.b	r0l
+	mov.b	r0l, @at_fine_timer:24
+	bne	.Lss_ret:16
+	bra	.Ls6_complete:16
+
+.Ls6_phase_settle:
+	mov.b	@at_fine_timer:24, r0l
+	cmp.b	#0, r0l
+	beq	.Ls6_settled:16
+	dec.b	r0l
+	mov.b	r0l, @at_fine_timer:24
+	bne	.Lss_ret:16
+
+.Ls6_settled:
+	; Compute live settled swr10 -> save in r2l (preserved across helpers? save on stack!)
+	mov.l	er2, @-er7
+	jsr	@at_calc_swr10:24
+	mov.b	r0l, r2l		; r2l = settled swr10
+
+	; Compute band-aware pulse_ticks -> r2h (2 = 20 ms < 10 MHz, 4 = 40 ms >= 10 MHz)
+	mov.l	@atas_target_freq_hz:24, er0
+	cmp.l	#10000000, er0
+	blo	.Ls6_low_band:16
+	mov.b	#4, r2h
+	bra	.Ls6_check_target:16
+.Ls6_low_band:
+	mov.b	#2, r2h
+
+.Ls6_check_target:
+	; Load target_swr10 = at_target_table[at_target_idx]
+	sub.l	er0, er0
+	mov.b	@at_target_idx:24, r0l
+	cmp.b	#5, r0l
+	blo	.Ls6_tidx_ok:16
+	sub.b	r0l, r0l
+.Ls6_tidx_ok:
+	mov.l	#at_target_table, er1
+	add.l	er0, er1
+	mov.b	@er1, r0l		; r0l = target_swr10 (0 = MIN)
+	cmp.b	#0, r0l
+	beq	.Ls6_check_cap:16
+	cmp.b	r0l, r2l		; swr10 <= target?
+	bls	.Ls6_pop_complete:16
+
+.Ls6_check_cap:
+	mov.b	@at_step_count:24, r0l
+	cmp.b	#40, r0l
+	blo	.Ls6_check_first:16
+	mov.b	@at_best_swr:24, r0l
+	cmp.b	#35, r0l
+	blo	.Ls6_pop_complete:16
+	mov.l	@er7+, er2
+	bra	.Lss_abort:16
+
+.Ls6_check_first:
+	mov.b	@at_best_swr:24, r0l
+	cmp.b	#99, r0l
+	bne	.Ls6_walk:16
+	; First settled sample after braking from coarse capture
+	mov.b	r2l, @at_best_swr:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @at_flat_cnt:24
+	bra	.Ls6_fire_pulse:16
+
+.Ls6_walk:
+	mov.b	@at_rev_flags:24, r1l
+	btst	#0, r1l
+	bne	.Ls6_reversed:16
+
+	; Forward walk: compare swr10 (r2l) vs best_swr (r0l)
+	cmp.b	r0l, r2l
+	blo	.Ls6_fwd_better:16
+	beq	.Ls6_fwd_flat:16
+
+	; swr10 > best_swr: passed the null! Flip direction, save rev_prev in at_flat_cnt, & step back.
+	mov.b	@atas_persisted_flags:24, r0l
+	xor.b	#0x80, r0l
+	mov.b	r0l, @atas_persisted_flags:24
+	mov.b	r2l, @at_flat_cnt:24
+	mov.b	#1, r0l
+	mov.b	r0l, @at_rev_flags:24
+	bra	.Ls6_fire_pulse:16
+
+.Ls6_fwd_better:
+	mov.b	r2l, @at_best_swr:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @at_flat_cnt:24
+	bra	.Ls6_fire_pulse:16
+
+.Ls6_fwd_flat:
+	mov.b	@at_flat_cnt:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @at_flat_cnt:24
+	cmp.b	#2, r0l
+	blo	.Ls6_fire_pulse:16
+	cmp.b	#13, r2l
+	bls	.Ls6_pop_complete:16
+	bra	.Ls6_fire_pulse:16
+
+.Ls6_reversed:
+	; Reversed walk back into dip: r0l = best_swr, r1l = rev_flags, r2l = swr10,
+	; at_flat_cnt = previous reverse swr10 (rev_prev).
+	cmp.b	r0l, r2l
+	blo	.Ls6_rev_better:16
+	beq	.Ls6_pop_complete:16
+
+	; If still improving or flat (swr10 <= rev_prev, e.g. gear backlash dead-band),
+	; allow bounded retries in the same reverse direction!
+	mov.b	@at_flat_cnt:24, r0h
+	cmp.b	r0h, r2l
+	bhi	.Ls6_rev_past:16
+	mov.b	r1l, r0h
+	shlr.b	r0h			; rev_steps = rev_flags >> 1
+	cmp.b	#6, r0h
+	bhs	.Ls6_pop_complete:16
+	mov.b	r2l, @at_flat_cnt:24
+	add.b	#2, r1l
+	mov.b	r1l, @at_rev_flags:24
+	bra	.Ls6_fire_pulse:16
+
+.Ls6_rev_past:
+	; Reverse trend stopped improving: if we had already walked in (rev_steps > 0)
+	; and climbed past best_swr + 1, fire a single 1-tick micro-nudge back.
+	mov.b	r1l, r0h
+	shlr.b	r0h
+	cmp.b	#0, r0h
+	beq	.Ls6_pop_complete:16
+	inc.b	r0l
+	cmp.b	r0l, r2l
+	bls	.Ls6_pop_complete:16
+	mov.b	@atas_persisted_flags:24, r0l
+	xor.b	#0x80, r0l
+	mov.b	r0l, @atas_persisted_flags:24
+	mov.l	@er7+, er2
+	jsr	@atas_motor_start:24
+	mov.b	#2, r0l
+	mov.b	r0l, @at_fine_phase:24	; PHASE_FINAL_PULSE
+	mov.b	#1, r0l			; 10 ms micro-nudge
+	mov.b	r0l, @at_fine_timer:24
+	rts
+
+.Ls6_rev_better:
+	mov.b	r2l, @at_best_swr:24
+	mov.b	r2l, @at_flat_cnt:24
+	mov.b	r1l, r0l
+	shlr.b	r0l			; rev_steps = rev_flags >> 1
+	cmp.b	#6, r0l
+	bhs	.Ls6_pop_complete:16
+	add.b	#2, r1l
+	mov.b	r1l, @at_rev_flags:24
+
+.Ls6_fire_pulse:
+	mov.b	r2h, @at_fine_timer:24
+	mov.l	@er7+, er2
+	jsr	@atas_motor_start:24
+	mov.b	#1, r0l
+	mov.b	r0l, @at_fine_phase:24	; PHASE_PULSE
+	rts
+
+.Ls6_pop_complete:
+	mov.l	@er7+, er2
+.Ls6_complete:
+	jsr	@beep_atas_complete_tone:24
+	jsr	@atas_save_tuned_freq:24
+	mov.b	@atas_persisted_flags:24, r0l
+	or.b	#0x40, r0l
+	mov.b	r0l, @atas_persisted_flags:24
+	jsr	@fram_save_setting_17c:24
+	jsr	@atas_motor_stop_voltage:24
+	mov.b	@atas_active_and_tx_flags:24, r0l
+	and.b	#0xcf, r0l
+	mov.b	r0l, @atas_active_and_tx_flags:24
+	mov.b	#8, r0l
+	mov.b	r0l, @atas_seq_state:24
+	mov.w	#100, r0
+	mov.w	r0, @atas_delay_timer:24
+	jsr	@at_reset_fine:24
+	rts
+
+; ---------------------------------------------------------------------------
+; Read-only preset tables (.rodata so verify-patches skips disassembling data)
+; ---------------------------------------------------------------------------
+	.section .rodata
+	.align 2
+at_target_table:
+	.byte	15, 18, 20, 0, 13
+
+at_banner_table:
+	.ascii	"ATAS SWR<=1.5  "
+	.ascii	"ATAS SWR<=1.8  "
+	.ascii	"ATAS SWR<=2.0  "
+	.ascii	"ATAS: MIN DIP  "
+	.ascii	"ATAS SWR<=1.3  "

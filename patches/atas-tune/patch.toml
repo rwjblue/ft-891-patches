@@ -1,0 +1,79 @@
+name = "FT-891 Smart ATAS-120A Tuning (Configurable SWR Target & 40m Soft-Landing)"
+version = "0.1"
+note = "Fixes ATAS-120A 40 m overshoot and 2-minute runaway cycles: widens coarse capture to < 2.8:1 (catching sharp 40 m nulls and marginal ~2.2:1 mobile ground planes), brakes immediately on capture, crawls in band-aware pulsed micro-steps (20 ms on < 10 MHz / 40 ms on 30 m-6 m) with 80 ms coast+ADC settle and 1-tap reverse step-back, and lets the operator cycle a persisted SWR stop target ([F]+[V/M]: 1.5 / 1.8 / 2.0 / MIN / 1.3:1) with a live 1.5 s banner. Leaves stock overcurrent safety (atas_overcurrent_check), 10 W TX cap, State 8 cooldown, and manual UP/DOWN (States 9-15) completely untouched. Requires key-bus; uses 10 B RAM (0xFF9036..0xFF903F) and 2 B FRAM (0x5B60..0x5B61). Simulator-tested; NOT yet bench-tested on a physical FT-891."
+requires = ["key-bus"]
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9036
+end = 0xff9040
+note = "10 B ATAS Tune state (2 B cold-boot magic + target_idx + toast_ticks + fine_phase + fine_timer + best_swr + step_count + rev_flags + flat_cnt)"
+
+[[allocations.fram]]
+start = 0x5b60
+end = 0x5b62
+note = "2 B persisted ATAS SWR stop target (magic 0xA7 + preset index 0..4: 1.5/1.8/2.0/MIN/1.3:1)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x42900
+sources = ["entry.s"]
+over = "erased"
+size = 1444
+
+# key-bus f_chord[9] ([F] + [V/M])
+[[target.main.ptr]]
+address = 0x40224
+symbol = "_at_f_chord"
+over = "erased"
+
+# atas_tuner_task: jsr atas_sequencer_step (0x01e042), AFTER stock atas_overcurrent_check
+[[target.main.hook]]
+address = 0x01df50
+insn = "jsr"
+symbol = "_at_seq_step"
+
+# panel_build_operating_payload: 2nd jsr panel_format_function_label (0x0230fe)
+[[target.main.hook]]
+address = 0x022f4e
+insn = "jsr"
+symbol = "_at_toast_overlay"
+
+[target.main.symbols]
+fram_save_setting_17c = 0x002798
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+atas_sequencer_step = 0x01e042
+atas_abort_error = 0x01e2d4
+atas_motor_start = 0x01e372
+atas_motor_stop_voltage = 0x01e38a
+atas_save_tuned_freq = 0x01e3c6
+beep_key_click = 0x01e7f4
+beep_atas_complete_tone = 0x01e894
+panel_format_function_label = 0x0230fe
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+tx_rx_seq_state = 0xff23fc
+adc_fwd_power_raw = 0xff243b
+tx_rev_power_cal = 0xff2e9e
+atas_seq_state = 0xff8b7f
+atas_target_freq_hz = 0xff8b82
+atas_delay_timer = 0xff8b86
+atas_persisted_flags = 0xff8cfd
+at_ram_magic = 0xff9036
+at_target_idx = 0xff9038
+at_toast_ticks = 0xff9039
+at_fine_phase = 0xff903a
+at_fine_timer = 0xff903b
+at_best_swr = 0xff903c
+at_step_count = 0xff903d
+at_rev_flags = 0xff903e
+at_flat_cnt = 0xff903f
