@@ -48,6 +48,7 @@ LOCAL_PATCH_ORDER: tuple[str, ...] = (
     "idle-multi",
     "softkey-pages",
     "profiles",
+    "quick-tune",
     "dual-tx-meter",
 )
 
@@ -79,7 +80,7 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
     ),
     BenchStage(
         slug="stage-2b-key-bus-suite",
-        title="Stage 2B — key-bus v0.3 + front-panel plugins + band-filters + data-wide-default (MAIN only)",
+        title="Stage 2B — key-bus v0.3 + front-panel plugins + band-filters + data-wide-default + quick-tune (MAIN only)",
         local_patches=(
             "band-filters",
             "data-wide-default",
@@ -88,6 +89,7 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
             "idle-multi",
             "softkey-pages",
             "profiles",
+            "quick-tune",
         ),
         upstream_patches=(),
         writes_panel=False,
@@ -100,8 +102,8 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
         writes_panel=True,
     ),
     BenchStage(
-        slug="stage-2d-recommended-12mod",
-        title="Stage 2D — Full 12-mod Recommended Pack (8 local + 4 upstream 891flash)",
+        slug="stage-2d-recommended-13mod",
+        title="Stage 2D — Full 13-mod Recommended Pack (9 local + 4 upstream 891flash)",
         local_patches=LOCAL_PATCH_ORDER,
         upstream_patches=UPSTREAM_RECOMMENDED,
         writes_panel=True,
@@ -297,7 +299,7 @@ def _format_bench_commands(
     if not has_upstream:
         lines.extend(
             [
-                "> **Note:** Sibling `fventuri/891flash/patches/` was not found, so Stage 2D (12-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` to include upstream `voltmeter`, `bandupdown`, `quickdial_fine`, and `waitdefer`.",
+                "> **Note:** Sibling `fventuri/891flash/patches/` was not found, so Stage 2D (13-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` to include upstream `voltmeter`, `bandupdown`, `quickdial_fine`, and `waitdefer`.",
                 "",
             ]
         )
