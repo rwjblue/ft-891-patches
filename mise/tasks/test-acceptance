@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Run dual-MCU acceptance tests for patches (requires stock firmware + ft-891-firmware-study)"
+set -euo pipefail
+
+exec python -m tools.acceptance "$@"

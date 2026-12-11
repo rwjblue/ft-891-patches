@@ -6,6 +6,7 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 ### Added
 
+- Add a dual-MCU acceptance test harness (`tools/acceptance.py`, `mise/tasks/test-acceptance`, offline tests in `tests/test_acceptance_harness.py`) built on `ft-891-firmware-study`'s `RadioSim` with per-stack cold-boot snapshot/restore isolation, direct `.ZIP`/`.SFL` decoding and SHA-256 verification against `data/stock-2022-12.toml`, high-level operator actions (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `turn_vfo`, `ptt`, `set_meters`, `cat`, `power_cycle`, `wait_until`), and LCD/wire/FRAM/RAM/CAT assertions (`assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_lcd_changed`, `assert_lcd_diff_against_stock`). Add acceptance suites for all 6 patches (`patches/*/test_acceptance.py`) plus the 10-mod Recommended Pack integration suite (`tests/acceptance/test_recommended_pack.py`).
 - Add `patches/profiles`: 4 on-radio user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` with a live Page 4 `MULTI` picker (turn to select, short-tap to load, long-hold to save; empty by default), snapshotting/restoring the 200-byte numbered menu block (preserving 14 protected calibration/CAT/display/memory-group bytes), active operating mode, and curated runtime toggles in 848 B of SPI FRAM (`0x5810`–`0x5B5F`) + 18 B RAM (`0xFF9018`–`0xFF9029`), plus a 4-slot `modal_key` table (`0x402A0`–`0x402AF`) in `patches/key-bus` v0.3 (`0x41900`, 964 B) and `docs/mockups/profiles.png` (addresses [#27](https://github.com/rwjblue/ft-891-patches/issues/27)).
 - Add `patches/band-filters`: preserves per-band and per-VFO IF WIDTH (normal & narrow), IF SHIFT, DNR on/off and level, CONTOUR, MANUAL NOTCH/DNF, CW APF, and Clarifier on/off across all 6 modes (SSB, CW, RTTY, DATA, AM, FM) on band changes, `[A/B]` swaps, and memory/QMB recalls by replacing MAIN `filter_reset` (`0x00324a`) with a 2-byte `rts` (0 B cave, 0 B RAM, 0 B FRAM, `conflicts = ["ifshift-preserve"]`, addresses [#6](https://github.com/rwjblue/ft-891-patches/issues/6)).
 
@@ -16,6 +17,7 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 ### Fixed
 
+- Fix `patches/softkey-pages` (`entry.s`, `softkey_pages.h`, `test_sim.s`) Page 2 slot B default function ID from `12` (`MTR`) to `15` (`DNR`), matching the documented `WDH`/`DNR`/`MON` defaults (caught by the new real-firmware acceptance suite).
 - Fix `patches/idle-multi` menu-dial toast label offset (`menu_labels + 15` instead of `+ 6`) so live menu toasts display the 20-char item title rather than the group prefix.
 
 ## 2026-12-10
