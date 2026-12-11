@@ -72,6 +72,10 @@ static void save_profile(Radio *r) {
     r->ui_mode = 3u;
 }
 
+static uint8_t clamp(uint8_t value, uint8_t min, uint8_t max) {
+    return value < min ? min : value > max ? max : value;
+}
+
 static bool load_profile(Radio *r) {
     const uint8_t *slot = r->fram[r->cursor & 3u];
     if (slot[0] != PROFILE_MAGIC || slot[1] != PROFILE_VER) {
@@ -90,14 +94,14 @@ static bool load_profile(Radio *r) {
 
     r->proc_eq_and_split_flags = (uint8_t)((r->proc_eq_and_split_flags & 0xfau) | (slot[3] & 0x05u));
     r->vox_and_keyer_flags = (uint8_t)((r->vox_and_keyer_flags & 0x3fu) | (slot[4] & 0xc0u));
-    r->monitor_level_voice = slot[5];
-    r->monitor_level_cw = slot[6];
-    r->cw_pitch_setting = slot[7];
-    r->cw_key_speed_wpm = slot[8];
-    r->speech_proc_level = slot[9];
-    r->tx_meter_select = (uint8_t)((r->tx_meter_select & 0xf0u) | (slot[10] & 0x0fu));
+    r->monitor_level_voice = clamp(slot[5], 0u, 100u);
+    r->monitor_level_cw = clamp(slot[6], 0u, 100u);
+    r->cw_pitch_setting = clamp(slot[7], 0u, 75u);
+    r->cw_key_speed_wpm = clamp(slot[8], 4u, 60u);
+    r->speech_proc_level = clamp(slot[9], 0u, 100u);
+    r->tx_meter_select = (uint8_t)((r->tx_meter_select & 0xf0u) | clamp(slot[10] & 0x0fu, 0u, 4u));
 
-    if (slot[2] < 10u && slot[2] != (r->operating_mode & 0x0fu)) {
+    if (slot[2] < 11u && slot[2] != (r->operating_mode & 0x0fu)) {
         r->operating_mode = (uint8_t)((r->operating_mode & 0xf0u) | slot[2]);
         r->mode_switch_calls++;
     }
@@ -218,11 +222,28 @@ static void test_same_mode_skips_redundant_mode_switch(void) {
     assert(r.refresh_calls == 1u);
 }
 
+static void test_mode_and_runtime_limits(void) {
+    Radio r = {0};
+    r.operating_mode = 10u;
+    save_profile(&r);
+    r.operating_mode = 1u;
+    r.tx_meter_select = 0xa0u;
+    r.fram[0][10] = 0xffu;
+    assert(load_profile(&r));
+    assert(r.operating_mode == 10u && r.tx_meter_select == 0xa4u);
+    assert(r.cw_key_speed_wpm == 4u);
+    r.fram[0][2] = 11u;
+    r.fram[0][8] = 255u;
+    assert(load_profile(&r));
+    assert(r.operating_mode == 10u && r.cw_key_speed_wpm == 60u);
+}
+
 int main(void) {
+    test_mode_and_runtime_limits();
     test_empty_slots_do_not_modify_radio();
     test_save_and_load_ft8_vs_cw_roundtrip();
     test_protected_menu_bytes_never_overwritten();
     test_same_mode_skips_redundant_mode_switch();
-    puts("profiles host C tests: 4/4 passed");
+    puts("profiles host C tests: 5/5 passed");
     return 0;
 }

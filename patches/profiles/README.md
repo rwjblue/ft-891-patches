@@ -52,7 +52,7 @@ Four 212-byte slots (`0x5810 + slot * 212`, `slot = 0..3`):
 
 - `+0` (`1 B`): magic `'P'` (`0x50`)
 - `+1` (`1 B`): format version (`0x01`)
-- `+2` (`1 B`): operating mode (`0..9`, applied via stock `vfo_set_operating_mode` `0x006C1C` when changed)
+- `+2` (`1 B`): operating mode (`0..10`, including DATA-FM, applied via stock `vfo_set_operating_mode` `0x006C1C` when changed)
 - `+3` (`1 B`): `proc_eq_and_split_flags & 0x05` (`0xFF8CD3` bits 0 & 2; SPLIT bit 4 and VFO-B bit 7 preserved)
 - `+4` (`1 B`): `vox_and_keyer_flags & 0xC0` (`0xFF8CD4` bits 7 & 6)
 - `+5..+9` (`5 B`): `monitor_level_voice` (`0xFF8CE6`), `monitor_level_cw` (`0xFF8CE7`), `cw_pitch_setting` (`0xFF8CE8`), `cw_key_speed_wpm` (`0xFF8D18`), `speech_proc_level` (`0xFF8D1A`)
@@ -60,7 +60,7 @@ Four 212-byte slots (`0x5810 + slot * 212`, `slot = 0..3`):
 - `+11` (`1 B`): reserved (`0x00`)
 - `+12..+211` (`200 B`): numbered menu block (`0xFF8D66`–`0xFF8E2D`)
 
-On load, 14 protected offsets inside `0xFF8D66`–`0xFF8E2D` (`0..4`, `24`, `30`, `36..39`, `53`, `91`, `144`) are snapshotted onto the stack before `fram_read_block` and restored immediately afterward, then the updated runtime fields and 200-byte menu block are persisted to stock FRAM (`0x0153`, `0x0166`, `0x0198`, `0x01E6`) followed by `vfo_set_operating_mode` (if mode changed) and `vfo_mark_full_refresh` (`0x003B90`).
+On load, 14 protected offsets inside `0xFF8D66`–`0xFF8E2D` (`0..4`, `24`, `30`, `36..39`, `53`, `91`, `144`) are snapshotted onto the stack before `fram_read_block` and restored immediately afterward, then the updated runtime fields and 200-byte menu block are persisted to stock FRAM (`0x0153`, `0x0166`, `0x0198`, `0x01E6`) followed by a forced DSP parameter sync and full refresh. Both save and recall select the RX VFO first. On a mode change the stock selector enters Memory Tune or refuses the change on a fixed channel; the stored channel stays intact. Other settings still load. Version 1 has no payload checksum: monitor and processor levels, pitch, key speed and meter selection are bounded on recall, but the menu snapshot is trusted.
 
 ### Resource footprint
 

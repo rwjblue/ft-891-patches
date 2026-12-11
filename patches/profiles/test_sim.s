@@ -32,6 +32,10 @@ panel_popup_screen_flags:	.space 1
 panel_list_screen_flags:	.space 1
 	.global panel_special_mode_flags
 panel_special_mode_flags:	.space 1
+	.global cw_force_request_flags
+cw_force_request_flags:	.space 1
+block_mode:		.space 1
+rx_loads:		.space 1
 	.global operating_mode
 operating_mode:			.space 1
 	.global multi_encoder_shadow
@@ -164,6 +168,17 @@ fram_write_block:
 	mov.l	@er7+, er0
 	rts
 
+	.global vfo_load_rx
+vfo_load_rx:
+	mov.b	@rx_loads:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @rx_loads:24
+	rts
+	.global vfo_mode_change_prepare
+vfo_mode_change_prepare:
+	mov.b	@block_mode:24, r0l
+	cmp.b	#1, r0l	; carry set iff switching allowed, clobber r0l
+	rts
 	.global vfo_mark_full_refresh
 vfo_mark_full_refresh:
 	mov.b	@refresh_calls:24, r0l
@@ -367,12 +382,23 @@ _main:
 	bne	.Lfail7:16
 
 	mov.b	#0, r0l
+	mov.b	r0l, @key_event_flags:24
 	mov.b	#1, r0h			; short_release -> LOAD P2:CW
 	jsr	@_pr_modal_key:24
 	cmp.b	#1, r0l
 	bne	.Lfail7:16
 	mov.b	@pr_ui_mode:24, r0l
 	cmp.b	#2, r0l			; LOADED
+	bne	.Lfail7:16
+
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	beq	.Lfail7:16
+	mov.b	@rx_loads:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail7:16
+	mov.b	@cw_force_request_flags:24, r0l
+	cmp.b	#0x30, r0l
 	bne	.Lfail7:16
 
 	; Check restored mode, toggles, power, AND preserved SPLIT/VFO-B/protected bytes!
@@ -423,6 +449,17 @@ _main:
 	mov.b	@menu_settings_base+144:24, r0l
 	cmp.b	#0xbb, r0l
 	bne	.Lfail9:16
+
+	; A fixed channel can reject a mode edit even when the slot is valid.
+	mov.b	#1, r0l
+	mov.b	r0l, @block_mode:24
+	mov.b	r0l, @operating_mode:24
+	jsr	@_pr_f_chord:24
+	mov.w	#0x0100, r0
+	jsr	@_pr_modal_key:24
+	mov.b	@mode_switch_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail10:16
 
 	; Re-saving over an already-populated slot MUST invalidate magic before
 	; writing the 200-byte menu snapshot (atomic commit invariant).
