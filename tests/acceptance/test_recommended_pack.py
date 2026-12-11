@@ -74,6 +74,12 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assert_sub_line("LOADED P1:SSB")
         self.assertEqual(self.cat("MD0;PC;KS;"), "MD02;PC037;KS025;")
 
+    def set_cat(self, *commands: str) -> None:
+        # Pace writes across mode changes. A burst can return ?; and leave
+        # the previous mode selected going into the Quick Tune check.
+        for command in commands:
+            self.assertEqual(self.cat(command, wait_ms=150), "", command)
+
     def test_all_mods_operate_together_without_interference(self) -> None:
         # 1. Flip softkey-pages to Page 2
         self.chord("F", "CLAR")
@@ -122,7 +128,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assert_on_operating_screen()
 
         # 7. Switch to CW with break-in and verify live CW paddle keying (IO_PORT2 bit 3)
-        self.cat("FA014060000;MD03;BI1;", wait_ms=200)
+        self.set_cat("FA014060000;", "MD03;", "BI1;")
         self.cw_key(dot=True, settle_ms=250)
         self.assertTrue(self.dsp().tx_active)
         self.assertTrue(self.sim.status().tx_led)
@@ -131,12 +137,12 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertFalse(self.sim.status().tx_led)
 
         # 8. Verify DATA-U defaults to 3000 Hz via data-wide-default alongside band-filters
-        self.cat("FA014074000;MD0C;", wait_ms=150)
+        self.set_cat("FA014074000;", "MD0C;")
         self.assertEqual(self.cat("SH0;"), "SH0017;")
         self.assertEqual(self.dsp().width_code[4], 16)
 
         # 9. Trigger 5 W Quick Tune via [F]+[A/B], verify SWR+PO dual meter, and abort on key
-        self.cat("FA014200000;MD02;PC050;MS0;", wait_ms=150)
+        self.set_cat("FA014200000;", "MD02;", "PC050;", "MS0;")
         self.set_meters(fwd_power=0x80, rev_power=0x18)
         popup = self.panel_ram(0xFF2965)
         self.chord("F", "AB", settle_ms=350)

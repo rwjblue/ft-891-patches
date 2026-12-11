@@ -74,6 +74,7 @@ static void test_dial1_idle_only_and_same_id_favorite_isolation(void) {
     assert(s.softkey_temp_func_id == IM_TOAST_SENTINEL);
 
     /* menu-favorites recalls WDH (10) while timer is still 200 */
+    s.key_event_flags = 0u;
     s.active_key_code = 0u;
     s.debounced_key_matrix = 0u;
     s.softkey_temp_func_id = 10u;
@@ -131,7 +132,14 @@ static void test_dial2_shifted_menu_dial_and_toast(void) {
     assert(s.last_menu_format_idx == 0x84u);
     assert(s.stock_toast_calls == 0u);
 
+    /* A pause between shifted turns must not hand the knob to Quick Dial. */
+    s.softkey_focus_timer = 0u;
+    s.cw_edit_and_list_flags = 0u;
+    im_multi_knob_turn(&s);
+    assert(s.menu_edit_step_calls == 2u && !s.stock_adjust_calls);
+
     /* Releasing [F] and turning plain MULTI clears 0xfe so stock resumes */
+    s.key_event_flags = 0u;
     s.active_key_code = 0u;
     s.debounced_key_matrix = 0u;
     im_multi_knob_turn(&s);
@@ -140,6 +148,14 @@ static void test_dial2_shifted_menu_dial_and_toast(void) {
     assert(s.softkey_focus_timer == 0u);
     assert(!im_toast_overlay(&s));
     assert(s.stock_toast_calls == 1u);
+
+    /* A new, consumed F press cannot inherit the prior hold. */
+    s.active_key_code = IM_KEY_F;
+    s.debounced_key_matrix = IM_MATRIX_F_ONLY;
+    assert(!im_key_press(&s, IM_KEY_F));
+    s.key_event_flags = IM_KEY_SUPPRESS_BIT;
+    im_multi_knob_turn(&s);
+    assert(s.menu_edit_step_calls == 2u && s.stock_adjust_calls == 2u);
 }
 
 static void test_on_radio_binding_menu_and_flist(void) {
@@ -148,8 +164,9 @@ static void test_on_radio_binding_menu_and_flist(void) {
     s.radio_mode_flags = IM_RADIO_BROWSE_VAL;
     s.menu_selected_index = 0x62u;
     assert(im_key_press(&s, IM_KEY_MULTI));
-    assert(s.beep_click_calls == 1u);
+    assert(s.beep_click_calls == 0u);
     assert(im_short_release(&s, IM_KEY_MULTI));
+    assert(s.beep_click_calls == 1u);
     assert((s.radio_mode_flags & IM_RADIO_EDIT_BIT) != 0u);
     assert(s.fram_write_calls == 0u);
 
@@ -217,12 +234,35 @@ static void test_f_preview_renders_dial2_menu_and_flist(void) {
     assert(memcmp(&payload[41], "MLT:SPD        ", 15) == 0);
 }
 
+static void test_inactive_adjuster_and_tx_passthrough(void) {
+    IdleMultiState s = make_base_state();
+    s.stock_adjust_clears_temp_bit = false;
+    s.stock_adjust_inactive = true;
+    im_multi_knob_turn(&s);
+    assert(s.toast_entry == 0xffu && !(s.cw_edit_and_list_flags & 2u));
+    s.stock_adjust_inactive = false;
+    s.stock_adjust_popup = 8u;
+    im_multi_knob_turn(&s);
+    assert(s.toast_entry == 0xcau && !(s.cw_edit_and_list_flags & 2u));
+    s.panel_popup_screen_flags = 0u;
+    s.active_key_code = IM_KEY_F;
+    s.debounced_key_matrix = IM_MATRIX_F_ONLY;
+    s.softkey_temp_func_id = IM_TOAST_SENTINEL;
+    s.cw_edit_and_list_flags = IM_CW_TEMP_FUNC_BIT;
+    s.softkey_focus_timer = 100u;
+    s.wait_display_flags = 0x80u;
+    im_multi_knob_turn(&s);
+    assert(!(s.last_stock_adjust_cw_flags & IM_CW_TEMP_FUNC_BIT));
+    assert(!s.menu_edit_step_calls && !s.menu_save_calls);
+}
+
 int main(void) {
+    test_inactive_adjuster_and_tx_passthrough();
     test_adjustable_bitmask_and_validity();
     test_dial1_idle_only_and_same_id_favorite_isolation();
     test_dial2_shifted_menu_dial_and_toast();
     test_on_radio_binding_menu_and_flist();
     test_f_preview_renders_dial2_menu_and_flist();
-    puts("idle-multi host C tests: 5/5 passed");
+    puts("idle-multi host C tests: 6/6 passed");
     return 0;
 }
