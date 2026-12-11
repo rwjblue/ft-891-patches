@@ -1,6 +1,6 @@
 # Customizable Menu & F-LIST Favorites (`menu-favorites`)
 
-Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]` + `[B]`**, and **`[F]` + `[C]`** that can jump directly to **any numbered Menu item (`01-01`–`18-03`)** or trigger **any `F-LIST` function** — without sacrificing your normal `[A]`/`[B]`/`[C]` soft keys or touching `[CLAR]`.
+Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]` + `[B]`**, and **`[F]` + `[C]`** that can jump directly to **any numbered Menu item (`01-01`–`18-03`)** or trigger **non-momentary `F-LIST` functions** — without sacrificing your normal `[A]`/`[B]`/`[C]` soft keys or touching `[CLAR]`.
 
 ![FT-891 160x48 LCD mockup showing normal RX screen vs holding [F] for at least 250 ms to reveal inverted KEY, PWR, BFO favorite labels on [A], [B], [C]](../../docs/mockups/menu-favorites.png)
 
@@ -31,10 +31,12 @@ If external FRAM (`0x5800`) has not been initialized yet, the three slots are au
 ### Rebinding any slot on the radio (no PC needed)
 
 - **Bind any numbered Menu item:** Long-hold **`[F]`** (2 s) to open the numbered Menu, scroll to any item (`01-01`–`18-03`) in browse mode (edit box off), and **hold `[A]`, `[B]`, or `[C]` for ~1 second** until the confirmation beep plays. A brief tap does nothing.
-- **Bind any `F-LIST` function:** Short-tap **`[F]`** to open **`F-LIST`**, highlight any function, and press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`F-LIST` closes automatically). Stock long-hold `[A]`/`[B]`/`[C]` inside `F-LIST` still assigns normal soft keys as usual.
+- **Bind an `F-LIST` function:** Short-tap **`[F]`** to open **`F-LIST`**, highlight a supported function, and promptly press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`F-LIST` closes automatically). Inside `F-LIST`, `[F]` still has the stock 1.0 s long-hold threshold. Stock long-hold `[A]`/`[B]`/`[C]` inside `F-LIST` still assigns normal soft keys as usual.
 - All three bindings persist in external SPI FRAM across power cycles.
 
 ### Shift-layer label reference
+
+Favorites ignore Shift chords during TX. `MOX`, `TXW` and manual ATAS up/down need a matching key release, so binding or recalling them gives an error beep. Rebind any old slots for these functions. MULTI follows the recalled function’s toast or DSP bar (`WDH`, `SFT`, `NCH`, `CNT`).
 
 Every one of the 159 numbered Menu items has a **globally unique 3-character mnemonic** that never collides with any `F-LIST` label or `softkey-pages` (`PG1`/`PG2`). See [`menu-abbreviations.md`](menu-abbreviations.md) for the complete lookup table.
 

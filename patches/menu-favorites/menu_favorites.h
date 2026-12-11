@@ -62,6 +62,10 @@ typedef struct {
     uint8_t active_function_id;
     uint8_t softkey_temp_func_id;
     uint16_t softkey_focus_timer;
+    uint16_t panel_popup_aux_timer;
+    uint8_t wait_display_flags;
+    unsigned int beep_error_calls;
+    bool func_press_arms_aux;
 
     /* Simulated F-LIST cursor return value and dispatch hooks */
     uint8_t flist_cursor_func_id;
@@ -199,6 +203,13 @@ static inline bool fav_long_hold_step(MenuFavState *s) {
     return true;
 }
 
+static inline bool fav_reject_momentary(MenuFavState *s, uint8_t fid) {
+    if (fid != 18u && fid != 19u && fid != 41u && fid != 42u) return false;
+    s->key_event_flags |= KEY_EVENT_SUPPRESS_BIT;
+    s->beep_error_calls++;
+    return true;
+}
+
 static inline bool fav_multi_press_step(MenuFavState *s) {
     /* Suppress accidental second-key chords while holding A/B/C in menu browse. */
     if (fav_menu_browse_slot(s) >= 0) {
@@ -211,7 +222,7 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         return false;
     }
     int slot = fav_matrix_to_slot(s->debounced_key_matrix);
-    if (slot < 0) {
+    if (slot < 0 || (s->wait_display_flags & 0x80u)) {
         s->stock_multi_press_calls++;
         return false;
     }
@@ -228,6 +239,7 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
     /* Inside F-LIST (bit 7 only): bind highlighted F-LIST function to slot. */
     if (popups == POPUP_FLIST_ONLY_VAL) {
         uint8_t func_id = s->flist_cursor_func_id;
+        if (fav_reject_momentary(s, func_id)) return true;
         if (func_id <= FLIST_MAX_ID) {
             fav_save_slot(s, slot, (uint8_t)(FLIST_TAG_BASE + func_id));
             s->panel_popup_screen_flags =
@@ -251,7 +263,10 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
     uint8_t entry = s->fav_ram_buf[1 + slot];
     if (entry >= FLIST_TAG_BASE && entry <= FLIST_TAG_MAX) {
         uint8_t func_id = (uint8_t)(entry - FLIST_TAG_BASE);
+        if (fav_reject_momentary(s, func_id)) return true;
         s->active_function_id = func_id;
+        s->panel_popup_aux_timer = 0u;
+        s->panel_popup_screen_flags &= (uint8_t)~0x08u;
         /* Isolate this dispatch from any pre-existing focus timer/temp focus. */
         s->softkey_focus_timer = 0u;
         s->cw_edit_and_list_flags =
@@ -263,6 +278,7 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         s->func_press_calls++;
         s->last_func_press_id = func_id;
         s->last_func_press_popup_flags = s->panel_popup_screen_flags;
+        if (s->func_press_arms_aux) s->panel_popup_aux_timer = 200u;
         if (s->func_press_arms_toast) {
             s->softkey_focus_timer = 200u;
         }
@@ -277,7 +293,7 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
             s->func_short_release_calls++;
             s->last_func_short_release_id = func_id;
         }
-        if (s->softkey_focus_timer != 0u) {
+        if (s->softkey_focus_timer || s->panel_popup_aux_timer) {
             s->softkey_temp_func_id = func_id;
             s->cw_edit_and_list_flags =
                 (uint8_t)(s->cw_edit_and_list_flags | CW_TEMP_FUNC_BIT);

@@ -7,7 +7,7 @@ Use this checklist when testing `patches/menu-favorites` on a physical FT-891 ru
 - [ ] Built stackable `.patch.json` files for **`key-bus`** and **`menu-favorites`** against your verified local `AH065_M_V0110.bin`:
   - `mise -E h8 run build-patch patches/key-bus/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_key_bus.patch.json`
   - `mise -E h8 run build-patch patches/menu-favorites/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_menu_favorites.patch.json`
-- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_key_bus.patch.json` + `ft891_menu_favorites.patch.json` with clean `base_sha256`, matching `key-bus` hook `expect` bytes, and `0xFF` erased pointer slots (`0x40008`–`0x40217`) and cave (`0x40500`).
+- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_key_bus.patch.json` + `ft891_menu_favorites.patch.json` with clean `base_sha256`, matching `key-bus` hook `expect` bytes, and `0xFF` erased pointer slots (`0x40008`–`0x40217`) and cave (`0x40600`).
 - [ ] Noted current `[A]`/`[B]`/`[C]` soft keys and menu values (`04-01`, `11-07`, `16-01`) before flashing.
 - [ ] Flashed patched MAIN image via `891flash` and confirmed clean power-on boot.
 
@@ -24,10 +24,12 @@ Use this checklist when testing `patches/menu-favorites` on a physical FT-891 ru
 
 - [ ] **Accidental short tap safety:** Open Menu (`[F]` hold), scroll to `01-01`, briefly tap `[A]` (<0.5 s). Exit and press `[F]` + `[A]`.
   - Expected: Slot A is **unchanged** (`04-01`); soft-key A did **not** trigger.
-- [ ] **Long-hold Menu rebind:** Open Menu, scroll to **`05-18 CLAR SELECT`** (or `16-03 HF OTHER PWR`), and **hold `[A]`** for ~1 s until confirmation beep. Exit and press `[F]` + `[A]`.
+- [ ] **Long-hold Menu rebind:** Open Menu, scroll to **`05-18 CLAR SELECT`** (or `16-03 HF PWR`), and **hold `[A]`** for ~1 s until confirmation beep. Exit and press `[F]` + `[A]`.
   - Expected: `[F]` + `[A]` now jumps straight to `05-18` (or `16-03`).
 
 ## On-radio F-LIST binding & recall
+
+- [ ] Use the second key within 1 s of `[F]`. Verify `MOX`, `TXW` and ATAS arrows give an error beep without changing slots. Check `SFT` and `WDH` give MULTI focus to the DSP bar.
 
 - [ ] **Bind toggle F-LIST item (e.g., `SPL` or `NAR`):** Tap `[F]` to open `F-LIST`, scroll to **`SPL`** (or **`NAR`**), press **`[F]` + `[B]`**.
   - Expected: Confirmation beep; F-LIST closes; normal `[A]`/`[B]`/`[C]` soft keys are unchanged.

@@ -283,13 +283,13 @@ These native stock labels appear inverted when bound as an `F-LIST` favorite (or
 | `15` | `DNR` | Digital noise reduction toggle / level |
 | `16` | `DNF` | Digital auto-notch filter |
 | `17` | `CNT` | Contour filter toggle / frequency |
-| `18` | `MOX` | Manual transmit toggle |
-| `19` | `TXW` | TX frequency watch (listen on TX VFO) |
+| `18` | `MOX` | Hold to transmit; release to receive |
+| `19` | `TXW` | Hold to listen on the transmit VFO |
 | `20` | `MEQ` | Microphone equalizer toggle |
-| `21` | `QMB` | Quick Memory Bank recall / store |
-| `22` | `DEC` | Voice / CW memory decode & playback |
-| `23` | `PB` | Voice memory playback |
-| `24` | `MEM` | Memory channel list |
+| `21` | `QMB` | Show the Quick Memory Bank channel list |
+| `22` | `DEC` | Subtract one from the contest serial number |
+| `23` | `PB` | Toggle automatic transmit during message playback |
+| `24` | `MEM` | Store a voice or contest keyer message |
 | `25` | `CH1` | CW / voice memory channel 1 |
 | `26` | `CH2` | CW / voice memory channel 2 |
 | `27` | `CH3` | CW / voice memory channel 3 |
@@ -306,6 +306,6 @@ These native stock labels appear inverted when bound as an `F-LIST` favorite (or
 | `38` | `DCS` | FM DCS code |
 | `39` | `RPT` | FM repeater shift direction |
 | `40` | `REV` | FM repeater reverse (listen on input) |
-| `41` | `(up)` | ATAS antenna manual up (LCD arrow glyph) |
-| `42` | `(dn)` | ATAS antenna manual down (LCD arrow glyph) |
+| `41` | `(up)` | Raise tuned frequency (lower the ATAS whip) |
+| `42` | `(dn)` | Lower tuned frequency (raise the ATAS whip) |
 | `43` | `CLA` | Stock 4th soft-key label above [CLAR] |

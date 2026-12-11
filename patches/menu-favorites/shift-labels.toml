@@ -185,12 +185,12 @@ description = "Contour filter toggle / frequency"
 [[flist]]
 id = 18
 label = "MOX"
-description = "Manual transmit toggle"
+description = "Hold to transmit; release to receive"
 
 [[flist]]
 id = 19
 label = "TXW"
-description = "TX frequency watch (listen on TX VFO)"
+description = "Hold to listen on the transmit VFO"
 
 [[flist]]
 id = 20
@@ -200,22 +200,22 @@ description = "Microphone equalizer toggle"
 [[flist]]
 id = 21
 label = "QMB"
-description = "Quick Memory Bank recall / store"
+description = "Show the Quick Memory Bank channel list"
 
 [[flist]]
 id = 22
 label = "DEC"
-description = "Voice / CW memory decode & playback"
+description = "Subtract one from the contest serial number"
 
 [[flist]]
 id = 23
 label = "PB"
-description = "Voice memory playback"
+description = "Toggle automatic transmit during message playback"
 
 [[flist]]
 id = 24
 label = "MEM"
-description = "Memory channel list"
+description = "Store a voice or contest keyer message"
 
 [[flist]]
 id = 25
@@ -300,12 +300,12 @@ description = "FM repeater reverse (listen on input)"
 [[flist]]
 id = 41
 label = "(up)"
-description = "ATAS antenna manual up (LCD arrow glyph)"
+description = "Raise tuned frequency (lower the ATAS whip)"
 
 [[flist]]
 id = 42
 label = "(dn)"
-description = "ATAS antenna manual down (LCD arrow glyph)"
+description = "Lower tuned frequency (raise the ATAS whip)"
 
 [[flist]]
 id = 43

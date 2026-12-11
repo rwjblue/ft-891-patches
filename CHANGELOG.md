@@ -27,6 +27,7 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 - Keep `quick-tune` capped at 5 W through aborts and overlapping TX until RX teardown finishes. Restore the RX working VFO after band checks and put the SWR badge in the correct PANEL field (#43).
 - Fix `profiles` recall overwriting memory channels or targeting the SPLIT TX VFO. Refresh DSP settings, restore DATA-FM, bound runtime levels and consume the MULTI release (#46).
 - Suppress final release after a `key-bus` plugin consumes a short release and skip Shift on secondary screens. Block `softkey-pages` flips during TX and close the DSP bar when switching pages ([#48](https://github.com/rwjblue/ft-891-patches/issues/48)).
+- Block `menu-favorites` from latching MOX, TXW or manual ATAS drive, ignore Shift chords during TX and keep MULTI focused on the recalled function or DSP bar (#44).
 - Fix `patches/softkey-pages` (`entry.s`, `softkey_pages.h`, `test_sim.s`) Page 2 slot B default function ID from `12` (`MTR`) to `15` (`DNR`), matching the documented `WDH`/`DNR`/`MON` defaults (caught by the new real-firmware acceptance suite).
 - Fix `patches/idle-multi` menu-dial toast label offset (`menu_labels + 15` instead of `+ 6`) so live menu toasts display the 20-char item title rather than the group prefix.
 

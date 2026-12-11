@@ -52,6 +52,11 @@ softkey_temp_func_id:
 	.space 1
 
 	.align 2
+	.global wait_display_flags
+wait_display_flags: .space 1
+error_calls: .space 1
+	.global panel_popup_aux_timer
+panel_popup_aux_timer: .space 2
 	.global softkey_focus_timer
 softkey_focus_timer:
 	.space 2
@@ -161,9 +166,21 @@ fram_write_block:
 	mov.b	#99, r0l
 	rts
 
-; --- F-LIST stubs (intentionally clobber er0..er3 to verify callee-save safety) ---
+	.global panel_popup_aux_close
+panel_popup_aux_close:
+	rts
+	.global beep_error_tone
+beep_error_tone:
+	mov.b	#1, r0l
+	mov.b	r0l, @error_calls:24
+	rts
+
+; Stock dispatch can clobber er4 as well as er0..er3.
 	.global function_grid_cursor_to_func_id
 function_grid_cursor_to_func_id:
+	mov.l	#0x11223344, er4
+	mov.l	#0x22334455, er5
+	mov.l	#0x33445566, er6
 	mov.l	#0x55aa1111, er1
 	mov.l	#0x55aa2222, er2
 	mov.l	#0x55aa3333, er3
@@ -172,6 +189,9 @@ function_grid_cursor_to_func_id:
 
 	.global function_press_dispatch
 function_press_dispatch:
+	mov.l	#0x11223344, er4
+	mov.l	#0x22334455, er5
+	mov.l	#0x33445566, er6
 	mov.b	r0l, @func_press_seen_id:24
 	mov.b	@panel_popup_screen_flags:24, r0l
 	mov.b	r0l, @func_press_seen_popup:24
@@ -181,7 +201,7 @@ function_press_dispatch:
 	mov.b	@sim_func_arms_toast:24, r0l
 	beq	.Lfp_no_toast:16
 	mov.w	#200, r0
-	mov.w	r0, @softkey_focus_timer:24
+	mov.w	r0, @panel_popup_aux_timer:24
 .Lfp_no_toast:
 	mov.b	@sim_func_sets_suppress:24, r0l
 	beq	.Lfp_done:16
@@ -246,6 +266,19 @@ reset_state:
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
 	rts
+
+	.macro checked_chord
+	mov.l	#0x44444444, er4
+	mov.l	#0x55555555, er5
+	mov.l	#0x66666666, er6
+	jsr	@_fav_f_chord
+	cmp.l	#0x44444444, er4
+	bne	.Lfail_10:16
+	cmp.l	#0x55555555, er5
+	bne	.Lfail_10:16
+	cmp.l	#0x66666666, er6
+	bne	.Lfail_10:16
+	.endm
 
 	.global _main
 _main:
@@ -393,7 +426,7 @@ _main:
 	mov.b	#4, r0l
 	mov.b	r0l, @sim_flist_cursor_id:24
 	mov.b	#3, r0l			; [B]
-	jsr	@_fav_f_chord
+	checked_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_10:16
 	mov.b	@sim_fram+2:24, r0l
@@ -409,7 +442,7 @@ _main:
 	; Recall slot B (SPL = 4)
 	jsr	@reset_state
 	mov.b	#3, r0l
-	jsr	@_fav_f_chord
+	checked_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_11:16
 	mov.b	@active_function_id:24, r0l
@@ -434,7 +467,7 @@ _main:
 	cmp.b	#4, r0l
 	bne	.Lfail_11:16
 
-	; === Test 5: F-LIST WDH (arms toast) then consecutive SPL clears stale timer ===
+	; === Test 5: F-LIST WDH (arms aux bar) then consecutive SPL clears stale timer ===
 	jsr	@reset_state
 	mov.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
@@ -450,7 +483,7 @@ _main:
 	mov.b	r0l, @sim_func_arms_toast:24
 	mov.b	r0l, @sim_func_sets_suppress:24
 	mov.b	#5, r0l
-	jsr	@_fav_f_chord
+	checked_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_12:16
 	mov.b	@func_sr_calls:24, r0l
@@ -481,6 +514,29 @@ _main:
 	mov.b	@func_sr_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_17:16
+
+	mov.w	@panel_popup_aux_timer:24, r0
+	bne	.Lfail_17:16
+
+	; An old MOX binding must not dispatch, and TX must pass through.
+	jsr	@reset_state
+	sub.w	r0, r0
+	mov.w	r0, @fav_ram_magic:24
+	mov.b	#0xd2, r0l
+	mov.b	r0l, @sim_fram+1:24
+	mov.b	#2, r0l
+	jsr	@_fav_f_chord
+	mov.b	@func_press_calls:24, r0l
+	bne	.Lfail_17:16
+	mov.b	@error_calls:24, r0l
+	beq	.Lfail_17:16
+	mov.b	#0x80, r0l
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	#3, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#0, r0l
+	bne	.Lfail_17:16
+	mov.b	r0l, @wait_display_flags:24
 
 	; === Test 6: Pass-through cases return r0l == 0 ===
 	jsr	@reset_state
