@@ -1,6 +1,6 @@
-"""Full 13-mod Recommended Pack integration acceptance tests.
+"""Full 14-mod Recommended Pack integration acceptance tests.
 
-Stacks all 9 local rwjblue/ft-891-patches mods together with 4 upstream
+Stacks all 10 local rwjblue/ft-891-patches mods together with 4 upstream
 fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine, waitdefer)
 and verifies they compose with zero byte collisions, pass strict WDT
 watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
@@ -22,6 +22,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "data-wide-default",
         "profiles",
         "quick-tune",
+        "atas-tune",
     )
     upstream_patches = (
         "ft891_voltmeter",
@@ -127,5 +128,10 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("PC;"), "PC050;")
         self.assertEqual(self.cat("MD0;"), "MD02;")
 
-        # 10. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
+        # 10. Cycle atas-tune SWR target via [F]+[V/M] and verify live banner
+        self.chord("F", "VM", settle_ms=100)
+        self.assert_sub_line("ATAS SWR<=1.8", contains=True)
+        self.assertEqual(self.fram(0x5B60, 2), bytes([0xA7, 1]))
+
+        # 11. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)

@@ -13,6 +13,7 @@ Original C and H8SX assembly patch sources live under `patches/<name>/`. Each pa
 | [`data-wide-default`](data-wide-default/README.md) — Default `DATA-U` / `DATA-L` IF filter width to 3000 Hz instead of 500 Hz (keeps `NAR` at 300 Hz) | MAIN `01-10` | 4 × 1 B in-place / 0 B / 0 B | — | `cpu` simulated (bench untested) |
 | [`profiles`](profiles/README.md) — 4 user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` | MAIN `01-10` | `0x41E00` (1720 B) / 18 B / 848 B | Requires `key-bus` | `cpu` simulated (bench untested) |
 | [`quick-tune`](quick-tune/README.md) — One-button `[F]` + `[A/B]` 5 W CW tune carrier with live SWR, 10 s auto-stop, and instant safety aborts | MAIN `01-10` | `0x42500` (764 B) / 6 B / 0 B | Requires `key-bus` | `cpu` simulated (bench untested) |
+| [`atas-tune`](atas-tune/README.md) — Smart ATAS-120A tuning: `< 2.8:1` coarse capture, pulsed 40 m soft-landing + 1-tap reverse step-back, and `[F]` + `[V/M]` SWR target (`1.5`/`1.8`/`2.0`/`MIN`/`1.3:1`) | MAIN `01-10` | `0x42900` (1444 B) / 10 B / 2 B | Requires `key-bus` | `cpu` simulated (bench untested) |
 
 - Looking for **ready-to-flash mods today**? Go to [`fventuri/891flash`](https://github.com/fventuri/891flash).
 - Want to **browse or propose patch ideas**? Check the [wishlist issues](https://github.com/rwjblue/ft-891-patches/issues?q=is%3Aissue+is%3Aopen+label%3Awishlist).
