@@ -527,14 +527,20 @@ _main:
 	bne	.Lfail_16:16
 
 	; === Test 7: _fav_f_preview renders inverted mnemonics & F-LIST labels ===
-	; Currently fav_ram_slots holds defaults: 04-01 (KYR), 16-01 (PWR), 11-07 (BFO)
+	; Currently fav_ram_slots holds defaults: 04-01 (KEY), 16-01 (PWR), 11-07 (BFO)
 	mov.l	#sim_payload, er2
 	jsr	@_fav_f_preview
 	mov.b	@sim_payload+100:24, r0l
 	cmp.b	#0x83, r0l
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+101:24, r0l
-	cmp.b	#0x4b, r0l		; 'K' (KYR)
+	cmp.b	#0x4b, r0l		; 'K' (KEY)
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+102:24, r0l
+	cmp.b	#0x45, r0l		; 'E'
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+103:24, r0l
+	cmp.b	#0x59, r0l		; 'Y'
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+107:24, r0l
 	cmp.b	#0x50, r0l		; 'P' (PWR)
