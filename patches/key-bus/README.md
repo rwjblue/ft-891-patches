@@ -65,7 +65,7 @@ Dependent patches declare `requires = ["key-bus"]` and populate their slots via 
 
 ```sh
 mise run test-c key-bus
-mise -E h8 -E sim run verify-all key-bus
+mise -E h8 run verify-all key-bus
 mise -E h8 run build-patch patches/key-bus/patch.toml \
   --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/key-bus.patch.json
 ```

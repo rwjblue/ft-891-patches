@@ -76,7 +76,7 @@ On load, 14 protected offsets inside `0xFF8D66`–`0xFF8E2D` (`0..4`, `24`, `30`
 
 ```sh
 mise run test-c profiles
-mise -E h8 -E sim run verify-all profiles
+mise -E h8 run verify-all profiles
 mise -E h8 run build-patch patches/profiles/patch.toml \
   --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/profiles.patch.json
 ```

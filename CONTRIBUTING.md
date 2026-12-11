@@ -25,8 +25,8 @@ mise run new-patch my-feature --ram-bytes 4 --fram-bytes 4
 For building H8SX binaries, auditing linked disassembly (branch-target cave bounds, declared symbol calls, hook targets, and simulator hazard opcodes), and running `patches/*/test_sim.s` in the patched GNU H8SX simulator:
 
 ```sh
-mise -E h8 -E sim install
-mise -E h8 -E sim run verify-all
+mise -E h8 install
+mise -E h8 run verify-all
 ```
 
 For patches with `.c` sources when `h8300-linux-gnu-gcc` is not installed natively, build the offline Fedora compiler image once and pass `--gcc-image ft891-h8-cc:16.2.1`:

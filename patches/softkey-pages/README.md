@@ -49,7 +49,7 @@ Doubles your front-panel `[A]`/`[B]`/`[C]` soft keys from **3 to 6** by letting 
 
 ```sh
 mise run test-c softkey-pages
-mise -E h8 -E sim run verify-all softkey-pages
+mise -E h8 run verify-all softkey-pages
 mise -E h8 run build-patch patches/softkey-pages/patch.toml \
   --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/softkey-pages.patch.json
 ```
