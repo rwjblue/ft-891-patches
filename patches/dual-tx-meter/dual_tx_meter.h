@@ -1,0 +1,162 @@
+/*
+ * Host C99 reference model for patches/dual-tx-meter (MAIN 01-10 + PANEL 01-01).
+ *
+ * Mirrors main_entry.s (_dtm_main_hook) and panel_entry.s (_dtm_panel_hook)
+ * bit-for-bit so offline host tests cover every pairing, TX gate, scaling,
+ * SWR floor, and Page 4 framebuffer boundary condition.
+ */
+
+#ifndef FT891_DUAL_TX_METER_H
+#define FT891_DUAL_TX_METER_H
+
+#include <stdint.h>
+#include <string.h>
+
+#define DTM_SCALE_PO   0u
+#define DTM_SCALE_ALC  1u
+#define DTM_SCALE_SWR  2u
+#define DTM_SCALE_COMP 3u
+#define DTM_SCALE_ID   4u
+#define DTM_SCALE_MAX  5u
+
+#define DTM_MODE_ACTIVE_BIT 0x80u
+
+#define DTM_RADIO_ALIGN_BIT 0x80u
+#define DTM_WAIT_TX_BIT     0x80u
+#define DTM_TUNER_MUTE_BIT  0x02u
+#define DTM_IO_TX_KEY_BIT   0x04u
+
+#define DTM_LCD_WIDTH       160u
+#define DTM_BADGE_X         21u
+#define DTM_BADGE_W         19u
+#define DTM_BAR_X           41u
+#define DTM_BAR_TOTAL_W     98u
+#define DTM_BAR_INNER_W     96u
+
+#define DTM_PIX_BORDER      0x7fu
+#define DTM_PIX_FILL        0x5du
+#define DTM_PIX_EMPTY       0x41u
+#define DTM_PIX_TICK        0x63u
+
+typedef struct {
+    uint8_t radio_mode_flags;      /* 0xff2023 (bit 7 = alignment/service) */
+    uint8_t wait_display_flags;    /* 0xff2011 (bit 7 = TX display active) */
+    uint8_t tuner_active_flags;    /* 0xff202b (bit 1 = WAIT/tuner meter mute) */
+    uint8_t io_phdr;               /* 0xfffba4 (bit 2 = hardware TX key) */
+    uint8_t panel_meter_mode_byte; /* 0xff2c2e (bits 2..0 = effective primary scale) */
+    uint8_t tx_meter_po_bar;       /* 0xff2402 */
+    uint8_t tx_meter_alc;          /* 0xff2447 */
+    uint8_t tx_meter_swr_bar;      /* 0xff2448 */
+
+    uint8_t status_badge_calls;
+    uint8_t payload_tail[10];      /* offsets 162..171; [0..5] status, [6..7] dual meter */
+} DualTxMainState;
+
+typedef struct {
+    uint8_t op_tx_meter2_mode;     /* 0xff2a03 (bit 7 active, bits 2..0 scale) */
+    uint8_t op_tx_meter2_value;    /* 0xff2a04 (0..255) */
+    uint8_t badge_bitmaps[DTM_SCALE_MAX][DTM_BADGE_W];
+    uint8_t page4[DTM_LCD_WIDTH];  /* 0xff2776..0xff2815 */
+
+    uint8_t stock_sub_display_calls;
+    uint8_t badge_blit_calls;
+    uint8_t last_badge_idx;
+} DualTxPanelState;
+
+static inline void dtm_main_hook(DualTxMainState *s) {
+    uint8_t mode = 0u;
+    uint8_t val = 0u;
+
+    /* Always run stock panel_format_status_badge first */
+    s->status_badge_calls++;
+
+    if ((s->radio_mode_flags & DTM_RADIO_ALIGN_BIT) == 0u &&
+        (s->wait_display_flags & DTM_WAIT_TX_BIT) != 0u) {
+        uint8_t primary = (uint8_t)(s->panel_meter_mode_byte & 0x07u);
+        uint8_t sec_scale = 0xffu;
+        uint8_t raw = 0u;
+
+        switch (primary) {
+        case DTM_SCALE_PO:
+            sec_scale = DTM_SCALE_SWR;
+            raw = s->tx_meter_swr_bar;
+            break;
+        case DTM_SCALE_ALC:
+        case DTM_SCALE_SWR:
+        case DTM_SCALE_ID:
+            sec_scale = DTM_SCALE_PO;
+            raw = s->tx_meter_po_bar;
+            break;
+        case DTM_SCALE_COMP:
+            sec_scale = DTM_SCALE_ALC;
+            raw = s->tx_meter_alc;
+            break;
+        default:
+            break;
+        }
+
+        if (sec_scale < DTM_SCALE_MAX) {
+            mode = (uint8_t)(DTM_MODE_ACTIVE_BIT | sec_scale);
+            if ((s->tuner_active_flags & DTM_TUNER_MUTE_BIT) == 0u &&
+                (s->io_phdr & DTM_IO_TX_KEY_BIT) != 0u) {
+                val = raw;
+            }
+        }
+    }
+
+    s->payload_tail[6] = mode;
+    s->payload_tail[7] = val;
+}
+
+static inline uint8_t dtm_panel_scale_cols(uint8_t mode_idx, uint8_t raw_val) {
+    uint16_t prod = (uint16_t)((uint16_t)raw_val * DTM_BAR_INNER_W);
+    uint8_t cols = (uint8_t)(prod >> 8);
+    if ((prod & 0xffu) >= 0x80u) {
+        cols++;
+    }
+    if (cols == 0u) {
+        if (mode_idx == DTM_SCALE_SWR) {
+            cols = 1u;
+        }
+    } else if (cols > DTM_BAR_INNER_W) {
+        cols = DTM_BAR_INNER_W;
+    }
+    return cols;
+}
+
+static inline void dtm_panel_hook(DualTxPanelState *s) {
+    uint8_t mode_byte = s->op_tx_meter2_mode;
+    uint8_t mode_idx = (uint8_t)(mode_byte & 0x07u);
+
+    if ((mode_byte & DTM_MODE_ACTIVE_BIT) == 0u || mode_idx >= DTM_SCALE_MAX) {
+        s->stock_sub_display_calls++;
+        return;
+    }
+
+    /* Blit 19x7 stock badge to Page 4 x=21..39 */
+    for (uint8_t i = 0u; i < DTM_BADGE_W; i++) {
+        s->page4[DTM_BADGE_X + i] =
+            (uint8_t)((s->page4[DTM_BADGE_X + i] & 0x80u) |
+                      (s->badge_bitmaps[mode_idx][i] & 0x7fu));
+    }
+    s->badge_blit_calls++;
+    s->last_badge_idx = mode_idx;
+
+    /* Draw 98-column framed bar at Page 4 x=41..138 */
+    uint8_t draw_cols = dtm_panel_scale_cols(mode_idx, s->op_tx_meter2_value);
+    s->page4[DTM_BAR_X] = DTM_PIX_BORDER;
+    for (uint8_t col = 0u; col < DTM_BAR_INNER_W; col++) {
+        uint8_t pix;
+        if (col < draw_cols) {
+            pix = DTM_PIX_FILL;
+        } else if (col == 24u || col == 48u || col == 72u) {
+            pix = DTM_PIX_TICK;
+        } else {
+            pix = DTM_PIX_EMPTY;
+        }
+        s->page4[DTM_BAR_X + 1u + col] = pix;
+    }
+    s->page4[DTM_BAR_X + DTM_BAR_TOTAL_W - 1u] = DTM_PIX_BORDER;
+}
+
+#endif /* FT891_DUAL_TX_METER_H */
