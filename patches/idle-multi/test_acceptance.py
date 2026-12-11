@@ -89,3 +89,109 @@ class IdleMultiAcceptanceTests(RadioTestCase):
         self.power_cycle()
         with self.hold("F"):
             self.assert_sub_line("MLT:MON")
+
+    def idle_screen(self, dial1=0xCA, dial2=0x84):
+        # Put non-adjustable TNR on focused A. With the factory SFT assignment
+        # stock takes precedence and the idle dispatch is never reached.
+        image = bytearray(self.sim.fram_bytes())
+        image[0x16D:0x16F] = bytes(2)
+        image[0x156] = 3  # nonzero saved menu cursor
+        if dial1 is not None:
+            image[0x5804:0x5807] = bytes([0x4D, dial1, dial2])
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+        self.assertEqual(self.softkeys()[0].label, "TNR")
+
+    def test_first_turn_with_width_off_does_not_capture_stock_focus(self):
+        self.idle_screen(None)
+        idle = self.sim.snapshot()
+        for mode in ("MD01;", "MD04;"):
+            with self.subTest(mode=mode):
+                self.sim.restore(idle)
+                self.cat(mode)
+                self.turn_multi(1)
+                self.assert_fram(0x5804, bytes([0x4D, 0xCA, 0x84]))
+                self.assertEqual(self.ram(0xFF2024)[0] & 2, 0)
+                self.assert_ram(0xFF900B, b"\xff")
+                for vfo in ("FA;", "FB;"):
+                    self.tap("MULTI")
+                    before = self.cat(vfo)
+                    self.turn_multi(1)
+                    self.assertNotEqual(self.cat(vfo), before)
+                # NB is unavailable in FM; check focused C back in LSB.
+                self.cat("MD01;")
+                self.tap("C")
+                level = self.ram(0xFF8DC5)
+                self.turn_multi(1)
+                self.assertNotEqual(self.ram(0xFF8DC5), level)
+
+    def test_held_shift_keeps_quick_dial_out_between_turns(self):
+        self.idle_screen(dial2=0xCA)  # WIDTH off: no toast to track the hold
+        self.tap("MULTI")  # Quick Dial
+        before = self.cat("FA;")
+        with self.hold("F"):
+            self.turn_multi(-1)
+            self.assertEqual(self.toast_timer(), 0)
+            self.advance(2250)
+            self.turn_multi(-1)
+            self.assertEqual(self.cat("FA;"), before)
+        self.turn_multi(-1)
+        self.assertNotEqual(self.cat("FA;"), before)
+
+    def test_adjustable_ids_survive_both_dials(self):
+        for fid, setup, query in (
+            (10, "SH0114;", "SH0;"),
+            (3, "ML0001;", "ML1;"),
+            (14, "GT02;", "GT0;"),
+        ):
+            self.sim.restore(self._boot_snapshot)
+            tag = 0xC0 + fid
+            self.idle_screen(tag, tag)
+            self.cat(setup)
+            idle = self.sim.snapshot()
+            for shifted in (False, True):
+                with self.subTest(fid=fid, shifted=shifted):
+                    self.sim.restore(idle)
+                    before = self.cat(query)
+                    if shifted:
+                        with self.hold("F"):
+                            self.turn_multi(1)
+                    else:
+                        self.turn_multi(1)
+                    self.assertNotEqual(self.cat(query), before)
+                    self.assert_ram(0xFF900B, bytes([tag]))
+                    if fid in (10, 14):  # stock bar, not a temporary toast
+                        self.assertFalse(self.ram(0xFF2024)[0] & 2)
+
+    def test_shifted_menu_edits_preserve_cursor(self):
+        for target in (0x84, 0x0C):  # 16-01, 04-01
+            with self.subTest(target=target):
+                self.sim.restore(self._boot_snapshot)
+                self.idle_screen(0xCA, target)
+                cursor = self.ram(0xFF8CD6)
+                self.assertLessEqual(cursor[0], 0x9E)
+                self.assertNotEqual(cursor[0], target)
+                before = self.fram(0x1E6, 200)
+                with self.hold("F"):
+                    self.turn_multi(-1 if target == 0x84 else 1)
+                    self.assert_ram(0xFF8CD6, cursor)
+                    self.assert_ram(0xFF900B, bytes([target]))
+                self.assertNotEqual(self.fram(0x1E6, 200), before)
+
+    def test_ptt_blocks_menu_writes_on_both_dials(self):
+        self.idle_screen(0x84, 0x84)
+        idle = self.sim.snapshot()
+        for shifted in (False, True):
+            with self.subTest(shifted=shifted):
+                self.sim.restore(idle)
+                if shifted:
+                    self.press("F", settle_ms=300)
+                self.ptt(True)
+                self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
+                before = self.fram(0x1E6, 200)
+                self.turn_multi(-1)
+                self.assert_fram(0x1E6, before)
+                self.assertNotEqual(self.ram(0xFF900B)[0], 0x84)
+                self.ptt(False)
+                if shifted:
+                    self.release("F")

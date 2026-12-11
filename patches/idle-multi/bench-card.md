@@ -13,7 +13,7 @@ Use this checklist when testing `patches/idle-multi` (stacked with `patches/key-
 ## First-boot defaults (Dial 1 = `WDH`, Dial 2 = `16-01 HF SSB PWR`)
 
 - [ ] **Dial 1 when idle:** Focus a non-adjustable soft key (e.g., `SPL`, `NAR`, or `VOX`) so Quick Dial is off, then turn **MULTI**.
-  - Expected: Adjusts **`WDH`** (IF Width) live with the stock `WDH` toast overlay; `[A]`/`[B]`/`[C]` soft keys remain unchanged.
+  - Expected: With WIDTH enabled, adjusts **`WDH`** (IF Width) on the stock DSP bar. With WIDTH off or in FM, confirm the next Quick Dial or VFO-B turn still works; `[A]`/`[B]`/`[C]` soft keys remain unchanged.
 - [ ] **Dial 2 (`[F]` + turn `MULTI`):** Hold **`[F]`** and turn **MULTI** (both with Quick Dial ON and OFF), then release **`[F]`**.
   - Expected: Adjusts **`16-01 HF SSB PWR`** live, shows `"HF SSB PWR   <NN>W"` in the operating-screen toast bar, persists across power cycle, and releasing `[F]` does **not** open `F-LIST` or Menu.
 - [ ] **Immediate transition back to stock:** Right after `[F]` + turn `MULTI` with Quick Dial ON, release `[F]` and turn plain **MULTI**.
@@ -23,7 +23,7 @@ Use this checklist when testing `patches/idle-multi` (stacked with `patches/key-
 
 - [ ] **Short-tap safety in Menu browse:** Open Menu (`[F]` hold), scroll to `16-01`, briefly tap **MULTI**.
   - Expected: Enters Menu Edit mode normally (does NOT rebind Dial 1).
-- [ ] **Long-hold Menu bind (Dial 1):** In Menu browse, scroll to `16-03 HF OTHER PWR` (or `11-07 SSB BFO`) and **long-hold MULTI (~1 s)** until confirm beep.
+- [ ] **Long-hold Menu bind (Dial 1):** In Menu browse, scroll to `16-03 HF PWR` (or `11-07 SSB BFO`) and **long-hold MULTI (~1 s)** until confirm beep.
   - Expected: Idle plain `MULTI` now adjusts that Menu item with a live toast.
 - [ ] **`[F]` + push `MULTI` bind (Dial 2):** In `F-LIST`, highlight `SPD` (CW WPM) or `MON`, press **`[F]` + push `MULTI`**.
   - Expected: Confirm beep, `F-LIST` closes, `[F]` + turn `MULTI` now adjusts `SPD`/`MON`.
@@ -31,6 +31,6 @@ Use this checklist when testing `patches/idle-multi` (stacked with `patches/key-
 
 ## Non-regression checks
 
-- [ ] **Quick Dial / VFO-B / Clarifier / adjustable soft keys (`WDH`, `MON`, `SHF`, `NB`, `DNR`):** Plain `MULTI` behaves 100% identically to stock.
+- [ ] **Quick Dial / VFO-B / Clarifier / adjustable soft keys (`WDH`, `MON`, `SFT`, `NB`, `DNR`):** Plain `MULTI` behaves 100% identically to stock.
 - [ ] **Menu `17-01 RESET`:** Pressing/holding `MULTI` on `17-01` behaves identically to stock (cannot be bound to a dial).
 - [ ] **Stacking with `menu-favorites`:** Recall an adjustable `F-LIST` favorite via `[F]` + `[C]`, then turn plain `MULTI` — adjusts that recalled favorite cleanly.

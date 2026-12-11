@@ -1,7 +1,8 @@
 ; FT-891 MAIN 01-10: Two-Dial Idle & Shifted MULTI Knob (patches/idle-multi).
 ;
 ; Addresses #3. Requires patches/key-bus (claims slot 0 = MULTI across press,
-; short_release, long_hold, multi_press, and f_chord; zero overlap with
+; short_release, long_hold, multi_press, and f_chord, plus press[1] for F;
+; zero overlap with
 ; menu-favorites slots 2/3/5 or [CLAR] slot 4) plus two stock call-site hooks:
 ;   0x00b98c (jsr -> _im_multi_knob)    inside multi_knob_route_dispatch
 ;   0x022f6c (jsr -> _im_toast_overlay) inside panel_build_operating_payload
@@ -11,8 +12,8 @@
 ;     a stock no-op (no popup/tuner, not Quick Dial / VFO-B, not CLAR, focused
 ;     soft key is a non-adjustable toggle like SPL/NAR/VOX/TNR/ZIN).
 ;     Bind on-radio: long-hold MULTI (~1 s) on any editable Menu item (01-01..
-;     16-16) or adjustable F-LIST item.
-;   Dial 2 ([F] + turn MULTI): always available on the operating screen (even
+;     16-23) or adjustable F-LIST item.
+;   Dial 2 ([F] + turn MULTI): available on the RX operating screen (even
 ;     in Quick Dial mode); suppresses [F] release so F-LIST/Menu does not open.
 ;     Bind on-radio: [F] + push MULTI on any editable Menu item or adjustable
 ;     F-LIST item.
@@ -25,6 +26,7 @@
 	.section .text
 	.align 2
 
+	.global _im_f_press
 	.global _im_key_press
 	.global _im_short_release
 	.global _im_long_hold
@@ -42,34 +44,34 @@
 ; ---------------------------------------------------------------------------
 is_stock_adjustable:
 	cmp.b	#32, r0l
-	blo	.Lisa_lo:16
+	blo	.Lisa_lo:8
 	cmp.b	#48, r0l
-	bhs	.Lisa_no:16
+	bhs	.Lisa_no:8
 
 	add.b	#0xe0, r0l		; r0l -= 32 (0..15)
 	mov.w	#0x10f3, r1
 .Lisa_hi_loop:
 	cmp.b	#0, r0l
-	beq	.Lisa_hi_test:16
+	beq	.Lisa_hi_test:8
 	shlr.w	r1
 	dec.b	r0l
-	bra	.Lisa_hi_loop:16
+	bra	.Lisa_hi_loop:8
 .Lisa_hi_test:
 	btst	#0, r1l
-	bne	.Lisa_yes:16
-	bra	.Lisa_no:16
+	bne	.Lisa_yes:8
+	bra	.Lisa_no:8
 
 .Lisa_lo:
 	mov.l	#0x4002df0c, er1
 .Lisa_lo_loop:
 	cmp.b	#0, r0l
-	beq	.Lisa_lo_test:16
+	beq	.Lisa_lo_test:8
 	shlr.l	er1
 	dec.b	r0l
-	bra	.Lisa_lo_loop:16
+	bra	.Lisa_lo_loop:8
 .Lisa_lo_test:
 	btst	#0, r1l
-	bne	.Lisa_yes:16
+	bne	.Lisa_yes:8
 
 .Lisa_no:
 	sub.b	r0l, r0l
@@ -85,7 +87,7 @@ is_stock_adjustable:
 ; ---------------------------------------------------------------------------
 is_bindable_flist:
 	cmp.b	#0x2a, r0l
-	bhi	.Libf_no:16
+	bhi	.Libf_no:8
 	jmp	@is_stock_adjustable:24
 .Libf_no:
 	sub.b	r0l, r0l
@@ -98,9 +100,9 @@ is_bindable_flist:
 ; ---------------------------------------------------------------------------
 entry_is_valid:
 	cmp.b	#0x9a, r0l
-	bls	.Leiv_ok:16
+	bls	.Leiv_ok:8
 	cmp.b	#0xc0, r0l
-	blo	.Leiv_bad:16
+	blo	.Leiv_bad:8
 	add.b	#0x40, r0l		; val - 0xc0
 	jmp	@is_bindable_flist:24
 .Leiv_bad:
@@ -131,15 +133,15 @@ ensure_loaded:
 
 	mov.b	@im_ram_buf:24, r0l
 	cmp.b	#0x4d, r0l		; 'M'
-	bne	.Lel_seed:16
+	bne	.Lel_seed:8
 
 	mov.b	@im_ram_dials:24, r0l
 	jsr	@entry_is_valid:24
-	beq	.Lel_seed:16
+	beq	.Lel_seed:8
 	mov.b	@im_ram_dials+1:24, r0l
 	jsr	@entry_is_valid:24
-	beq	.Lel_seed:16
-	bra	.Lel_mark:16
+	beq	.Lel_seed:8
+	bra	.Lel_mark:8
 
 .Lel_seed:
 	mov.b	#0x4d, r0l
@@ -196,14 +198,14 @@ save_dial:
 in_menu_browse:
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Limb_no:16
+	bne	.Limb_no:8
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x8d, r0l
 	cmp.b	#0x08, r0l
-	bne	.Limb_no:16
+	bne	.Limb_no:8
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x9a, r0l
-	bhi	.Limb_no:16
+	bhi	.Limb_no:8
 	mov.b	#1, r0l
 	rts
 .Limb_no:
@@ -217,41 +219,48 @@ in_menu_browse:
 bindable_flist_cursor:
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x89, r0l
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 	mov.b	@panel_list_screen_flags:24, r0l
 	and.b	#0x90, r0l
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
 	cmp.b	#0x80, r0l
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 	mov.w	@softkey_focus_timer:24, r0
 	cmp.w	#0, r0
-	bne	.Lbfc_none:16
+	bne	.Lbfc_none:8
 
-	mov.l	er4, @-er7
+	stm.l	er4-er6, @-er7
 	jsr	@function_grid_cursor_to_func_id:24
 	mov.b	r0l, r4l
 	jsr	@is_bindable_flist:24
 	cmp.b	#0, r0l
-	beq	.Lbfc_pop_none:16
+	beq	.Lbfc_pop_none:8
 	mov.b	r4l, r0l
-	mov.l	@er7+, er4
+	ldm.l	@er7+, er4-er6
 	rts
 
 .Lbfc_pop_none:
-	mov.l	@er7+, er4
+	ldm.l	@er7+, er4-er6
 .Lbfc_none:
 	mov.b	#0xff, r0l
 	rts
 
 ; ---------------------------------------------------------------------------
+; A consumed F release may never reach a plugin. Reset ownership at the
+; start of each F press instead; pass the press through to stock.
+_im_f_press:
+	sub.b	r0l, r0l
+	mov.b	r0l, @im_shift_owned:24
+	rts
+
 ; key-bus press[0] (MULTI): _im_key_press
 ; ---------------------------------------------------------------------------
 _im_key_press:
@@ -259,12 +268,12 @@ _im_key_press:
 	bne	.Lkb_pass:16
 	jsr	@in_menu_browse:24
 	cmp.b	#0, r0l
-	bne	.Lkp_click:16
+	bne	.Lkp_consume:8
 	jsr	@bindable_flist_cursor:24
 	cmp.b	#0xff, r0l
 	beq	.Lkb_pass:16
-.Lkp_click:
-	jsr	@beep_key_click:24
+.Lkp_consume:
+	; Short release delegates the click to stock; long hold confirms once.
 	mov.b	#1, r0l
 	rts
 
@@ -303,7 +312,7 @@ _im_multi_press:
 	bne	.Lkb_pass:16
 	jsr	@in_menu_browse:24
 	cmp.b	#0, r0l
-	bne	.Lmp_suppress:16
+	bne	.Lmp_suppress:8
 	jsr	@bindable_flist_cursor:24
 	cmp.b	#0xff, r0l
 	beq	.Lkb_pass:16
@@ -322,7 +331,7 @@ _im_long_hold:
 	cmp.b	#0, r0l
 	bne	.Lkb_pass:16
 	sub.b	r1l, r1l		; dial 0 (Dial 1)
-	bra	.Lbind_common:16
+	bra	.Lbind_common:8
 
 _im_f_chord:
 	cmp.b	#0, r0l
@@ -330,13 +339,12 @@ _im_f_chord:
 	mov.b	#1, r1l			; dial 1 (Dial 2)
 
 .Lbind_common:
-	mov.l	er4, @-er7
-	mov.b	r1l, r4l		; preserve dial index (0 or 1)
+	mov.w	r1, @-er7		; preserve dial index across stock cursor lookup
 	jsr	@in_menu_browse:24
 	cmp.b	#0, r0l
 	beq	.Lbind_try_flist:16
 
-	mov.b	r4l, r1l
+	mov.w	@er7, r1
 	mov.b	@menu_selected_index:24, r1h
 	jsr	@save_dial:24
 	bra	.Lbind_finish:16
@@ -347,7 +355,7 @@ _im_f_chord:
 	beq	.Lbind_pop_pass:16
 
 	or.b	#0xc0, r0l		; tag F-LIST entry
-	mov.b	r4l, r1l
+	mov.w	@er7, r1
 	mov.b	r0l, r1h
 	jsr	@save_dial:24
 
@@ -360,12 +368,12 @@ _im_f_chord:
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
 	jsr	@beep_long_hold_confirm:24
-	mov.l	@er7+, er4
+	adds	#2, er7
 	mov.b	#1, r0l
 	rts
 
 .Lbind_pop_pass:
-	mov.l	@er7+, er4
+	adds	#2, er7
 .Lkb_pass:
 	sub.b	r0l, r0l
 	rts
@@ -376,72 +384,69 @@ _im_f_chord:
 ;   Uses private sentinel softkey_temp_func_id = 0xfe for BOTH menu and F-LIST
 ;   toasts so any external temp focus (even for the same func_id) immediately
 ;   replaces 0xfe without colliding with idle-multi ownership.
-;   Preserves er4..er6; clobbers er0..er3.
+;   Preserve caller er4..er6 separately from live indices on the stack.
 ; ---------------------------------------------------------------------------
 dispatch_binding:
+	stm.l	er4-er6, @-er7
 	cmp.b	#0xc0, r1h
 	blo	.Ldb_menu:16
 
-	; Adjustable F-LIST entry: route through stock multi_knob_adjust_dispatch
-	mov.l	er4, @-er7
-	mov.b	r1h, r4l		; save tagged entry (0xc0 + func_id)
+	; The stock adjuster and FRAM helpers may clobber er4..er6.
+	mov.w	r1, @-er7
 	mov.b	r1h, r0l
 	add.b	#0x40, r0l		; func_id = entry - 0xc0
 	mov.b	r0l, @softkey_temp_func_id:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_edit_and_list_flags:24
-
+	sub.w	r0, r0
+	mov.w	r0, @softkey_focus_timer:24
 	jsr	@multi_knob_adjust_dispatch:24
+	mov.w	@er7+, r1
 
-	; If stock armed softkey_focus_timer, record tagged entry and mark temp
-	; focus with our private sentinel 0xfe for _im_toast_overlay.
 	mov.w	@softkey_focus_timer:24, r0
-	cmp.w	#0, r0
-	beq	.Ldb_flist_clear:16
-	mov.b	r4l, @im_ram_toast_entry:24
+	bne	.Ldb_toast:8
+.Ldb_flist_clear:
+	; No toast means no timer tick to drop the temporary routing bit.
+	; WDH and AGC use stock popups, which own routing themselves.
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	and.b	#0xfd, r0l
+	mov.b	r0l, @cw_edit_and_list_flags:24
+	mov.b	@panel_popup_screen_flags:24, r0l
+	and.b	#0x18, r0l
+	bne	.Ldb_popup:8
+	mov.b	#0xff, r1h
+.Ldb_popup:
+	mov.b	r1h, @im_ram_toast_entry:24
+	ldm.l	@er7+, er4-er6
+	rts
+
+.Ldb_menu:
+	; Keep the requested index in r1h and the saved cursor in r1l.
+	mov.b	@menu_selected_index:24, r1l
+	mov.w	r1, @-er7
+	mov.b	r1h, @menu_selected_index:24
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0xfd, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@menu_edit_step:24
+	jsr	@menu_save_if_dirty:24
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0xfd, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.w	@er7+, r1
+	mov.b	r1l, @menu_selected_index:24
+	mov.w	#200, r0
+	mov.w	r0, @softkey_focus_timer:24
+
+.Ldb_toast:
+	mov.b	r1h, @im_ram_toast_entry:24
 	mov.b	#0xfe, r0l
 	mov.b	r0l, @softkey_temp_func_id:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_edit_and_list_flags:24
-	bra	.Ldb_flist_done:16
-.Ldb_flist_clear:
-	mov.b	#0xff, r0l
-	mov.b	r0l, @im_ram_toast_entry:24
-.Ldb_flist_done:
-	mov.l	@er7+, er4
-	rts
-
-.Ldb_menu:
-	; Editable Menu item (0x00..0x9a): step via menu_edit_step & flush to FRAM
-	mov.l	er4, @-er7
-	mov.b	@menu_selected_index:24, r4h	; save original menu index
-	mov.b	r1h, r4l			; target menu index
-	mov.b	r4l, @menu_selected_index:24
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfd, r0l			; clear dirty bit 1 before step
-	mov.b	r0l, @radio_mode_flags:24
-
-	jsr	@menu_edit_step:24
-	jsr	@menu_save_if_dirty:24
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfd, r0l			; clear dirty bit 1 after flush
-	mov.b	r0l, @radio_mode_flags:24
-	mov.b	r4h, @menu_selected_index:24	; restore menu index
-
-	mov.b	r4l, @im_ram_toast_entry:24
-	mov.b	#0xfe, r0l			; private toast sentinel
-	mov.b	r0l, @softkey_temp_func_id:24
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	or.b	#0x02, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
-	mov.w	#200, r0
-	mov.w	r0, @softkey_focus_timer:24
-
-	mov.l	@er7+, er4
+	ldm.l	@er7+, er4-er6
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -454,6 +459,40 @@ _im_multi_knob:
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
 
+	; Never pass our private 0xfe ID to stock, even if TX interrupted a
+	; toast. The sentinel only owns display focus, not the held key.
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	btst	#1, r0l
+	beq	.Lmk_guard:8
+	mov.b	@softkey_temp_func_id:24, r0l
+	cmp.b	#0xfe, r0l
+	bne	.Lmk_guard:8
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	and.b	#0xfd, r0l
+	mov.b	r0l, @cw_edit_and_list_flags:24
+	sub.w	r0, r0
+	mov.w	r0, @softkey_focus_timer:24
+
+.Lmk_guard:
+	; Never run an editor during TX. A consumed key also belongs to stock,
+	; except for more turns during our own F hold (even without a toast).
+	mov.b	@wait_display_flags:24, r0l
+	btst	#7, r0l
+	bne	.Lmk_stock:16
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	beq	.Lmk_screen:8
+	; Stock leaves the release flag set until another press.
+	mov.l	@debounced_key_matrix:24, er0
+	beq	.Lmk_screen:8
+	cmp.l	#0x02000000, er0
+	bne	.Lmk_stock:16
+	mov.b	@active_key_code:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lmk_stock:16
+	mov.b	@im_shift_owned:24, r0l
+	beq	.Lmk_stock:16
+.Lmk_screen:
 	; Never fire Dial 1 or Dial 2 in write/LED test mode
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
@@ -477,27 +516,12 @@ _im_multi_knob:
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l		; suppress [F] Menu/F-LIST on release
 	mov.b	r0l, @key_event_flags:24
+	mov.b	r0l, @im_shift_owned:24	; nonzero until next F press
 	mov.b	@im_ram_dials+1:24, r1h
 	jsr	@dispatch_binding:24
 	bra	.Lmk_done:16
 
 .Lmk_plain_turn:
-	; Clear temp focus ONLY if it still carries our private sentinel (0xfe).
-	; External temp focus (e.g., menu-favorites even for the same func_id)
-	; has softkey_temp_func_id != 0xfe and is left untouched for stock.
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	btst	#1, r0l
-	beq	.Lmk_check_idle:16
-	mov.b	@softkey_temp_func_id:24, r0l
-	cmp.b	#0xfe, r0l
-	bne	.Lmk_check_idle:16
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0xfd, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
-	sub.w	r0, r0
-	mov.w	r0, @softkey_focus_timer:24
-
-.Lmk_check_idle:
 	; Dial 1 fires ONLY when stock multi_knob_adjust_dispatch would be a no-op.
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf8, r0l

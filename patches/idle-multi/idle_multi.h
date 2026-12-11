@@ -17,7 +17,7 @@
 #define IM_KEY_F 1u
 #define IM_MATRIX_F_ONLY 0x02000000u
 
-#define IM_MENU_MAX_EDITABLE 0x9au /* 01-01..16-16 (excludes 17-01 RESET & 18-xx RO) */
+#define IM_MENU_MAX_EDITABLE 0x9au /* 01-01..16-23 (excludes 17-01 RESET & 18-xx RO) */
 #define IM_FLIST_TAG_BASE 0xc0u    /* 0xc0..0xea = 0xc0 + func_id 0..42 */
 #define IM_FLIST_MAX_ID 0x2au      /* 42 */
 
@@ -58,6 +58,9 @@ typedef struct {
     uint8_t cw_edit_and_list_flags;
     uint8_t panel_list_screen_flags;
     uint8_t key_event_flags;
+    uint8_t wait_display_flags;
+    bool stock_adjust_inactive;
+    uint8_t stock_adjust_popup;
     uint8_t tuner_active_flags;
     uint8_t softkey_and_scope_flags;
     uint8_t soft_key_assignments[3];
@@ -71,6 +74,7 @@ typedef struct {
     uint8_t toast_buf[28];
 
     /* Scratch RAM (0xFF9006..0xFF900b) + FRAM (0x5804..0x5806) */
+    bool shift_owned; /* 0xff9017: valid only while F remains held */
     uint16_t ram_magic;
     uint8_t ram_buf[3]; /* [0] = 'M', [1] = dial1, [2] = dial2 */
     uint8_t toast_entry; /* 0x00..0x9a menu or 0xc0..0xea F-LIST, else 0xff */
@@ -178,12 +182,15 @@ static inline bool im_in_bindable_flist(const IdleMultiState *s, uint8_t *out_fu
 }
 
 static inline bool im_key_press(IdleMultiState *s, uint8_t key_code) {
+    if (key_code == IM_KEY_F) {
+        s->shift_owned = false;
+        return false;
+    }
     if (key_code != IM_KEY_MULTI) {
         return false;
     }
     if (im_in_menu_browse(s) || im_in_bindable_flist(s, 0)) {
-        s->beep_click_calls++;
-        return true;
+        return true; /* short release delegates the click to stock */
     }
     return false;
 }
@@ -194,12 +201,14 @@ static inline bool im_short_release(IdleMultiState *s, uint8_t key_code) {
     }
     if (im_in_menu_browse(s)) {
         s->stock_key_press_calls++;
+        s->beep_click_calls++;
         s->radio_mode_flags = (uint8_t)(s->radio_mode_flags | IM_RADIO_EDIT_BIT);
         s->key_event_flags = (uint8_t)(s->key_event_flags | IM_KEY_SUPPRESS_BIT);
         return true;
     }
     if (im_in_bindable_flist(s, 0)) {
         s->stock_key_press_calls++;
+        s->beep_click_calls++;
         if ((s->key_event_flags & IM_KEY_SUPPRESS_BIT) == 0u) {
             s->stock_key_short_release_calls++;
         }
@@ -273,7 +282,8 @@ static inline void im_dispatch_binding(IdleMultiState *s, uint8_t entry) {
         s->stock_adjust_calls++;
         s->last_stock_adjust_temp_id = s->softkey_temp_func_id;
         s->last_stock_adjust_cw_flags = s->cw_edit_and_list_flags;
-        s->softkey_focus_timer = 200u;
+        s->panel_popup_screen_flags |= s->stock_adjust_popup;
+        s->softkey_focus_timer = (s->stock_adjust_inactive || s->stock_adjust_popup) ? 0u : 200u;
         if (s->stock_adjust_clears_temp_bit) {
             s->cw_edit_and_list_flags =
                 (uint8_t)(s->cw_edit_and_list_flags & (uint8_t)~IM_CW_TEMP_FUNC_BIT);
@@ -287,7 +297,8 @@ static inline void im_dispatch_binding(IdleMultiState *s, uint8_t entry) {
             s->cw_edit_and_list_flags =
                 (uint8_t)(s->cw_edit_and_list_flags | IM_CW_TEMP_FUNC_BIT);
         } else {
-            s->toast_entry = 0xffu;
+            s->cw_edit_and_list_flags &= (uint8_t)~IM_CW_TEMP_FUNC_BIT;
+            s->toast_entry = (s->panel_popup_screen_flags & 0x18u) ? entry : 0xffu;
         }
         return;
     }
@@ -313,19 +324,10 @@ static inline void im_dispatch_binding(IdleMultiState *s, uint8_t entry) {
 }
 
 static inline void im_multi_knob_turn(IdleMultiState *s) {
-    /* Dial 2: [F] held alone on clean operating screen -> always available */
-    if ((s->panel_special_mode_flags & IM_SPECIAL_GUARD) == 0u &&
-        s->active_key_code == IM_KEY_F &&
-        s->debounced_key_matrix == IM_MATRIX_F_ONLY &&
-        (s->panel_popup_screen_flags & IM_POPUP_ALL_MASK) == 0u &&
-        (s->tuner_active_flags & IM_TUNER_ACTIVE_BIT) == 0u) {
-        im_ensure_loaded(s);
-        s->key_event_flags = (uint8_t)(s->key_event_flags | IM_KEY_SUPPRESS_BIT);
-        im_dispatch_binding(s, s->ram_buf[2]);
-        return;
-    }
-
-    /* Plain MULTI turn: ONLY clear temporary focus if it still carries our
+    bool continuing = s->active_key_code == IM_KEY_F &&
+                      s->debounced_key_matrix == IM_MATRIX_F_ONLY &&
+                      s->shift_owned;
+    /* Before any handoff to stock, only clear temporary focus if it still carries our
      * private sentinel (0xfe). Any external temp focus (even for the same
      * func_id via menu-favorites) has softkey_temp_func_id != 0xfe and is
      * left completely intact for stock multi_knob_adjust_dispatch. */
@@ -334,6 +336,21 @@ static inline void im_multi_knob_turn(IdleMultiState *s) {
         s->cw_edit_and_list_flags =
             (uint8_t)(s->cw_edit_and_list_flags & (uint8_t)~IM_CW_TEMP_FUNC_BIT);
         s->softkey_focus_timer = 0u;
+    }
+    if ((s->wait_display_flags & 0x80u) ||
+        (s->debounced_key_matrix && (s->key_event_flags & IM_KEY_SUPPRESS_BIT) && !continuing)) goto stock;
+
+    /* Dial 2: [F] held alone on clean operating screen */
+    if ((s->panel_special_mode_flags & IM_SPECIAL_GUARD) == 0u &&
+        s->active_key_code == IM_KEY_F &&
+        s->debounced_key_matrix == IM_MATRIX_F_ONLY &&
+        (s->panel_popup_screen_flags & IM_POPUP_ALL_MASK) == 0u &&
+        (s->tuner_active_flags & IM_TUNER_ACTIVE_BIT) == 0u) {
+        im_ensure_loaded(s);
+        s->key_event_flags = (uint8_t)(s->key_event_flags | IM_KEY_SUPPRESS_BIT);
+        s->shift_owned = true;
+        im_dispatch_binding(s, s->ram_buf[2]);
+        return;
     }
 
     /* Dial 1 fires ONLY when stock multi_knob_adjust_dispatch would be a no-op */
@@ -355,6 +372,7 @@ static inline void im_multi_knob_turn(IdleMultiState *s) {
         return;
     }
 
+stock:
     /* Pass straight through to stock multi_knob_adjust_dispatch */
     s->stock_adjust_calls++;
     s->last_stock_adjust_temp_id = s->softkey_temp_func_id;

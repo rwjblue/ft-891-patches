@@ -80,6 +80,9 @@ menu_selected_index:
 softkey_temp_func_id:
 	.space 1
 	.align 2
+	.global wait_display_flags
+wait_display_flags: .space 1
+adjust_inactive: .space 1
 	.global softkey_focus_timer
 softkey_focus_timer:
 	.space 2
@@ -98,6 +101,8 @@ im_ram_dials:
 	.global im_ram_toast_entry
 im_ram_toast_entry:
 	.space 1
+	.global im_shift_owned
+im_shift_owned: .space 1
 
 	.align 4
 sim_fram:
@@ -210,6 +215,7 @@ beep_long_hold_confirm:
 
 	.global key_press_dispatch
 key_press_dispatch:
+	jsr	@beep_key_click
 	mov.b	@stock_kp_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @stock_kp_calls:24
@@ -224,6 +230,9 @@ key_short_release_dispatch:
 
 	.global multi_knob_adjust_dispatch
 multi_knob_adjust_dispatch:
+	mov.w	#0xabcd, r4
+	mov.b	@adjust_inactive:24, r0l
+	bne	.Lmad_ret:16
 	mov.b	@stock_adjust_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @stock_adjust_calls:24
@@ -243,6 +252,7 @@ multi_knob_adjust_dispatch:
 
 	.global menu_edit_step
 menu_edit_step:
+	mov.w	#0xabcd, r4
 	mov.b	@menu_edit_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @menu_edit_calls:24
@@ -255,6 +265,7 @@ menu_edit_step:
 
 	.global menu_save_if_dirty
 menu_save_if_dirty:
+	mov.w	#0xfedc, r4
 	mov.b	@radio_mode_flags:24, r0l
 	btst	#1, r0l
 	beq	.Lmsd_ret:16
@@ -403,6 +414,20 @@ _main:
 	cmp.b	#4, r0l
 	bne	.Lfail_2:16
 
+	; Inactive WDH returns without starting a timer or clearing bit 1.
+	jsr	@reset_io
+	mov.b	#1, r0l
+	mov.b	r0l, @adjust_inactive:24
+	jsr	@_im_multi_knob
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	btst	#1, r0l
+	bne	.Lfail_2:16
+	mov.b	@im_ram_toast_entry:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail_2:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @adjust_inactive:24
+
 	; === Test 3: Dial 2 ([F] + turn MULTI) runs 16-01 & renders live toast ===
 	jsr	@reset_io
 	mov.b	#0x80, r0l		; Quick Dial active (Dial 2 still fires!)
@@ -413,7 +438,10 @@ _main:
 	mov.l	er0, @debounced_key_matrix:24
 	mov.b	#0x11, r0l
 	mov.b	r0l, @menu_selected_index:24
+	mov.l	#0x12345678, er4
 	jsr	@_im_multi_knob
+	cmp.l	#0x12345678, er4
+	bne	.Lfail_3:16
 
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
@@ -453,8 +481,18 @@ _main:
 	cmp.b	#0x35, r0l		; '5' of "50W"
 	bne	.Lfail_4:16
 
+	; A paused F hold still owns Dial 2 even after the toast expires.
+	sub.w	r0, r0
+	mov.w	r0, @softkey_focus_timer:24
+	mov.b	r0l, @cw_edit_and_list_flags:24
+	jsr	@_im_multi_knob
+	mov.b	@menu_edit_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_4:16
+
 	; Releasing [F] & turning plain MULTI in Quick Dial clears toast -> stock
 	sub.b	r0l, r0l
+	mov.b	r0l, @key_event_flags:24
 	mov.b	r0l, @active_key_code:24
 	sub.l	er0, er0
 	mov.l	er0, @debounced_key_matrix:24
@@ -466,6 +504,38 @@ _main:
 	jsr	@_im_toast_overlay
 	mov.b	@stock_toast_calls:24, r0l
 	cmp.b	#1, r0l
+	bne	.Lfail_5:16
+
+	; Neither TX nor an already-consumed chord may invoke the editor.
+	jsr	@reset_io
+	jsr	@_im_f_press
+	cmp.b	#0, r0l
+	bne	.Lfail_5:16
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	; PTT can arrive while our menu toast still owns temporary focus.
+	mov.b	#0xfe, r0l
+	mov.b	r0l, @softkey_temp_func_id:24
+	mov.b	#2, r0l
+	mov.b	r0l, @cw_edit_and_list_flags:24
+	mov.w	#100, r0
+	mov.w	r0, @softkey_focus_timer:24
+	mov.b	#0x80, r0l
+	mov.b	r0l, @wait_display_flags:24
+	jsr	@_im_multi_knob
+	mov.b	@last_adjust_cw_flags:24, r0l
+	btst	#1, r0l
+	bne	.Lfail_5:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	#1, r0l
+	mov.b	r0l, @key_event_flags:24
+	jsr	@_im_multi_knob
+	mov.b	@menu_edit_calls:24, r0l
+	bne	.Lfail_5:16
+	mov.b	@menu_save_calls:24, r0l
 	bne	.Lfail_5:16
 
 	; === Test 4: Menu browse short-tap edit, long-hold Dial 1, [F]+MULTI Dial 2 ===
@@ -481,6 +551,9 @@ _main:
 	bne	.Lfail_6:16
 	sub.b	r0l, r0l
 	jsr	@_im_short_release
+	cmp.b	#1, r0l
+	bne	.Lfail_6:16
+	mov.b	@beep_click_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_6:16
 	mov.b	@stock_kp_calls:24, r0l
