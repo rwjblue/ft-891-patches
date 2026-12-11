@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Build a staged, checksum-verified weekend bench flash kit outside Git/jj"
+set -euo pipefail
+
+exec python -m tools.bench_kit "$@"
