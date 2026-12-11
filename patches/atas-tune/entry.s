@@ -32,6 +32,13 @@
 	.section .text
 	.align 2
 
+	.equ AT_SETTLE_TICKS, 8
+	.equ AT_PULSE_LOW_BAND_TICKS, 2
+	.equ AT_PULSE_HIGH_BAND_TICKS, 4
+	.equ AT_MAX_FINE_STEPS, 40
+	.equ AT_MAX_REV_STEPS, 6
+
+	.global at_calc_swr10
 	.global _at_f_chord
 	.global _at_seq_step
 	.global _at_toast_overlay
@@ -93,15 +100,18 @@ at_ensure_loaded:
 ; Helper: at_calc_swr10
 ;   Computes swr10 = clamp(10 * (fwd + rev) / (fwd - rev), 10, 99) using
 ;   32/16-bit unsigned division (divxu.w) so zero overflow is possible.
-;   Output: r0l = swr10 (10..99). Clobbers: er0, er1.
+;   Output: r0l = swr10 (10..99), or 0xff below the forward-power floor. Clobbers: er0, er1.
 ; ---------------------------------------------------------------------------
 at_calc_swr10:
 	sub.l	er0, er0
 	sub.l	er1, er1
 	mov.b	@adc_fwd_power_raw:24, r0l
 	mov.b	@tx_rev_power_cal:24, r1l
-	cmp.b	#0, r0l
-	beq	.Lswr_max:16
+	cmp.b	#10, r0l
+	bhs	.Lswr_valid:16
+	mov.b	#0xff, r0l
+	rts
+.Lswr_valid:
 	cmp.b	r0l, r1l		; rev >= fwd?
 	bhs	.Lswr_max:16
 
@@ -134,6 +144,11 @@ at_calc_swr10:
 ;   Output: r0l = 1 (consumed) or 0 (fall through to stock).
 ; ---------------------------------------------------------------------------
 _at_f_chord:
+	mov.b	@menu_tuner_select:24, r0l
+	and.b	#7, r0l
+	cmp.b	#2, r0l			; 16-15 = ATAS
+	bne	.Lfc_pass:16
+
 	; Only act on normal RX operating screen (idle RX, no popups/menus/TX).
 	mov.b	@wait_display_flags:24, r0l
 	and.b	#0x80, r0l
@@ -299,7 +314,7 @@ _at_seq_step:
 	; Captured valley! Brake motor immediately and enter pulsed State 6.
 	jsr	@atas_motor_stop_voltage:24
 	jsr	@at_reset_fine:24
-	mov.b	#8, r0l			; 80 ms coast+ADC settle
+	mov.b	#AT_SETTLE_TICKS, r0l	; coast+ADC settle
 	mov.b	r0l, @at_fine_timer:24
 	mov.b	#6, r0l
 	mov.b	r0l, @atas_seq_state:24
@@ -363,7 +378,7 @@ _at_seq_step:
 	mov.b	r0l, @at_step_count:24
 	sub.b	r0l, r0l
 	mov.b	r0l, @at_fine_phase:24	; PHASE_SETTLE
-	mov.b	#8, r0l			; 80 ms settle
+	mov.b	#AT_SETTLE_TICKS, r0l
 	mov.b	r0l, @at_fine_timer:24
 	rts
 
@@ -378,7 +393,7 @@ _at_seq_step:
 	jsr	@atas_motor_stop_voltage:24
 	mov.b	#3, r0l
 	mov.b	r0l, @at_fine_phase:24	; PHASE_FINAL_SETTLE
-	mov.b	#8, r0l
+	mov.b	#AT_SETTLE_TICKS, r0l
 	mov.b	r0l, @at_fine_timer:24
 	rts
 
@@ -403,16 +418,18 @@ _at_seq_step:
 	; Compute live settled swr10 -> save in r2l (preserved across helpers? save on stack!)
 	mov.l	er2, @-er7
 	jsr	@at_calc_swr10:24
+	cmp.b	#0xff, r0l
+	beq	.Ls6_pop_abort:16
 	mov.b	r0l, r2l		; r2l = settled swr10
 
 	; Compute band-aware pulse_ticks -> r2h (2 = 20 ms < 10 MHz, 4 = 40 ms >= 10 MHz)
 	mov.l	@atas_target_freq_hz:24, er0
 	cmp.l	#10000000, er0
 	blo	.Ls6_low_band:16
-	mov.b	#4, r2h
+	mov.b	#AT_PULSE_HIGH_BAND_TICKS, r2h
 	bra	.Ls6_check_target:16
 .Ls6_low_band:
-	mov.b	#2, r2h
+	mov.b	#AT_PULSE_LOW_BAND_TICKS, r2h
 
 .Ls6_check_target:
 	; Load target_swr10 = at_target_table[at_target_idx]
@@ -432,11 +449,10 @@ _at_seq_step:
 
 .Ls6_check_cap:
 	mov.b	@at_step_count:24, r0l
-	cmp.b	#40, r0l
+	cmp.b	#AT_MAX_FINE_STEPS, r0l
 	blo	.Ls6_check_first:16
-	mov.b	@at_best_swr:24, r0l
-	cmp.b	#35, r0l
-	blo	.Ls6_pop_complete:16
+	; No target match or confirmed MIN dip. Keep same-frequency retry available.
+.Ls6_pop_abort:
 	mov.l	@er7+, er2
 	bra	.Lss_abort:16
 
@@ -499,7 +515,7 @@ _at_seq_step:
 	bhi	.Ls6_rev_past:16
 	mov.b	r1l, r0h
 	shlr.b	r0h			; rev_steps = rev_flags >> 1
-	cmp.b	#6, r0h
+	cmp.b	#AT_MAX_REV_STEPS, r0h
 	bhs	.Ls6_pop_complete:16
 	mov.b	r2l, @at_flat_cnt:24
 	add.b	#2, r1l
@@ -532,7 +548,7 @@ _at_seq_step:
 	mov.b	r2l, @at_flat_cnt:24
 	mov.b	r1l, r0l
 	shlr.b	r0l			; rev_steps = rev_flags >> 1
-	cmp.b	#6, r0l
+	cmp.b	#AT_MAX_REV_STEPS, r0l
 	bhs	.Ls6_pop_complete:16
 	add.b	#2, r1l
 	mov.b	r1l, @at_rev_flags:24
@@ -548,6 +564,10 @@ _at_seq_step:
 .Ls6_pop_complete:
 	mov.l	@er7+, er2
 .Ls6_complete:
+	; Also validate the final settle after a reverse micro-nudge.
+	jsr	@at_calc_swr10:24
+	cmp.b	#0xff, r0l
+	beq	.Lss_abort:16
 	jsr	@beep_atas_complete_tone:24
 	jsr	@atas_save_tuned_freq:24
 	mov.b	@atas_persisted_flags:24, r0l

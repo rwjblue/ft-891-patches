@@ -38,7 +38,10 @@ static inline uint8_t at_calc_swr10(uint8_t fwd, uint8_t rev)
     uint32_t num;
     uint32_t den;
     uint32_t q;
-    if (fwd == 0u || rev >= fwd) {
+    if (fwd < 10u) {
+        return UINT8_MAX;
+    }
+    if (rev >= fwd) {
         return 99u;
     }
     num = 10u * ((uint32_t)fwd + (uint32_t)rev);
@@ -78,10 +81,23 @@ struct at_sim_state {
     uint32_t motor_start_calls;
     uint32_t motor_stop_voltage_calls;
     uint32_t stock_step_calls;
+    uint32_t preset_writes;
+    uint32_t save_freq_calls;
     uint32_t complete_calls;
     uint32_t abort_calls;
     uint32_t fram_save_17c_calls;
 };
+
+static inline int at_f_chord(struct at_sim_state *s, uint8_t tuner_select)
+{
+    if ((tuner_select & 7u) != 2u) {
+        return 0;
+    }
+    s->target_idx = (s->target_idx + 1u) % AT_PRESET_COUNT;
+    s->toast_ticks = AT_TOAST_DURATION_TICKS;
+    s->preset_writes++;
+    return 1;
+}
 
 static inline void at_reset_fine(struct at_sim_state *s)
 {
@@ -96,6 +112,7 @@ static inline void at_reset_fine(struct at_sim_state *s)
 static inline void at_complete_success(struct at_sim_state *s)
 {
     s->complete_calls++;
+    s->save_freq_calls++;
     s->persisted_flags |= 0x40u;
     s->fram_save_17c_calls++;
     s->motor_stop_voltage_calls++;
@@ -207,7 +224,9 @@ static inline void at_step_10ms(struct at_sim_state *s)
         if (s->fine_timer > 0u) {
             s->fine_timer--;
         }
-        if (s->fine_timer == 0u) {
+        if (s->fine_timer == 0u && swr10 == UINT8_MAX) {
+            at_abort_err(s);
+        } else if (s->fine_timer == 0u) {
             at_complete_success(s);
         }
         return;
@@ -226,12 +245,8 @@ static inline void at_step_10ms(struct at_sim_state *s)
         return;
     }
 
-    if (s->step_count >= AT_MAX_FINE_STEPS) {
-        if (s->best_swr < 35u) {
-            at_complete_success(s);
-        } else {
-            at_abort_err(s);
-        }
+    if (swr10 == UINT8_MAX || s->step_count >= AT_MAX_FINE_STEPS) {
+        at_abort_err(s);
         return;
     }
 

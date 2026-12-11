@@ -21,6 +21,8 @@
 
 	.section .bss
 	.align 2
+	.global menu_tuner_select
+menu_tuner_select:		.space 1
 	.global wait_display_flags
 wait_display_flags:		.space 1
 	.global swr_display_flags
@@ -187,6 +189,23 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail1:16
 
+	; OFF and EXTERNAL pass through without persistence or feedback.
+	jsr	@_at_f_chord:24
+	cmp.b	#0, r0l
+	bne	.Lfail2:16
+	mov.b	#1, r0l
+	mov.b	r0l, @menu_tuner_select:24
+	jsr	@_at_f_chord:24
+	cmp.b	#0, r0l
+	bne	.Lfail2:16
+	mov.b	@stub_fram:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail2:16
+	mov.b	@at_toast_ticks:24, r0l
+	bne	.Lfail2:16
+	mov.b	#0x82, r0l
+	mov.b	r0l, @menu_tuner_select:24
+
 	; 2. [F]+[V/M] cycles preset 0 -> 1 (1.8:1), persists [0xA7, 1], arms toast
 	mov.b	#9, r0l
 	jsr	@_at_f_chord:24
@@ -224,6 +243,18 @@ _main:
 	mov.b	@stub_payload+53:24, r0l
 	cmp.b	#'8', r0l
 	bne	.Lfail3:16
+
+	; A zero reflected reading is not a match below the stock power floor.
+	mov.b	#9, r0l
+	mov.b	r0l, @adc_fwd_power_raw:24
+	jsr	@at_calc_swr10:24
+	cmp.b	#0xff, r0l
+	bne	.Lfail4:16
+	mov.b	#10, r0l
+	mov.b	r0l, @adc_fwd_power_raw:24
+	jsr	@at_calc_swr10:24
+	cmp.b	#10, r0l
+	bne	.Lfail4:16
 
 	; 4. State 4 caps 6000 -> 4500, captures 2.5:1 (fwd=128, rev=55 -> swr10=25), brakes to State 6
 	mov.b	#0, r0l
@@ -381,6 +412,29 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail7:16
 
+	; 8. Pulse limit at 3.0:1: error cooldown, no third completion or save.
+	sub.b	r0l, r0l
+	mov.b	r0l, @swr_display_flags:24
+	mov.b	r0l, @at_target_idx:24
+	mov.b	#6, r0l
+	mov.b	r0l, @atas_seq_state:24
+	mov.b	#40, r0l
+	mov.b	r0l, @at_step_count:24
+	mov.b	#30, r0l
+	mov.b	r0l, @at_best_swr:24
+	mov.b	#64, r0l
+	mov.b	r0l, @tx_rev_power_cal:24
+	jsr	@_at_seq_step:24
+	mov.b	@stub_abort_cnt:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail8:16
+	mov.b	@stub_complete_cnt:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail8:16
+	mov.b	@stub_save_freq_cnt:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail8:16
+
 	sub.b	r0l, r0l
 	rts
 
@@ -395,6 +449,8 @@ _main:
 .Lfail5: mov.b #5, r0l
 	rts
 .Lfail6: mov.b #6, r0l
+	rts
+.Lfail8: mov.b #8, r0l
 	rts
 .Lfail7: mov.b #7, r0l
 	rts

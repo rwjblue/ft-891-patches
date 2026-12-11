@@ -129,6 +129,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("MD0;"), "MD02;")
 
         # 10. Cycle atas-tune SWR target via [F]+[V/M] and verify live banner
+        self.cat("EX16152;")
         self.chord("F", "VM", settle_ms=100)
         self.assert_sub_line("ATAS SWR<=1.8", contains=True)
         self.assertEqual(self.fram(0x5B60, 2), bytes([0xA7, 1]))

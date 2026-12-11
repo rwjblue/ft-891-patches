@@ -5,19 +5,21 @@
 ## Checks
 
 1. **Non-ATAS inertness (dummy load first):**
-   - Set Menu `16-15 TUNER SELECT = OFF` (or `EXT` with FC-50).
-   - Confirm RX/TX, quick-tune, and FC-50 operation are 100% unchanged.
+   - Set Menu `16-15 TUNER SELECT = OFF` (or `EXTERNAL` with FC-50).
+   - Check `[F]` + `[V/M]` gives no preset beep or banner and confirm RX/TX, quick-tune and FC-50 operation are unchanged. Restore `ATAS` before Check 2.
 2. **Configurable SWR target (`[F]` + `[V/M]`):**
    - On the normal RX operating screen, hold `[F]` and tap `[V/M]`.
    - Confirm a single confirmation beep and 1.5 s banner cycling `ATAS SWR<=1.8` → `ATAS SWR<=2.0` → `ATAS: MIN DIP` → `ATAS SWR<=1.3` → `ATAS SWR<=1.5`.
    - Power-cycle the radio and confirm the chosen preset persists across reboot.
 3. **20 m tune (broad null):**
-   - Set target to `1.5:1` (`ATAS SWR<=1.5`), tune `14.200 MHz`, tap `[F]` → `TNR`.
+   - Set target to `1.5:1` (`ATAS SWR<=1.5`), tune `14.200 MHz`, tap `[F]`, select `TNR` and press `MULTI` (or use a soft key assigned to `TNR`).
    - Confirm smooth coarse sweep, clean pulsed landing at `<= 1.5:1`, completion beep, and clean return to RX (0 V coax bias).
 4. **40 m tune (sharp null — overshoot test):**
-   - QSY from 20 m to `7.100 MHz` and tap `[F]` → `TNR`.
+   - QSY from 20 m to `7.100 MHz` and invoke `TNR` as above.
    - Compare final settled SWR against stock baseline (both `ATAS SWR<=1.5` and `ATAS: MIN DIP`).
    - Verify crisp `20 ms` pulsed micro-steps without blowing past the 40 m dip or entering a 2-minute runaway cycle.
+   - Watch for motor-start inrush trips (`IO_PORTA` bit 7) and backlash. Record actual motion for `AT_PULSE_LOW_BAND_TICKS` / `AT_PULSE_HIGH_BAND_TICKS` (20/40 ms), `AT_SETTLE_TICKS` (80 ms) and `AT_MAX_REV_STEPS` (6 retries) before adjusting these constants in `entry.s` and the host model.
+   - At the 40-step limit above target, expect error cooldown, not completion. Confirm TNR can retry without changing frequency.
 5. **Manual UP/DOWN & safety abort:**
    - Test manual ATAS UP/DOWN jogs (States 9–15) — confirm identical stock feel.
    - Start an auto-tune and tap `TNR` mid-cycle — confirm immediate clean abort and cooldown to RX.

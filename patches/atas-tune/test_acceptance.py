@@ -38,10 +38,24 @@ class AtasTuneAcceptanceTests(RadioTestCase):
                 return True, ms + 50
         return False, max_ms
 
+    def test_off_and_external_ignore_preset_chord(self) -> None:
+        initial = self.sim.snapshot()
+        for selection in (0, 1):
+            with self.subTest(selection=selection):
+                self.sim.restore(initial)
+                self.cat(f"EX1615{selection};")
+                self.assertEqual(self._u8(0xFF8E09) & 7, selection)
+                before = self.fram(FRAM_AT_CONFIG, 2)
+                self.chord("F", "VM", settle_ms=100)
+                self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), before)
+                self.assertEqual(self._u8(MAIN_AT_TOAST_TICKS), 0)
+                self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
+
     def test_preset_cycling_live_banner_and_fram_persistence(self) -> None:
         self.assert_on_operating_screen()
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
 
+        self.cat("EX16152;")
         # Cycle 0 (1.5) -> 1 (1.8) -> 2 (2.0) -> 3 (MIN DIP)
         self.chord("F", "VM", settle_ms=100)
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 1)
@@ -62,6 +76,7 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.power_cycle()
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
 
+        self.cat("EX16152;")
         # Cycle 3 -> 4 (1.3) -> 0 (1.5)
         self.chord("F", "VM", settle_ms=100)
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 4)
@@ -122,6 +137,30 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         st_marg = self.sim.status()
         self.assertLessEqual(st_marg.atas_swr10, 23)
         self.assertLess(st_marg.atas_pos_um, 495000)
+
+        # Freeze meter inputs after coarse capture to force a flat mismatch or PA dropout.
+        self.sim.restore(snap_40m)
+        for _ in range(2):
+            self.chord("F", "VM", settle_ms=80)
+        self.cat("FA007150000;", wait_ms=150)
+        self.tap("A", settle_ms=0)
+        self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 6, poll_ms=5)
+        self.sim.set_atas(attached=False)
+        captured = self.sim.snapshot()
+        previous = self.fram(0x017E, 4)
+        for fwd, rev in ((128, 64), (9, 0)):
+            with self.subTest(fwd=fwd):
+                self.sim.restore(captured)
+                self.sim.set_meters(fwd_power=fwd, rev_power=rev)
+                if rev:
+                    self.wait_until(lambda: self._u8(0xFF903D) == 40, poll_ms=5)
+                self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 8)
+                self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 0)
+                self.assertEqual(self.fram(0x017E, 4), previous)
+                self.assertEqual(self.ram(0xFF8CFE, 4), previous)
+                self.assertFalse(self.dsp().tx_active)
+                self.tap("A")
+                self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) != 0)
 
         # 4. Stock overcurrent safety (IO_PORTA bit 7) aborts cleanly mid-tune!
         self.sim.restore(snap_40m)

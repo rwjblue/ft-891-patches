@@ -24,7 +24,10 @@ static void init_state(struct at_sim_state *s)
 
 static void test_swr_math(void)
 {
-    assert(at_calc_swr10(0u, 0u) == 99u);
+    for (uint8_t fwd = 0; fwd < 10u; ++fwd) {
+        assert(at_calc_swr10(fwd, 0u) == UINT8_MAX);
+    }
+    assert(at_calc_swr10(10u, 0u) == 10u);
     assert(at_calc_swr10(128u, 128u) == 99u);
     assert(at_calc_swr10(128u, 127u) == 99u);
     assert(at_calc_swr10(128u, 0u) == 10u);
@@ -204,6 +207,33 @@ static void test_fine_tune_target_stop_and_min_dip_stepback(void)
     assert(s.seq_state == 8u);
 }
 
+static void test_preset_gate_and_failed_settle(void)
+{
+    struct at_sim_state s;
+    init_state(&s);
+    assert(!at_f_chord(&s, 0));
+    assert(!at_f_chord(&s, 1));
+    assert(!s.preset_writes && !s.toast_ticks && !s.target_idx);
+    assert(at_f_chord(&s, 0x82));
+    assert(s.preset_writes == 1 && s.toast_ticks && s.target_idx == 1);
+
+    for (unsigned i = 0; i < 3; ++i) {
+        init_state(&s);
+        s.seq_state = 6;
+        if (i == 0) {
+            s.best_swr = 23;
+            s.step_count = AT_MAX_FINE_STEPS;
+            s.rev_cal = 64; /* 3.0:1 */
+        } else {
+            s.fwd_raw = 9;
+            s.fine_phase = i == 1 ? AT_PHASE_SETTLE : AT_PHASE_FINAL_SETTLE;
+        }
+        at_step_10ms(&s);
+        assert(s.seq_state == 8 && s.abort_calls == 1);
+        assert(!s.complete_calls && !s.save_freq_calls);
+    }
+}
+
 static void test_safety_and_delegation(void)
 {
     struct at_sim_state s;
@@ -236,6 +266,7 @@ int main(void)
     test_swr_math();
     test_coarse_capture_and_timeout_cap();
     test_fine_tune_target_stop_and_min_dip_stepback();
+    test_preset_gate_and_failed_settle();
     test_safety_and_delegation();
     puts("atas-tune host behavioral tests passed");
     return 0;
