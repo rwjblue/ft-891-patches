@@ -31,16 +31,16 @@ static void test_cold_boot_and_start_stop(void) {
     assert(s.ticks == 0u);
     assert((s.cw_spot_flags & 0x02u) == 0u);
 
-    /* Out-of-band [F]+[FAST] rejects with error beep and never activates. */
+    /* Out-of-band [F]+[A/B] rejects with error beep and never activates. */
     s.tx_band_allowed = 0u;
     assert(qt_on_f_chord(&s) == 1u);
     assert(s.active == 0u);
     assert(s.error_beeps == 1u);
 
-    /* In-band [F]+[FAST] activates with 1000 x 10 ms timer and VFO snapshot. */
+    /* In-band [F]+[A/B] activates with 1000 x 10 ms timer and VFO snapshot. */
     s.tx_band_allowed = 1u;
     assert(qt_on_f_chord(&s) == 1u);
-    assert(s.active == 1u);
+    assert(s.active & QT_REQUEST);
     assert(s.ticks == QT_TIMEOUT_TICKS);
     assert(s.enc1_snap == 0x42u);
 
@@ -49,9 +49,10 @@ static void test_cold_boot_and_start_stop(void) {
     assert((s.cw_spot_flags & 0x02u) != 0u);
     assert(s.atas_active_and_tx_flags == 0u);
 
-    /* Pressing [F]+[FAST] again toggles off cleanly. */
+    /* Pressing [F]+[A/B] again toggles off cleanly. */
     assert(qt_on_f_chord(&s) == 1u);
-    assert(s.active == 0u);
+    assert(s.active == QT_POWER_LOCK);
+    assert(qt_power_cap(&s, 100u) == 5u);
     qt_on_seq_poll(&s);
     assert((s.cw_spot_flags & 0x02u) == 0u);
 }
@@ -96,9 +97,9 @@ static void test_modal_key_and_all_aborts(void) {
     /* Non-zero phases during active tune consume without aborting; phase 0 aborts. */
     assert(qt_on_f_chord(&s) == 1u);
     assert(qt_on_modal_key(&s, 12u, 3u) == 1u);
-    assert(s.active == 1u);
+    assert(s.active & QT_REQUEST);
     assert(qt_on_modal_key(&s, 1u, 0u) == 1u);
-    assert(s.active == 0u);
+    assert(s.active == QT_POWER_LOCK);
     assert((s.key_event_flags & 0x01u) != 0u);
     assert(qt_on_modal_key(&s, 1u, 0u) == 0u);
 
@@ -151,7 +152,7 @@ static void test_modal_key_and_all_aborts(void) {
     assert(qt_on_f_chord(&s) == 1u);
     s.tx_rx_seq_state = 10u;
     qt_on_seq_poll(&s);
-    assert(s.active == 0u);
+    assert(s.active == QT_POWER_LOCK);
 }
 
 static void test_ten_second_auto_stop(void) {
@@ -163,14 +164,14 @@ static void test_ten_second_auto_stop(void) {
     for (int i = 0; i < 50; i++) {
         qt_on_seq_poll(&s);
     }
-    assert(s.active == 1u);
+    assert(s.active & QT_REQUEST);
     assert(s.ticks == QT_TIMEOUT_TICKS);
 
     /* 999 x 10 ms ticks keep carrier active; 1000th stops cleanly. */
     s.dial_motion_flags = 0x01u;
     for (int i = 0; i < 999; i++) {
         qt_on_seq_poll(&s);
-        assert(s.active == 1u);
+        assert(s.active & QT_REQUEST);
         assert((s.cw_spot_flags & 0x02u) != 0u);
     }
     assert(s.ticks == 1u);
@@ -203,12 +204,37 @@ static void test_non_operating_screen_guards(void) {
     assert(qt_on_f_chord(&s) == 0u);
 }
 
+static void test_power_lock_survives_concurrent_tx_and_teardown(void) {
+    qt_state_t s = make_idle_state();
+    assert(qt_on_f_chord(&s));
+    s.mox_flags = 0x20u;
+    s.tx_rx_seq_state = 3u;
+    qt_on_seq_poll(&s);
+    assert(s.active == QT_POWER_LOCK && qt_power_cap(&s, 100u) == 5u);
+    s.mox_flags = 0u;
+    s.tx_rx_seq_state = 4u;
+    qt_on_seq_poll(&s);
+    assert(qt_power_cap(&s, 100u) == 5u);
+    s.tx_rx_seq_state = 0u;
+    s.io_phdr = 4u;
+    qt_on_seq_poll(&s);
+    assert(qt_power_cap(&s, 100u) == 5u);
+    s.io_phdr = 0u;
+    s.wait_display_flags = 0x80u;
+    qt_on_seq_poll(&s);
+    assert(qt_power_cap(&s, 100u) == 5u);
+    s.wait_display_flags = 0u;
+    qt_on_seq_poll(&s);
+    assert(qt_power_cap(&s, 100u) == 100u);
+}
+
 int main(void) {
+    test_power_lock_survives_concurrent_tx_and_teardown();
     test_cold_boot_and_start_stop();
     test_power_cap_and_swr_meter();
     test_modal_key_and_all_aborts();
     test_ten_second_auto_stop();
     test_non_operating_screen_guards();
-    printf("quick-tune host C tests: 5/5 passed\n");
+    printf("quick-tune host C tests: 6/6 passed\n");
     return 0;
 }

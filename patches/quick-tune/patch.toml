@@ -9,7 +9,7 @@ fram = []
 [[allocations.main_ram]]
 start = 0xff9030
 end = 0xff9036
-note = "6 B Quick Tune state (2 B cold-boot magic + 2 B 10 ms timeout counter + active flag + VFO dial snapshot)"
+note = "6 B Quick Tune state (2 B cold-boot magic + 2 B 10 ms timeout counter + carrier/lock flags + VFO dial snapshot)"
 
 [target.main]
 release = "01-10"
@@ -80,6 +80,8 @@ panel_list_screen_flags = 0xff2032
 cat_control_flags = 0xff2034
 panel_special_mode_flags = 0xff2045
 atas_active_and_tx_flags = 0xff2054
+io_phdr = 0xfffba4
+vfo_load_rx = 0x003a52
 tx_rx_seq_state = 0xff23fc
 debounced_key_matrix_1 = 0xff2411
 panel_enc1_raw = 0xff241f
