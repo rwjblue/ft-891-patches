@@ -25,15 +25,21 @@ from typing import Sequence
 
 from tools.acceptance import (
     _apply_region_checked,
-    _load_upstream_patch_regions,
+    _verify_board_image,
     discover_flash_patches_dir,
     load_stock_images,
+    patch_regions,
 )
+from tools.check_allocations import check_no_overlaps, validate_allocations
 from tools.patchbuild import (
+    PATCH_ID,
     PROFILE_PATH,
     ROOT,
     Region,
+    _allocations,
+    _patch_ids,
     binutils_dir,
+    ensure_outside_vcs,
     link_target,
     load_profile,
     patch_document,
@@ -57,7 +63,6 @@ UPSTREAM_RECOMMENDED: tuple[str, ...] = (
     "ft891_voltmeter",
     "ft891_bandupdown",
     "ft891_quickdial_fine",
-    "ft891_waitdefer",
 )
 
 
@@ -104,8 +109,8 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
         writes_panel=True,
     ),
     BenchStage(
-        slug="stage-2d-recommended-14mod",
-        title="Stage 2D — Full 14-mod Recommended Pack (10 local + 4 upstream 891flash)",
+        slug="stage-2d-recommended-13mod",
+        title="Stage 2D — Full 13-mod Recommended Pack (10 local + 3 upstream 891flash)",
         local_patches=LOCAL_PATCH_ORDER,
         upstream_patches=UPSTREAM_RECOMMENDED,
         writes_panel=True,
@@ -116,17 +121,6 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def ensure_outside_vcs(out_dir: Path) -> Path:
-    """Resolve `out_dir` and refuse any path inside a Git or Jujutsu repository."""
-    resolved = out_dir.expanduser().resolve()
-    for candidate in (resolved, *resolved.parents):
-        if (candidate / ".git").exists() or (candidate / ".jj").exists():
-            raise ValueError(
-                f"refusing to write firmware bench artifacts inside VCS repo {candidate}: {resolved}"
-            )
-    return resolved
 
 
 def _ensure_safe_output_path(root: Path, path: Path) -> None:
@@ -186,68 +180,113 @@ def _clean_managed_outputs(resolved_out: Path) -> None:
 def _extract_stock_sfls(zip_path: Path) -> dict[str, tuple[str, bytes]]:
     """Extract raw AH065_M_V0110.SFL and AH065_P_V0101.SFL members from Yaesu's zip."""
     profile = load_profile(PROFILE_PATH)
-    wanted: dict[str, str] = {}
-    for comp in profile.get("component", ()):
-        board = str(comp.get("board", "")).lower()
-        if board in ("main", "panel"):
-            wanted[str(comp["name"])] = board
-    found: dict[str, tuple[str, bytes]] = {}
-    with zipfile.ZipFile(zip_path, "r") as zf:
+    wanted = {
+        comp["name"].upper(): comp
+        for comp in profile["component"]
+        if comp["board"].lower() in ("main", "panel")
+    }
+    found = {}
+    with zipfile.ZipFile(zip_path) as zf:
         for info in zf.infolist():
-            base = Path(info.filename).name
-            if base in wanted:
-                found[wanted[base]] = (base, zf.read(info.filename))
+            comp = wanted.get(Path(info.filename).name.upper())
+            if not comp or info.is_dir():
+                continue
+            board = comp["board"].lower()
+            if board in found:
+                raise ValueError(f"duplicate stock SFL for {board}")
+            data = _verify_board_image(
+                zf.read(info), comp["bytes"], comp["sha256"], comp["name"]
+            )
+            found[board] = (comp["name"], data)
+    if set(found) != {"main", "panel"}:
+        raise ValueError("archive must include both MAIN and PANEL SFL files")
     return found
+
+
+def _validate_stack(docs: dict[str, dict]) -> None:
+    # Upstream files historically had no id. Accept ft891_ filenames and
+    # canonical IDs (e.g. ifshift_preserve) on either side of a dependency.
+    ids = {}
+    claims = {}
+    for name, doc in docs.items():
+        for alias in (name, doc.get("id", name)):
+            if not isinstance(alias, str) or not PATCH_ID.fullmatch(alias):
+                raise ValueError(f"{name}: invalid patch id {alias!r}")
+            key = alias.removeprefix("ft891_")
+            if ids.setdefault(key, name) != name:
+                raise ValueError(f"duplicate patch id: {key}")
+        for field in ("allocations", "conflicts", "requires"):
+            if field in doc and doc[field] is None:
+                raise ValueError(f"{name}: invalid null {field}")
+        allocations = _allocations(doc.get("allocations"))
+        for bucket, spans in vars(allocations).items():
+            for span in spans:
+                claims.setdefault(bucket, []).append((span.start, span.end, name))
+
+    for name, doc in docs.items():
+        for field in ("requires", "conflicts"):
+            for ref in _patch_ids(doc.get(field), f"{name}.{field}"):
+                other = ids.get(ref.removeprefix("ft891_"))
+                if field == "requires" and (not other or other == name):
+                    raise ValueError(f"{name} requires {ref}")
+                if field == "conflicts" and other:
+                    raise ValueError(f"{name} conflicts with {other}")
+    for bucket, entries in claims.items():
+        check_no_overlaps(entries, bucket)
 
 
 def compose_stage_images(
     stock_main: bytes,
     stock_panel: bytes,
-    compiled_local: dict[str, dict[str, list[Region]]],
+    patch_docs: dict[str, dict],
     stage: BenchStage,
-    flash_patches_dir: Path | None,
 ) -> tuple[bytes, bytes]:
-    """Compose and collision-check MAIN + PANEL images for one bench stage."""
-    main_buf = bytearray(stock_main)
-    panel_buf = bytearray(stock_panel)
-    main_written = bytearray(len(main_buf))
-    panel_written = bytearray(len(panel_buf))
-
-    def apply_regions(owner: str, by_board: dict[str, list[Region]]) -> None:
-        for board, regions in by_board.items():
-            if board == "main":
-                for reg in regions:
-                    _apply_region_checked(
-                        main_buf, main_written, reg, board="main", owner=owner
-                    )
-            elif board == "panel":
-                for reg in regions:
-                    _apply_region_checked(
-                        panel_buf, panel_written, reg, board="panel", owner=owner
-                    )
-            else:
-                raise ValueError(f"{owner}: unsupported board target {board!r}")
-
-    for name in stage.local_patches:
-        apply_regions(f"patches/{name}", compiled_local[name])
-
-    for up_name in stage.upstream_patches:
-        if flash_patches_dir is None:
-            raise ValueError(
-                f"{stage.slug}: upstream patch {up_name!r} requires --flash-dir"
+    """Validate and apply exactly the documents that will ship with the kit."""
+    names = stage.local_patches + stage.upstream_patches
+    if len(names) != len(set(names)):
+        raise ValueError(f"{stage.slug}: duplicate patch")
+    missing = set(names) - patch_docs.keys()
+    if missing:
+        raise ValueError(f"{stage.slug}: missing patch documents: {sorted(missing)}")
+    docs = {name: patch_docs[name] for name in names}
+    _validate_stack(docs)
+    stock = {"main": stock_main, "panel": stock_panel}
+    buffers = {board: bytearray(data) for board, data in stock.items()}
+    written = {board: bytearray(len(data)) for board, data in stock.items()}
+    for name, doc in docs.items():
+        if not doc.get("targets"):
+            raise ValueError(f"{name}: missing patch targets")
+        for board, regions in patch_regions(doc).items():
+            if board not in stock or (board == "panel" and not stage.writes_panel):
+                raise ValueError(f"{stage.slug}: unexpected board {board!r} for {name}")
+            target = doc["targets"][board]
+            if not regions or "base_size" not in target or "base_sha256" not in target:
+                raise ValueError(
+                    f"{name}: missing {board} regions or stock fingerprint"
+                )
+            _verify_board_image(
+                stock[board], target["base_size"], target["base_sha256"], name
             )
-        apply_regions(
-            f"891flash/{up_name}",
-            _load_upstream_patch_regions(up_name, flash_patches_dir),
-        )
+            for region in regions:
+                if not region.data:
+                    raise ValueError(
+                        f"{name}: empty {board} region at {region.address:#x}"
+                    )
+                _apply_region_checked(
+                    buffers[board], written[board], region, board=board, owner=name
+                )
+    return bytes(buffers["main"]), bytes(buffers["panel"])
 
-    return bytes(main_buf), bytes(panel_buf)
+
+def _flash_sum(data: bytes) -> str:
+    return f"0x{sum(data) & 0xFFFFFFFF:08X}"
 
 
 def _format_bench_commands(
     out_dir: Path,
     built_stages: Sequence[BenchStage],
     has_upstream: bool,
+    flash_sums: dict[str, str],
 ) -> str:
     lines = [
         "# FT-891 Weekend Bench Flash Kit",
@@ -260,6 +299,19 @@ def _format_bench_commands(
         f'cd "{out_dir}"',
         "shasum -a 256 -c SHA256SUMS.txt",
         "```",
+        "",
+        "## Before each board update (including stock recovery)",
+        "",
+        "Back up settings. Turn off the radio and DC supply, unplug DC and disconnect the antenna, microphone, key, accessories and other cables. Use only stable DC and the update USB cable. Close CAT software and confirm the target board and image before writing.",
+        "",
+        "- **MAIN:** With the PSU OFF, slide rear PGM LEFT. Reconnect DC and USB, then switch on the supply. Leave the screen blank; never press [PWR/LOCK] with PGM LEFT. After the update, switch the PSU OFF before returning PGM RIGHT.",
+        "- **PANEL:** With the PSU OFF, confirm PGM RIGHT. Connect DC and USB and turn on the supply. Hold [BAND]+[FAST] and press [PWR/LOCK]. Confirm the orange TX/BUSY LED before starting. These are separate sessions: do not run both board commands back-to-back.",
+        "- Do not interrupt power or USB during a write. Compare the 0x4B User MAT sum printed by ft891flash with the selected decoded image below (32-bit byte sum, not SHA-256). A mismatch means stop, do not transmit, and recover with verified stock for that board.",
+        "- All stages include band-filters: restore stock MAIN before Service Alignment Mode. Check XIT before transmitting.",
+        "",
+        "| Image | Expected 0x4B sum |",
+        "| --- | --- |",
+        *(f"| `{path}` | `{value}` |" for path, value in sorted(flash_sums.items())),
         "",
         "## 2. Option A — WebSerial GUI (`891flash`)",
         "",
@@ -278,7 +330,7 @@ def _format_bench_commands(
         "Replace `$PORT` with your CP210x Enhanced CAT serial device (run `ft891flash --list` first, and verify with `--dry-run` before writing):",
         "",
         "```sh",
-        "# Read-only bootloader handshake check (MAIN PGM switch LEFT -> power on)",
+        "# MAIN handshake only: follow the PSU and PGM procedure above",
         f'ft891flash --dry-run --main "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
         "```",
         "",
@@ -292,6 +344,15 @@ def _format_bench_commands(
             f'ft891flash --main "$PORT" "{out_dir}/stages/{stage.slug}/AH065_M_V0110.bin"'
         )
         if stage.writes_panel:
+            lines.extend(
+                [
+                    "```",
+                    "",
+                    "Start a separate PANEL session (PGM RIGHT, orange LED).",
+                    "",
+                    "```sh",
+                ]
+            )
             lines.append(
                 f'ft891flash --panel "$PORT" "{out_dir}/stages/{stage.slug}/AH065_P_V0101.bin"'
             )
@@ -301,17 +362,24 @@ def _format_bench_commands(
     if not has_upstream:
         lines.extend(
             [
-                "> **Note:** Sibling `fventuri/891flash/patches/` was not found, so Stage 2D (14-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` to include upstream `voltmeter`, `bandupdown`, `quickdial_fine`, and `waitdefer`.",
+                "> **Note:** Sibling `fventuri/891flash/patches/` was not found, so Stage 2D (13-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` to include upstream `voltmeter`, `bandupdown`, and `quickdial_fine`.",
                 "",
             ]
         )
 
     lines.extend(
         [
-            "## 4. Immediate stock revert",
+            "## 4. Stock recovery",
+            "",
+            "Recover only the affected board. For PANEL, start again with PGM RIGHT and [BAND]+[FAST]+[PWR/LOCK]; confirm orange before retrying stock PANEL. If entry fails, stop and consult Yaesu service. After recovery, power down, confirm PGM RIGHT, then restart normally and verify versions in 18-01 and 18-03.",
             "",
             "```sh",
             f'ft891flash --main "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
+            "```",
+            "",
+            "PANEL recovery only (PGM RIGHT, orange LED):",
+            "",
+            "```sh",
             f'ft891flash --panel "$PORT" "{out_dir}/stock/AH065_P_V0101.bin"',
             "```",
             "",
@@ -346,8 +414,11 @@ def build_bench_kit(
     bindir = binutils_dir()
     profile = load_profile(PROFILE_PATH)
 
-    compiled_local: dict[str, dict[str, list[Region]]] = {}
-    patch_docs: dict[str, dict[str, object]] = {}
+    stock_sfls = _extract_stock_sfls(zip_path) if zip_path is not None else {}
+    validate_allocations(
+        [ROOT / "patches" / name / "patch.toml" for name in LOCAL_PATCH_ORDER]
+    )
+    patch_docs: dict[str, dict] = {}
     stock_images = {"main": stock_main, "panel": stock_panel}
 
     with tempfile.TemporaryDirectory(prefix="ft891-bench-kit-") as tmp:
@@ -355,28 +426,28 @@ def build_bench_kit(
         for name in LOCAL_PATCH_ORDER:
             spec = read_spec(ROOT / "patches" / name / "patch.toml", profile=profile)
             linked_by_board: dict[str, list[Region]] = {}
-            all_by_board: dict[str, list[Region]] = {}
             for board, target in spec.targets.items():
                 work = tmp_path / name / board
                 work.parent.mkdir(parents=True, exist_ok=True)
                 linked = link_target(target, spec.root, bindir, gcc_image, work)
                 linked_by_board[board] = linked
-                all_by_board[board] = sorted(
-                    [*linked, *target.edits], key=lambda r: r.address
-                )
-            compiled_local[name] = all_by_board
             patch_docs[name] = patch_document(
                 spec, linked_by_board, stock_images, stackable=True
             )
+
+    upstream_sources = {}
+    if flash_patches_dir is not None:
+        for name in UPSTREAM_RECOMMENDED:
+            src = flash_patches_dir / f"{name}.patch.json"
+            upstream_sources[name] = src.read_bytes()
+            patch_docs[name] = json.loads(upstream_sources[name])
 
     # Compose and collision-check all applicable stages before writing anything
     stage_outputs: list[tuple[BenchStage, bytes, bytes]] = []
     for stage in BENCH_STAGES:
         if stage.requires_upstream and flash_patches_dir is None:
             continue
-        m_img, p_img = compose_stage_images(
-            stock_main, stock_panel, compiled_local, stage, flash_patches_dir
-        )
+        m_img, p_img = compose_stage_images(stock_main, stock_panel, patch_docs, stage)
         stage_outputs.append((stage, m_img, p_img))
 
     # Clean previously managed artifacts before recreating directories
@@ -393,32 +464,27 @@ def build_bench_kit(
     stages_dir.mkdir(parents=True, exist_ok=True)
 
     manifest_files: list[Path] = []
+    flash_sums = {}
 
     def write_tracked(path: Path, data: bytes) -> None:
         _ensure_safe_output_path(resolved_out, path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         manifest_files.append(path)
+        if path.suffix == ".bin":
+            flash_sums[path.relative_to(resolved_out).as_posix()] = _flash_sum(data)
 
     write_tracked(stock_dir / "AH065_M_V0110.bin", stock_main)
     write_tracked(stock_dir / "AH065_P_V0101.bin", stock_panel)
-    if zip_path is not None:
-        for _board, (sfl_name, sfl_bytes) in sorted(
-            _extract_stock_sfls(zip_path).items()
-        ):
-            write_tracked(stock_dir / sfl_name, sfl_bytes)
+    for sfl_name, sfl_bytes in stock_sfls.values():
+        write_tracked(stock_dir / sfl_name, sfl_bytes)
 
     for name in LOCAL_PATCH_ORDER:
         payload = (json.dumps(patch_docs[name], indent=2) + "\n").encode("utf-8")
         write_tracked(patches_dir / f"{name}.patch.json", payload)
 
-    upstream_copied: list[str] = []
-    if flash_patches_dir is not None:
-        for up_name in UPSTREAM_RECOMMENDED:
-            src = flash_patches_dir / f"{up_name}.patch.json"
-            if src.is_file():
-                write_tracked(patches_dir / src.name, src.read_bytes())
-                upstream_copied.append(up_name)
+    for name, raw in upstream_sources.items():
+        write_tracked(patches_dir / f"{name}.patch.json", raw)
 
     built_stages: list[BenchStage] = []
     for stage, m_img, p_img in stage_outputs:
@@ -432,10 +498,9 @@ def build_bench_kit(
         resolved_out,
         built_stages,
         has_upstream=flash_patches_dir is not None,
+        flash_sums=flash_sums,
     )
-    commands_path = resolved_out / "BENCH_COMMANDS.md"
-    _ensure_safe_output_path(resolved_out, commands_path)
-    commands_path.write_text(commands_md, encoding="utf-8")
+    write_tracked(resolved_out / "BENCH_COMMANDS.md", commands_md.encode("utf-8"))
 
     checksum_lines = [
         f"{_sha256_bytes(p.read_bytes())}  {p.relative_to(resolved_out).as_posix()}"
@@ -443,12 +508,17 @@ def build_bench_kit(
     ]
     sums_path = resolved_out / "SHA256SUMS.txt"
     _ensure_safe_output_path(resolved_out, sums_path)
-    sums_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
+    sum_comments = [
+        f"# 0x4B User MAT {value}  {path}" for path, value in sorted(flash_sums.items())
+    ]
+    sums_path.write_text(
+        "\n".join(checksum_lines + sum_comments) + "\n", encoding="utf-8"
+    )
 
     return {
         "out_dir": str(resolved_out),
         "local_patches": list(LOCAL_PATCH_ORDER),
-        "upstream_patches": upstream_copied,
+        "upstream_patches": list(upstream_sources),
         "stages": [s.slug for s in built_stages],
         "files_hashed": len(checksum_lines),
     }

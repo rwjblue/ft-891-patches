@@ -19,6 +19,7 @@ REQUIRED_FILES = (
     "bench-card.md",
     "test_host.c",
     "test_sim.s",
+    "test_acceptance.py",
 )
 
 INSN_RE = re.compile(

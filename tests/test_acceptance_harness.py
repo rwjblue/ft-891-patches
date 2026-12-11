@@ -190,6 +190,13 @@ class _FakeRadioSimModule:
 
 
 class AcceptanceHarnessOfflineTests(unittest.TestCase):
+    def test_watchdog_budget(self):
+        args = {"stock_main": b"", "stock_panel": b"", "radiosim_mod": None}
+        self.assertEqual(AcceptanceSession(**args).wdt_timeout_ms, 350)
+        for invalid in (0, 351):
+            with self.assertRaisesRegex(ValueError, "wdt_timeout_ms"):
+                AcceptanceSession(**args, wdt_timeout_ms=invalid)
+
     def test_decode_sfl_round_trip_and_errors(self) -> None:
         recs = [
             _make_srec("0", 0, 2, b"HDR"),
@@ -340,7 +347,7 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
                     self.assert_dual_tx_meter("SWR", min_bar=10, max_bar=30)
 
                     # New WDT, CW key, FC-50, enc3, and AF pot helpers
-                    self.assertEqual(self.sim.wdt_timeouts, (500, 500))
+                    self.assertEqual(self.sim.wdt_timeouts, (350, 350))
                     self.assert_wdt_healthy()
                     self.cw_key(dot=True, dash=False, settle_ms=10)
                     self.assertEqual(self.sim.cw_state, (True, False, False))

@@ -113,6 +113,53 @@ over = "erased"
             with self.assertRaisesRegex(ValueError, "main_ram: overlap"):
                 validate_allocations([spec], upstream=load_upstream())
 
+    def test_upstream_rom_hooks_guard_both_boards_and_partial_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self._make_patch(Path(tmp), "demo", 0x40000, 2, hook_addr=0xCE88)
+            with self.assertRaisesRegex(ValueError, "main_hooks: overlap.*bandupdown"):
+                validate_allocations([spec])
+            for board, release, addr in (
+                ("main", "01-10", 0x192DC),
+                ("panel", "01-01", 0x5A75),
+            ):
+                spec.write_text(f'''name = "demo"
+version = "1"
+note = "test"
+[target.{board}]
+release = "{release}"
+[[target.{board}.bytes]]
+address = {addr}
+hex = "01"
+''')
+                with self.assertRaisesRegex(ValueError, f"{board}_hooks: overlap"):
+                    validate_allocations([spec])
+
+    def test_experimental_arenas_and_scratch_symbols(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = self._make_patch(Path(tmp), "demo", 0x40000, 2)
+            base = spec.read_text()
+            for bucket, lo, hi in (
+                ("fram", 0x5800, 0x6000),
+                ("main_ram", 0xFF9000, 0xFF9400),
+            ):
+                for start in (lo - 1, hi - 1):
+                    spec.write_text(
+                        base
+                        + f"\n[[allocations.{bucket}]]\nstart = {start}\nend = {start + 2}\n"
+                    )
+                    # Isolate the arena boundary from the relocated scope RAM.
+                    with self.assertRaisesRegex(ValueError, "outside arena"):
+                        validate_allocations(
+                            [spec], {**load_upstream(), "main_ram": []}
+                        )
+            for addr in (0xFF8F00, 0xFF9002, 0xFFBFDF):
+                spec.write_text(
+                    base + f"\n[target.main.symbols]\nscratch = {addr}\n"
+                    "[[allocations.main_ram]]\nstart = 0xff9000\nend = 0xff9002\n"
+                )
+                with self.assertRaisesRegex(ValueError, "scratch symbol"):
+                    validate_allocations([spec])
+
     def test_accepts_disjoint_high_cave_and_ram(self):
         with tempfile.TemporaryDirectory() as tmp:
             a = self._make_patch(Path(tmp), "mod_a", 0x40000, 64, (0xFF9000, 0xFF9004))

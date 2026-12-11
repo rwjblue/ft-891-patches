@@ -37,9 +37,9 @@ mise -E h8 run build-patch patches/<name>/patch.toml --stackable \
   --gcc-image ft891-h8-cc:16.2.1 --out /tmp/<name>.patch.json
 ```
 
-### Dual-MCU acceptance tests (optional, requires your own stock firmware)
+### Dual-MCU acceptance tests (running locally requires your own stock firmware)
 
-Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test_acceptance.py` and `tests/acceptance/test_recommended_pack.py`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.py`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `ptt`, `cat`, `power_cycle`, `wait_until`, plus `assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_fram`, `assert_lcd_changed`):
+Every patch needs a `test_acceptance.py` suite. Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test_acceptance.py` and `tests/acceptance/test_recommended_pack.py`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.py`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `ptt`, `cat`, `power_cycle`, `wait_until`, plus `assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_fram`, `assert_lcd_changed`):
 
 ```sh
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
@@ -63,7 +63,7 @@ patches/
     feature.h
     test_host.c     # Fast host C unit tests for pure logic
     test_sim.s      # H8SX CPU simulator harness (h8300-elf-run)
-    test_acceptance.py  # Optional dual-MCU acceptance tests (RadioTestCase)
+    test_acceptance.py  # Required dual-MCU acceptance tests (RadioTestCase)
     bench-card.md   # Step-by-step on-radio verification checklist
 ```
 
@@ -71,6 +71,7 @@ patches/
 
 - Never commit Yaesu firmware (`.zip`, `.sfl`, `.dat`, `.bin`), manuals, disassembly, Ghidra projects, or decompiled C exports.
 - Check [`fventuri/891flash`](https://github.com/fventuri/891flash)'s flash-cave, scratch-RAM, and FRAM ledgers before choosing addresses so patches remain stackable.
+- Keep `build-patch --image` and `--stackable` outputs outside every Git/jj checkout. Choose a fresh output path or explicitly pass `--overwrite` to replace a previous build.
 - When publishing stackable `891flash` `.patch.json` artifacts, include short `expect` byte preconditions on hooks (matching `891flash`'s stacking convention) and omit `result_sha256` if the patch is meant to be stacked.
 
 ## Changelog

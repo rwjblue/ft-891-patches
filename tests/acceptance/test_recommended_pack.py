@@ -1,7 +1,7 @@
-"""Full 14-mod Recommended Pack integration acceptance tests.
+"""Full 13-mod Recommended Pack integration acceptance tests.
 
-Stacks all 10 local rwjblue/ft-891-patches mods together with 4 upstream
-fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine, waitdefer)
+Stacks all 10 local rwjblue/ft-891-patches mods together with 3 upstream
+fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine)
 and verifies they compose with zero byte collisions, pass strict WDT
 watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
 """
@@ -28,8 +28,16 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "ft891_voltmeter",
         "ft891_bandupdown",
         "ft891_quickdial_fine",
-        "ft891_waitdefer",
     )
+
+    def test_erased_fram_cold_boot(self) -> None:
+        self.cold_boot_erased_fram()
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+        self.assert_ram(0xFF9038, bytes([0]))  # Default ATAS preset
+        self.assert_fram(0x5B60, b"\xff\xff")
+        with self.hold("F"):
+            self.assert_softkey(3, "PG2", inverted=True)
 
     def test_all_shift_preview_plugins_render_simultaneously(self) -> None:
         self.assert_on_operating_screen()

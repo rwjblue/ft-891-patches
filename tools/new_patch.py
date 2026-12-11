@@ -117,8 +117,7 @@ def scaffold_patch(
                 "RAM scratch allocation helper currently supports main only"
             )
         ram_start = next_free_address(
-            0xFF9000,
-            0xFF9400,
+            *arenas["experimental_main_ram"],
             spans["main_ram"],
             size=ram_bytes,
             alignment=2,
@@ -128,8 +127,7 @@ def scaffold_patch(
     fram_span = None
     if fram_bytes > 0:
         fram_start = next_free_address(
-            0x5800,
-            0x6000,
+            *arenas["experimental_fram"],
             spans["fram"],
             size=fram_bytes,
             alignment=1,
@@ -238,6 +236,22 @@ int main(void) {{
 _{c_ident}_entry:
 \trts
 """,
+        encoding="utf-8",
+    )
+
+    (patch_dir / "test_acceptance.py").write_text(
+        f'''"""Dual-MCU boot smoke test. Add feature-specific behavior before use."""
+
+from tools.acceptance import RadioTestCase
+
+
+class PatchAcceptanceTests(RadioTestCase):
+    patches = ("{slug}",)
+
+    def test_boot(self) -> None:
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+''',
         encoding="utf-8",
     )
 

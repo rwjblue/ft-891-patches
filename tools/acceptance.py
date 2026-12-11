@@ -525,7 +525,11 @@ def _load_upstream_patch_regions(
     path = flash_patches_dir / filename
     if not path.is_file():
         raise FileNotFoundError(f"upstream patch JSON not found: {path}")
-    doc = json.loads(path.read_text(encoding="utf-8"))
+    return patch_regions(json.loads(path.read_text(encoding="utf-8")))
+
+
+def patch_regions(doc: dict) -> dict[str, list[Region]]:
+    """Read the same patch JSON regions for simulation and bench composition."""
     out: dict[str, list[Region]] = {}
     for board, target in doc.get("targets", {}).items():
         regions: list[Region] = []
@@ -552,7 +556,7 @@ class AcceptanceSession:
         gcc_image: str | None = None,
         flash_patches_dir: Path | None = None,
         boot_settle_ms: int = 6200,
-        wdt_timeout_ms: int = 500,
+        wdt_timeout_ms: int = 350,
     ) -> None:
         self.stock_main = stock_main
         self.stock_panel = stock_panel
@@ -560,6 +564,9 @@ class AcceptanceSession:
         self.gcc_image = gcc_image
         self.flash_patches_dir = flash_patches_dir
         self.boot_settle_ms = boot_settle_ms
+        # Leave margin below the ~379 ms hardware watchdog period.
+        if not 1 <= wdt_timeout_ms <= 350:
+            raise ValueError("wdt_timeout_ms must be between 1 and 350")
         self.wdt_timeout_ms = wdt_timeout_ms
         self._bindir: Path | None = None
         self._compiled_patches: dict[str, dict[str, list[Region]]] = {}
@@ -896,6 +903,17 @@ class RadioTestCase(unittest.TestCase):
     def cat(self, command: str, *, wait_ms: int = 100) -> str:
         cmd = command if command.endswith(";") else f"{command};"
         return str(self.sim.cat(cmd, wait_ms=wait_ms))
+
+    def cold_boot_erased_fram(self) -> None:
+        """Erase all FRAM, then seed only RadioSim power-on/calibration defaults."""
+        erased = b"\xff" * len(self.sim.fram_bytes())
+        self.sim.load_fram(erased)
+        self.assertEqual(self.sim.fram_bytes(), erased)
+        # Without the power-on marker MAIN stays off, even with a live PANEL.
+        self.sim.power_cycle()
+        self.assertEqual(self.fram(0x5800, 0x800), erased[0x5800:0x6000])
+        self._session._arm_wdt(self.sim)
+        self._session._boot_to_settled_operating(self.sim)
 
     def power_cycle(self) -> None:
         """Power-cycle both MCUs while preserving 32 KiB SPI FRAM contents."""

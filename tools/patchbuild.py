@@ -11,7 +11,7 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -740,8 +740,22 @@ def patch_document(spec, linked, images, *, stackable=False):
         doc["requires"] = list(spec.requires)
     if spec.conflicts:
         doc["conflicts"] = list(spec.conflicts)
+    doc["allocations"] = {
+        bucket: list(claims) for bucket, claims in asdict(spec.allocations).items()
+    }
     doc["targets"] = targets
     return doc
+
+
+def ensure_outside_vcs(path: Path) -> Path:
+    """Resolve `path` and refuse any path inside a Git or Jujutsu repository."""
+    resolved = path.expanduser().resolve()
+    for candidate in (resolved, *resolved.parents):
+        if (candidate / ".git").exists() or (candidate / ".jj").exists():
+            raise ValueError(
+                f"refusing to write firmware artifacts inside VCS repo {candidate}: {resolved}"
+            )
+    return resolved
 
 
 def build_patch(
@@ -753,6 +767,10 @@ def build_patch(
     stackable=False,
     overwrite=False,
 ):
+    if out_path.is_symlink():
+        raise ValueError("refusing to write through an output symlink")
+    if images or stackable:
+        out_path = ensure_outside_vcs(out_path)
     if not overwrite and os.path.lexists(out_path):
         raise ValueError("choose a new output file or pass --overwrite")
     spec = read_spec(spec_path)
@@ -768,7 +786,14 @@ def build_patch(
                     )
     document = patch_document(spec, linked, matched, stackable=stackable)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    # Never truncate a hard-linked destination, even with --overwrite.
+    with tempfile.TemporaryDirectory(dir=out_path.parent) as temp:
+        staged = Path(temp) / "patch.json"
+        staged.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        if overwrite:
+            staged.replace(out_path)
+        else:
+            os.link(staged, out_path)
     return out_path
 
 
@@ -781,7 +806,7 @@ def main():
         type=Path,
         action="append",
         default=[],
-        help="optional local decoded stock image (verifies erased caves and expect bytes)",
+        help="decoded stock image (once per target); requires output outside Git/jj",
     )
     cli.add_argument(
         "--gcc-image", help="local H8 GCC Docker image; otherwise use GCC on PATH"
@@ -789,7 +814,7 @@ def main():
     cli.add_argument(
         "--stackable",
         action="store_true",
-        help="emit expect bytes on every region and omit result_sha256 for stacking",
+        help="emit expect bytes without result_sha256 for stacking; output outside Git/jj",
     )
     cli.add_argument(
         "--overwrite",

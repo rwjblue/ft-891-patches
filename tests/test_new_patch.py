@@ -64,6 +64,11 @@ class NewPatchTests(unittest.TestCase):
             validate_allocations(
                 sorted(patches_dir.glob("*/patch.toml")), upstream=upstream
             )
+            (patches_dir / "alpha-mod" / "test_acceptance.py").unlink()
+            with self.assertRaisesRegex(
+                ValueError, "missing required file test_acceptance.py"
+            ):
+                verify_patch_structure(patches_dir, catalog)
 
     def test_scaffold_handles_ram_only_fram_only_and_zero_allocations(self):
         with tempfile.TemporaryDirectory() as tmp:

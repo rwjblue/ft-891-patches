@@ -188,6 +188,17 @@ expect = "0000d280"
             }
             doc = pb.patch_document(spec, linked, {}, stackable=True)
             self.assertEqual(doc["id"], "my-feature")
+            self.assertEqual(
+                doc["allocations"],
+                {
+                    "main_slots": [
+                        {"start": 0x41000, "end": 0x41010, "note": "sub-slots"}
+                    ],
+                    "panel_slots": [],
+                    "main_ram": [],
+                    "fram": [],
+                },
+            )
             self.assertEqual(doc["requires"], ["key-bus"])
             self.assertEqual(doc["conflicts"], ["other-feature"])
             self.assertEqual(doc["targets"]["main"]["regions"][0]["offset"], "0x40008")
@@ -258,6 +269,29 @@ expect = "00001234"
             )
             with self.assertRaisesRegex(ValueError, "conflicts with non-ff expect"):
                 pb.read_spec(spec_path)
+
+    def test_private_outputs_and_overwrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            (repo / ".git").mkdir(parents=True)
+            spec = pb.ROOT / "patches/data-wide-default/patch.toml"
+            for kwargs in ({"stackable": True}, {"images": (root / "not-read.bin",)}):
+                with self.assertRaisesRegex(ValueError, "inside VCS"):
+                    pb.build_patch(spec, repo / "patch.json", **kwargs)
+            out = root / "out.json"
+            original = repo / "keep"
+            original.write_text("unchanged")
+            out.symlink_to(original)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                pb.build_patch(spec, out, overwrite=True)
+            out.unlink()
+            out.hardlink_to(original)
+            with self.assertRaisesRegex(ValueError, "overwrite"):
+                pb.build_patch(spec, out)
+            pb.build_patch(spec, out, overwrite=True)
+            self.assertIn('"allocations"', out.read_text())
+            self.assertEqual(original.read_text(), "unchanged")
 
     def test_bytes_only_target_skips_linking_and_emits_edit_regions(self):
         with tempfile.TemporaryDirectory() as tmp:
