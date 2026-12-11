@@ -53,7 +53,7 @@ mise -E h8 run verify-all     # Full check + H8SX link/disassembly audit + MIT C
 mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
 ```
 
-To run full dual-MCU acceptance tests (`patches/*/test_acceptance.py` and the 10-mod Recommended Pack integration suite) against your own copy of Yaesu's December 2022 firmware `.ZIP` (requires a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`):
+To run full dual-MCU acceptance tests (`patches/*/test_acceptance.py` and the 13-mod Recommended Pack integration suite) against your own copy of Yaesu's December 2022 firmware `.ZIP` (requires a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`):
 
 ```sh
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
@@ -62,6 +62,8 @@ mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 # Assemble a checksum-verified staged bench kit (outside any Git/jj repo) for 891flash
 mise -E h8 run bench-kit --zip /path/to/FT-891_Firmware_Update_2022_12.zip --out-dir /tmp/ft891-bench-kit
 ```
+
+Stage 2D combines ten local patches with `voltmeter`, `bandupdown` and `quickdial_fine`. Leave [waitdefer](https://github.com/fventuri/891flash/issues/6) and [scope](https://github.com/fventuri/891flash/issues/7) out until upstream fixes are released. The kit checks raw and decoded stock images from the ZIP, rejects incompatible stacks and lists per-image User MAT sums and board-specific recovery steps in `BENCH_COMMANDS.md`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, H8 GCC container setup, simulator testing, and cave/RAM/FRAM allocation hygiene.
 

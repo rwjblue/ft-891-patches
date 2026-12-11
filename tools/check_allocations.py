@@ -103,29 +103,17 @@ def validate_allocations(patch_specs, upstream=None):
 
     allowed_conflicts = _validate_dependencies(specs_by_slug)
 
-    buckets = {
-        "main_cave": [
+    def upstream_spans(kind):
+        return [
             (r["start"], r["end"], f"upstream:{r['patch']}")
-            for r in upstream.get("main_cave", [])
-        ],
-        "panel_cave": [
-            (r["start"], r["end"], f"upstream:{r['patch']}")
-            for r in upstream.get("panel_cave", [])
-        ],
-        "main_ram": [
-            (r["start"], r["end"], f"upstream:{r['patch']}")
-            for r in upstream.get("main_ram", [])
-        ],
-        "fram": [
-            (r["start"], r["end"], f"upstream:{r['patch']}")
-            for r in upstream.get("fram", [])
-        ],
-    }
+            for r in upstream.get(kind, [])
+        ]
 
-    flash_hooks: dict[str, list[tuple[int, int, str]]] = {
-        "main_hooks": [],
-        "panel_hooks": [],
+    buckets = {
+        kind: upstream_spans(kind)
+        for kind in ("main_cave", "panel_cave", "main_ram", "fram")
     }
+    flash_hooks = {kind: upstream_spans(kind) for kind in ("main_hooks", "panel_hooks")}
     slot_tables: dict[str, list[tuple[int, int, str]]] = {
         "main": [],
         "panel": [],
@@ -156,6 +144,15 @@ def validate_allocations(patch_specs, upstream=None):
             key = f"{board}_cave"
             hook_key = f"{board}_hooks"
             lo, hi = arenas[key]
+            if board == "main":
+                for symbol, address in target.symbols.items():
+                    if 0xFF8F00 <= address < 0xFFBFE0 and not any(
+                        c.start <= address < c.end for c in spec.allocations.main_ram
+                    ):
+                        raise ValueError(
+                            f"{label}: scratch symbol {symbol} at {address:#x} "
+                            "is not declared in allocations.main_ram"
+                        )
             for place in target.places:
                 if place.over == "erased":
                     if place.size is None:
@@ -205,6 +202,14 @@ def validate_allocations(patch_specs, upstream=None):
 
     for kind, items in (*buckets.items(), *flash_hooks.items()):
         check_no_overlaps(items, kind, allowed_conflicts=allowed_conflicts)
+
+    for kind in ("main_ram", "fram"):
+        lo, hi = arenas[f"experimental_{kind}"]
+        for start, end, owner in buckets[kind]:
+            if owner.startswith("patch:") and (start < lo or end > hi):
+                raise ValueError(
+                    f"{kind}: {owner} [{start:#x}, {end:#x}) outside arena [{lo:#x}, {hi:#x})"
+                )
 
     for board in ("main", "panel"):
         key = f"{board}_cave"

@@ -3,22 +3,25 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.bench_kit import (
     BENCH_STAGES,
     BenchStage,
     _clean_managed_outputs,
     _ensure_safe_output_path,
+    _extract_stock_sfls,
+    _flash_sum,
     _format_bench_commands,
     compose_stage_images,
     ensure_outside_vcs,
 )
-from tools.patchbuild import ROOT, Region
+from tools.patchbuild import ROOT
 
 
 class BenchKitTests(unittest.TestCase):
@@ -52,87 +55,138 @@ class BenchKitTests(unittest.TestCase):
         stock_main[0x04] = 0xAA
         stock_panel[0x08] = 0xBB
 
-        compiled = {
-            "p1": {"main": [Region(0x04, b"\x11", expect=b"\xaa")]},
-            "p2": {"panel": [Region(0x08, b"\x22", expect=b"\xbb")]},
-        }
-        with tempfile.TemporaryDirectory() as tmp:
-            up_dir = Path(tmp)
-            (up_dir / "up1.patch.json").write_text(
-                json.dumps(
-                    {
-                        "name": "up1",
-                        "targets": {
-                            "main": {
-                                "base_size": 64,
-                                "base_sha256": hashlib.sha256(stock_main).hexdigest(),
-                                "regions": [
-                                    {"offset": "0x10", "expect": "ff", "hex": "33"}
-                                ],
+        def doc(board, image, offset, value):
+            return {
+                "targets": {
+                    board: {
+                        "base_size": len(image),
+                        "base_sha256": hashlib.sha256(image).hexdigest(),
+                        "regions": [
+                            {
+                                "offset": hex(offset),
+                                "hex": value,
+                                "expect": image[offset : offset + 1].hex(),
                             }
-                        },
+                        ],
                     }
-                ),
-                encoding="utf-8",
-            )
-            stage = BenchStage(
-                slug="stage-test",
-                title="Test Stage",
-                local_patches=("p1", "p2"),
-                upstream_patches=("up1",),
-                writes_panel=True,
-                requires_upstream=True,
-            )
-            out_m, out_p = compose_stage_images(
-                bytes(stock_main), bytes(stock_panel), compiled, stage, up_dir
-            )
-            self.assertEqual(out_m[0x04], 0x11)
-            self.assertEqual(out_m[0x10], 0x33)
-            self.assertEqual(out_p[0x08], 0x22)
+                }
+            }
 
-            # Collision between local and upstream must raise ValueError
-            (up_dir / "up_collide.patch.json").write_text(
-                json.dumps(
-                    {
-                        "name": "up_collide",
-                        "targets": {
-                            "main": {
-                                "base_size": 64,
-                                "regions": [{"offset": "0x04", "hex": "99"}],
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            bad_stage = BenchStage(
-                slug="stage-bad",
-                title="Bad Stage",
-                local_patches=("p1",),
-                upstream_patches=("up_collide",),
-                writes_panel=False,
-                requires_upstream=True,
-            )
-            with self.assertRaises(ValueError):
-                compose_stage_images(
-                    bytes(stock_main), bytes(stock_panel), compiled, bad_stage, up_dir
-                )
+        docs = {
+            "p1": doc("main", stock_main, 4, "11"),
+            "p2": doc("panel", stock_panel, 8, "22"),
+            "ft891_up1": doc("main", stock_main, 16, "33"),
+        }
+        stage = BenchStage("test", "Test Stage", ("p1", "p2"), ("ft891_up1",), True)
+        docs["p1"]["requires"] = ["up1"]
+        out_m, out_p = compose_stage_images(stock_main, stock_panel, docs, stage)
+        self.assertEqual(out_m[4], 0x11)
+        self.assertEqual(out_m[16], 0x33)
+        self.assertEqual(out_p[8], 0x22)
+        docs["ft891_up1"]["targets"]["main"]["base_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            compose_stage_images(stock_main, stock_panel, docs, stage)
+        docs["ft891_up1"] = doc("main", stock_main, 4, "99")
+        with self.assertRaisesRegex(ValueError, "collision"):
+            compose_stage_images(stock_main, stock_panel, docs, stage)
+
+    def test_stage_metadata_is_checked_before_any_writes(self):
+        stage = BenchStage(
+            "test", "Test", ("band-filters",), ("ft891_ifshift_preserve",), False
+        )
+        local, upstream = {}, {}
+        docs = {
+            "band-filters": local,
+            "ft891_ifshift_preserve": upstream,
+            "key-bus": {},
+        }
+        local["requires"] = ["key-bus"]  # available but not in the stage
+        with self.assertRaisesRegex(ValueError, "requires key-bus"):
+            compose_stage_images(b"", b"", docs, stage)
+        local.clear()
+        local["conflicts"] = ["ifshift_preserve"]
+        with self.assertRaisesRegex(
+            ValueError, "conflicts with ft891_ifshift_preserve"
+        ):
+            compose_stage_images(b"", b"", docs, stage)
+        local.clear()
+        upstream["conflicts"] = ["band-filters"]
+        with self.assertRaisesRegex(ValueError, "conflicts with band-filters"):
+            compose_stage_images(b"", b"", docs, stage)
+        upstream.clear()
+        for bucket in ("main_ram", "fram", "main_slots", "panel_slots"):
+            local["allocations"] = {bucket: [{"start": 1, "end": 3}]}
+            upstream["allocations"] = {bucket: [{"start": 2, "end": 4}]}
+            with self.assertRaisesRegex(ValueError, f"{bucket}: overlap"):
+                compose_stage_images(b"", b"", docs, stage)
+
+    def test_raw_sfl_integrity_and_duplicate_basenames(self):
+        profile = {
+            "component": [
+                {
+                    "name": f"{board}.SFL",
+                    "board": board,
+                    "bytes": 3,
+                    "sha256": hashlib.sha256(b"raw").hexdigest(),
+                }
+                for board in ("MAIN", "PANEL")
+            ]
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("tools.bench_kit.load_profile", return_value=profile),
+        ):
+            path = Path(tmp) / "fixture.zip"
+            for data in (b"raw", b"bad"):
+                with zipfile.ZipFile(path, "w") as zf:
+                    zf.writestr("MAIN.SFL", b"raw")
+                    zf.writestr("folder/panel.sfl", data)
+                if data == b"raw":
+                    self.assertEqual(
+                        _extract_stock_sfls(path)["panel"], ("PANEL.SFL", data)
+                    )
+                    with zipfile.ZipFile(path, "a") as zf:
+                        zf.writestr("PANEL.SFL", data)
+                    with self.assertRaisesRegex(ValueError, "duplicate"):
+                        _extract_stock_sfls(path)
+                else:
+                    with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                        _extract_stock_sfls(path)
 
     def test_format_bench_commands_covers_stages_and_revert(self) -> None:
         md = _format_bench_commands(
-            Path("/tmp/ft891-bench-kit"), BENCH_STAGES, has_upstream=True
+            Path("/tmp/ft891-bench-kit"),
+            BENCH_STAGES,
+            has_upstream=True,
+            flash_sums={"example.bin": _flash_sum(bytes([255, 1]))},
         )
         self.assertIn("shasum -a 256 -c SHA256SUMS.txt", md)
         self.assertIn("891flash -patches", md)
+        for expected in (
+            "PGM LEFT",
+            "PSU OFF",
+            "[BAND]+[FAST]+[PWR/LOCK]",
+            "orange",
+            "0x4B",
+            "0x00000100",
+        ):
+            self.assertIn(expected, md)
+        self.assertEqual(
+            BENCH_STAGES[-1].upstream_patches,
+            ("ft891_voltmeter", "ft891_bandupdown", "ft891_quickdial_fine"),
+        )
         self.assertIn("stage-2a-band-filters/AH065_M_V0110.bin", md)
-        self.assertIn("stage-2d-recommended-14mod/AH065_P_V0101.bin", md)
+        self.assertIn("stage-2d-recommended-13mod/AH065_P_V0101.bin", md)
         self.assertIn("stock/AH065_M_V0110.bin", md)
-        self.assertNotIn("Stage 2D (14-mod Recommended Pack) was omitted", md)
+        self.assertNotIn("Stage 2D (13-mod Recommended Pack) was omitted", md)
 
         md_no_up = _format_bench_commands(
-            Path("/tmp/ft891-bench-kit"), BENCH_STAGES[:3], has_upstream=False
+            Path("/tmp/ft891-bench-kit"),
+            BENCH_STAGES[:3],
+            has_upstream=False,
+            flash_sums={},
         )
-        self.assertIn("Stage 2D (14-mod Recommended Pack) was omitted", md_no_up)
+        self.assertIn("Stage 2D (13-mod Recommended Pack) was omitted", md_no_up)
 
     def test_clean_managed_outputs_and_reject_descendant_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

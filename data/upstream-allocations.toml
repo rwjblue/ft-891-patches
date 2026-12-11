@@ -1,5 +1,7 @@
 # Snapshot of published fventuri/891flash flash-cave, scratch-RAM, and FRAM claims
-# (audited against fventuri/891flash @ 80c6c283 + PR #2).
+# In-place MAIN/PANEL regions audited against fventuri/891flash @ a0d1661f.
+# Also reserve quickdial_fine reset hook 0x127a0, cave extensions and scope RAM from
+# rwjblue/891flash combined-fixes @ 8f1286cf ahead of a possible repin.
 # All ranges are half-open [start, end).
 
 [arenas]
@@ -11,6 +13,111 @@ experimental_panel_cave = [0x10000, 0x60000]
 experimental_main_ram = [0xFF9000, 0xFF9400]
 experimental_fram = [0x5800, 0x6000]
 
+[[main_hooks]]
+start = 0xce82
+end = 0xce8a
+patch = "bandupdown"
+
+[[main_hooks]]
+start = 0x3202
+end = 0x3206
+patch = "ifshift_preserve"
+
+[[main_hooks]]
+start = 0x323c
+end = 0x3240
+patch = "ifshift_preserve"
+
+[[main_hooks]]
+start = 0x15ee
+end = 0x15f2
+patch = "modekeys"
+
+[[main_hooks]]
+start = 0x1075e
+end = 0x10762
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x112e8
+end = 0x112ec
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x11d0c
+end = 0x11d10
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x127a0
+end = 0x127a4
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x13576
+end = 0x1357a
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x1357a
+end = 0x1357e
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x16c84
+end = 0x16c88
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x178bc
+end = 0x178c0
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x27734
+end = 0x27738
+patch = "quickdial_fine"
+
+[[main_hooks]]
+start = 0x192db
+end = 0x192de
+patch = "scope"
+
+[[main_hooks]]
+start = 0x1ef57
+end = 0x1ef5a
+patch = "scope"
+
+[[main_hooks]]
+start = 0x2031e
+end = 0x20322
+patch = "scope"
+
+[[main_hooks]]
+start = 0x1c883
+end = 0x1c884
+patch = "voltmeter"
+
+[[main_hooks]]
+start = 0x1c88a
+end = 0x1c88c
+patch = "voltmeter"
+
+[[main_hooks]]
+start = 0x22282
+end = 0x22284
+patch = "voltmeter"
+
+[[main_hooks]]
+start = 0x242de
+end = 0x242e6
+patch = "waitdefer"
+
+[[panel_hooks]]
+start = 0x5a72
+end = 0x5a76
+patch = "voltmeter"
+
 [[main_cave]]
 start = 0x2F130
 end = 0x2F15A
@@ -18,7 +125,7 @@ patch = "FT-891 Live Supply-Voltage Mod"
 
 [[main_cave]]
 start = 0x2F160
-end = 0x2F178
+end = 0x2F180
 patch = "FT-891 QUICK DIAL Fine Steps"
 
 [[main_cave]]
@@ -28,7 +135,7 @@ patch = "FT-891 QUICK DIAL Fine Steps"
 
 [[main_cave]]
 start = 0x2F1A0
-end = 0x2F22C
+end = 0x2F238
 patch = "FT-891 QUICK DIAL Fine Steps"
 
 [[main_cave]]
@@ -140,6 +247,12 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 start = 0xFF6404
 end = 0xFF6408
 patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+# Conservatively reserve the relocated scope workspace, including alignment gaps.
+[[main_ram]]
+start = 0xFF9100
+end = 0xFF9548
+patch = "FT-891 DSP-FFT Scope (combined-fixes)"
 
 [[main_ram]]
 start = 0xFF8F00
