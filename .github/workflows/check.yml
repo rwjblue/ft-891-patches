@@ -1,5 +1,8 @@
 name: Check
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -45,3 +48,85 @@ jobs:
         run: |
           mise -E h8 run verify-patches
           mise -E h8 -E sim run test-sim
+
+  acceptance:
+    name: Dual-MCU Acceptance (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check whether private stock fixture token is available
+        id: gate
+        env:
+          HAS_STOCK_TOKEN: ${{ secrets.FT891_STOCK_TOKEN != '' }}
+        run: |
+          if [ "$HAS_STOCK_TOKEN" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping real-firmware acceptance tests (FT891_STOCK_TOKEN not configured — expected on fork PRs)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Cache H8SX binutils
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/share/mise/installs/http-h8300-elf
+          key: h8-binutils-${{ runner.os }}-${{ hashFiles('mise.h8.toml', 'mise/install-h8-binutils.sh') }}
+          restore-keys: |
+            h8-binutils-${{ runner.os }}-
+            h8-sim-${{ runner.os }}-
+
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          version: 2026.12.2
+
+      - name: Install H8SX binutils
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          H8_BUILD_JOBS: "4"
+        run: mise -E h8 install
+
+      - name: Clone companion repos (ft-891-firmware-study & 891flash) into RUNNER_TEMP
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
+          git clone --depth 1 https://github.com/fventuri/891flash.git "$RUNNER_TEMP/891flash"
+
+      - name: Download private stock firmware archive into RUNNER_TEMP
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FT891_STOCK_TOKEN }}
+        run: |
+          gh release download stock-2022-12 \
+            --repo rwjblue/ft-891-private-fixtures \
+            --pattern "FT-891_Firmware_Update_2022_12.zip" \
+            --output "$RUNNER_TEMP/ft891-stock.zip"
+
+      - name: Verify stock archive SHA-256 and run dual-MCU acceptance suite
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          python - <<'PY'
+          import hashlib, os, tomllib
+          from pathlib import Path
+          profile = tomllib.loads(Path("data/stock-2022-12.toml").read_text("utf-8"))
+          zip_path = Path(os.environ["RUNNER_TEMP"]) / "ft891-stock.zip"
+          got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          want = profile["archive"]["sha256"]
+          if got != want:
+              raise SystemExit(f"stock archive SHA-256 mismatch: got {got}, expected {want}")
+          print(f"Verified stock archive SHA-256 ({got[:12]}...)")
+          PY
+          mise -E h8 run test-acceptance \
+            --zip "$RUNNER_TEMP/ft891-stock.zip" \
+            --study-dir "$RUNNER_TEMP/ft-891-firmware-study" \
+            --flash-dir "$RUNNER_TEMP/891flash"
+
+      - name: Clean up stock firmware archive
+        if: always() && steps.gate.outputs.enabled == 'true'
+        run: rm -f "$RUNNER_TEMP/ft891-stock.zip"

@@ -47,7 +47,7 @@ mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run test-acceptance softkey-pages
 ```
 
-Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs. Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/test_acceptance_harness.py` instead).
+Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs. Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/test_acceptance_harness.py` instead). On this repository's own branches and `main`, the `Dual-MCU Acceptance` workflow job runs automatically when the read-only `FT891_STOCK_TOKEN` secret is configured, and skips cleanly on external fork PRs.
 
 ## Patch directory layout
 
