@@ -1,9 +1,8 @@
 /*
  * H8SX CPU simulator test for patches/data-wide-default (MAIN 01-10).
  *
- * Mirrors the exact H8SX instruction sequences at the four patched 1-byte
- * immediate sites (0x01f62d, 0x0033f9, 0x004867, 0x001e75) and verifies
- * under h8300-elf-run that:
+ * Models DATA selector and reset behavior. The full-firmware suite also
+ * exercises the CAT SH0000; reset. Verify here that:
  *   1. WDH=0, NAR=0 selects 0x10 (16 = 3000 Hz).
  *   2. WDH=0, NAR=1 selects 0x05 (5 = 300 Hz).
  *   3. WDH=1, NAR=0 returns saved data_normal_width_code & 0x1f.

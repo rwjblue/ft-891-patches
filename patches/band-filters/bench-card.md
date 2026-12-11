@@ -1,5 +1,7 @@
 # Bench verification card: `band-filters`
 
+> **Never enter Service Alignment Mode with `band-filters` installed. Restore stock MAIN first.** Alignment relies on `filter_reset` to clear filters and Clarifier settings. Keeping them active can invalidate measurements.
+
 > **Safety reminder:** Never transmit without a dummy load or matched antenna. Keep a verified stock `AH065_M_V0110.SFL` image ready before flashing any experimental patch.
 
 ## Pre-flight
@@ -10,9 +12,9 @@
 ## Test matrix
 
 ### 1. Per-band CW + DNR + APF + Contour preservation (`[BAND]` & CAT)
-- [ ] Tune **40 m CW** (e.g., `7.030 MHz`): enable `WDH` = **300 Hz**, `SFT` = **+100 Hz**, `DNR` = **ON, level 6**, `APF` = **ON**, `CONTOUR` = **ON, 700 Hz**.
+- [ ] Tune **40 m CW** (e.g., `7.030 MHz`): enable `WDH` = **300 Hz**, `SFT` = **+100 Hz**, `DNR` = **ON, level 6**, `APF` = **ON, +50 Hz**, `CONTOUR` = **ON, 700 Hz**.
 - [ ] Step to **20 m USB** (e.g., `14.250 MHz`): enable `WDH` = **2800 Hz**, `SFT` = **-200 Hz**, `DNR` = **OFF**, `NOTCH` = **ON, 1200 Hz**.
-- [ ] Return to **40 m** via front-panel `[BAND]`: confirm CW `WDH` = 300 Hz (`WDH` box lit), `SFT` = +100 Hz (`SFT` lit), `DNR` = ON level 6, `APF` = ON, `CONTOUR` = ON 700 Hz, and passband audio matches.
+- [ ] Return to **40 m** via front-panel `[BAND]`: confirm CW `WDH` = 300 Hz (`WDH` box lit), `SFT` = +100 Hz (`SFT` lit), `DNR` = ON level 6, `APF` = ON at +50 Hz, `CONTOUR` = ON 700 Hz, and passband audio matches.
 - [ ] Return to **20 m** via CAT `BU`/`BD` or `BS`: confirm USB `WDH` = 2800 Hz, `SFT` = -200 Hz, `DNR` = OFF, `NOTCH` = ON 1200 Hz.
 
 ### 2. DATA / RTTY narrow & normal widths
@@ -24,6 +26,7 @@
 - [ ] Press `[A/B]` twice: confirm neither VFO-A nor VFO-B loses its filter/DSP settings during active or inactive recall.
 
 ### 4. Per-band Clarifier (RIT/XIT) isolation
+- [ ] With TX inhibited, check that a band return and `[A/B]` swap restore an armed TX Clarifier (XIT) and its offset. Disarm XIT before transmitting.
 - [ ] On **40 m**, turn `[CLAR]` **ON** with a `+200 Hz` offset.
 - [ ] Switch to **20 m** (where Clarifier was OFF): confirm `CLAR` stays **OFF** on 20 m (no bleed-through).
 - [ ] Return to **40 m**: confirm `CLAR` is **ON** again at `+200 Hz` and the LCD `CLAR` indicator is lit. Turn `[CLAR]` OFF before normal operating.

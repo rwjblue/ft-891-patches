@@ -21,6 +21,8 @@
 - [ ] Enable **`WDH`** and rotate `MULTI` down to `1200 Hz` (or `800 Hz`): confirm audio narrows smoothly as stock.
 - [ ] Long-press **`WDH`** to reset to default: confirm width snaps to **3000 Hz** (not 500 Hz).
 
+- [ ] With `NAR` off, send `SH0010;` then `SH0000;`. Re-enable `WDH` and confirm it starts at 3000 Hz. Check the adjustment limits: 500–3000 Hz normally and 50–500 Hz with `NAR` on.
+
 ### 4. Other modes unaffected
 - [ ] Switch to **USB** (`2400 Hz` default), **CW** (`2400 Hz` / `500 Hz` narrow), **RTTY** (`500 Hz` / `300 Hz` narrow), **AM**, and **FM**: confirm all other modes behave identically to stock.
 

@@ -37,6 +37,21 @@ class DataWideDefaultAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("SH0;"), "SH0017;")
         self.assertEqual(self.dsp().width_code[4], 16)
 
+    def test_cat_reset_restores_saved_normal_width_but_not_narrow(self) -> None:
+        for mode in ("C", "8"):
+            with self.subTest(mode=mode):
+                self.cat(f"FA014074000;MD0{mode};NA00;SH0010;", wait_ms=150)
+                self.assert_ram(MAIN_DATA_WIDTH_NORM, bytes([9]))
+                self.cat("SH0000;", wait_ms=150)
+                # WDH-off alone would mask a stale 500 Hz manual setting.
+                self.assert_ram(MAIN_DATA_WIDTH_NORM, bytes([16]))
+                self.assertEqual(self.cat("SH0;"), "SH0017;")
+                self.assertEqual(self.dsp().width_code[4], 16)
+                self.cat("NA01;SH0000;", wait_ms=150)
+                self.assert_ram(MAIN_DATA_WIDTH_NAR, bytes([5]))
+                self.assertEqual(self.dsp().width_code[4], 5)
+                self.cat("NA00;")
+
     def test_band_change_resets_data_normal_width_to_3000hz_and_other_modes_unchanged(
         self,
     ) -> None:

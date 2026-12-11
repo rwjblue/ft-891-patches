@@ -1,5 +1,7 @@
 # Per-Band / Per-VFO Filter, DSP & Clarifier Preserve (`band-filters`)
 
+> **Never enter Service Alignment Mode with `band-filters` installed. Restore stock MAIN first.** Alignment relies on `filter_reset` to clear filters and Clarifier settings. Keeping them active can invalidate measurements.
+
 Stops the FT-891 from wiping your receive filter, DSP, and clarifier settings back to factory defaults every time you change bands, press **`[A/B]`**, or recall a memory/QMB channel. Each band and VFO automatically remembers its own settings across band changes and power cycles.
 
 > **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
@@ -15,12 +17,12 @@ Dial in your filters on any band (for example, narrow CW width + APF + DNR on 40
 | **DNR** (on/off + level `1..15`) | All non-FM | Reset to OFF + level `1` | Preserved per band & VFO |
 | **CONTOUR** (on/off + frequency) | SSB, CW, RTTY, DATA, AM, FM | Turned off + reset to 300 Hz | Preserved per band & VFO |
 | **MANUAL NOTCH & DNF** (on/off + frequency) | SSB, CW, RTTY, DATA, AM, FM | Turned off + reset to 1500 Hz | Preserved per band & VFO |
-| **CW APF** (on/off) | CW, CW-R | Turned off | Preserved per band & VFO |
+| **CW APF** (on/off + −250 to +250 Hz offset) | CW, CW-R | Turned off | Preserved per band & VFO |
 | **Clarifier (RIT/XIT)** (on/off + offset Hz) | All | Turned off (offset kept) | Preserved per band & VFO |
 
 Stock firmware already kept frequency, mode, `NB`, `IPO/AMP`, `ATT`, `NAR`, `AGC`, and `CW BK-IN` per band; those continue working identically.
 
-> **Clarifier (RIT/XIT) note:** Because Clarifier on/off is stored inside each band's own record, leaving Clarifier ON on 40 m will **not** bleed onto 20 m (20 m loads its own Clarifier state). Returning to 40 m restores 40 m's Clarifier ON state — matching what stock firmware already does across a power cycle.
+> **Check XIT before transmitting.** Returning to a band or swapping VFOs with `[A/B]` can restore an armed TX Clarifier and its offset. Because Clarifier on/off is stored inside each band's own record, leaving Clarifier ON on 40 m will **not** bleed onto 20 m (20 m loads its own Clarifier state). Returning to 40 m restores 40 m's Clarifier ON state — matching what stock firmware already does across a power cycle.
 
 ### What stays global (unchanged)
 
@@ -30,7 +32,7 @@ Settings outside the per-band record remain global as stock: RF power (`16-01`�
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).
 - **Requires:** None (standalone).
-- **Conflicts:** `ifshift-preserve` (upstream [`ft891_ifshift_preserve`](https://github.com/fventuri/891flash/tree/main/patch-src/ifshift) only preserves SSB width/shift `0xFF207B`–`0xFF2085`; `band-filters` supersedes it across all 6 modes plus DNR, Contour, Notch/DNF, APF, and Clarifier).
+- **Conflicts:** `ifshift_preserve` (upstream [`ft891_ifshift_preserve`](https://github.com/fventuri/891flash/tree/main/patch-src/ifshift) only preserves SSB width/shift `0xFF207B`–`0xFF2085`; `band-filters` supersedes it across all 6 modes plus DNR, Contour, Notch/DNF, APF, and Clarifier).
 - **Stacks cleanly with:** [`key-bus`](../key-bus/README.md), [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`idle-multi`](../idle-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `modekeys`, `quickdial_fine`, `waitdefer`, `scope`).
 
 ## Technical details
