@@ -24,6 +24,8 @@ from tools.acceptance import (
     AcceptanceSession,
     RadioTestCase,
     _apply_region_checked,
+    _order_modules_for_parallel,
+    _run_module_worker,
     decode_sfl,
     decode_softkeys,
     decode_sub_line,
@@ -31,6 +33,7 @@ from tools.acceptance import (
     discover_flash_patches_dir,
     lcd_region_diff_count,
     load_menu_id_tables,
+    parse_jobs,
     set_active_session,
 )
 from tools.patchbuild import Region
@@ -336,6 +339,51 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
         finally:
             set_active_session(None)
             session.close()
+
+    def test_parse_jobs_and_parallel_module_ordering(self) -> None:
+        self.assertGreaterEqual(parse_jobs("auto"), 1)
+        self.assertGreaterEqual(parse_jobs(None), 1)
+        self.assertEqual(parse_jobs("4"), 4)
+        self.assertEqual(parse_jobs(2), 2)
+        for bad in ("0", "-1", "abc", 0, -2, True):
+            with self.assertRaises(ValueError):
+                parse_jobs(bad)
+
+        from tools.patchbuild import ROOT
+
+        mods = [
+            ROOT / "patches" / "band-filters" / "test_acceptance.py",
+            ROOT / "patches" / "menu-favorites" / "test_acceptance.py",
+            ROOT / "tests" / "acceptance" / "test_recommended_pack.py",
+        ]
+        ordered = _order_modules_for_parallel(mods)
+        self.assertEqual(
+            ordered,
+            [
+                ROOT / "tests" / "acceptance" / "test_recommended_pack.py",
+                ROOT / "patches" / "menu-favorites" / "test_acceptance.py",
+                ROOT / "patches" / "band-filters" / "test_acceptance.py",
+            ],
+        )
+
+    def test_worker_preserves_setup_class_skip_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ft891-skip-worker-") as tmp:
+            mod_path = Path(tmp) / "test_skip_class.py"
+            mod_path.write_text(
+                "import unittest\n"
+                "class SkippedSuite(unittest.TestCase):\n"
+                "    @classmethod\n"
+                "    def setUpClass(cls):\n"
+                "        raise unittest.SkipTest('missing optional 891flash')\n"
+                "    def test_never_runs(self):\n"
+                "        self.fail('should be skipped')\n",
+                encoding="utf-8",
+            )
+            res = _run_module_worker(mod_path, 0, None, 2)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["tests_run"], 0)
+            self.assertEqual(res["skipped"], 1)
+            self.assertIn("missing optional 891flash", res["output"])
 
 
 if __name__ == "__main__":

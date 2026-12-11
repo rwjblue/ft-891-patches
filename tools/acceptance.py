@@ -16,12 +16,17 @@ variables:
 from __future__ import annotations
 
 import argparse
+import atexit
+import concurrent.futures
 import contextlib
 import hashlib
+import io
 import json
+import multiprocessing
 import os
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 import zipfile
@@ -1267,12 +1272,13 @@ def _iter_tests(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
             yield item
 
 
-def _load_suite(paths: Sequence[Path]) -> unittest.TestSuite:
+def _load_suite(paths: Sequence[Path], *, start_idx: int = 0) -> unittest.TestSuite:
     import importlib.util
 
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
-    for idx, path in enumerate(paths):
+    for offset, path in enumerate(paths):
+        idx = start_idx + offset
         mod_name = f"_ft891_acceptance_{idx}_{path.parent.name}_{path.stem}"
         spec = importlib.util.spec_from_file_location(mod_name, path)
         if spec is None or spec.loader is None:
@@ -1281,6 +1287,203 @@ def _load_suite(paths: Sequence[Path]) -> unittest.TestSuite:
         spec.loader.exec_module(mod)
         suite.addTests(loader.loadTestsFromModule(mod))
     return suite
+
+
+def parse_jobs(raw: str | int | None) -> int:
+    """Parse ``--jobs`` (positive integer or ``auto``)."""
+    if raw is None:
+        return max(1, os.cpu_count() or 1)
+    if isinstance(raw, int):
+        if isinstance(raw, bool) or raw < 1:
+            raise ValueError(
+                f"--jobs must be a positive integer or 'auto', got {raw!r}"
+            )
+        return raw
+    text = raw.strip().lower()
+    if not text or text == "auto":
+        return max(1, os.cpu_count() or 1)
+    try:
+        val = int(text)
+    except ValueError as exc:
+        raise ValueError(
+            f"--jobs must be a positive integer or 'auto', got {raw!r}"
+        ) from exc
+    if val < 1:
+        raise ValueError(f"--jobs must be >= 1, got {val}")
+    return val
+
+
+def _order_modules_for_parallel(modules: Sequence[Path]) -> list[Path]:
+    """Schedule integration suites and higher-test-count suites first to cut tail latency."""
+    acc_dir = ROOT / "tests" / "acceptance"
+
+    def _key(path: Path) -> tuple[int, int, str]:
+        is_integration = path.parent == acc_dir
+        try:
+            test_count = path.read_text(encoding="utf-8").count("def test_")
+        except OSError:
+            test_count = 0
+        return (0 if is_integration else 1, -test_count, path.as_posix())
+
+    return sorted(modules, key=_key)
+
+
+_WORKER_SESSION: AcceptanceSession | None = None
+
+
+def _close_worker_session() -> None:
+    global _WORKER_SESSION
+    if _WORKER_SESSION is not None:
+        set_active_session(None)
+        _WORKER_SESSION.close()
+        _WORKER_SESSION = None
+
+
+def _init_worker(
+    stock_main: bytes,
+    stock_panel: bytes,
+    study_dir: Path,
+    flash_patches_dir: Path | None,
+    gcc_image: str | None,
+) -> None:
+    global _WORKER_SESSION
+    radiosim_mod = import_radiosim(study_dir)
+    _WORKER_SESSION = AcceptanceSession(
+        stock_main=stock_main,
+        stock_panel=stock_panel,
+        radiosim_mod=radiosim_mod,
+        gcc_image=gcc_image,
+        flash_patches_dir=flash_patches_dir,
+    )
+    set_active_session(_WORKER_SESSION)
+    atexit.register(_close_worker_session)
+
+
+def _run_module_worker(
+    mod_path: Path,
+    idx: int,
+    pattern: str | None,
+    verbosity: int,
+) -> dict[str, Any]:
+    rel = (
+        mod_path.relative_to(ROOT).as_posix()
+        if mod_path.is_relative_to(ROOT)
+        else str(mod_path)
+    )
+    suite = _load_suite([mod_path], start_idx=idx)
+    if pattern:
+        filtered = unittest.TestSuite()
+        for test in _iter_tests(suite):
+            if pattern in test.id():
+                filtered.addTest(test)
+        suite = filtered
+    if suite.countTestCases() == 0:
+        return {
+            "module": rel,
+            "tests_run": 0,
+            "ok": True,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "elapsed": 0.0,
+            "output": "",
+        }
+    buf = io.StringIO()
+    t0 = time.monotonic()
+    runner = unittest.TextTestRunner(stream=buf, verbosity=verbosity)
+    result = runner.run(suite)
+    elapsed = time.monotonic() - t0
+    return {
+        "module": rel,
+        "tests_run": result.testsRun,
+        "ok": result.wasSuccessful(),
+        "failures": len(result.failures),
+        "errors": len(result.errors),
+        "skipped": len(result.skipped),
+        "elapsed": elapsed,
+        "output": buf.getvalue(),
+    }
+
+
+def _run_modules_parallel(
+    modules: Sequence[Path],
+    *,
+    jobs: int,
+    stock_main: bytes,
+    stock_panel: bytes,
+    study_dir: Path,
+    flash_patches_dir: Path | None,
+    gcc_image: str | None,
+    pattern: str | None,
+    verbosity: int,
+) -> int:
+    ordered = _order_modules_for_parallel(modules)
+    worker_count = min(jobs, len(ordered))
+    ctx = multiprocessing.get_context("spawn")
+    t_all = time.monotonic()
+    total_tests = 0
+    total_failures = 0
+    total_errors = 0
+    total_skipped = 0
+    suites_executed = 0
+    all_ok = True
+
+    with concurrent.futures.ProcessPoolExecutor(
+        max_workers=worker_count,
+        mp_context=ctx,
+        initializer=_init_worker,
+        initargs=(stock_main, stock_panel, study_dir, flash_patches_dir, gcc_image),
+    ) as pool:
+        future_to_mod = {
+            pool.submit(_run_module_worker, mod_path, idx, pattern, verbosity): mod_path
+            for idx, mod_path in enumerate(ordered)
+        }
+        for fut in concurrent.futures.as_completed(future_to_mod):
+            res = fut.result()
+            if res["tests_run"] == 0 and res["ok"] and res["skipped"] == 0:
+                continue
+            suites_executed += 1
+            total_tests += res["tests_run"]
+            total_failures += res["failures"]
+            total_errors += res["errors"]
+            total_skipped += res["skipped"]
+            if not res["ok"]:
+                all_ok = False
+            if not res["ok"]:
+                status = "FAIL"
+            elif res["tests_run"] == 0 and res["skipped"] > 0:
+                status = "SKIP"
+            else:
+                status = "PASS"
+            detail = (
+                f"{res['tests_run']} tests, {res['skipped']} skipped"
+                if res["skipped"]
+                else f"{res['tests_run']} tests"
+            )
+            print(
+                f"=== [{status}] {res['module']} ({detail}, {res['elapsed']:.1f}s) ===",
+                file=sys.stderr,
+                flush=True,
+            )
+            if res["output"]:
+                print(res["output"].rstrip(), file=sys.stderr, flush=True)
+
+    wall_s = time.monotonic() - t_all
+    summary_parts = [f"{total_tests} tests"]
+    if total_failures:
+        summary_parts.append(f"failures={total_failures}")
+    if total_errors:
+        summary_parts.append(f"errors={total_errors}")
+    if total_skipped:
+        summary_parts.append(f"skipped={total_skipped}")
+    verdict = "OK" if all_ok else "FAILED"
+    print(
+        f"\nAcceptance summary ({', '.join(summary_parts)}) across "
+        f"{suites_executed} suites ({worker_count} workers) in {wall_s:.1f}s — {verdict}",
+        file=sys.stderr,
+        flush=True,
+    )
+    return 0 if all_ok else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1324,6 +1527,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Optional local H8 GCC Docker image for .c patch sources.",
     )
     cli.add_argument(
+        "-j",
+        "--jobs",
+        default=os.environ.get("FT891_ACCEPTANCE_JOBS", "auto"),
+        help="Parallel suite worker processes (positive integer or 'auto', default: auto).",
+    )
+    cli.add_argument(
         "-q", "--quiet", action="store_true", help="Minimal unittest output."
     )
     cli.add_argument(
@@ -1356,21 +1565,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     try:
+        jobs = parse_jobs(args.jobs)
         stock_main, stock_panel = load_stock_images(
             zip_path=zip_path, main_path=main_path, panel_path=panel_path
         )
-        radiosim_mod = import_radiosim(args.study_dir)
+        resolved_study_dir = discover_study_dir(args.study_dir)
+        radiosim_mod = import_radiosim(resolved_study_dir)
         modules = discover_acceptance_modules(args.filters)
     except (AcceptanceConfigError, ValueError) as exc:
         print(f"test-acceptance: {exc}", file=sys.stderr)
         return 2
+
+    flash_patches_dir = discover_flash_patches_dir(args.flash_dir)
+    verbosity = 1 if args.quiet else 2
+
+    if jobs > 1 and len(modules) > 1:
+        # Build libft891sim once before spawning workers so all processes reuse it.
+        if hasattr(radiosim_mod, "build_shared_library"):
+            radiosim_mod.build_shared_library()
+        return _run_modules_parallel(
+            modules,
+            jobs=jobs,
+            stock_main=stock_main,
+            stock_panel=stock_panel,
+            study_dir=resolved_study_dir,
+            flash_patches_dir=flash_patches_dir,
+            gcc_image=args.gcc_image,
+            pattern=args.pattern,
+            verbosity=verbosity,
+        )
 
     session = AcceptanceSession(
         stock_main=stock_main,
         stock_panel=stock_panel,
         radiosim_mod=radiosim_mod,
         gcc_image=args.gcc_image,
-        flash_patches_dir=discover_flash_patches_dir(args.flash_dir),
+        flash_patches_dir=flash_patches_dir,
     )
     set_active_session(session)
     try:
@@ -1381,7 +1611,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.pattern in test.id():
                     filtered.addTest(test)
             suite = filtered
-        runner = unittest.TextTestRunner(verbosity=1 if args.quiet else 2)
+        runner = unittest.TextTestRunner(verbosity=verbosity)
         result = runner.run(suite)
         return 0 if result.wasSuccessful() else 1
     finally:

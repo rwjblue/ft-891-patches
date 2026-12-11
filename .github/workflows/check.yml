@@ -79,7 +79,6 @@ jobs:
           key: h8-binutils-${{ runner.os }}-${{ hashFiles('mise.h8.toml', 'mise/install-h8-binutils.sh') }}
           restore-keys: |
             h8-binutils-${{ runner.os }}-
-            h8-sim-${{ runner.os }}-
 
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         if: steps.gate.outputs.enabled == 'true'
@@ -123,6 +122,7 @@ jobs:
           print(f"Verified stock archive SHA-256 ({got[:12]}...)")
           PY
           mise -E h8 run test-acceptance \
+            --jobs auto \
             --zip "$RUNNER_TEMP/ft891-stock.zip" \
             --study-dir "$RUNNER_TEMP/ft-891-firmware-study" \
             --flash-dir "$RUNNER_TEMP/891flash"
