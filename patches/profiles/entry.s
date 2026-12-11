@@ -16,25 +16,9 @@
 ;     (confirmation beep + "SAVED  ...").
 ;   - Tap [F] or [QMB], key PTT, or wait ~6 s timeout: cancel cleanly.
 ;
-; Each 212-byte FRAM slot stores:
-;   +0  magic 'P' (0x50)
-;   +1  version 1 (0x01)
-;   +2  operating_mode & 0x0f (0..10)
-;   +3  proc_eq_and_split_flags & 0x05 (MEQ bit 0, PROC/MONI bit 2; preserves SPLIT/VFO-B)
-;   +4  vox_and_keyer_flags & 0xc0 (VOX bit 7, KEYER bit 6)
-;   +5  monitor_level_voice (0xff8ce6)
-;   +6  monitor_level_cw (0xff8ce7)
-;   +7  cw_pitch_setting (0xff8ce8)
-;   +8  cw_key_speed_wpm (0xff8d18)
-;   +9  speech_proc_level (0xff8d1a)
-;   +10 tx_meter_select & 0x0f (0xff8d1f)
-;   +11 reserved (0x00)
-;   +12..+211  200-byte menu settings block (0xff8d66..0xff8e2d)
-;
-; On profile load, 14 protected bytes inside 0xff8d66..0xff8e2d are preserved
-; on the stack across fram_read_block so calibration (05-17 REF FREQ ADJ),
-; memory groups, display/dimmers/beep/APO/fan, CAT rate/TOT/RTS, and contest
-; serial flags are never overwritten.
+; Slot v2: +0 commit/version (0xa2), +1 mode, +2 MEQ/PROC, +3 VOX/KEYER,
+; +4..9 voice/CW monitors, pitch, speed, processor, meter. Menu at +10..209;
+; +210..211 CRC-16 over all preceding bytes. Stage on stack only during action.
 
 	.h8300sx
 	.section .text
@@ -70,22 +54,36 @@ pr_ensure_init:
 pr_is_normal_screen:
 	mov.b	@panel_special_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x89, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
 	mov.b	@panel_list_screen_flags:24, r0l
 	and.b	#0x90, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
 	mov.b	@wait_display_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lns_no:16
+	bne	.Lns_no:8
+	mov.b	@tx_rx_seq_state:24, r0l
+	bne	.Lns_no:8
+	mov.b	@mox_flags:24, r0l
+	and.b	#0xf8, r0l
+	bne	.Lns_no:8
+	mov.b	@cw_spot_flags:24, r0l
+	btst	#1, r0l
+	bne	.Lns_no:8
+	mov.b	@cat_control_flags:24, r0l
+	btst	#7, r0l
+	bne	.Lns_no:8
+	mov.b	@io_phdr:24, r0l
+	btst	#2, r0l
+	bne	.Lns_no:8
 	mov.b	#1, r0l
 	rts
 .Lns_no:
@@ -106,25 +104,21 @@ pr_slot_fram_addr:
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: pr_scan_populated
-;   Reads the 2-byte magic+version header of each slot 0..3 from FRAM and
-;   updates pr_pop_mask (bit i = 1 iff magic == 'P' and version == 1).
+;   This is a picker hint only. Re-read the entire slot at recall.
 ; ---------------------------------------------------------------------------
 pr_scan_populated:
-	mov.l	er4, @-er7
-	sub.b	r4l, r4l		; mask = 0
-	sub.b	r4h, r4h		; slot = 0..3
+	stm.l	er4-er6, @-er7
+	sub.w	r4, r4
 .Lsp_loop:
 	mov.b	r4h, r0l
-	jsr	@pr_slot_fram_addr:24	; r1 = FRAM addr
-	mov.w	#2, r2
-	mov.l	#pr_hdr_buf, er3
+	jsr	@pr_slot_fram_addr:24
+	mov.w	r4, @-er7
+	mov.w	#1, r2
+	mov.l	#pr_tag_buf, er3
 	jsr	@fram_read_block:24
-
-	mov.b	@pr_hdr_buf:24, r0l
-	cmp.b	#0x50, r0l		; 'P'
-	bne	.Lsp_next:8
-	mov.b	@pr_hdr_buf+1:24, r0l
-	cmp.b	#1, r0l			; version 1
+	mov.w	@er7+, r4
+	mov.b	@pr_tag_buf:24, r0l
+	cmp.b	#0xa2, r0l
 	bne	.Lsp_next:8
 
 	mov.b	#1, r0l
@@ -144,167 +138,166 @@ pr_scan_populated:
 	blo	.Lsp_loop:8
 
 	mov.b	r4l, @pr_pop_mask:24
-	mov.l	@er7+, er4
+	ldm.l	@er7+, er4-er6
 	rts
 
-; ---------------------------------------------------------------------------
-; Internal helper: pr_save_slot
-;   Saves current radio toggles + 200 B menu block into slot @pr_cursor.
-; ---------------------------------------------------------------------------
-pr_save_slot:
-	mov.l	er4, @-er7
-	jsr	@vfo_load_rx:24		; SPLIT may leave the TX record selected
+; CRC-16/CCITT-FALSE of the staged tag, runtime fields and menu (210 B).
+; er3 advances to the big-endian checksum field. Result in r0.
+pr_crc:
+	mov.w	#0xffff, r0
+	mov.b	#210, r2l
+.Lcrc_byte:
+	mov.b	@er3+, r1l
+	xor.b	r1l, r0h
+	mov.b	#8, r2h
+.Lcrc_bit:
+	shll.w	r0
+	bcc	.Lcrc_next:8
+	xor.w	#0x1021, r0
+.Lcrc_next:
+	dec.b	r2h
+	bne	.Lcrc_bit:8
+	dec.b	r2l
+	bne	.Lcrc_byte:8
+	rts
 
-	; Build 12-byte header in pr_hdr_buf (start with invalidated magic 0x00, 0x00)
-	mov.l	#pr_hdr_buf, er3
-	sub.b	r0l, r0l		; +0 invalid magic (0x00) until commit
+; Copy one menu between er1 and er3. No stock calls during this copy.
+pr_copy_menu:
+	mov.b	#200, r2l
+.Lcopy:
+	mov.b	@er1+, r0l
 	mov.b	r0l, @er3+
-	mov.b	r0l, @er3+		; +1 invalid version (0x00) until commit
+	dec.b	r2l
+	bne	.Lcopy:8
+	rts
+
+; Do not keep the FRAM base in a register across stock calls.
+pr_selected:
+	mov.b	@pr_cursor:24, r0l
+	bra	pr_slot_fram_addr:16
+
+pr_save_slot:
+	stm.l	er4-er6, @-er7
+	sub.l	#212, er7
+	jsr	@pr_is_normal_screen:24
+	beq	.Laction_cancel:16
+	jsr	@vfo_load_rx:24
+	mov.l	er7, er3
+	mov.b	#0xa2, r0l
+	mov.b	r0l, @er3+
 	mov.b	@operating_mode:24, r0l
-	and.b	#0x0f, r0l		; +2 mode (0..10)
+	and.b	#0x0f, r0l		; +1 mode (0..10)
 	mov.b	r0l, @er3+
 	mov.b	@proc_eq_and_split_flags:24, r0l
-	and.b	#0x05, r0l		; +3 MEQ/PROC/MONI bits only
+	and.b	#0x05, r0l		; +2 MEQ/PROC/MONI bits only
 	mov.b	r0l, @er3+
 	mov.b	@vox_and_keyer_flags:24, r0l
-	and.b	#0xc0, r0l		; +4 VOX/KEYER bits only
+	and.b	#0xc0, r0l		; +3 VOX/KEYER bits only
 	mov.b	r0l, @er3+
 	mov.b	@monitor_level_voice:24, r0l
-	mov.b	r0l, @er3+		; +5
+	mov.b	r0l, @er3+		; +4
 	mov.b	@monitor_level_cw:24, r0l
-	mov.b	r0l, @er3+		; +6
+	mov.b	r0l, @er3+		; +5
 	mov.b	@cw_pitch_setting:24, r0l
-	mov.b	r0l, @er3+		; +7
+	mov.b	r0l, @er3+		; +6
 	mov.b	@cw_key_speed_wpm:24, r0l
-	mov.b	r0l, @er3+		; +8
+	mov.b	r0l, @er3+		; +7
 	mov.b	@speech_proc_level:24, r0l
-	mov.b	r0l, @er3+		; +9
+	mov.b	r0l, @er3+		; +8
 	mov.b	@tx_meter_select:24, r0l
-	and.b	#0x0f, r0l		; +10 low nibble
+	and.b	#0x0f, r0l		; +9 low nibble
 	mov.b	r0l, @er3+
-	sub.b	r0l, r0l		; +11 reserved 0
-	mov.b	r0l, @er3+
-
-	; Step 1: Invalidate slot magic+version (0x00, 0x00) before modifying payload
-	mov.b	@pr_cursor:24, r0l
-	jsr	@pr_slot_fram_addr:24	; r1 = base
-	mov.w	r1, r4			; save FRAM base in r4
-	mov.w	#2, r2
-	mov.l	#pr_hdr_buf, er3
-	jsr	@fram_write_block:24
-
-	; Step 2: Write header payload (+2..+11) and 200-byte menu snapshot (+12..+211)
-	mov.w	r4, r1
-	add.w	#2, r1
-	mov.w	#10, r2
-	mov.l	#pr_hdr_buf+2, er3
-	jsr	@fram_write_block:24
-
-	mov.w	r4, r1
-	add.w	#12, r1
-	mov.w	#200, r2
-	mov.l	#menu_settings_base, er3
-	jsr	@fram_write_block:24
-
-	; Step 3: Commit valid magic 'P' (0x50) + version 1 ONLY after full snapshot is written
-	mov.b	#0x50, r0l
-	mov.b	r0l, @pr_hdr_buf:24
-	mov.b	#1, r0l
-	mov.b	r0l, @pr_hdr_buf+1:24
-	mov.w	r4, r1
-	mov.w	#2, r2
-	mov.l	#pr_hdr_buf, er3
-	jsr	@fram_write_block:24
-
-	; Update populated bitmask, show SAVED toast, play confirmation beep
-	jsr	@pr_scan_populated:24
-	mov.b	#3, r0l			; ui_mode = 3 (SAVED)
-	mov.b	r0l, @pr_ui_mode:24
-	mov.b	#45, r0l		; ~2.2 s toast
-	mov.b	r0l, @pr_timer:24
-	jsr	@beep_long_hold_confirm:24
-
-	mov.l	@er7+, er4
-	rts
-
-; ---------------------------------------------------------------------------
-; Internal helper: pr_load_slot
-;   Loads slot @pr_cursor from FRAM if populated; preserves 14 protected
-;   global/calibration/CAT/memory-group bytes inside 0xff8d66..0xff8e2d.
-; ---------------------------------------------------------------------------
-pr_load_slot:
-	mov.l	er4, @-er7
-	mov.l	er5, @-er7
-	mov.b	@pr_cursor:24, r0l
-	jsr	@pr_slot_fram_addr:24	; r1 = slot FRAM base
-	mov.w	r1, r4			; r4 = slot FRAM base
-
-	; Read 12-byte header into pr_hdr_buf
-	mov.w	#12, r2
-	mov.l	#pr_hdr_buf, er3
-	jsr	@fram_read_block:24
-
-	; Validate magic 'P' and version 1
-	mov.b	@pr_hdr_buf:24, r0l
-	cmp.b	#0x50, r0l
-	bne	.Lld_empty:16
-	mov.b	@pr_hdr_buf+1:24, r0l
-	cmp.b	#1, r0l
-	bne	.Lld_empty:16
-
-	; Snapshot 14 protected bytes of menu_settings_base onto stack (16 B frame)
-	sub.l	#16, er7
-	mov.l	#protected_menu_offsets, er5
-	mov.l	er7, er3		; stack save cursor
-	mov.b	#14, r2l
-.Lld_prot_save:
-	mov.b	@er5+, r0l
-	extu.w	r0
-	extu.l	er0
-	add.l	#menu_settings_base, er0
-	mov.b	@er0, r1l
-	mov.b	r1l, @er3+
-	dec.b	r2l
-	bne	.Lld_prot_save:8
-
-	; Load 200-byte menu block from FRAM slot + 12 directly into menu_settings_base
-	mov.w	r4, r1
-	add.w	#12, r1
-	mov.w	#200, r2
-	mov.l	#menu_settings_base, er3
-	jsr	@fram_read_block:24
-
-	; Restore the 14 protected bytes from stack
-	mov.l	#protected_menu_offsets, er5
+	mov.l	#menu_settings_base, er1
+	jsr	@pr_copy_menu:24
 	mov.l	er7, er3
+	jsr	@pr_crc:24
+	mov.w	r0, @er3
+
+	; Recheck after staging, immediately before the first persistent write.
+	jsr	@pr_is_normal_screen:24
+	beq	.Laction_cancel:16
+	jsr	@pr_selected:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @pr_tag_buf:24
+	mov.l	#pr_tag_buf, er3
+	mov.w	#1, r2
+	jsr	@fram_write_block:24	; invalidate the old commit byte
+
+	jsr	@pr_selected:24
+	inc.w	#1, r1
+	mov.l	er7, er3
+	adds	#1, er3
+	mov.w	#211, r2
+	jsr	@fram_write_block:24	; body and CRC
+
+	jsr	@pr_selected:24
+	mov.l	er7, er3
+	mov.w	#1, r2
+	jsr	@fram_write_block:24	; publish v2 last
+	jsr	@pr_scan_populated:24
+	mov.b	#3, r0l
+	bra	.Laction_ok:16
+
+pr_load_slot:
+	stm.l	er4-er6, @-er7
+	sub.l	#212, er7
+	jsr	@pr_is_normal_screen:24
+	beq	.Laction_cancel:16
+	; Never copy directly from FRAM to live settings. Use precisely the
+	; snapshot we validate here, not a second read or a picker-time check.
+	jsr	@pr_selected:24
+	mov.w	#212, r2
+	mov.l	er7, er3
+	jsr	@fram_read_block:24
+	mov.b	@er7, r0l
+	cmp.b	#0xa2, r0l
+	bne	.Lld_empty:16
+	mov.l	er7, er3
+	jsr	@pr_crc:24
+	mov.w	@er3, r1
+	cmp.w	r1, r0
+	bne	.Lld_empty:16
+	mov.b	@(1:16, er7), r0l
+	cmp.b	#11, r0l
+	bhs	.Lld_empty:16
+
+	; Merge global fields into the staged menu, never overwrite them
+	; transiently in live RAM with the saved values.
+	mov.l	#protected_menu_offsets, er3
 	mov.b	#14, r2l
-.Lld_prot_rest:
-	mov.b	@er5+, r0l
+.Lprotected:
+	mov.b	@er3+, r0l
 	extu.w	r0
 	extu.l	er0
-	add.l	#menu_settings_base, er0
-	mov.b	@er3+, r1l
-	mov.b	r1l, @er0
+	mov.b	@(menu_settings_base:32, er0), r1l
+	add.l	er7, er0
+	mov.b	r1l, @(10:16, er0)
 	dec.b	r2l
-	bne	.Lld_prot_rest:8
-	add.l	#16, er7
+	bne	.Lprotected:8
+
+	jsr	@pr_is_normal_screen:24
+	beq	.Laction_cancel:16
+	mov.l	er7, er1
+	add.l	#10, er1
+	mov.l	#menu_settings_base, er3
+	jsr	@pr_copy_menu:24
 
 	; Apply curated runtime toggles with strict bit masks
 	mov.b	@proc_eq_and_split_flags:24, r0l
 	and.b	#0xfa, r0l		; clear only bits 0 & 2 (preserve SPLIT & VFO-B)
-	mov.b	@pr_hdr_buf+3:24, r0h
+	mov.b	@(2:16, er7), r0h
 	and.b	#0x05, r0h
 	or.b	r0h, r0l
 	mov.b	r0l, @proc_eq_and_split_flags:24
 
 	mov.b	@vox_and_keyer_flags:24, r0l
 	and.b	#0x3f, r0l		; clear only bits 7 & 6
-	mov.b	@pr_hdr_buf+4:24, r0h
+	mov.b	@(3:16, er7), r0h
 	and.b	#0xc0, r0h
 	or.b	r0h, r0l
 	mov.b	r0l, @vox_and_keyer_flags:24
 
-	; Bound version-1 runtime fields before writing live RAM or stock FRAM.
+	; Bound runtime fields before writing live RAM or stock FRAM.
 	.macro restore_level dest, max
 	mov.b	@er3+, r0l
 	cmp.b	#\max, r0l
@@ -313,7 +306,8 @@ pr_load_slot:
 1:
 	mov.b	r0l, @\dest:24
 	.endm
-	mov.l	#pr_hdr_buf+5, er3
+	mov.l	er7, er3
+	adds	#4, er3
 	restore_level monitor_level_voice, 100
 	restore_level monitor_level_cw, 100
 	restore_level cw_pitch_setting, 75
@@ -360,9 +354,7 @@ pr_load_slot:
 
 	; Switch operating mode cleanly via stock vfo_set_operating_mode if valid & changed
 	jsr	@vfo_load_rx:24
-	mov.b	@pr_hdr_buf+2:24, r0l
-	cmp.b	#11, r0l
-	bhs	.Lld_refresh:8
+	mov.b	@(1:16, er7), r0l
 	mov.b	@operating_mode:24, r0h
 	and.b	#0x0f, r0h
 	cmp.b	r0h, r0l
@@ -370,7 +362,7 @@ pr_load_slot:
 	; As in the stock mode selector, carry clear means switching is blocked.
 	jsr	@vfo_mode_change_prepare:24
 	bcc	.Lld_refresh:8
-	mov.b	@pr_hdr_buf+2:24, r0l
+	mov.b	@(1:16, er7), r0l
 	jsr	@vfo_set_operating_mode:24
 
 .Lld_refresh:
@@ -378,23 +370,27 @@ pr_load_slot:
 	or.b	#0x30, r0l
 	mov.b	r0l, @cw_force_request_flags:24
 	jsr	@vfo_mark_full_refresh:24
-	mov.b	#2, r0l			; ui_mode = 2 (LOADED)
+	mov.b	#2, r0l
+.Laction_ok:
 	mov.b	r0l, @pr_ui_mode:24
 	mov.b	#45, r0l
 	mov.b	r0l, @pr_timer:24
 	jsr	@beep_long_hold_confirm:24
-	bra	.Lld_done:8
-
+	bra	.Laction_done:8
 .Lld_empty:
-	mov.b	#4, r0l			; ui_mode = 4 (EMPTY)
+	mov.b	#4, r0l
 	mov.b	r0l, @pr_ui_mode:24
 	mov.b	#45, r0l
 	mov.b	r0l, @pr_timer:24
 	jsr	@beep_key_click:24
-
-.Lld_done:
-	mov.l	@er7+, er5
-	mov.l	@er7+, er4
+	bra	.Laction_done:8
+.Laction_cancel:
+	sub.b	r0l, r0l
+	mov.b	r0l, @pr_ui_mode:24
+	mov.b	r0l, @pr_timer:24
+.Laction_done:
+	add.l	#212, er7
+	ldm.l	@er7+, er4-er6
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -633,80 +629,42 @@ _pr_overlay:
 	btst	#0, r0l
 	beq	.Lov_empty_txt:16
 
-	; Populated: copy 6-char slot at dst+0, "LD/SV" at dst+9
-	mov.l	er2, er3
-	mov.b	#6, r0h
-.Lov_cp1:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lov_cp1:8
-	mov.l	#str_ld_sv, er1
-	mov.l	er2, er3
-	add.l	#9, er3
-	mov.b	#5, r0h
-.Lov_cp2:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lov_cp2:8
-	bra	.Lov_done:16
-
+	mov.l	#str_ld_sv, er0
+	bra	.Lov_picker:8
 .Lov_empty_txt:
-	; Empty: copy 6-char slot at dst+0, "EMPTY" at dst+9
+	mov.l	#str_empty, er0
+.Lov_picker:
 	mov.l	er2, er3
-	mov.b	#6, r0h
-.Lov_cp3:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lov_cp3:8
-	mov.l	#str_empty, er1
-	mov.l	er2, er3
-	add.l	#9, er3
-	mov.b	#5, r0h
-.Lov_cp4:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lov_cp4:8
-	bra	.Lov_done:16
-
+	mov.b	#6, r4h
+.Lov_name:
+	mov.b	@er1+, r4l
+	mov.b	r4l, @er3+
+	dec.b	r4h
+	bne	.Lov_name:8
+	add.l	#3, er3
+	mov.l	er0, er1
+	mov.b	#5, r4h
+	bra	.Lov_copy:8
 .Lov_loaded:
-	; "LOADED " at dst+0, 6-char slot at dst+7
 	mov.l	#str_loaded, er0
-	mov.l	er2, er3
-	mov.b	#7, r4h
-.Lov_cp5:
-	mov.b	@er0+, r4l
-	mov.b	r4l, @er3+
-	dec.b	r4h
-	bne	.Lov_cp5:8
-	mov.b	#6, r4h
-.Lov_cp6:
-	mov.b	@er1+, r4l
-	mov.b	r4l, @er3+
-	dec.b	r4h
-	bne	.Lov_cp6:8
-	bra	.Lov_done:16
-
+	bra	.Lov_feedback:8
 .Lov_saved:
-	; "SAVED  " at dst+0, 6-char slot at dst+7
 	mov.l	#str_saved, er0
+.Lov_feedback:
 	mov.l	er2, er3
 	mov.b	#7, r4h
-.Lov_cp7:
+.Lov_prefix:
 	mov.b	@er0+, r4l
 	mov.b	r4l, @er3+
 	dec.b	r4h
-	bne	.Lov_cp7:16
+	bne	.Lov_prefix:8
 	mov.b	#6, r4h
-.Lov_cp8:
+.Lov_copy:
 	mov.b	@er1+, r4l
 	mov.b	r4l, @er3+
 	dec.b	r4h
-	bne	.Lov_cp8:16
-	bra	.Lov_done:16
+	bne	.Lov_copy:8
+	bra	.Lov_done:8
 
 .Lov_cancel:
 	sub.b	r0l, r0l
