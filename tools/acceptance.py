@@ -552,6 +552,7 @@ class AcceptanceSession:
         gcc_image: str | None = None,
         flash_patches_dir: Path | None = None,
         boot_settle_ms: int = 6200,
+        wdt_timeout_ms: int = 500,
     ) -> None:
         self.stock_main = stock_main
         self.stock_panel = stock_panel
@@ -559,6 +560,7 @@ class AcceptanceSession:
         self.gcc_image = gcc_image
         self.flash_patches_dir = flash_patches_dir
         self.boot_settle_ms = boot_settle_ms
+        self.wdt_timeout_ms = wdt_timeout_ms
         self._bindir: Path | None = None
         self._compiled_patches: dict[str, dict[str, list[Region]]] = {}
         self._boot_snapshots: dict[
@@ -654,10 +656,18 @@ class AcceptanceSession:
 
         main_img, panel_img = self.build_stack(patches, upstream_patches)
         with self.radiosim.RadioSim(main_img, panel_img) as sim:
+            self._arm_wdt(sim)
             self._boot_to_settled_operating(sim)
             result = (sim.snapshot(), sim.lcd_bytes())
         self._boot_snapshots[key] = result
         return result
+
+    def _arm_wdt(self, sim: Any) -> None:
+        if self.wdt_timeout_ms > 0 and hasattr(sim, "set_wdt_timeout"):
+            sim.set_wdt_timeout(
+                main_ms=self.wdt_timeout_ms,
+                panel_ms=self.wdt_timeout_ms,
+            )
 
     def _boot_to_settled_operating(self, sim: Any) -> None:
         sim.boot_to_operating(timeout_ms=4500, poll_ms=100)
@@ -737,6 +747,7 @@ class RadioTestCase(unittest.TestCase):
         super().setUp()
         self.sim = self._session.shared_sim()
         self.sim.restore(self._boot_snapshot)
+        self._session._arm_wdt(self.sim)
 
     # ------------------------------------------------------------------
     # Actions (front-panel keys, encoders, PTT, ADC meters, CAT, power)
@@ -841,6 +852,39 @@ class RadioTestCase(unittest.TestCase):
 
     def ptt(self, on: bool = True, *, data: bool = False, settle_ms: int = 200) -> None:
         self.sim.set_ptt(mic=on and not data, data=on and data)
+        if settle_ms > 0:
+            self.sim.step_ms(settle_ms)
+
+    def cw_key(
+        self,
+        *,
+        dot: bool = False,
+        dash: bool = False,
+        tx_req: bool = False,
+        settle_ms: int = 200,
+    ) -> None:
+        """Set active-low CW dot/dash paddle or TX-REQ inputs on MAIN IO_PORT2."""
+        self.sim.set_cw_key(dot=dot, dash=dash, tx_req=tx_req)
+        if settle_ms > 0:
+            self.sim.step_ms(settle_ms)
+
+    def set_fc50(
+        self, *, attached: bool = True, wait_ms: int = 250, settle_ms: int = 100
+    ) -> None:
+        """Attach or detach the virtual FC-50 external tuner on MAIN SCI6."""
+        self.sim.set_fc50(attached=attached, wait_ms=wait_ms)
+        if settle_ms > 0:
+            self.sim.step_ms(settle_ms)
+
+    def turn_enc3(self, steps: int, *, step_ms: int = 35, settle_ms: int = 150) -> None:
+        """Turn the RF/SQL secondary encoder (`PANEL 0xfffb26`)."""
+        self.sim.turn_enc3(steps, step_ms=step_ms)
+        if settle_ms > 0:
+            self.sim.step_ms(settle_ms)
+
+    def set_af_pot(self, value: int, *, settle_ms: int = 100) -> None:
+        """Set PANEL AN0 AF gain potentiometer value (0..255)."""
+        self.sim.set_af_pot(value)
         if settle_ms > 0:
             self.sim.step_ms(settle_ms)
 
@@ -1165,6 +1209,33 @@ class RadioTestCase(unittest.TestCase):
                 f"CAT {command!r} replied {reply!r}, expected {expected!r}",
             )
         return reply
+
+    def assert_wdt_healthy(
+        self,
+        *,
+        max_main_gap_ms: int = 200,
+        max_panel_gap_ms: int = 50,
+        min_main_kicks: int = 100,
+        min_panel_kicks: int = 100,
+    ) -> None:
+        """Assert both MAIN and PANEL watchdogs are armed, serviced, and overflow-free."""
+        st = self.sim.status()
+        self.assertTrue(st.main_wdt_enabled, "MAIN WDT expected enabled")
+        self.assertTrue(st.panel_wdt_enabled, "PANEL WDT expected enabled")
+        self.assertEqual(st.main_wdt_overflows, 0, "MAIN WDT overflowed")
+        self.assertEqual(st.panel_wdt_overflows, 0, "PANEL WDT overflowed")
+        self.assertGreaterEqual(st.main_wdt_kicks, min_main_kicks)
+        self.assertGreaterEqual(st.panel_wdt_kicks, min_panel_kicks)
+        self.assertLessEqual(
+            st.main_wdt_max_gap_ms,
+            max_main_gap_ms,
+            f"MAIN WDT peak gap {st.main_wdt_max_gap_ms} ms > {max_main_gap_ms} ms",
+        )
+        self.assertLessEqual(
+            st.panel_wdt_max_gap_ms,
+            max_panel_gap_ms,
+            f"PANEL WDT peak gap {st.panel_wdt_max_gap_ms} ms > {max_panel_gap_ms} ms",
+        )
 
     def assert_fram(self, addr: int, expected: bytes) -> None:
         actual = self.fram(addr, len(expected))
