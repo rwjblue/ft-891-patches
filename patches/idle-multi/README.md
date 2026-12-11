@@ -59,7 +59,7 @@ Gives the **MULTI** knob **two on-radio programmable functions** — one when yo
 
 ```sh
 mise run test-c idle-multi
-mise -E h8 -E sim run verify-all idle-multi
+mise -E h8 run verify-all idle-multi
 mise -E h8 run build-patch patches/idle-multi/patch.toml \
   --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/idle-multi.patch.json
 ```

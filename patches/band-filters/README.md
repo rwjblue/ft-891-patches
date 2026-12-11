@@ -54,7 +54,7 @@ Replacing the entry of `filter_reset` (`0x00324A`, its only two callers in MAIN 
 
 ```sh
 mise run test-c band-filters
-mise -E h8 -E sim run verify-all band-filters
+mise -E h8 run verify-all band-filters
 mise -E h8 run build-patch patches/band-filters/patch.toml \
   --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/band-filters.patch.json
 ```

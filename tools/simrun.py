@@ -1,6 +1,7 @@
 """Run H8SX CPU simulator gate checks and per-patch test_sim.s harnesses."""
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -54,19 +55,85 @@ _main:
 """
 
 
-def sim_binary():
-    if env_sim := os.environ.get("H8_SIM"):
-        return Path(env_sim)
-    if found := shutil.which("h8300-elf-run"):
-        return Path(found)
-    return (
-        Path(
-            subprocess.check_output(
-                ["mise", "where", "http:ft891-h8-sim@17.2-cw1"], text=True
-            ).strip()
+def find_study_dir(explicit: Path | None = None) -> Path | None:
+    candidates: list[Path] = []
+    if explicit is not None:
+        candidates.append(explicit)
+    if env_dir := os.environ.get("FT891_STUDY_DIR"):
+        candidates.append(Path(env_dir))
+    candidates.append(ROOT.parent / "ft-891-firmware-study")
+    candidates.append(
+        Path.home() / "src" / "github" / "rwjblue" / "ft-891-firmware-study"
+    )
+    for cand in candidates:
+        core_dir = cand / "sim" / "core"
+        runner_src = cand / "sim" / "tools" / "h8sx_elf_run.c"
+        if (core_dir / "h8sx.c").is_file() and runner_src.is_file():
+            return cand.resolve()
+    return None
+
+
+def build_mit_elf_sim(study_dir: Path) -> Path:
+    core_dir = study_dir / "sim" / "core"
+    runner_src = study_dir / "sim" / "tools" / "h8sx_elf_run.c"
+    inputs = (core_dir / "h8sx.h", core_dir / "h8sx.c", runner_src)
+    h = hashlib.sha256()
+    for p in inputs:
+        h.update(p.name.encode("utf-8"))
+        h.update(b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    cache_dir = Path(tempfile.gettempdir()) / f"ft891-elfsim-{h.hexdigest()[:16]}"
+    exe = cache_dir / "h8sx_elf_run"
+    if exe.is_file():
+        return exe
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp_exe = cache_dir / f".h8sx_elf_run.{os.getpid()}.tmp"
+    compiler = os.environ.get("CC") or "cc"
+    proc = subprocess.run(
+        [
+            compiler,
+            "-std=c99",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-pedantic",
+            "-O2",
+            f"-I{core_dir}",
+            str(core_dir / "h8sx.c"),
+            str(runner_src),
+            "-o",
+            str(tmp_exe),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        tmp_exe.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"failed to compile MIT h8sx_elf_run ({compiler}):\n"
+            f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
         )
-        / "bin"
-        / "h8300-elf-run"
+    os.replace(tmp_exe, exe)
+    return exe
+
+
+def sim_binary(study_dir: Path | None = None) -> Path:
+    if env_sim := os.environ.get("H8_SIM"):
+        if os.sep not in env_sim and (os.altsep is None or os.altsep not in env_sim):
+            if found_env := shutil.which(env_sim):
+                return Path(found_env).resolve()
+            return Path(env_sim)
+        return Path(env_sim).resolve()
+    found_study = find_study_dir(study_dir)
+    if found_study is not None:
+        return build_mit_elf_sim(found_study)
+    if found := shutil.which("h8300-elf-run"):
+        return Path(found).resolve()
+    raise RuntimeError(
+        "Could not locate ft-891-firmware-study to build MIT h8sx_elf_run "
+        "(pass --study-dir, set FT891_STUDY_DIR, or set H8_SIM)."
     )
 
 
@@ -176,15 +243,21 @@ def run_patch_sim(patch_dir, bindir, sim, gcc_image=None):
 
 
 def main():
-    cli = argparse.ArgumentParser(prog="mise -E h8 -E sim run test-sim")
+    cli = argparse.ArgumentParser(prog="mise -E h8 run test-sim")
     cli.add_argument(
         "--gcc-image", help="local H8 GCC Docker image; otherwise GCC on PATH"
+    )
+    cli.add_argument(
+        "--study-dir",
+        type=Path,
+        default=None,
+        help="path to rwjblue/ft-891-firmware-study checkout (or set FT891_STUDY_DIR)",
     )
     cli.add_argument("patch", nargs="*", help="optional patch names under patches/")
     args = cli.parse_args()
 
     bindir = binutils_dir()
-    sim = sim_binary()
+    sim = sim_binary(args.study_dir)
     run_gate(bindir, sim)
 
     if args.patch:

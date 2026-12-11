@@ -45,8 +45,8 @@ mise run new-patch my-feature        # Scaffold patches/my-feature/ with free ca
 To assemble/link H8SX patches, run static disassembly safety audits, and run CPU simulator tests locally (shares the same `mise` cache as `891flash` and `ft-891-firmware-study`):
 
 ```sh
-mise -E h8 -E sim install
-mise -E h8 -E sim run verify-all     # Full check + H8SX link/disassembly audit + CPU simulator tests
+mise -E h8 install
+mise -E h8 run verify-all     # Full check + H8SX link/disassembly audit + MIT CPU simulator tests
 mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
 ```
 

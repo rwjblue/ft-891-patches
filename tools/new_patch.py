@@ -309,7 +309,7 @@ size = 2
 
 ```sh
 mise run check
-mise -E h8 -E sim run verify-all {slug}
+mise -E h8 run verify-all {slug}
 ```
 """,
         encoding="utf-8",
