@@ -1,6 +1,6 @@
-"""Full 12-mod Recommended Pack integration acceptance tests.
+"""Full 13-mod Recommended Pack integration acceptance tests.
 
-Stacks all 8 local rwjblue/ft-891-patches mods together with 4 upstream
+Stacks all 9 local rwjblue/ft-891-patches mods together with 4 upstream
 fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine, waitdefer)
 and verifies they compose with zero byte collisions, pass strict WDT
 watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
@@ -21,6 +21,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "band-filters",
         "data-wide-default",
         "profiles",
+        "quick-tune",
     )
     upstream_patches = (
         "ft891_voltmeter",
@@ -114,5 +115,17 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("SH0;"), "SH0017;")
         self.assertEqual(self.dsp().width_code[4], 16)
 
-        # 9. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
+        # 9. Trigger 5 W Quick Tune via [F]+[A/B], verify SWR+PO dual meter, and abort on key
+        self.cat("FA014200000;MD02;PC050;MS0;", wait_ms=150)
+        self.set_meters(fwd_power=0x80, rev_power=0x18)
+        self.chord("F", "AB", settle_ms=350)
+        self.assertTrue(self.dsp().tx_active)
+        self.assertEqual(self.sim.read_main_ram_bytes(0xFF2C2E, 1)[0] & 0x0F, 2)
+        self.assert_dual_tx_meter("PO", min_bar=1)
+        self.tap("FAST", settle_ms=350)
+        self.assertFalse(self.dsp().tx_active)
+        self.assertEqual(self.cat("PC;"), "PC050;")
+        self.assertEqual(self.cat("MD0;"), "MD02;")
+
+        # 10. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
