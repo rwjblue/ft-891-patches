@@ -50,6 +50,13 @@ mise -E h8 -E sim run verify-all     # Full check + H8SX link/disassembly audit 
 mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
 ```
 
+To run full dual-MCU acceptance tests (`patches/*/test_acceptance.py` and the 10-mod Recommended Pack integration suite) against your own copy of Yaesu's December 2022 firmware `.ZIP` (requires a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`):
+
+```sh
+mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
+mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip menu-favorites
+```
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, H8 GCC container setup, simulator testing, and cave/RAM/FRAM allocation hygiene.
 
 ## Changelog & license

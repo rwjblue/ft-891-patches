@@ -100,7 +100,7 @@ ensure_loaded:
 
 	mov.b	#10, r0l		; Page 1 A = WDH
 	mov.b	r0l, @skp_ram_buf+5:24
-	mov.b	#12, r0l		; Page 1 B = DNR
+	mov.b	#15, r0l		; Page 1 B = DNR
 	mov.b	r0l, @skp_ram_buf+6:24
 	mov.b	#3, r0l			; Page 1 C = MON
 	mov.b	r0l, @skp_ram_buf+7:24

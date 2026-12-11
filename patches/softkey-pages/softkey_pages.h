@@ -20,7 +20,7 @@
 
 /* Default Page 1 soft keys when FRAM is first initialized: WDH, DNR, MON */
 #define SKP_DEFAULT_P1_A 10u /* WDH */
-#define SKP_DEFAULT_P1_B 12u /* DNR */
+#define SKP_DEFAULT_P1_B 15u /* DNR */
 #define SKP_DEFAULT_P1_C 3u  /* MON */
 
 /* Fallback Page 0 defaults only if live RAM is somehow out of range (> 42) */

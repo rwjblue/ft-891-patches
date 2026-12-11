@@ -169,7 +169,7 @@ _main:
 	cmp.b	#10, r0l		; WDH
 	bne	.Lfail_1:16
 	mov.b	@soft_key_assignments+1:24, r0l
-	cmp.b	#12, r0l		; DNR
+	cmp.b	#15, r0l		; DNR
 	bne	.Lfail_1:16
 	mov.b	@soft_key_assignments+2:24, r0l
 	cmp.b	#3, r0l			; MON
