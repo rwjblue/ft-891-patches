@@ -11,9 +11,20 @@
 typedef struct {
     unsigned int calls;
     uint8_t last_key;
+    uint8_t last_phase;
     bool consume;
     unsigned int preview_calls;
+    unsigned int modal_calls;
+    bool modal_consume;
 } Spy;
+
+static bool spy_modal(void *ctx, uint8_t key_code, uint8_t phase) {
+    Spy *spy = (Spy *)ctx;
+    spy->modal_calls++;
+    spy->last_key = key_code;
+    spy->last_phase = phase;
+    return spy->modal_consume;
+}
 
 static bool spy_handler(void *ctx, uint8_t key_code) {
     Spy *spy = (Spy *)ctx;
@@ -75,7 +86,7 @@ static void test_f_chord_decode_all_32_keys(void) {
 
 static void test_phase_dispatch_and_fallthrough(void) {
     KeyBusState s = {0};
-    Spy spy = {0, 0xffu, true, 0};
+    Spy spy = {0, 0xffu, 0xffu, true, 0, 0, false};
 
     s.press[2] = spy_handler;
     s.short_release[3] = spy_handler;
@@ -114,7 +125,7 @@ static void test_phase_dispatch_and_fallthrough(void) {
 
 static void test_f_chord_priority_and_fallback_to_multi_press(void) {
     KeyBusState s = {0};
-    Spy spy = {0, 0xffu, true, 0};
+    Spy spy = {0, 0xffu, 0xffu, true, 0, 0, false};
 
     s.f_chord[0] = spy_handler;
     s.multi_press[KEY_BUS_KEY_F] = spy_handler;
@@ -134,7 +145,7 @@ static void test_f_chord_priority_and_fallback_to_multi_press(void) {
 
 static void test_f_2s_hold_peek_cancel_and_preview(void) {
     KeyBusState s = {0};
-    Spy spy = {0, 0xffu, true, 0};
+    Spy spy = {0, 0xffu, 0xffu, true, 0, 0, false};
     uint8_t payload[128];
 
     s.f_preview[0] = spy_preview_a;
@@ -192,11 +203,35 @@ static void test_f_2s_hold_peek_cancel_and_preview(void) {
     assert(s.stock_long_hold_calls == 2u);
 }
 
+static void test_modal_key_interception_and_fallthrough(void) {
+    KeyBusState s = {0};
+    Spy spy = {0, 0xffu, 0xffu, true, 0, 0, true};
+
+    s.modal_key[0] = spy_modal;
+    s.press[0] = spy_handler;
+    s.short_release[0] = spy_handler;
+    s.long_hold[0] = spy_handler;
+
+    s.active_key_code = 0u;
+    assert(key_bus_press(&s, &spy));
+    assert(spy.modal_calls == 1u && spy.last_phase == KEY_BUS_PHASE_PRESS && spy.calls == 0u);
+    assert(key_bus_short_release(&s, &spy));
+    assert(spy.modal_calls == 2u && spy.last_phase == KEY_BUS_PHASE_SHORT_RELEASE && spy.calls == 0u);
+    assert(key_bus_long_hold(&s, &spy));
+    assert(spy.modal_calls == 3u && spy.last_phase == KEY_BUS_PHASE_LONG_HOLD && spy.calls == 0u);
+
+    /* When modal is inactive (returns false), regular per-key plugin runs */
+    spy.modal_consume = false;
+    assert(key_bus_press(&s, &spy));
+    assert(spy.modal_calls == 4u && spy.calls == 1u);
+}
+
 int main(void) {
     test_f_chord_decode_all_32_keys();
     test_phase_dispatch_and_fallthrough();
     test_f_chord_priority_and_fallback_to_multi_press();
     test_f_2s_hold_peek_cancel_and_preview();
-    puts("key-bus host C tests: 4/4 passed");
+    test_modal_key_interception_and_fallthrough();
+    puts("key-bus host C tests: 5/5 passed");
     return 0;
 }

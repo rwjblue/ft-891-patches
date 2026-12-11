@@ -6,6 +6,7 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 ### Added
 
+- Add `patches/profiles`: 4 on-radio user-recordable operating profiles (`P1:SSB`, `P2:CW`, `P3:FT8`, `P4:USR`) on `[F]` + `[QMB]` with a live Page 4 `MULTI` picker (turn to select, short-tap to load, long-hold to save; empty by default), snapshotting/restoring the 200-byte numbered menu block (preserving 14 protected calibration/CAT/display/memory-group bytes), active operating mode, and curated runtime toggles in 848 B of SPI FRAM (`0x5810`–`0x5B5F`) + 18 B RAM (`0xFF9018`–`0xFF9029`), plus a 4-slot `modal_key` table (`0x402A0`–`0x402AF`) in `patches/key-bus` v0.3 (`0x41900`, 964 B) and `docs/mockups/profiles.png` (addresses [#27](https://github.com/rwjblue/ft-891-patches/issues/27)).
 - Add `patches/band-filters`: preserves per-band and per-VFO IF WIDTH (normal & narrow), IF SHIFT, DNR on/off and level, CONTOUR, MANUAL NOTCH/DNF, CW APF, and Clarifier on/off across all 6 modes (SSB, CW, RTTY, DATA, AM, FM) on band changes, `[A/B]` swaps, and memory/QMB recalls by replacing MAIN `filter_reset` (`0x00324a`) with a 2-byte `rts` (0 B cave, 0 B RAM, 0 B FRAM, `conflicts = ["ifshift-preserve"]`, addresses [#6](https://github.com/rwjblue/ft-891-patches/issues/6)).
 
 ### Changed

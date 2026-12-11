@@ -22,15 +22,15 @@ Installed by itself (with no plugins), `key-bus` only applies the `[F]` hold/pre
 ## Stacking & compatibility
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch required — even for the live Shift preview).
-- **Required by:** [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`idle-multi`](../idle-multi/README.md).
+- **Required by:** [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`idle-multi`](../idle-multi/README.md), [`profiles`](../profiles/README.md).
 - **Conflicts:** None.
 - **Stacks cleanly with:** [`dual-tx-meter`](../dual-tx-meter/README.md), [`band-filters`](../band-filters/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `modekeys`, `quickdial_fine`, `waitdefer`, `ifshift_preserve`, `scope`).
 
 ## Technical details
 
-### Hook points & erased slot tables (`0x40000`–`0x4029F`)
+### Hook points & erased slot tables (`0x40000`–`0x402AF`)
 
-`key-bus` hooks the four `key_dispatch_hook` (`0x00CE82`) phase sites plus the tail soft-key formatter (`0x022F62` in `panel_build_operating_payload`) once, then dispatches through six erased (`0xFF`) big-endian 4-byte function-pointer tables. Because `key-bus` reserves those tables without emitting bytes into them, dependent patches can write individual 4-byte `ptr` regions without overlapping `key-bus` or each other in `891flash`.
+`key-bus` hooks the four `key_dispatch_hook` (`0x00CE82`) phase sites plus the tail soft-key formatter (`0x022F62` in `panel_build_operating_payload`) once, then dispatches through seven erased (`0xFF`) big-endian 4-byte function-pointer tables. Because `key-bus` reserves those tables without emitting bytes into them, dependent patches can write individual 4-byte `ptr` regions without overlapping `key-bus` or each other in `891flash`.
 
 | Table | Base address | Size | Index | Stock fallback |
 | --- | --- | ---: | --- | --- |
@@ -40,6 +40,7 @@ Installed by itself (with no plugins), `key-bus` only applies the `[F]` hold/pre
 | `multi_press` | `0x40180` | 128 B | `active_key_code` (`0..31`) | `key_multi_press_dispatch` (`0x00D46C`) |
 | `f_chord` | `0x40200` | 128 B | Second key (`0..31`) while `[F]` (`1`) is held | Falls back to `multi_press[1]`, then stock |
 | `f_preview` | `0x40280` | 32 B | Plugin slot (`0..7`) called while `[F]` held ≥ 250 ms | Invokes all populated slots in order (`er2` = payload base `0xFF2494`) |
+| `modal_key` | `0x402A0` | 16 B | Modal interceptor slot (`0..3`) checked before per-key tables | Called with `r0l` = key code, `r0h` = phase (`0..3`); return `1` to consume |
 
 Common front-panel key codes (`byte 0` of `debounced_key_matrix`): `0` = `MULTI` push, `1` = `[F]`, `2` = `[A]`, `3` = `[B]`, `4` = `[CLAR]`, `5` = `[C]`, `6` = `[QMB]`, `7` = `[M>A]` (`8..15` = `BAND`/`MODE`/`FAST`/`V/M`, `16..31` = microphone keypad).
 
@@ -54,8 +55,8 @@ Dependent patches declare `requires = ["key-bus"]` and populate their slots via 
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN reserved erased slots | `0x40000`–`0x4029F` (672 B) | Left erased (`0xFF`) for dependent plugins. |
-| MAIN flash cave | `0x402A0`–`0x405DB` (828 B) | High erased arena; clear of all published `891flash` caves. |
+| MAIN reserved erased slots | `0x40000`–`0x402AF` (688 B) | Left erased (`0xFF`) for dependent plugins. |
+| MAIN flash cave | `0x41900`–`0x41CC3` (964 B) | High erased arena; clear of all published `891flash` caves. |
 | MAIN flash hooks | `0x00CF28`, `0x00CF72`, `0x00CF8C`, `0x00CFA2`, `0x022F62` (5 × 4 B) | Four `key_dispatch_hook` phase sites + tail soft-key formatter. |
 | MAIN scratch RAM | `0xFF9016` (1 B) | `[F]` 2-second hold extension state (`0` = first 1 s, `1` = second 1 s). |
 | External SPI FRAM | `0 B` | — |
