@@ -296,4 +296,54 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
     return true;
 }
 
+static const char FAV_MENU_ABBR_TABLE[159 * 3 + 1] =
+    "AGFAGMAGS"
+    "CTRBKLDIMDTXPKHZINPOP"
+    "DVRDVT"
+    "KYRD/DWGTBCNNUMCNTCM1CM2CM3CM4CM5"
+    "NBWNBRNBLBEPRFSCATCTORTSMGPFMSRECATAQSPTOTMSCMSRREFCLRAPOFAN"
+    "AMLAMSAMHAMKAMMAMOAMP"
+    "CWLCWSCWHCWKCWOCWACWBBKIBKDSHPCWFPCKQSK"
+    "DATPSKODSOSHDTLDTSDTHDTKDINDPTDTODBF"
+    "FMMFMOPKPR28R50DCS"
+    "RTLRTSRTHRTKRSPRRXRTXRTO"
+    "RSFRMKRBF"
+    "SBLSBSSBHSBKSBMSBOBFOSBPBPF"
+    "APFCNLCNWNTW"
+    "SCCSPN"
+    "QDLSSTASTFSTDSTACHFCH"
+    "E1FE1LE1WE2FE2LE2WE3FE3LE3W"
+    "P1FP1LP1WP2FP2LP2WP3FP3LP3W"
+    "PWRAMPHFP6SP6AP6PWMICAMCFMCDMC"
+    "SDGADGFDGDDGTUNVXSVXGVXDAVXDVGDVDADVEMG"
+    "RST"
+    "VMNVDPVLC";
+
+static inline void fav_f_preview(
+    MenuFavState *s,
+    uint8_t *payload,
+    const uint8_t function_labels[43][6]
+) {
+    fav_ensure_loaded(s);
+    for (int slot = 0; slot < 3; slot++) {
+        uint8_t entry = s->fav_ram_buf[1 + slot];
+        uint8_t *dst = payload + 100 + slot * 6;
+        if (entry <= MENU_MAX_INDEX) {
+            const char *abbr = &FAV_MENU_ABBR_TABLE[entry * 3u];
+            dst[0] = 0x83u;
+            dst[1] = (uint8_t)abbr[0];
+            dst[2] = (uint8_t)abbr[1];
+            dst[3] = (uint8_t)abbr[2];
+            dst[4] = ' ';
+            dst[5] = ' ';
+        } else if (entry >= FLIST_TAG_BASE && entry <= FLIST_TAG_MAX) {
+            uint8_t fid = (uint8_t)(entry - FLIST_TAG_BASE);
+            dst[0] = (uint8_t)((function_labels[fid][0] & 0x07u) | 0x80u);
+            for (int j = 1; j < 6; j++) {
+                dst[j] = function_labels[fid][j];
+            }
+        }
+    }
+}
+
 #endif

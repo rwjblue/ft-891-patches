@@ -121,10 +121,28 @@ static void test_guards_and_non_clar_pass_through(void) {
     assert(!skp_f_chord(&s, SKP_KEY_CLAR));
 }
 
+static void test_f_preview_shows_target_page_inverted(void) {
+    SoftkeyPagesState s = make_state();
+    uint8_t payload[128];
+    memset(payload, 0, sizeof(payload));
+
+    /* On Page 0 -> preview shows inverted "PG2" in op_softkey_3 */
+    skp_f_preview(&s, payload);
+    assert(payload[118] == 0x83u);
+    assert(payload[119] == 'P' && payload[120] == 'G' && payload[121] == '2');
+
+    /* Flip to Page 1 -> preview shows inverted "PG1" */
+    assert(skp_f_chord(&s, SKP_KEY_CLAR));
+    skp_f_preview(&s, payload);
+    assert(payload[118] == 0x83u);
+    assert(payload[119] == 'P' && payload[120] == 'G' && payload[121] == '1');
+}
+
 int main(void) {
     test_first_boot_preserves_live_page0_and_toggles_to_page1();
     test_corrupt_fram_reseeds_cleanly();
     test_guards_and_non_clar_pass_through();
-    puts("softkey-pages host C tests: 3/3 passed");
+    test_f_preview_shows_target_page_inverted();
+    puts("softkey-pages host C tests: 4/4 passed");
     return 0;
 }

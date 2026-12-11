@@ -249,12 +249,39 @@ static void test_clar_and_guards_always_pass_through(void) {
     }
 }
 
+static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
+    assert(sizeof(FAV_MENU_ABBR_TABLE) == 159u * 3u + 1u);
+
+    uint8_t flist_labels[43][6];
+    memset(flist_labels, ' ', sizeof(flist_labels));
+    flist_labels[10][0] = 0x33u; /* len 3 */
+    memcpy(&flist_labels[10][1], "WDH  ", 5);
+
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+    uint8_t payload[128];
+    memset(payload, 0, sizeof(payload));
+
+    /* First-boot defaults: 04-01 (KYR), 16-01 (PWR), 11-07 (BFO) */
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "KYR  ", 5) == 0);
+    assert(payload[106] == 0x83u && memcmp(&payload[107], "PWR  ", 5) == 0);
+    assert(payload[112] == 0x83u && memcmp(&payload[113], "BFO  ", 5) == 0);
+
+    /* Mixed menu + F-LIST slot: slot B = F-LIST WDH (0xca), slot C = 18-03 (VLC) */
+    s.fav_ram_buf[2] = FLIST_TAG_BASE + 10u;
+    s.fav_ram_buf[3] = MENU_MAX_INDEX;
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[106] == 0x83u && memcmp(&payload[107], "WDH  ", 5) == 0);
+    assert(payload[112] == 0x83u && memcmp(&payload[113], "VLC  ", 5) == 0);
+}
+
 int main(void) {
     test_first_boot_seeds_defaults_and_recalls_all_three();
     test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly();
     test_menu_browse_rebind_and_short_tap_safety();
     test_flist_bind_and_recall_toggle_and_adjustable();
     test_clar_and_guards_always_pass_through();
-    puts("menu-favorites host C tests: 5/5 passed");
+    test_f_preview_renders_menu_mnemonics_and_flist_labels();
+    puts("menu-favorites host C tests: 6/6 passed");
     return 0;
 }

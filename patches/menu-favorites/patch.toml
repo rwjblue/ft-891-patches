@@ -18,10 +18,10 @@ note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 
 release = "01-10"
 
 [[target.main.place]]
-address = 0x40500
+address = 0x40600
 sources = ["entry.s"]
 over = "erased"
-size = 804
+size = 1444
 
 # key-bus press[2, 3, 5] (0x40000 + key * 4)
 [[target.main.ptr]]
@@ -103,12 +103,19 @@ address = 0x40214
 symbol = "_fav_f_chord"
 over = "erased"
 
+# key-bus f_preview[0] (0x40280 + 0 * 4)
+[[target.main.ptr]]
+address = 0x40280
+symbol = "_fav_f_preview"
+over = "erased"
+
 [target.main.symbols]
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
 function_grid_cursor_to_func_id = 0x0042e0
 function_press_dispatch = 0x00570c
 function_short_release_dispatch = 0x0057be
+function_labels = 0x005b38
 beep_key_click = 0x01e7f4
 beep_long_hold_confirm = 0x01e83a
 key_event_flags = 0xff200f

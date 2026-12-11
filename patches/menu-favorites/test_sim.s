@@ -7,8 +7,19 @@
 
 	.h8300sx
 
+	.section .data
+	.align 4
+	.global function_labels
+function_labels:
+	.space 10 * 6, 0x20
+	.byte 0x33
+	.ascii "WDH  "
+	.space 32 * 6, 0x20
+
 	.section .bss
 	.align 4
+sim_payload:
+	.space 132
 	.global panel_special_mode_flags
 panel_special_mode_flags:
 	.space 1
@@ -514,6 +525,46 @@ _main:
 	mov.b	@fram_write_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_16:16
+
+	; === Test 7: _fav_f_preview renders inverted mnemonics & F-LIST labels ===
+	; Currently fav_ram_slots holds defaults: 04-01 (KYR), 16-01 (PWR), 11-07 (BFO)
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.b	@sim_payload+100:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+101:24, r0l
+	cmp.b	#0x4b, r0l		; 'K' (KYR)
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+107:24, r0l
+	cmp.b	#0x50, r0l		; 'P' (PWR)
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+108:24, r0l
+	cmp.b	#0x57, r0l		; 'W'
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+109:24, r0l
+	cmp.b	#0x52, r0l		; 'R'
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+113:24, r0l
+	cmp.b	#0x42, r0l		; 'B' (BFO)
+	bne	.Lfail_17:16
+
+	; Put F-LIST WDH (0xca) in slot B and 18-03 (0x9e = VLC) in slot C
+	mov.b	#0xca, r0l
+	mov.b	r0l, @fav_ram_slots+1:24
+	mov.b	#0x9e, r0l
+	mov.b	r0l, @fav_ram_slots+2:24
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.b	@sim_payload+106:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+107:24, r0l
+	cmp.b	#0x57, r0l		; 'W' (WDH)
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+113:24, r0l
+	cmp.b	#0x56, r0l		; 'V' (VLC)
+	bne	.Lfail_17:16
 
 	sub.b	r0l, r0l
 	rts

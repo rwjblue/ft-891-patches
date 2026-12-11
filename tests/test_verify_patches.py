@@ -9,6 +9,7 @@ from tools.verify_patches import (
     audit_disassembly,
     audit_hook_disassembly,
     audit_ptr_region,
+    parse_place_text_ends,
     verify_patch_structure,
 )
 
@@ -127,6 +128,15 @@ size = 2
                 ValueError, "missing required file bench-card.md"
             ):
                 verify_patch_structure(root, catalog)
+
+    def test_parse_place_text_ends_extracts_rodata_boundary(self):
+        symtab = """
+00040600 g       .place0\t00000000 _entry
+00040984 g       .place0\t00000000 __place0_text_end
+00040984 l       .place0\t00000000 fav_menu_abbr_table
+00041200 g       .place1\t00000000 __place1_text_end
+"""
+        self.assertEqual(parse_place_text_ends(symtab), {0: 0x40984, 1: 0x41200})
 
 
 if __name__ == "__main__":

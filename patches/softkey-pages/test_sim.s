@@ -61,6 +61,9 @@ save_170_calls:
 	.space 1
 beep_confirm_calls:
 	.space 1
+	.align 4
+sim_payload:
+	.space 132
 
 	.section .text
 	.align 2
@@ -251,6 +254,31 @@ _main:
 	mov.b	#4, r0l
 	jsr	@_skp_f_chord
 	cmp.b	#0, r0l
+	bne	.Lfail_5:16
+
+	; === Test 5: _skp_f_preview shows inverted "PG1" (on Page 1) and "PG2" (on Page 0) ===
+	mov.l	#sim_payload, er2
+	jsr	@_skp_f_preview
+	mov.b	@sim_payload+118:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_5:16
+	mov.b	@sim_payload+119:24, r0l
+	cmp.b	#0x50, r0l		; 'P'
+	bne	.Lfail_5:16
+	mov.b	@sim_payload+120:24, r0l
+	cmp.b	#0x47, r0l		; 'G'
+	bne	.Lfail_5:16
+	mov.b	@sim_payload+121:24, r0l
+	cmp.b	#0x31, r0l		; '1' (currently on Page 1)
+	bne	.Lfail_5:16
+
+	jsr	@reset_flags
+	mov.b	#4, r0l
+	jsr	@_skp_f_chord		; flip back to Page 0
+	mov.l	#sim_payload, er2
+	jsr	@_skp_f_preview
+	mov.b	@sim_payload+121:24, r0l
+	cmp.b	#0x32, r0l		; '2' (currently on Page 0)
 	bne	.Lfail_5:16
 
 	sub.b	r0l, r0l

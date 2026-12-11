@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "key_bus.h"
 
@@ -11,6 +12,7 @@ typedef struct {
     unsigned int calls;
     uint8_t last_key;
     bool consume;
+    unsigned int preview_calls;
 } Spy;
 
 static bool spy_handler(void *ctx, uint8_t key_code) {
@@ -18,6 +20,24 @@ static bool spy_handler(void *ctx, uint8_t key_code) {
     spy->calls++;
     spy->last_key = key_code;
     return spy->consume;
+}
+
+static void spy_preview_a(void *ctx, uint8_t *payload) {
+    Spy *spy = (Spy *)ctx;
+    spy->preview_calls++;
+    payload[100] = 0x83u;
+    payload[101] = 'P';
+    payload[102] = 'W';
+    payload[103] = 'R';
+}
+
+static void spy_preview_b(void *ctx, uint8_t *payload) {
+    Spy *spy = (Spy *)ctx;
+    spy->preview_calls++;
+    payload[118] = 0x83u;
+    payload[119] = 'P';
+    payload[120] = 'G';
+    payload[121] = '2';
 }
 
 static void test_f_chord_decode_all_32_keys(void) {
@@ -30,14 +50,12 @@ static void test_f_chord_decode_all_32_keys(void) {
 
         uint8_t decoded = key_bus_decode_f_chord(&s);
         if (k == KEY_BUS_KEY_F) {
-            /* Only [F] held -> not a 2-key chord */
             assert(decoded == KEY_BUS_NO_KEY);
         } else {
             assert(decoded == k);
         }
     }
 
-    /* Wrong active_key_code or missing [F] bit -> rejected */
     KeyBusState bad = {0};
     bad.active_key_code = 2u;
     bad.debounced_key_matrix[0] = 0x06u;
@@ -47,25 +65,23 @@ static void test_f_chord_decode_all_32_keys(void) {
     bad.debounced_key_matrix[0] = 0x04u;
     assert(key_bus_decode_f_chord(&bad) == KEY_BUS_NO_KEY);
 
-    /* Three keys held in same byte or across two bytes -> rejected */
-    bad.debounced_key_matrix[0] = 0x0eu; /* [F] + [A] + [B] */
+    bad.debounced_key_matrix[0] = 0x0eu;
     assert(key_bus_decode_f_chord(&bad) == KEY_BUS_NO_KEY);
 
-    bad.debounced_key_matrix[0] = 0x06u; /* [F] + [A] */
-    bad.debounced_key_matrix[2] = 0x01u; /* + key 16 */
+    bad.debounced_key_matrix[0] = 0x06u;
+    bad.debounced_key_matrix[2] = 0x01u;
     assert(key_bus_decode_f_chord(&bad) == KEY_BUS_NO_KEY);
 }
 
 static void test_phase_dispatch_and_fallthrough(void) {
     KeyBusState s = {0};
-    Spy spy = {0, 0xffu, true};
+    Spy spy = {0, 0xffu, true, 0};
 
     s.press[2] = spy_handler;
     s.short_release[3] = spy_handler;
     s.long_hold[5] = spy_handler;
     s.multi_press[4] = spy_handler;
 
-    /* Handled paths */
     s.active_key_code = 2u;
     assert(key_bus_press(&s, &spy));
     assert(spy.calls == 1u && spy.last_key == 2u && s.stock_press_calls == 0u);
@@ -82,13 +98,11 @@ static void test_phase_dispatch_and_fallthrough(void) {
     assert(key_bus_multi_press(&s, &spy));
     assert(spy.calls == 4u && spy.last_key == 4u && s.stock_multi_press_calls == 0u);
 
-    /* Unhandled handler return -> falls through to stock */
     spy.consume = false;
     s.active_key_code = 2u;
     assert(!key_bus_press(&s, &spy));
     assert(spy.calls == 5u && s.stock_press_calls == 1u);
 
-    /* Empty slot and out-of-range key code -> falls through to stock */
     s.active_key_code = 0u;
     assert(!key_bus_press(&s, &spy));
     assert(s.stock_press_calls == 2u);
@@ -100,28 +114,89 @@ static void test_phase_dispatch_and_fallthrough(void) {
 
 static void test_f_chord_priority_and_fallback_to_multi_press(void) {
     KeyBusState s = {0};
-    Spy spy = {0, 0xffu, true};
+    Spy spy = {0, 0xffu, true, 0};
 
     s.f_chord[0] = spy_handler;
     s.multi_press[KEY_BUS_KEY_F] = spy_handler;
 
-    /* [F] + MULTI handled by f_chord[0] without touching multi_press[1] */
     s.active_key_code = KEY_BUS_KEY_F;
+    s.f_hold_flags = 1u;
     s.debounced_key_matrix[0] = 0x03u;
     assert(key_bus_multi_press(&s, &spy));
     assert(spy.calls == 1u && spy.last_key == 0u && s.stock_multi_press_calls == 0u);
+    assert(s.f_hold_flags == 0u);
 
-    /* If f_chord[0] returns false, key-bus tries multi_press[1] and then stock */
     spy.consume = false;
     assert(!key_bus_multi_press(&s, &spy));
     assert(spy.calls == 3u && spy.last_key == KEY_BUS_KEY_F &&
            s.stock_multi_press_calls == 1u);
 }
 
+static void test_f_2s_hold_peek_cancel_and_preview(void) {
+    KeyBusState s = {0};
+    Spy spy = {0, 0xffu, true, 0};
+    uint8_t payload[128];
+
+    s.f_preview[0] = spy_preview_a;
+    s.f_preview[1] = spy_preview_b;
+
+    /* Quick tap [F] (< 250 ms -> timer 175 > 150): no preview, opens F-LIST */
+    memset(payload, 0, sizeof(payload));
+    s.key_dispatch_state = 1u;
+    s.active_key_code = KEY_BUS_KEY_F;
+    s.key_hold_timer = 175u;
+    key_bus_press(&s, &spy);
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(spy.preview_calls == 0u);
+    assert(!key_bus_short_release(&s, &spy));
+    assert(s.stock_short_release_calls == 1u);
+    assert((s.key_event_flags & 0x01u) == 0u);
+
+    /* Hold [F] past 250 ms (timer = 150): preview fires, release cancels quietly */
+    memset(payload, 0, sizeof(payload));
+    s.key_hold_timer = 150u;
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(spy.preview_calls == 2u);
+    assert(payload[100] == 0x83u && payload[101] == 'P' && payload[103] == 'R');
+    assert(payload[118] == 0x83u && payload[119] == 'P' && payload[121] == '2');
+
+    assert(key_bus_short_release(&s, &spy));
+    assert(s.stock_short_release_calls == 1u); /* did NOT open F-LIST */
+    assert((s.key_event_flags & 0x01u) != 0u);
+
+    /* 1.0 s hold extends to 2.0 s; preview stays live during 2nd second */
+    s.key_event_flags = 0u;
+    s.key_hold_timer = 0u;
+    assert(key_bus_long_hold(&s, &spy));
+    assert(s.stock_long_hold_calls == 0u);
+    assert(s.f_hold_flags == 1u);
+    assert(s.key_hold_timer == KEY_BUS_HOLD_RELOAD);
+
+    /* Even with timer=195 (> 150), f_hold_flags==1 keeps preview active */
+    s.key_hold_timer = 195u;
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(spy.preview_calls == 4u);
+
+    /* 2.0 s expiry clears flag and opens stock Menu */
+    s.key_hold_timer = 0u;
+    assert(!key_bus_long_hold(&s, &spy));
+    assert(s.stock_long_hold_calls == 1u);
+    assert(s.f_hold_flags == 0u);
+
+    /* Non-normal screen (F-LIST open or TX): no preview, stock 1.0 s hold */
+    s.panel_popup_screen_flags = 0x80u;
+    s.key_hold_timer = 100u;
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(spy.preview_calls == 4u);
+    assert(!key_bus_long_hold(&s, &spy));
+    assert(s.stock_long_hold_calls == 2u);
+}
+
 int main(void) {
     test_f_chord_decode_all_32_keys();
     test_phase_dispatch_and_fallthrough();
     test_f_chord_priority_and_fallback_to_multi_press();
-    puts("key-bus host C tests: 3/3 passed");
+    test_f_2s_hold_peek_cancel_and_preview();
+    puts("key-bus host C tests: 4/4 passed");
     return 0;
 }

@@ -1,24 +1,28 @@
-name = "FT-891 Shared 32-Key Dispatch Bus"
-version = "0.1"
-note = "Base hook bus for MAIN 01-10 that wraps the 4 stock key_dispatch_hook call sites and exposes five 32-entry erased (0xFF) handler pointer tables at 0x40000..0x4027f (press, short_release, long_hold, multi_press, and [F]-chord). Uses 0 B RAM and 0 B FRAM. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+name = "FT-891 Shared 32-Key Dispatch Bus & [F]-Shift Preview"
+version = "0.2"
+note = "Base hook bus for MAIN 01-10 that wraps the 4 stock key_dispatch_hook call sites plus the tail soft-key formatter (0x022f62), exposing erased (0xFF) handler pointer tables at 0x40000..0x4029f (press, short_release, long_hold, multi_press, [F]-chord, and 8-slot [F]-Shift preview). Extends normal-screen [F] Menu long-hold from 1.0 s to 2.0 s, triggers live Shift-layer preview after 250 ms, and quietly cancels preview on release between 250 ms and 2.0 s without opening F-LIST. Uses 1 B RAM (0xFF9016) and 0 B FRAM. Simulator-tested; NOT yet bench-tested on a physical FT-891."
 
 [allocations]
-main_ram = []
 fram = []
+
+[[allocations.main_ram]]
+start = 0xff9016
+end = 0xff9017
+note = "1 B [F] 2-second hold extension state (0 = first 1 s, 1 = second 1 s)"
 
 [[allocations.main_slots]]
 start = 0x40000
-end = 0x40280
-note = "Five 32x4 B erased handler pointer tables: press (0x40000), short_release (0x40080), long_hold (0x40100), multi_press (0x40180), f_chord (0x40200)"
+end = 0x402a0
+note = "Five 32x4 B key tables (press 0x40000, short_release 0x40080, long_hold 0x40100, multi_press 0x40180, f_chord 0x40200) + 8x4 B f_preview table (0x40280)"
 
 [target.main]
 release = "01-10"
 
 [[target.main.place]]
-address = 0x40280
+address = 0x402a0
 sources = ["entry.s"]
 over = "erased"
-size = 432
+size = 828
 
 [[target.main.hook]]
 address = 0x00cf28
@@ -40,15 +44,32 @@ address = 0x00cfa2
 insn = "jsr"
 symbol = "_kb_short_release"
 
+[[target.main.hook]]
+address = 0x022f62
+insn = "jsr"
+symbol = "_kb_softkey_preview"
+
 [target.main.symbols]
 key_bus_press_table = 0x40000
 key_bus_short_release_table = 0x40080
 key_bus_long_hold_table = 0x40100
 key_bus_multi_press_table = 0x40180
 key_bus_f_chord_table = 0x40200
+key_bus_f_preview_table = 0x40280
 key_press_dispatch = 0x00d23c
 key_short_release_dispatch = 0x00d2c8
 key_long_hold_dispatch = 0x00d354
 key_multi_press_dispatch = 0x00d46c
+panel_format_function_label = 0x0230fe
+key_event_flags = 0xff200f
+wait_display_flags = 0xff2011
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+key_dispatch_state = 0xff2408
 active_key_code = 0xff2409
+key_hold_timer = 0xff240b
 debounced_key_matrix = 0xff2410
+kb_f_hold_flags = 0xff9016
