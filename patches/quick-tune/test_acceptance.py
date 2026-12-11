@@ -28,11 +28,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.assertFalse(self.dsp().tx_active)
         return bias, alc
 
-    def test_5w_cw_carrier_swr_meter_zero_atas_bias_and_zero_fram_writes(self) -> None:
-        self.assert_on_operating_screen()
-        self.assertFalse(self.dsp().tx_active)
-        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 0)
-
+    def _seed_calibration(self):
         # Seed distinct synthetic 5-point TX power calibration curves (100/50/20/10/5 W)
         # into FRAM (mapped 1:1 to 0xFF8B80+ on boot) so 5 W, 10 W, and 50 W produce
         # distinct hardware ALC & bias targets instead of erased 0xFF bytes.
@@ -64,6 +60,84 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
 
+    def test_abort_keeps_five_watt_targets_until_rx(self):
+        self._seed_calibration()
+        reference = self._measure_stock_cw_targets(5)
+        self.assertNotEqual(reference, self._measure_stock_cw_targets(50))
+        self.chord("F", "AB", settle_ms=350)
+        self.assert_ram(0xFF23FC, b"\x03")
+        keyed = self.sim.snapshot()
+        # read_main_ram excludes MMIO. Locate MAIN in the in-memory RadioSim
+        # snapshot, then skip its 48 KiB RAM and 4 KiB extended I/O arrays.
+        base = keyed.index(self.ram(0xFF2000, 64)) - 0x2000
+        phdr = base + 0xC000 + 0x1000 + (0xFFFBA4 - 0xFFF000)
+        self.assertTrue(keyed[phdr] & 4)
+        for action in ("CLAR", "toggle", "PTT", "CW", "TX-REQ"):
+            with self.subTest(action=action):
+                self.sim.restore(keyed)
+                if action == "PTT":
+                    self.sim.set_ptt(mic=True)
+                elif action in ("CW", "TX-REQ"):
+                    self.sim.set_cw_key(dot=action == "CW", tx_req=action == "TX-REQ")
+                else:
+                    self.sim.key_down("F" if action == "toggle" else "CLAR")
+                for ms in range(1000):
+                    if action == "toggle" and ms == 60:
+                        self.sim.key_down("AB")
+                    if ms == 150:
+                        self.sim.set_ptt()
+                        self.sim.set_cw_key()
+                        if action == "toggle":
+                            self.sim.key_up("AB")
+                            self.sim.key_up("F")
+                        elif action == "CLAR":
+                            self.sim.key_up("CLAR")
+                    self.advance(1)
+                    state = self._main_u8(0xFF23FC)
+                    gate = self.sim.snapshot()[phdr] & 4
+                    tx = self._main_u8(0xFF2011) & 0x80
+                    flags = self._main_u8(MAIN_QT_ACTIVE)
+                    if state or gate or tx:
+                        targets = (
+                            self._main_u8(MAIN_TX_POWER_BIAS_B_TARGET),
+                            self._main_u8(MAIN_TX_POWER_ALC_TARGET),
+                        )
+                        self.assertEqual(targets, reference, (ms, state, gate))
+                        if not flags & 1:
+                            self.assertTrue(flags & 2, (ms, state, gate))
+                    if ms == 120:
+                        self.assertFalse(flags & 1)
+                        if action in ("PTT", "CW"):
+                            self.assertTrue(gate)
+                    if ms > 250 and not (state or gate or tx or flags):
+                        break
+                else:
+                    self.fail("did not return to unlocked RX")
+
+    def test_split_keeps_rx_record_and_returns_to_rx_frequency(self):
+        self.cat("FA014200000;MD02;FB014100000;ST1;")
+        rx = self.ram(0xFF20CA, 90)
+        self.assertNotEqual(rx, self.ram(0xFF2124, 90))
+        self.chord("F", "AB", settle_ms=350)
+        self.assertTrue(self.dsp().tx_active)
+        self.assert_ram(0xFF20CA, rx)
+        self.tap("CLAR")
+        self.assertEqual(self.cat("FA;FB;ST;"), "FA014200000;FB014100000;ST1;")
+        self.assert_ram(0xFF20CA, rx)
+        # Stock tasks alternate both buffers in SPLIT. Sample when RX is selected.
+        self.wait_until(
+            lambda: not self._main_u8(0xFF2012) & 8 and self.ram(0xFF2070, 90) == rx,
+            poll_ms=1,
+            timeout_ms=100,
+        )
+
+    def test_5w_cw_carrier_swr_meter_zero_atas_bias_and_zero_fram_writes(self) -> None:
+        self.assert_on_operating_screen()
+        self.assertFalse(self.dsp().tx_active)
+        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 0)
+
+        self._seed_calibration()
+
         # Reference stock 5 W vs 10 W vs 50 W CW power targets on 20 m
         ref_bias_5w, ref_alc_5w = self._measure_stock_cw_targets(5)
         ref_bias_10w, ref_alc_10w = self._measure_stock_cw_targets(10)
@@ -81,10 +155,11 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         # Feed synthetic forward/reflected power so SWR & PO bars are non-zero
         self.set_meters(fwd_power=0x80, rev_power=0x18)
 
+        popup = self.panel_ram(0xFF2965)[0]
         # Start Quick Tune via [F] + [A/B]
         self.chord("F", "AB", settle_ms=350)
 
-        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 1)
+        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 3)
         self.assertTrue(self.dsp().tx_active)
         self.assertEqual(self.dsp().tx_mode_name, "CW-U")
         self.assertTrue(self.sim.status().tx_led)
@@ -101,6 +176,8 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         # Primary meter badge forced to SWR (low nibble == 2) + dual-tx-meter auto-pairs PO!
         meter_mode = self._main_u8(MAIN_PANEL_METER_MODE_BYTE)
         self.assertEqual(meter_mode & 0x0F, 2)
+        self.assertEqual(self.panel_ram(0xFF2967)[0] & 15, 2)
+        self.assertEqual(self.panel_ram(0xFF2965)[0], popup)
         self.assert_dual_tx_meter("PO", min_bar=1)
 
         # Tap any front-panel key ([F]) -> instant abort with NO F-LIST popup!
@@ -131,7 +208,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.chord("F", "AB", settle_ms=300)
         self.assertTrue(self.dsp().tx_active)
         self.ptt(True, settle_ms=150)
-        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 0)
+        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE) & 1, 0)
         self.ptt(False, settle_ms=350)
         self.assertFalse(self.dsp().tx_active)
 
@@ -139,7 +216,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.chord("F", "AB", settle_ms=300)
         self.assertTrue(self.dsp().tx_active)
         self.sim.step_ms(5000)
-        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 1)
+        self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 3)
         self.assertTrue(self.dsp().tx_active)
         self.sim.step_ms(5500)
         self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 0)

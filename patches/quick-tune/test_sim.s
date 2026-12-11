@@ -3,12 +3,12 @@
 ; Exercises the actual assembled H8SX routines against stubbed stock symbols
 ; and verifies:
 ;   1. Cold-boot RAM magic guard zeroes uninitialized qt_active/qt_ticks.
-;   2. Out-of-band [F]+[FAST] rejects with error beep and zero TX.
-;   3. In-band [F]+[FAST] arms 1000 x 10 ms timer, snapshots panel_enc1_raw,
+;   2. Out-of-band [F]+[A/B] rejects with error beep and zero TX.
+;   3. In-band [F]+[A/B] arms 1000 x 10 ms timer, snapshots panel_enc1_raw,
 ;      and _qt_seq_poll asserts cw_spot_flags bit 1 without touching ATAS.
 ;   4. _qt_power_cap enforces min(5 W, active_power) while preserving er1.
 ;   5. _qt_meter_bar returns tx_meter_swr_bar/tx_meter_swr, and
-;      _qt_meter_badge rewrites panel_meter_mode_byte & payload[10] to SWR.
+;      _qt_meter_badge rewrites panel_meter_mode_byte & payload[12] to SWR.
 ;   6. _qt_modal_key aborts on phase 0 press (setting key_event_flags |= 1).
 ;   7. VFO dial spin, Mic PTT, Hi-SWR, and 10 s timeout each abort cleanly.
 
@@ -72,7 +72,9 @@ qt_active:			.space 1
 	.global qt_enc1_snap
 qt_enc1_snap:			.space 1
 
-	; Test stub controls and fake 0x20 payload buffer
+	.global io_phdr
+io_phdr:			.space 1
+rx_restores:			.space 1
 stub_band_ok:			.space 1
 stub_ext_ptt:			.space 1
 stub_err_beeps:			.space 1
@@ -84,6 +86,12 @@ fake_payload:			.space 128
 	.align 2
 
 ; --- Stock routine stubs ---
+	.global vfo_load_rx
+vfo_load_rx:
+	mov.b	@rx_restores:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @rx_restores:24
+	rts
 	.global tx_band_check_update
 tx_band_check_update:
 	mov.b	@stub_band_ok:24, r0l
@@ -181,8 +189,11 @@ _main:
 	jsr	@_qt_f_chord:24
 	cmp.b	#1, r0l
 	bne	.Lfail3:16
+	mov.b	@rx_restores:24, r0l
+	cmp.b	#2, r0l			; rejected and allowed SPLIT checks
+	bne	.Lfail3:16
 	mov.b	@qt_active:24, r0l
-	cmp.b	#1, r0l
+	cmp.b	#3, r0l
 	bne	.Lfail3:16
 	mov.w	@qt_ticks:24, r0
 	cmp.w	#1000, r0
@@ -232,6 +243,8 @@ _main:
 	cmp.b	#0x52, r0l		; peak hold + TX + SWR
 	bne	.Lfail5:16
 	mov.b	@fake_payload + 10:24, r0l
+	bne	.Lfail5:16		; popup byte untouched
+	mov.b	@fake_payload + 12:24, r0l
 	cmp.b	#0x52, r0l
 	bne	.Lfail5:16
 	sub.b	r0l, r0l
@@ -244,11 +257,27 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail6:16
 	mov.b	@qt_active:24, r0l
-	cmp.b	#0, r0l
+	cmp.b	#2, r0l
 	bne	.Lfail6:16
 	mov.b	@key_event_flags:24, r0l
 	and.b	#0x01, r0l
 	beq	.Lfail6:16
+
+	; Scheduler runs before the next sequencer poll. Keep capping even
+	; with an idle sequencer if the RF gate is still high.
+	mov.b	#100, r0l
+	jsr	@_qt_power_cap:24
+	cmp.b	#5, r0l
+	bne	.Lfail6:16
+	mov.b	#4, r0l
+	mov.b	r0l, @io_phdr:24
+	jsr	@_qt_seq_poll:24
+	mov.b	@qt_active:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail6:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @io_phdr:24
+	jsr	@_qt_seq_poll:24
 
 	; Idle power cap & meter pass through to stock
 	mov.b	#100, r0l
@@ -290,7 +319,7 @@ _main:
 	mov.b	r0l, @dial_motion_flags:24
 	jsr	@_qt_seq_poll:24	; 2 -> 1 (still active)
 	mov.b	@qt_active:24, r0l
-	cmp.b	#1, r0l
+	cmp.b	#3, r0l
 	bne	.Lfail7:16
 	jsr	@_qt_seq_poll:24	; 1 -> 0 (auto-stop)
 	mov.b	@qt_active:24, r0l

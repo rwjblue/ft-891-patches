@@ -22,7 +22,7 @@
 ; Scratch RAM (0xFF9030..0xFF9035, 6 B):
 ;   0xFF9030..0xFF9031  qt_ram_magic  (uint16_t: 0x5154 'QT' cold-boot guard)
 ;   0xFF9032..0xFF9033  qt_ticks      (uint16_t: remaining 10 ms ticks, 0..1000)
-;   0xFF9034            qt_active     (uint8_t: 0 = idle, 1 = active)
+;   0xFF9034            qt_active     (bit 0 = request carrier, bit 1 = lock power)
 ;   0xFF9035            qt_enc1_snap  (uint8_t: panel_enc1_raw at start)
 
 	.h8300sx
@@ -44,7 +44,7 @@
 qt_ensure_init:
 	mov.w	@qt_ram_magic:24, r0
 	cmp.w	#0x5154, r0		; 'QT'
-	beq	.Lqi_done:16
+	beq	.Lqi_done:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @qt_active:24
 	mov.b	r0l, @qt_enc1_snap:24
@@ -63,14 +63,11 @@ qt_ensure_init:
 _qt_f_chord:
 	jsr	@qt_ensure_init:24
 
-	; If already tuning, toggle off cleanly.
+	; Do not re-arm during teardown. A key can revoke only the request.
 	mov.b	@qt_active:24, r0l
 	cmp.b	#0, r0l
-	beq	.Lfc_check_start:16
-	sub.b	r0l, r0l
-	mov.b	r0l, @qt_active:24
-	sub.w	r0, r0
-	mov.w	r0, @qt_ticks:24
+	beq	.Lfc_check_start:8
+	jsr	@qt_stop:24
 	mov.b	#1, r0l
 	rts
 
@@ -138,18 +135,21 @@ _qt_f_chord:
 
 	; Enforce stock TX band limits before starting carrier.
 	jsr	@tx_band_check_update:24
-	bcc	.Lfc_oob:16
+	bcc	.Lfc_oob:8
+	jsr	@vfo_load_rx:24		; band check selects TX in SPLIT
 
 	; Snapshot main VFO dial encoder, arm 10.00 s timer, and activate.
 	mov.b	@panel_enc1_raw:24, r0l
 	mov.b	r0l, @qt_enc1_snap:24
 	mov.w	#1000, r0
 	mov.w	r0, @qt_ticks:24
-	mov.b	#1, r0l
+	mov.b	#3, r0l			; carrier request + power lock
 	mov.b	r0l, @qt_active:24
+	mov.b	#1, r0l
 	rts
 
 .Lfc_oob:
+	jsr	@vfo_load_rx:24
 	jsr	@beep_error_tone:24
 	mov.b	#1, r0l
 	rts
@@ -162,25 +162,22 @@ _qt_f_chord:
 ; key-bus modal_key[1] (0x402a4): _qt_modal_key
 ;   Input:  r0l = key code (0..31), r0h = phase (0=press, 1=short_rel,
 ;           2=long_hold, 3=multi_press).
-;   Output: r0l = 1 (consumed) if qt_active != 0, else 0.
+;   Output: r0l = 1 (consumed) if carrier requested, else 0.
 ; ---------------------------------------------------------------------------
 _qt_modal_key:
 	mov.b	r0h, r1h		; preserve phase across qt_ensure_init
 	jsr	@qt_ensure_init:24
 
 	mov.b	@qt_active:24, r0l
-	cmp.b	#0, r0l
-	beq	.Lmk_pass:16
+	btst	#0, r0l
+	beq	.Lmk_pass:8
 
 	; Abort immediately on any fresh key press (phase 0), and suppress
 	; its subsequent short-release so the abort tap has no side effect.
 	cmp.b	#0, r1h
-	bne	.Lmk_consume:16
+	bne	.Lmk_consume:8
 
-	sub.b	r0l, r0l
-	mov.b	r0l, @qt_active:24
-	sub.w	r0, r0
-	mov.w	r0, @qt_ticks:24
+	jsr	@qt_stop:24
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
@@ -197,7 +194,7 @@ _qt_modal_key:
 ; MAIN hook (0x02e670, jsr): _qt_seq_poll
 ;   Wraps tx_poll_data_ptt (0x02f0a6) at the top of tx_rx_sequencer_task.
 ;   Calls stock first so physical DATA PTT / carrier pin is sampled cleanly,
-;   then maintains cw_spot_flags bit 1 while qt_active == 1 unless any abort
+;   then maintains cw_spot_flags bit 1 while bit 0 is set unless any abort
 ;   condition or the 10-second timeout fires.
 ; ---------------------------------------------------------------------------
 _qt_seq_poll:
@@ -210,6 +207,8 @@ _qt_seq_poll:
 	mov.b	@qt_active:24, r0l
 	cmp.b	#0, r0l
 	beq	.Lsp_done:16
+	btst	#0, r0l
+	beq	.Lsp_unlock:16
 
 	; Abort if physical DATA PTT / external tune key asserted.
 	mov.b	@cw_spot_flags:24, r0l
@@ -240,30 +239,30 @@ _qt_seq_poll:
 	; Abort on Hi-SWR (bit 4) or hardware SWR/PLL alarm (bit 6).
 	mov.b	@swr_display_flags:24, r0l
 	and.b	#0x50, r0l
-	bne	.Lsp_abort:16
+	bne	.Lsp_abort:8
 
 	; Abort if ATAS, FC-50, or Service Alignment Mode becomes active.
 	mov.b	@atas_active_and_tx_flags:24, r0l
 	and.b	#0x70, r0l
-	bne	.Lsp_abort:16
+	bne	.Lsp_abort:8
 
 	mov.b	@wait_tuner_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lsp_abort:16
+	bne	.Lsp_abort:8
 
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x80, r0l
-	bne	.Lsp_abort:16
+	bne	.Lsp_abort:8
 
 	; Abort if TX sequencer entered lockout (states 10 or 11).
 	mov.b	@tx_rx_seq_state:24, r0l
 	cmp.b	#10, r0l
-	bhs	.Lsp_abort:16
+	bhs	.Lsp_abort:8
 
 	; Decrement 10.00 s timer once per 10 ms pulse (dial_motion_flags bit 0).
 	mov.b	@dial_motion_flags:24, r0l
 	and.b	#0x01, r0l
-	beq	.Lsp_key:16
+	beq	.Lsp_key:8
 
 	mov.w	@qt_ticks:24, r0
 	cmp.w	#0, r0
@@ -277,17 +276,34 @@ _qt_seq_poll:
 	mov.b	@cw_spot_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_spot_flags:24
-	bra	.Lsp_done:16
+	bra	.Lsp_done:8
 
 .Lsp_abort:
+	jsr	@qt_stop:24
+.Lsp_unlock:
+	; Task 2 may update the DAC before the sequencer runs again. Only
+	; release the lock after stock has finished TX (including DCS tail).
+	mov.b	@tx_rx_seq_state:24, r0l
+	bne	.Lsp_done:8
+	mov.b	@io_phdr:24, r0l
+	btst	#2, r0l
+	bne	.Lsp_done:8
+	mov.b	@wait_display_flags:24, r0l
+	btst	#7, r0l
+	bne	.Lsp_done:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @qt_active:24
-	sub.w	r0, r0
-	mov.w	r0, @qt_ticks:24
 
 .Lsp_done:
 	mov.l	@er7+, er1
 	mov.l	@er7+, er0
+	rts
+
+qt_stop:
+	sub.w	r0, r0
+	mov.w	r0, @qt_ticks:24
+	mov.b	#2, r0l			; keep power lock, stop requesting TX
+	mov.b	r0l, @qt_active:24
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -301,12 +317,12 @@ _qt_power_cap:
 	mov.w	r0, @-er7
 	jsr	@qt_ensure_init:24
 	mov.b	@qt_active:24, r0l
-	cmp.b	#0, r0l
-	beq	.Lpc_restore:16
+	btst	#1, r0l
+	beq	.Lpc_restore:8
 
 	mov.w	@er7+, r0
 	cmp.b	#5, r0l
-	bls	.Lpc_done:16
+	bls	.Lpc_done:8
 	mov.b	#5, r0l
 	rts
 
@@ -323,8 +339,8 @@ _qt_power_cap:
 _qt_meter_bar:
 	jsr	@qt_ensure_init:24
 	mov.b	@qt_active:24, r0l
-	cmp.b	#0, r0l
-	beq	.Lmb_stock:16
+	btst	#0, r0l
+	beq	.Lmb_stock:8
 
 	mov.b	@tx_meter_swr_bar:24, r0l
 	mov.b	@tx_meter_swr:24, r1l
@@ -338,7 +354,7 @@ _qt_meter_bar:
 ;   Wraps 3rd panel_format_function_label call (slot 2 = [C]) inside
 ;   panel_build_operating_payload. After stock returns, er2 = payload + 118.
 ;   While Quick Tune is transmitting, forces panel_meter_mode_byte (0xff2c2e)
-;   and payload[10] (er2 - 108) low nibble to 2 (SWR), preserving TX & peak
+;   and payload[12] (er2 - 106) low nibble to 2 (SWR), preserving TX & peak
 ;   bits so PANEL shows the SWR badge and dual-tx-meter auto-pairs SWR + PO.
 ; ---------------------------------------------------------------------------
 _qt_meter_badge:
@@ -349,8 +365,8 @@ _qt_meter_badge:
 
 	jsr	@qt_ensure_init:24
 	mov.b	@qt_active:24, r0l
-	cmp.b	#0, r0l
-	beq	.Lbg_done:16
+	btst	#0, r0l
+	beq	.Lbg_done:8
 
 	mov.b	@wait_display_flags:24, r0l
 	and.b	#0x80, r0l
@@ -360,7 +376,7 @@ _qt_meter_badge:
 	and.b	#0xf0, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @panel_meter_mode_byte:24
-	sub.l	#108, er2		; payload + 118 - 108 = payload + 10
+	sub.l	#106, er2		; payload + 118 - 106 = payload + 12
 	mov.b	r0l, @er2
 
 .Lbg_done:

@@ -13,13 +13,14 @@ Stock FT-891 firmware has no built-in low-power tune button for manual tuners (E
 - **Start / toggle off (`[F]` + `[A/B]`):** On the normal receive operating screen, hold **`[F]`** and tap **`[A/B]`** to start a clean **5 W CW carrier** (`min(5 W, active_power)`) while forcing the meter display to **SWR**. Press **`[F]` + `[A/B]`** (or **any** front-panel key) again to stop immediately. *(Using `[A/B]` rather than `[FAST]` avoids conflicting with upstream `fventuri/891flash` `ft891_bandupdown`, which intercepts `[BAND]` and `[FAST]` at `0xCE82` ahead of `key-bus`.)*
 - **Hard 10-second auto-stop:** Automatically drops TX cleanly after **10.0 seconds** (`1000 × 10 ms` pulses) so a bumped or forgotten key can never stay keyed.
 - **Instant safety aborts:** Immediately drops Quick Tune on:
-  - Any front-panel key press (consumed cleanly without triggering that key's normal action)
+  - Any front-panel key press. Prefer `[CLAR]` or MULTI: upstream `bandupdown` can still act on `[FAST]` or `[BAND]` release.
   - Any movement of the main VFO tuning dial
   - Mic PTT, MOX, CW key/paddle, rear-panel TX-REQ/DATA PTT, or CAT `TX1;`
-  - High-SWR flag or hardware SWR/PLL alarm
+  - High-SWR flag (≥ 5.0:1 for six consecutive 10 ms ticks; requires `adc_fwd_power_raw >= 10`) or hardware SWR/PLL alarm
   - ATAS-120A, FC-50, or Service Alignment activation, or sequencer lockout
 - **Out-of-band protection:** Calls stock `tx_band_check_update()` before keying; out-of-band frequencies emit the stock error beep and never enter TX.
-- **Zero persistent side effects:** Never writes FRAM and never modifies your active operating mode, TX power menu (`16-01`/`16-03`), or TX meter selection (`MTR`). When Quick Tune ends, the radio is instantly back in your exact original state.
+- **Zero persistent side effects:** Never writes FRAM and never modifies your active operating mode, TX power menu (`16-01`/`16-03`), or TX meter selection (`MTR`). In SPLIT the band check uses the TX VFO and restores the RX working record.
+- **Power during teardown:** An abort cancels only the tune request. Another TX source can keep the radio keyed. The 5 W limit stays in force until the sequencer is idle, RF gate is low and TX indication has cleared.
 - **Zero coax DC bias:** Never touches ATAS tuner flags (`atas_active_and_tx_flags` / `atas_manual_ctrl_flags`) or the ATAS motor DAC (`rf_dac_ch10`), so SO-239 coax bias stays strictly **0 V DC** — safe for grounded baluns, transformers, and manual/external tuners.
 
 ## Stacking & compatibility

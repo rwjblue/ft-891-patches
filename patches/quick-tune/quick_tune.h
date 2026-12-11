@@ -4,6 +4,8 @@
 
 #include <stdint.h>
 
+#define QT_REQUEST        1u
+#define QT_POWER_LOCK     2u
 #define QT_MAGIC          0x5154u /* 'QT' */
 #define QT_TIMEOUT_TICKS  1000u   /* 1000 x 10 ms = 10.00 s */
 #define QT_POWER_CAP_W    5u      /* hard 5 W CW carrier cap */
@@ -17,6 +19,7 @@ typedef struct {
     uint8_t enc1_snap;
 
     /* Relevant stock MAIN RAM / flags */
+    uint8_t io_phdr;                  /* 0xfffba4, bit 2 = RF gate */
     uint8_t tx_rx_seq_state;          /* 0xff23fc */
     uint8_t dial_motion_flags;        /* 0xff200d (bit 0 = 10 ms pulse) */
     uint8_t key_event_flags;          /* 0xff200f */
@@ -40,7 +43,7 @@ typedef struct {
     uint8_t tx_meter_swr_bar;         /* 0xff2448 */
     uint8_t tx_meter_swr;             /* 0xff893d */
     uint8_t panel_meter_mode_byte;    /* 0xff2c2e */
-    uint8_t payload_meter_mode_byte;  /* 0xff249e (payload + 10) */
+    uint8_t payload_meter_mode_byte;  /* 0xff24a0 (payload + 12) */
 
     /* Test-only environment inputs / counters */
     uint8_t tx_band_allowed;          /* result of tx_band_check_update() */
@@ -79,7 +82,7 @@ static inline uint8_t qt_can_start(const qt_state_t *s) {
 static inline uint8_t qt_on_f_chord(qt_state_t *s) {
     qt_ensure_init(s);
     if (s->active != 0u) {
-        s->active = 0u;
+        s->active = QT_POWER_LOCK;
         s->ticks = 0u;
         return 1u;
     }
@@ -92,18 +95,18 @@ static inline uint8_t qt_on_f_chord(qt_state_t *s) {
     }
     s->enc1_snap = s->panel_enc1_raw;
     s->ticks = QT_TIMEOUT_TICKS;
-    s->active = 1u;
+    s->active = QT_REQUEST | QT_POWER_LOCK;
     return 1u;
 }
 
 static inline uint8_t qt_on_modal_key(qt_state_t *s, uint8_t key, uint8_t phase) {
     (void)key;
     qt_ensure_init(s);
-    if (s->active == 0u) {
+    if (!(s->active & QT_REQUEST)) {
         return 0u;
     }
     if (phase == 0u) {
-        s->active = 0u;
+        s->active = QT_POWER_LOCK;
         s->ticks = 0u;
         s->key_event_flags |= 0x01u;
     }
@@ -120,9 +123,7 @@ static inline void qt_on_seq_poll(qt_state_t *s) {
     }
 
     qt_ensure_init(s);
-    if (s->active == 0u) {
-        return;
-    }
+    if (!(s->active & QT_REQUEST)) goto unlock;
 
     if ((s->cw_spot_flags & 0x02u) != 0u ||
         (s->mox_flags & 0xf8u) != 0u ||
@@ -133,25 +134,19 @@ static inline void qt_on_seq_poll(qt_state_t *s) {
         (s->atas_active_and_tx_flags & 0x70u) != 0u ||
         (s->wait_tuner_flags & 0x80u) != 0u ||
         (s->radio_mode_flags & 0x80u) != 0u ||
-        s->tx_rx_seq_state >= 10u) {
-        s->active = 0u;
-        s->ticks = 0u;
-        return;
-    }
+        s->tx_rx_seq_state >= 10u) goto abort_tune;
 
-    if ((s->dial_motion_flags & 0x01u) != 0u) {
-        if (s->ticks == 0u) {
-            s->active = 0u;
-            return;
-        }
-        s->ticks--;
-        if (s->ticks == 0u) {
-            s->active = 0u;
-            return;
-        }
-    }
-
+    if ((s->dial_motion_flags & 1u) && (!s->ticks || !--s->ticks)) goto abort_tune;
     s->cw_spot_flags |= 0x02u;
+    return;
+
+abort_tune:
+    s->ticks = 0u;
+    s->active = QT_POWER_LOCK;
+unlock:
+    if (!s->tx_rx_seq_state && !(s->io_phdr & 4u) && !(s->wait_display_flags & 0x80u)) {
+        s->active = 0u;
+    }
 }
 
 static inline uint8_t qt_power_cap(qt_state_t *s, uint8_t watts) {
@@ -162,7 +157,7 @@ static inline uint8_t qt_power_cap(qt_state_t *s, uint8_t watts) {
         watts = 10u;
     }
     qt_ensure_init(s);
-    if (s->active != 0u && watts > QT_POWER_CAP_W) {
+    if ((s->active & QT_POWER_LOCK) && watts > QT_POWER_CAP_W) {
         watts = QT_POWER_CAP_W;
     }
     return watts;
@@ -171,7 +166,7 @@ static inline uint8_t qt_power_cap(qt_state_t *s, uint8_t watts) {
 static inline void qt_meter_bar(qt_state_t *s, uint8_t stock_bar, uint8_t stock_cat,
                                 uint8_t *out_bar, uint8_t *out_cat) {
     qt_ensure_init(s);
-    if (s->active != 0u) {
+    if (s->active & QT_REQUEST) {
         *out_bar = s->tx_meter_swr_bar;
         *out_cat = s->tx_meter_swr;
     } else {
@@ -182,7 +177,7 @@ static inline void qt_meter_bar(qt_state_t *s, uint8_t stock_bar, uint8_t stock_
 
 static inline void qt_meter_badge(qt_state_t *s) {
     qt_ensure_init(s);
-    if (s->active != 0u && (s->wait_display_flags & 0x80u) != 0u) {
+    if ((s->active & QT_REQUEST) && (s->wait_display_flags & 0x80u) != 0u) {
         uint8_t mode = (uint8_t)((s->panel_meter_mode_byte & 0xf0u) | QT_METER_SWR);
         s->panel_meter_mode_byte = mode;
         s->payload_meter_mode_byte = mode;
