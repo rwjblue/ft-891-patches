@@ -22,12 +22,13 @@ Fixes the two linked **ATAS-120A** pain points in stock FT-891 firmware — espe
 
 - **`atas_overcurrent_check` (`0x01DFA4`) is 100% untouched:** Our hook sits at `0x01DF50` (`jsr atas_sequencer_step`), which runs strictly *after* stock checks `IO_PORTA` bit 7 for motor overcurrent / end-stop stall.
 - **10 W ATAS TX power cap (`0x02BD4C`), State 8 cooldown (`0x60` -> `0x00`), and manual UP/DOWN (States 9–15) remain 100% stock.**
+- Below 10 raw forward-power counts the SWR reading is invalid. A low-power settle or 40 pulses without a target match or confirmed MIN dip takes the stock error cooldown without saving the frequency. Retry TNR on the same frequency.
 - **Completely inert when Menu `16-15 TUNER SELECT != ATAS`.**
 
 ## Allocations
 
 - **Requires:** [`key-bus`](../key-bus/README.md) (`f_chord[9]` at `0x40224`)
-- **MAIN flash cave:** `0x42900` (1,444 B)
+- **MAIN flash cave:** `0x42900` (1,464 B)
 - **MAIN hooks:** `0x01DF50` (`atas_tuner_task` → `atas_sequencer_step`), `0x022F4E` (`panel_build_operating_payload` banner overlay)
 - **MAIN RAM:** `0xFF9036..0xFF903F` (10 B)
 - **External FRAM:** `0x5B60..0x5B61` (2 B: magic `0xA7` + preset index `0..4`)

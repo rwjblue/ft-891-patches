@@ -21,7 +21,7 @@ release = "01-10"
 address = 0x42900
 sources = ["entry.s"]
 over = "erased"
-size = 1444
+size = 1464
 
 # key-bus f_chord[9] ([F] + [V/M])
 [[target.main.ptr]]
@@ -53,6 +53,7 @@ atas_save_tuned_freq = 0x01e3c6
 beep_key_click = 0x01e7f4
 beep_atas_complete_tone = 0x01e894
 panel_format_function_label = 0x0230fe
+menu_tuner_select = 0xff8e09
 wait_display_flags = 0xff2011
 swr_display_flags = 0xff2013
 radio_mode_flags = 0xff2023
