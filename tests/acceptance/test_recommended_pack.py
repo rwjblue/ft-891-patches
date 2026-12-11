@@ -55,6 +55,17 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
 
         self.assert_on_operating_screen()
 
+    def test_profile_round_trip_with_idle_multi_and_band_filters(self):
+        self.cat("MD02;PC037;KS025;")
+        self.chord("F", "QMB")
+        self.long_hold("MULTI")
+        self.assert_sub_line("SAVED  P1:SSB")
+        self.cat("PC050;KS031;MD01;")
+        self.chord("F", "QMB")
+        self.tap("MULTI")
+        self.assert_sub_line("LOADED P1:SSB")
+        self.assertEqual(self.cat("MD0;PC;KS;"), "MD02;PC037;KS025;")
+
     def test_all_mods_operate_together_without_interference(self) -> None:
         # 1. Flip softkey-pages to Page 2
         self.chord("F", "CLAR")

@@ -50,6 +50,9 @@ symbol = "_pr_overlay"
 [target.main.symbols]
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
+vfo_load_rx = 0x003a52
+vfo_mode_change_prepare = 0x006b7a
+cw_force_request_flags = 0xff202d
 vfo_mark_full_refresh = 0x003b90
 vfo_set_operating_mode = 0x006c1c
 multi_knob_handler = 0x00b902

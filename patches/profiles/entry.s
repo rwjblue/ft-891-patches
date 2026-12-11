@@ -19,7 +19,7 @@
 ; Each 212-byte FRAM slot stores:
 ;   +0  magic 'P' (0x50)
 ;   +1  version 1 (0x01)
-;   +2  operating_mode & 0x0f (0..9)
+;   +2  operating_mode & 0x0f (0..10)
 ;   +3  proc_eq_and_split_flags & 0x05 (MEQ bit 0, PROC/MONI bit 2; preserves SPLIT/VFO-B)
 ;   +4  vox_and_keyer_flags & 0xc0 (VOX bit 7, KEYER bit 6)
 ;   +5  monitor_level_voice (0xff8ce6)
@@ -52,7 +52,7 @@
 pr_ensure_init:
 	mov.w	@pr_ram_magic:24, r0
 	cmp.w	#0x5052, r0		; 'PR'
-	beq	.Lei_done:16
+	beq	.Lei_done:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @pr_ui_mode:24
 	mov.b	r0l, @pr_cursor:24
@@ -122,26 +122,26 @@ pr_scan_populated:
 
 	mov.b	@pr_hdr_buf:24, r0l
 	cmp.b	#0x50, r0l		; 'P'
-	bne	.Lsp_next:16
+	bne	.Lsp_next:8
 	mov.b	@pr_hdr_buf+1:24, r0l
 	cmp.b	#1, r0l			; version 1
-	bne	.Lsp_next:16
+	bne	.Lsp_next:8
 
 	mov.b	#1, r0l
 	mov.b	r4h, r0h
 	cmp.b	#0, r0h
-	beq	.Lsp_set:16
+	beq	.Lsp_set:8
 .Lsp_shift:
 	shll.b	r0l
 	dec.b	r0h
-	bne	.Lsp_shift:16
+	bne	.Lsp_shift:8
 .Lsp_set:
 	or.b	r0l, r4l
 
 .Lsp_next:
 	inc.b	r4h
 	cmp.b	#4, r4h
-	blo	.Lsp_loop:16
+	blo	.Lsp_loop:8
 
 	mov.b	r4l, @pr_pop_mask:24
 	mov.l	@er7+, er4
@@ -153,7 +153,7 @@ pr_scan_populated:
 ; ---------------------------------------------------------------------------
 pr_save_slot:
 	mov.l	er4, @-er7
-	mov.b	@pr_cursor:24, r4l
+	jsr	@vfo_load_rx:24		; SPLIT may leave the TX record selected
 
 	; Build 12-byte header in pr_hdr_buf (start with invalidated magic 0x00, 0x00)
 	mov.l	#pr_hdr_buf, er3
@@ -161,7 +161,7 @@ pr_save_slot:
 	mov.b	r0l, @er3+
 	mov.b	r0l, @er3+		; +1 invalid version (0x00) until commit
 	mov.b	@operating_mode:24, r0l
-	and.b	#0x0f, r0l		; +2 mode (0..9)
+	and.b	#0x0f, r0l		; +2 mode (0..10)
 	mov.b	r0l, @er3+
 	mov.b	@proc_eq_and_split_flags:24, r0l
 	and.b	#0x05, r0l		; +3 MEQ/PROC/MONI bits only
@@ -186,7 +186,7 @@ pr_save_slot:
 	mov.b	r0l, @er3+
 
 	; Step 1: Invalidate slot magic+version (0x00, 0x00) before modifying payload
-	mov.b	r4l, r0l
+	mov.b	@pr_cursor:24, r0l
 	jsr	@pr_slot_fram_addr:24	; r1 = base
 	mov.w	r1, r4			; save FRAM base in r4
 	mov.w	#2, r2
@@ -265,7 +265,7 @@ pr_load_slot:
 	mov.b	@er0, r1l
 	mov.b	r1l, @er3+
 	dec.b	r2l
-	bne	.Lld_prot_save:16
+	bne	.Lld_prot_save:8
 
 	; Load 200-byte menu block from FRAM slot + 12 directly into menu_settings_base
 	mov.w	r4, r1
@@ -286,7 +286,7 @@ pr_load_slot:
 	mov.b	@er3+, r1l
 	mov.b	r1l, @er0
 	dec.b	r2l
-	bne	.Lld_prot_rest:16
+	bne	.Lld_prot_rest:8
 	add.l	#16, er7
 
 	; Apply curated runtime toggles with strict bit masks
@@ -304,21 +304,36 @@ pr_load_slot:
 	or.b	r0h, r0l
 	mov.b	r0l, @vox_and_keyer_flags:24
 
-	mov.b	@pr_hdr_buf+5:24, r0l
-	mov.b	r0l, @monitor_level_voice:24
-	mov.b	@pr_hdr_buf+6:24, r0l
-	mov.b	r0l, @monitor_level_cw:24
-	mov.b	@pr_hdr_buf+7:24, r0l
-	mov.b	r0l, @cw_pitch_setting:24
-	mov.b	@pr_hdr_buf+8:24, r0l
-	mov.b	r0l, @cw_key_speed_wpm:24
-	mov.b	@pr_hdr_buf+9:24, r0l
-	mov.b	r0l, @speech_proc_level:24
+	; Bound version-1 runtime fields before writing live RAM or stock FRAM.
+	.macro restore_level dest, max
+	mov.b	@er3+, r0l
+	cmp.b	#\max, r0l
+	bls	1f:8
+	mov.b	#\max, r0l
+1:
+	mov.b	r0l, @\dest:24
+	.endm
+	mov.l	#pr_hdr_buf+5, er3
+	restore_level monitor_level_voice, 100
+	restore_level monitor_level_cw, 100
+	restore_level cw_pitch_setting, 75
+	mov.b	@er3, r0l
+	cmp.b	#4, r0l
+	bhs	.Lld_speed:8
+	mov.b	#4, r0l
+	mov.b	r0l, @er3
+.Lld_speed:
+	restore_level cw_key_speed_wpm, 60
+	restore_level speech_proc_level, 100
 
 	mov.b	@tx_meter_select:24, r0l
 	and.b	#0xf0, r0l		; preserve high nibble
-	mov.b	@pr_hdr_buf+10:24, r0h
+	mov.b	@er3, r0h
 	and.b	#0x0f, r0h
+	cmp.b	#4, r0h
+	bls	.Lld_meter:8
+	mov.b	#4, r0h
+.Lld_meter:
 	or.b	r0h, r0l
 	mov.b	r0l, @tx_meter_select:24
 
@@ -344,23 +359,31 @@ pr_load_slot:
 	jsr	@fram_write_block:24
 
 	; Switch operating mode cleanly via stock vfo_set_operating_mode if valid & changed
+	jsr	@vfo_load_rx:24
 	mov.b	@pr_hdr_buf+2:24, r0l
-	cmp.b	#10, r0l
-	bhs	.Lld_refresh:16
+	cmp.b	#11, r0l
+	bhs	.Lld_refresh:8
 	mov.b	@operating_mode:24, r0h
 	and.b	#0x0f, r0h
 	cmp.b	r0h, r0l
-	beq	.Lld_refresh:16
+	beq	.Lld_refresh:8
+	; As in the stock mode selector, carry clear means switching is blocked.
+	jsr	@vfo_mode_change_prepare:24
+	bcc	.Lld_refresh:8
+	mov.b	@pr_hdr_buf+2:24, r0l
 	jsr	@vfo_set_operating_mode:24
 
 .Lld_refresh:
+	mov.b	@cw_force_request_flags:24, r0l
+	or.b	#0x30, r0l
+	mov.b	r0l, @cw_force_request_flags:24
 	jsr	@vfo_mark_full_refresh:24
 	mov.b	#2, r0l			; ui_mode = 2 (LOADED)
 	mov.b	r0l, @pr_ui_mode:24
 	mov.b	#45, r0l
 	mov.b	r0l, @pr_timer:24
 	jsr	@beep_long_hold_confirm:24
-	bra	.Lld_done:16
+	bra	.Lld_done:8
 
 .Lld_empty:
 	mov.b	#4, r0l			; ui_mode = 4 (EMPTY)
@@ -424,7 +447,7 @@ _pr_modal_key:
 
 	; Key 0 = MULTI push
 	cmp.b	#0, r0l
-	beq	.Lmk_multi:16
+	beq	.Lmk_multi:8
 
 	; Key 1 = [F], Key 6 = [QMB]: cancel picker on press/short_release
 	cmp.b	#1, r0l
@@ -435,11 +458,11 @@ _pr_modal_key:
 
 .Lmk_multi:
 	cmp.b	#0, r0h			; press: consume cleanly, keep picker alive
-	beq	.Lmk_multi_press:16
+	beq	.Lmk_multi_press:8
 	cmp.b	#1, r0h			; short_release: LOAD selected profile
-	beq	.Lmk_multi_load:16
+	beq	.Lmk_multi_load:8
 	cmp.b	#2, r0h			; long_hold: SAVE into selected profile
-	beq	.Lmk_multi_save:16
+	beq	.Lmk_multi_save:8
 	bra	.Lmk_consume:16		; multi_press: consume
 
 .Lmk_multi_press:
@@ -449,11 +472,11 @@ _pr_modal_key:
 
 .Lmk_multi_load:
 	jsr	@pr_load_slot:24
-	bra	.Lmk_consume:16
+	bra	.Lmk_suppress_release:8
 
 .Lmk_multi_save:
 	jsr	@pr_save_slot:24
-	; Suppress subsequent release of MULTI after long-hold save
+.Lmk_suppress_release:
 	mov.b	@key_event_flags:24, r0l
 	or.b	#0x01, r0l
 	mov.b	r0l, @key_event_flags:24
@@ -491,20 +514,20 @@ _pr_multi_knob:
 	jsr	@pr_ensure_init:24
 	mov.b	@pr_ui_mode:24, r0l
 	cmp.b	#1, r0l
-	bne	.Lkn_stock:16
+	bne	.Lkn_stock:8
 
 	mov.b	@multi_encoder_count:24, r0l
 	mov.b	@multi_encoder_shadow:24, r0h
 	cmp.b	r0h, r0l
-	beq	.Lkn_done:16
+	beq	.Lkn_done:8
 
 	mov.b	r0l, @multi_encoder_shadow:24
 	sub.b	r0h, r0l		; signed delta in r0l
 	mov.b	@pr_cursor:24, r1l
 	cmp.b	#0, r0l
-	bpl	.Lkn_cw:16
+	bpl	.Lkn_cw:8
 	dec.b	r1l
-	bra	.Lkn_mask:16
+	bra	.Lkn_mask:8
 .Lkn_cw:
 	inc.b	r1l
 .Lkn_mask:
@@ -577,7 +600,7 @@ _pr_overlay:
 .Lov_fill:
 	mov.b	r0h, @er3+
 	dec.b	r1l
-	bne	.Lov_fill:16
+	bne	.Lov_fill:8
 
 	; Compute er1 = &slot_names[pr_cursor * 6]
 	mov.b	@pr_cursor:24, r0l
@@ -601,11 +624,11 @@ _pr_overlay:
 	mov.b	@pr_pop_mask:24, r0l
 	mov.b	r4h, r0h
 	cmp.b	#0, r0h
-	beq	.Lov_chk_bit:16
+	beq	.Lov_chk_bit:8
 .Lov_shr:
 	shlr.b	r0l
 	dec.b	r0h
-	bne	.Lov_shr:16
+	bne	.Lov_shr:8
 .Lov_chk_bit:
 	btst	#0, r0l
 	beq	.Lov_empty_txt:16
@@ -617,7 +640,7 @@ _pr_overlay:
 	mov.b	@er1+, r0l
 	mov.b	r0l, @er3+
 	dec.b	r0h
-	bne	.Lov_cp1:16
+	bne	.Lov_cp1:8
 	mov.l	#str_ld_sv, er1
 	mov.l	er2, er3
 	add.l	#9, er3
@@ -626,7 +649,7 @@ _pr_overlay:
 	mov.b	@er1+, r0l
 	mov.b	r0l, @er3+
 	dec.b	r0h
-	bne	.Lov_cp2:16
+	bne	.Lov_cp2:8
 	bra	.Lov_done:16
 
 .Lov_empty_txt:
@@ -637,7 +660,7 @@ _pr_overlay:
 	mov.b	@er1+, r0l
 	mov.b	r0l, @er3+
 	dec.b	r0h
-	bne	.Lov_cp3:16
+	bne	.Lov_cp3:8
 	mov.l	#str_empty, er1
 	mov.l	er2, er3
 	add.l	#9, er3
@@ -646,7 +669,7 @@ _pr_overlay:
 	mov.b	@er1+, r0l
 	mov.b	r0l, @er3+
 	dec.b	r0h
-	bne	.Lov_cp4:16
+	bne	.Lov_cp4:8
 	bra	.Lov_done:16
 
 .Lov_loaded:
@@ -658,13 +681,13 @@ _pr_overlay:
 	mov.b	@er0+, r4l
 	mov.b	r4l, @er3+
 	dec.b	r4h
-	bne	.Lov_cp5:16
+	bne	.Lov_cp5:8
 	mov.b	#6, r4h
 .Lov_cp6:
 	mov.b	@er1+, r4l
 	mov.b	r4l, @er3+
 	dec.b	r4h
-	bne	.Lov_cp6:16
+	bne	.Lov_cp6:8
 	bra	.Lov_done:16
 
 .Lov_saved:
