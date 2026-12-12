@@ -12,6 +12,10 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 - Generate the catalog's stacking table from patch specs, correcting `idle-multi` and `profiles` footprints. Separate kit contents from hardware test order, clarify `quick-tune` and `atas-tune` checks, and align `build-version` examples with the web builder.
 
+### Fixed
+
+- Pin `bandupdown` 1.1 for RadioSim and Stage 2D. Holding BAND opens MODE SELECT without stepping on release, including with the [reported MAIN stack](https://github.com/rwjblue/ft-891-patches/issues/73) and stock PANEL. Hardware retest pending.
+
 ## 2026-12-11
 
 ### Added

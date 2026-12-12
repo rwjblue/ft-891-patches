@@ -33,7 +33,7 @@ out after 1,000 pulses of 10 ms each. These inputs also cancel it:
 
 - **Requires:** [`key-bus`](../key-bus/README.md) (`f_chord[10]` at `0x40228`, `modal_key[1]` at `0x402A4`).
 - With [`dual-tx-meter`](../dual-tx-meter/README.md), Quick Tune sets `panel_meter_mode_byte` (`0xFF2C2E`) to SWR before the meter routine runs at `0x022F94`. The top meter shows SWR and Page 4 shows PO. Check actual power with an external meter.
-- `bandupdown` intercepts BAND and FAST at `0xCE82` before `key-bus` runs. Quick Tune uses A/B to avoid this hook. Test the exact combination separately.
+- `bandupdown` 1.1 intercepts FAST and short BAND releases at `0xCE82` but lets the stock dispatcher time a BAND hold. Quick Tune uses A/B to avoid this hook. Test the exact combination separately.
 
 ## Technical details
 

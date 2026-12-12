@@ -45,8 +45,8 @@ all checkouts. No private repository access is needed.
 
 Full acceptance and the Stage 2D kit use the **fork revision and patch file
 hashes** in [data/891flash.toml](data/891flash.toml), not necessarily upstream
-`main` or the latest release. A revision may be a moving branch. The hashes
-check the consumed patch files, not the whole flasher. Use a fresh checkout;
+`main` or the latest release. Use the exact commit, not the moving branch. The
+hashes check the consumed patch files, not the whole flasher. Use a fresh checkout;
 these commands don't switch an existing one:
 
 ```sh
@@ -61,9 +61,14 @@ mise -E h8 run test-acceptance --zip "$ZIP"
 ```
 
 Use `--flash-dir` to override `FT891_FLASH_DIR`. Without either, the tools
-look for a local checkout. With no source, the Recommended Pack tests and
-Stage 2D are omitted. **A mismatched file is a failure**, not a reason to
+look for a local checkout. With no source, community patch tests and Stage 2D
+are omitted. **A mismatched file is a failure**, not a reason to
 substitute a different branch.
+
+Band Up/Down 1.1 (`bandupdown`) is simulator-tested only. The [regression
+suite](tests/acceptance/test_bandupdown.py) covers the patch alone and the
+`0CC-000QW3` MAIN combination with stock PANEL. Record a physical retest
+separately in [#73](https://github.com/rwjblue/ft-891-patches/issues/73).
 
 ## Before a bench trial
 
