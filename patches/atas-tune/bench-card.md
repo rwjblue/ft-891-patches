@@ -1,6 +1,6 @@
 # Bench Verification Card — `atas-tune`
 
-> **Prerequisites:** Physical FT-891 with MAIN `01-10` + PANEL `01-01`, an **ATAS-120A** connected to the SO-239 with a known-good counterpoise/ground plane, Menu `16-15 TUNER SELECT = ATAS`, and `key-bus` + `atas-tune` flashed via `891flash`.
+> **Before testing:** Read the [bench playbook](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/bench-playbook.md#step-2f--atas-separate-live-antenna-test). Use only `key-bus` + `atas-tune` on MAIN `01-10` with stock PANEL `01-01`. Start with ATAS off and a rated dummy load. Do not run a motor tune into the load.
 
 These are proposed physical checks, not measured results. RadioSim tests use a virtual antenna and injected meter samples.
 
@@ -8,7 +8,8 @@ These are proposed physical checks, not measured results. RadioSim tests use a v
 
 1. **Non-ATAS inertness (dummy load first):**
    - Set Menu `16-15 TUNER SELECT = OFF` (or `EXTERNAL` with FC-50).
-   - Check `[F]` + `[V/M]` gives no preset beep or banner and confirm RX/TX, quick-tune and FC-50 operation are unchanged. Restore `ATAS` before Check 2.
+   - Check `[F]` + `[V/M]` gives no preset beep or banner and confirm normal operation. Do not add Quick Tune.
+   - Power down before changing connections. For the remaining checks, use a properly grounded ATAS-120A with a suitable direct DC path instead of the dummy load. Select `16-15 TUNER SELECT = ATAS`. Monitor RF and motor current and confirm abort before testing convergence. Use only frequencies and modes permitted at your station; the examples below are not operating authorizations.
 2. **Configurable SWR target (`[F]` + `[V/M]`):**
    - On the normal RX operating screen, hold `[F]` and tap `[V/M]`.
    - Confirm a single confirmation beep and 1.5 s banner cycling `ATAS SWR<=1.8` → `ATAS SWR<=2.0` → `ATAS: MIN DIP` → `ATAS SWR<=1.3` → `ATAS SWR<=1.5`.

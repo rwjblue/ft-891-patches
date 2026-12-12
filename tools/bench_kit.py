@@ -273,7 +273,9 @@ def _format_bench_commands(
     lines = [
         "# FT-891 Weekend Bench Flash Kit",
         "",
-        f"Generated locally into `{out_dir}` (outside Git/jj). Never transmit without a 50 ohm dummy load.",
+        f"Generated locally into `{out_dir}` (outside Git/jj).",
+        "",
+        "> **These are independent builds, not a test sequence.** Follow the [bench playbook](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/bench-playbook.md), including two verified FRAM captures. The full pack includes Quick Tune and ATAS; it is not the restricted Step 2D trial. Use a rated 50 ohm dummy load for transmitter checks. Live ATAS tuning requires a separate antenna setup, never the dummy load.",
         "",
         "## 1. Verify integrity before flashing",
         "",

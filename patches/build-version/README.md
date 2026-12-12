@@ -1,16 +1,16 @@
 # `build-version` — Build Version Identity & CAT `VS;`
 
-Reports the installed firmware build identity directly on the FT-891 across three stock read-only surfaces so operators (and the `ft891.n1rwj.com/flash.html` Version Decoder) can always tell **exactly** which mod stack and build date are flashed on their radio without keeping manual notes.
+The [web builder](https://ft891.n1rwj.com/flash.html) can stamp the selected catalog mods and build date into MAIN. The [assembly template](slots.s) alone contains placeholders; building the patch is **not** the same as filling those slots. The simulator checks the template, while the study tests the builder's formatting. Keep the manifest and image hashes to distinguish custom uploads and exact builds. This code does not read back or verify PANEL or DSP.
 
 ## Surfaces
 
 | Surface | Format | Example | Length |
 | --- | --- | --- | --- |
 | **Menu `18-01 MAIN`** | `DDD-MMMMMM` | `0CB-000003` | 10 chars (rendered on PANEL `0x40` menu screen) |
-| **Power-on `0x71` Version Info** | `MAIN:DDD-MMMMMM+SSSS` | `MAIN:0CB-000003+A7F2` | 20-char Line 1 (DSP & PANEL lines stay stock) |
-| **CAT `VS;` (read-only)** | `VS<code+commit>,<mods>;` | `VS0CB-000003,A7F2,voltmeter,bandupdown;` | Up to 127 ASCII bytes |
+| **Power-on `0x71` Version Info** | `MAIN:DDD-MMMMMM` with optional `+SSSS` | `MAIN:0CB-000003+F3CA` | 20-char Line 1 (DSP & PANEL lines stay stock) |
+| **CAT `VS;` (read-only)** | `VS<date>,<commit>,<code>,<mods>;` | `VS2026-12-11,f3ca8bd,0CB-000003,voltmeter,bandupdown;` | Up to 127 ASCII bytes |
 
-The `DDD-MMMMMM` encoding is a lossless, self-versioning 10-character Crockford Base32 build code specified in [`ft-891-firmware-study/docs/build-version-spec.md`](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/build-version-spec.md).
+The commit field defaults to `0000000` if not supplied. Long replies can abbreviate the list with `...`; the code recovers catalog IDs, not custom file contents. See [`ft-891-firmware-study/docs/build-version-spec.md`](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/build-version-spec.md).
 
 ## Fixed ROM Slot Table (`0x43000`–`0x4309F`)
 
@@ -33,12 +33,11 @@ The patch places a pure-`.rodata` 160-byte slot table at `0x43000` ahead of the 
 - **Hooks:**
   - `0x0253A2` (`jsr _bv_menu_hook`): replaces `jsr menu_item_format_value` inside `panel_build_menu_screen`; intercepts only item `0x9C` (`18-01 MAIN`) and tail-jumps straight to stock for all other 158 menu items.
   - `0x02246A` (`jsr _bv_ver_info_hook`): replaces `jsr panel_build_version_info_screen` inside `panel_tx_build_frame`; runs stock formatter first, then overwrites Line 1 (`0xFF255F`–`0xFF2572`, 20 bytes) while leaving header, Line 2 (`DSP`), and Line 3 (`PANEL`) untouched.
-  - `0x019570` (`ptr _bv_cat_vs`): replaces the unused `cat_cmd_vs` error stub (`0x01D19C`) in `cat_handler_table[111]`. Because it does **not** hook `cat_command_poll` (`0x192DA`), it stacks cleanly alongside `fventuri/891flash`'s `scope` (`ZS;`) patch and every other mod.
+  - `0x019570` (`ptr _bv_cat_vs`): replaces the unused `cat_cmd_vs` error stub (`0x01D19C`) in `cat_handler_table[111]`. This avoids the `scope` parser hook at `0x192DA`. Distinct hook sites alone do not prove compatibility.
 - **Safety:** Strictly read-only — `VS` with any parameter (`VS1;`, etc.) or an empty slot tail-jumps to stock `cat_send_error` (`?;`). Never touches TX, VFO, or FRAM state.
 
 ## Status
 
-- Host C unit tests (`test_host.c`): passing.
-- H8SX CPU simulator tests (`test_sim.s`): passing.
-- Dual-MCU full-firmware acceptance tests (`test_acceptance.py`): passing.
+- [Host](test_host.c) and [H8SX](test_sim.s) checks: run `mise -E h8 run verify-all build-version` from the repo root after [setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator).
+- [Dual-MCU tests](test_acceptance.py) require [your own stock ZIP](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware).
 - Physical FT-891 bench verification: **not yet bench-tested** (see [`bench-card.md`](bench-card.md)).

@@ -308,7 +308,7 @@ size = 2
 
 ## Status
 
-- **Evidence:** skeleton (`cpu` simulator smoke only — not yet implemented or bench-tested).
+- **Evidence:** skeleton only. Replace the smoke test and record what you verified.
 - **Hardware bench status:** **Untested on a physical FT-891.**
 
 ## Resource footprint
@@ -321,8 +321,9 @@ size = 2
 
 ## Tests and build
 
+See [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), [private builds](../../CONTRIBUTING.md#build-one-patch) and the [bench card](bench-card.md).
+
 ```sh
-mise run check
 mise -E h8 run verify-all {slug}
 ```
 """,
@@ -334,9 +335,10 @@ mise -E h8 run verify-all {slug}
 
 ## Pre-flight
 
-- [ ] Built `.patch.json` against your verified local stock image via `mise -E h8 run build-patch patches/{slug}/patch.toml --image "$IMG" --out /tmp/ft891_{c_ident}.patch.json`.
-- [ ] Confirmed `891flash` (`ft891patch`) reports clean `base_sha256`, matching hook `expect` bytes, and `0xFF` erased cave.
-- [ ] Flashed via `891flash` and confirmed clean power-on boot.
+- [ ] Replace this template with specific checks and stop conditions before testing.
+- [ ] Follow the [bench prerequisites](../../README.md#before-a-bench-trial), including two verified settings backups.
+- [ ] Check board selection, stock and candidate hashes, region preconditions and conflicts for the exact [private build](../../CONTRIBUTING.md#build-one-patch).
+- [ ] Record the simulator results separately from physical observations.
 
 ## Functional checks
 
@@ -409,7 +411,9 @@ def main():
     if info["fram_span"]:
         lo, hi = info["fram_span"]
         print(f"  External FRAM: {lo:#x}..{hi - 1:#x} ({hi - lo} B)")
-    print(f"Next: add {args.slug} to patches/README.md and run `mise run check`.")
+    print(
+        f"Next: link {args.slug}/README.md in patches/README.md, run `mise exec -- python -m tools.gen_catalog`, then `mise run check`."
+    )
     return 0
 
 
