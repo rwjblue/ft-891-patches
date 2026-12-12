@@ -60,14 +60,16 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assert_on_operating_screen()
 
     def test_profile_round_trip_with_idle_multi_and_band_filters(self):
-        self.cat("MD02;PC037;KS025;")
+        self.set_cat("MD02;", "PC037;", "KS025;")
+        self.assert_cat("MD0;PC;KS;", "MD02;PC037;KS025;")
         self.chord("F", "QMB")
         self.long_hold("MULTI")
-        self.assert_sub_line("SAVED  P1:SSB")
-        self.cat("PC050;KS031;MD01;")
+        self.assert_sub_line("SAVED  P1:SSB", board="panel")
+        self.set_cat("PC050;", "KS031;", "MD01;")
+        self.assert_cat("MD0;PC;KS;", "MD01;PC050;KS031;")
         self.chord("F", "QMB")
         self.tap("MULTI")
-        self.assert_sub_line("LOADED P1:SSB")
+        self.assert_sub_line("LOADED P1:SSB", board="panel")
         self.assertEqual(self.cat("MD0;PC;KS;"), "MD02;PC037;KS025;")
 
     def set_cat(self, *commands: str) -> None:
@@ -85,7 +87,8 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         before_watts = int(self.cat("PC;")[2:5])
         with self.hold("F"):
             self.turn_multi(-2, step_ms=50, settle_ms=100)
-            self.assert_toast("HF SSB PWR")
+            # MAIN may be rebuilding the next frame; read the displayed one.
+            self.assert_toast("HF SSB PWR", board="panel")
         self.assertLess(int(self.cat("PC;")[2:5]), before_watts)
         # Dismiss the active live toast cleanly (stock FT-891 uses the first keypress
         # while a toast is open to clear softkey_focus_timer rather than open F-LIST).

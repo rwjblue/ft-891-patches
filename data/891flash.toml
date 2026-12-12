@@ -1,8 +1,8 @@
-# rwjblue/891flash megamerge branch. Patch contents stay pinned by [recommended_sha256] below.
-revision = "rwjblue/combined-fixes"
+# Immutable rwjblue/891flash combined-fixes snapshot, shared with the web catalog.
+revision = "a320b50f2c292f91b87ed9c3db9d7c0580eafd84"
 
 # Raw files in patches/ used by both RadioSim and Stage 2D, in stack order.
 [recommended_sha256]
 ft891_voltmeter = "a00d6ea01db681387289392b431cc6f679bbafa2241b7311e92fbb76ce388929"
-ft891_bandupdown = "885aa0c5d85bdda130f842b534086fd4beeba5ac8dc196208de72bd54629a8f5"
+ft891_bandupdown = "6bb37a85a868e4bf6236e324de492b3e61719b1eb5426984f628e36ba7198aec"
 ft891_quickdial_fine = "e29da754790473c44126552c91286f0bf3e726559fe42365145a6ba690ed565a"
