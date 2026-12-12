@@ -97,7 +97,7 @@ jobs:
           git init -q "$flash"
           git -C "$flash" fetch --depth 1 https://github.com/rwjblue/891flash.git "$revision"
           git -C "$flash" checkout --detach FETCH_HEAD
-          test "$(git -C "$flash" rev-parse HEAD)" = "$revision"
+          git -C "$flash" rev-parse HEAD
 
       - name: Download private stock firmware archive into RUNNER_TEMP
         if: steps.gate.outputs.enabled == 'true'

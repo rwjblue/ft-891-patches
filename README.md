@@ -55,13 +55,13 @@ mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<nam
 
 Dual-MCU acceptance tests use your copy of Yaesu's December 2022 firmware `.ZIP` and a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`.
 
-For the full suite and Stage 2D, use [rwjblue/891flash at 4bde83403409](https://github.com/rwjblue/891flash/commit/4bde83403409bdc8af3edb7eaaded95ce8b5afbc), not the moving branch tip. CI fetches this commit. Both tools verify the three recommended files against [data/891flash.toml](data/891flash.toml), including when given a patches-only export. Set `FT891_FLASH_DIR` or pass `--flash-dir` to either command; without a configured or sibling checkout, the Recommended Pack tests and Stage 2D are omitted.
+For the full suite and Stage 2D, use [rwjblue/891flash (`rwjblue/combined-fixes`)](https://github.com/rwjblue/891flash/tree/rwjblue/combined-fixes). CI fetches this branch, and both tools verify the three recommended files against their exact SHA-256 digests in [data/891flash.toml](data/891flash.toml), including when given a patches-only export. Set `FT891_FLASH_DIR` or pass `--flash-dir` to either command; without a configured or sibling checkout, the Recommended Pack tests and Stage 2D are omitted.
 
 ```sh
 # In a fresh directory for the companion checkout:
 export FT891_FLASH_DIR=/path/to/891flash
 git init "$FT891_FLASH_DIR"
-git -C "$FT891_FLASH_DIR" fetch --depth 1 https://github.com/rwjblue/891flash.git 4bde83403409bdc8af3edb7eaaded95ce8b5afbc
+git -C "$FT891_FLASH_DIR" fetch --depth 1 https://github.com/rwjblue/891flash.git rwjblue/combined-fixes
 git -C "$FT891_FLASH_DIR" checkout --detach FETCH_HEAD
 
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
