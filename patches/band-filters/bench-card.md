@@ -4,6 +4,15 @@
 
 > **Safety reminder:** Never transmit without a dummy load or matched antenna. Keep a verified stock `AH065_M_V0110.SFL` image ready before flashing any experimental patch.
 
+## Partial radio check · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.1, patch SHA-256 `ba90458a75b6f377815e90c12e6038431c5a243ab106663884dc663ca963e53f` only.
+
+- [x] Cycle between 20 m and 40 m in CW. Each recalled its own DNR and WIDTH settings.
+- [x] Confirm independent recall of those settings again after a restart.
+
+DNR was initially enabled at 9 on 20 m. Exact repeat values and off time weren't recorded. No audio or passband measurement. The original `bandupdown` digest blocked a same-band mode change ([#73](https://github.com/rwjblue/ft-891-patches/issues/73)). The wider matrix below remains open.
+
 ## Pre-flight
 
 - [ ] Verify stock MAIN `01-10` image SHA-256 (`ce63d753…`) and build `band-filters.patch.json` (do **not** stack alongside upstream `ft891_ifshift_preserve.patch.json`).

@@ -2,7 +2,7 @@
 
 Fixes the FT-891's **500 Hz `DATA-U` / `DATA-L` default filter width**, making `DATA` mode open at a full **3000 Hz** waterfall passband out of the box for FT8, FT4, JS8Call, Winlink, and VARA HF — without needing to manually enable `WDH` and crank it to 3000 Hz on every band.
 
-> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
+> **Simulator-tested (`cpu`). No functional radio test** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `cc31a1bc1333…` only). Installed but DATA width was not exercised. See the [open bench checks](bench-card.md).
 
 ## How it works on the radio
 

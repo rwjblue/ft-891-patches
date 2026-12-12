@@ -6,7 +6,7 @@ Doubles your front-panel `[A]`/`[B]`/`[C]` soft keys from **3 to 6** by letting 
 
 *(Mockup highlights the Shift-layer `PG2` preview and Page 2 soft keys in red for clarity; they render monochrome black on the actual 160×48 LCD.)*
 
-> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
+> **Simulator-tested (`cpu`). Partial radio check** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `7e9b167fc18b…` only). F + CLAR changed the A/B/C labels. The double beep initially sounded like cancellation ([#69](https://github.com/rwjblue/ft-891-patches/issues/69)). No rebind or persistence check. See the [open bench checks](bench-card.md).
 
 ## How to use it
 

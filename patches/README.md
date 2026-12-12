@@ -6,6 +6,20 @@ evidence. Try the [browser simulator](https://ft891.n1rwj.com/simulator.html)
 with your own stock update before considering hardware. For patches already
 bundled with the updater, see the [891flash catalog](https://github.com/fventuri/891flash/tree/main/patches).
 
+## Hardware status
+
+[2026-12-12 · MAIN build `0CC-000QW3` and exact file hashes](../docs/bench-2026-12-12.md):
+stock PANEL and DSP, no TX. **No local bench card is complete.** Results
+apply only to those digests, not to every build of the same version.
+
+| Result | Scope |
+| --- | --- |
+| Partial | `key-bus` Shift preview and shortcuts; `menu-favorites` numbered assignment and recall; `softkey-pages` toggle and labels; `band-filters` CW DNR and WIDTH recall on 20/40 m across band changes and restart. |
+| Suspected problem | `idle-multi`: beep and lost preview; no visible WDH response. Value changes unknown ([#70](https://github.com/rwjblue/ft-891-patches/issues/70)). |
+| Known regression | Community `bandupdown` `885aa0c5…`: quick stepping worked but a two-second hold stepped up on release instead of opening MODE SELECT ([#73](https://github.com/rwjblue/ft-891-patches/issues/73)). |
+| No functional test here | `data-wide-default` not exercised; `dual-tx-meter` and `voltmeter` MAIN only. |
+| Not installed | `profiles`, `quick-tune`, `atas-tune`, `build-version`. |
+
 ## Get to a control faster
 
 - [Key bus](key-bus/README.md) gives the **F** key a shift layer. Tap for

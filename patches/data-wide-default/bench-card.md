@@ -2,6 +2,12 @@
 
 > **Safety reminder:** This is a receive-only filter-default patch (zero TX path changes). Keep a verified stock `AH065_M_V0110.SFL` image ready before flashing any experimental patch.
 
+## No functional radio test · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.1, patch SHA-256 `cc31a1bc1333764c45a2356549e58912b9266f42e7fec732473e905b5bef639d` only.
+
+Installed but not exercised. CW recall is not a DATA width check.
+
 ## Pre-flight
 
 - [ ] Verify stock MAIN `01-10` image SHA-256 (`ce63d753…`) and build `data-wide-default.patch.json`.

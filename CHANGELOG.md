@@ -4,6 +4,10 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 ## 2026-12-12
 
+### Added
+
+- Record [MAIN-only observations](docs/bench-2026-12-12.md) for `key-bus`, `menu-favorites`, `softkey-pages` and `band-filters`, the inconclusive `idle-multi` check and the original `bandupdown` regression. No full bench passes.
+
 ### Changed
 
 - Generate the catalog's stacking table from patch specs, correcting `idle-multi` and `profiles` footprints. Separate kit contents from hardware test order, clarify `quick-tune` and `atas-tune` checks, and align `build-version` examples with the web builder.

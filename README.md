@@ -8,7 +8,8 @@ The tools here never connect to a radio.
 ## Start with what you want to do
 
 - **I own a radio.** [Browse the patch guides](patches/README.md) by task.
-  Each explains what changes and links to a proposed hardware test. You can
+  Each links to its bench card. See [what the first MAIN trial covered](docs/bench-2026-12-12.md)
+  and what remains open. You can
   [compare the controls in a browser](https://ft891.n1rwj.com/simulator.html)
   with your own ZIP, without plugging in a radio.
 - **I want to suggest a change.** [Search the wishlist](https://github.com/rwjblue/ft-891-patches/issues?q=is%3Aissue+is%3Aopen+label%3Awishlist)
