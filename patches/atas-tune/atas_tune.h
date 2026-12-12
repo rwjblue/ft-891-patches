@@ -109,11 +109,10 @@ static inline void at_reset_fine(struct at_sim_state *s)
     s->flat_cnt = 0u;
 }
 
-static inline void at_complete_success(struct at_sim_state *s)
+static inline void at_abort_err(struct at_sim_state *s)
 {
-    s->complete_calls++;
-    s->save_freq_calls++;
-    s->persisted_flags |= 0x40u;
+    s->abort_calls++;
+    s->persisted_flags &= 0xbfu;
     s->fram_save_17c_calls++;
     s->motor_stop_voltage_calls++;
     s->active_flags &= 0xcfu;
@@ -122,10 +121,31 @@ static inline void at_complete_success(struct at_sim_state *s)
     at_reset_fine(s);
 }
 
-static inline void at_abort_err(struct at_sim_state *s)
+/* Round up only for fine tuning. Coarse capture retains its strict < 2.8 test. */
+static inline uint8_t at_settled_sample(const struct at_sim_state *s)
 {
-    s->abort_calls++;
-    s->persisted_flags &= 0xbfu;
+    uint8_t swr = at_calc_swr10(s->fwd_raw, s->rev_cal);
+    if (s->target_idx >= AT_PRESET_COUNT) {
+        return UINT8_MAX;
+    }
+    if (swr < 99u && (10u * (s->fwd_raw + s->rev_cal)) % (s->fwd_raw - s->rev_cal)) {
+        ++swr;
+    }
+    return swr;
+}
+
+static inline void at_finish(struct at_sim_state *s)
+{
+    uint8_t current = at_settled_sample(s);
+    uint8_t limit = s->target_idx < AT_PRESET_COUNT ? AT_TARGET_SWR10[s->target_idx] : 0u;
+    if (limit ? current > limit : (s->best_swr >= 99u || current > 23u ||
+                                   current > s->best_swr + 1u)) {
+        at_abort_err(s);
+        return;
+    }
+    s->complete_calls++;
+    s->save_freq_calls++;
+    s->persisted_flags |= 0x40u;
     s->fram_save_17c_calls++;
     s->motor_stop_voltage_calls++;
     s->active_flags &= 0xcfu;
@@ -156,9 +176,8 @@ static inline void at_step_10ms(struct at_sim_state *s)
         return;
     }
 
-    swr10 = at_calc_swr10(s->fwd_raw, s->rev_cal);
-
     if (s->seq_state == 4u) {
+        swr10 = at_calc_swr10(s->fwd_raw, s->rev_cal);
         if (s->delay_timer > AT_COARSE_TIMEOUT_TICKS) {
             s->delay_timer = AT_COARSE_TIMEOUT_TICKS;
         }
@@ -224,10 +243,8 @@ static inline void at_step_10ms(struct at_sim_state *s)
         if (s->fine_timer > 0u) {
             s->fine_timer--;
         }
-        if (s->fine_timer == 0u && swr10 == UINT8_MAX) {
-            at_abort_err(s);
-        } else if (s->fine_timer == 0u) {
-            at_complete_success(s);
+        if (s->fine_timer == 0u) {
+            at_finish(s);
         }
         return;
     }
@@ -240,8 +257,9 @@ static inline void at_step_10ms(struct at_sim_state *s)
         }
     }
 
+    swr10 = at_settled_sample(s);
     if (target != 0u && swr10 <= target) {
-        at_complete_success(s);
+        at_finish(s);
         return;
     }
 
@@ -271,7 +289,7 @@ static inline void at_step_10ms(struct at_sim_state *s)
         if (swr10 == s->best_swr) {
             s->flat_cnt++;
             if (s->flat_cnt >= 2u && swr10 <= 13u) {
-                at_complete_success(s);
+                at_finish(s);
                 return;
             }
             s->motor_start_calls++;
@@ -304,16 +322,20 @@ static inline void at_step_10ms(struct at_sim_state *s)
                 s->fine_timer = pulse_ticks;
                 return;
             }
-            at_complete_success(s);
+            at_finish(s);
             return;
         }
         if (swr10 == s->best_swr) {
-            at_complete_success(s);
+            at_finish(s);
             return;
         }
         /* Still improving or flat (e.g. partial reverse step / gear backlash dead-band):
          * allow bounded retries in the same reverse direction rather than exiting early! */
-        if (swr10 <= rev_prev && rev_steps < AT_MAX_REV_STEPS) {
+        if (swr10 <= rev_prev) {
+            if (rev_steps >= AT_MAX_REV_STEPS) {
+                at_finish(s);
+                return;
+            }
             s->flat_cnt = swr10;
             s->rev_flags = (uint8_t)(s->rev_flags + 2u);
             s->motor_start_calls++;
@@ -329,7 +351,7 @@ static inline void at_step_10ms(struct at_sim_state *s)
             s->fine_timer = 1u;
             return;
         }
-        at_complete_success(s);
+        at_finish(s);
     }
 }
 

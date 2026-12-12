@@ -2,6 +2,8 @@
 
 > **Prerequisites:** Physical FT-891 with MAIN `01-10` + PANEL `01-01`, an **ATAS-120A** connected to the SO-239 with a known-good counterpoise/ground plane, Menu `16-15 TUNER SELECT = ATAS`, and `key-bus` + `atas-tune` flashed via `891flash`.
 
+These are proposed physical checks, not measured results. RadioSim tests use a virtual antenna and injected meter samples.
+
 ## Checks
 
 1. **Non-ATAS inertness (dummy load first):**
@@ -19,7 +21,7 @@
    - Compare final settled SWR against stock baseline (both `ATAS SWR<=1.5` and `ATAS: MIN DIP`).
    - Verify crisp `20 ms` pulsed micro-steps without blowing past the 40 m dip or entering a 2-minute runaway cycle.
    - Watch for motor-start inrush trips (`IO_PORTA` bit 7) and backlash. Record actual motion for `AT_PULSE_LOW_BAND_TICKS` / `AT_PULSE_HIGH_BAND_TICKS` (20/40 ms), `AT_SETTLE_TICKS` (80 ms) and `AT_MAX_REV_STEPS` (6 retries) before adjusting these constants in `entry.s` and the host model.
-   - At the 40-step limit above target, expect error cooldown, not completion. Confirm TNR can retry without changing frequency.
+   - Record the final settled reading after reverse steps or a last nudge. Numeric targets must be met; MIN DIP must be within 0.1 of the observed minimum and at most 2.3:1. A failed landing or 40 steps without a match should stop motion and TX without a completion beep. Confirm TNR can retry after cooldown without changing frequency.
 5. **Manual UP/DOWN & safety abort:**
    - Test manual ATAS UP/DOWN jogs (States 9–15) — confirm identical stock feel.
    - Start an auto-tune and tap `TNR` mid-cycle — confirm immediate clean abort and cooldown to RX.

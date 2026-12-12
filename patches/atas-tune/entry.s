@@ -108,12 +108,12 @@ at_calc_swr10:
 	mov.b	@adc_fwd_power_raw:24, r0l
 	mov.b	@tx_rev_power_cal:24, r1l
 	cmp.b	#10, r0l
-	bhs	.Lswr_valid:16
+	bhs	.Lswr_valid:8
 	mov.b	#0xff, r0l
 	rts
 .Lswr_valid:
 	cmp.b	r0l, r1l		; rev >= fwd?
-	bhs	.Lswr_max:16
+	bhs	.Lswr_max:8
 
 	; r1 = den = fwd - rev (1..255); r0 = fwd + rev (1..509)
 	mov.w	r0, e1			; save fwd in e1
@@ -126,9 +126,9 @@ at_calc_swr10:
 	divxu.w	r1, er0			; r0 = quotient, e0 = remainder
 
 	cmp.w	#10, r0
-	blo	.Lswr_min:16
+	blo	.Lswr_min:8
 	cmp.w	#99, r0
-	bhi	.Lswr_max:16
+	bhi	.Lswr_max:8
 	rts				; r0l holds 10..99
 .Lswr_min:
 	mov.b	#10, r0l
@@ -302,14 +302,14 @@ _at_seq_step:
 	; Cap per-direction timeout at 4500 ticks (45 s) instead of 60 s
 	mov.w	@atas_delay_timer:24, r0
 	cmp.w	#4500, r0
-	bls	.Ls4_swr:16
+	bls	.Ls4_swr:8
 	mov.w	#4500, r0
 	mov.w	r0, @atas_delay_timer:24
 
 .Ls4_swr:
 	jsr	@at_calc_swr10:24	; r0l = swr10 (10..99)
 	cmp.b	#28, r0l		; < 28 => <= 2.7:1 coarse capture
-	bhs	.Ls4_timer:16
+	bhs	.Ls4_timer:8
 
 	; Captured valley! Brake motor immediately and enter pulsed State 6.
 	jsr	@atas_motor_stop_voltage:24
@@ -323,10 +323,10 @@ _at_seq_step:
 .Ls4_timer:
 	mov.w	@atas_delay_timer:24, r0
 	cmp.w	#0, r0
-	beq	.Ls4_expired:16
+	beq	.Ls4_expired:8
 	dec.w	#1, r0
 	mov.w	r0, @atas_delay_timer:24
-	bne	.Lss_ret:16
+	bne	.Lss_ret:8
 
 .Ls4_expired:
 	jsr	@atas_motor_stop_voltage:24
@@ -357,7 +357,7 @@ _at_seq_step:
 .Lss_state6:
 	mov.b	@at_fine_phase:24, r0l
 	cmp.b	#1, r0l
-	beq	.Ls6_phase_pulse:16
+	beq	.Ls6_phase_pulse:8
 	cmp.b	#2, r0l
 	beq	.Ls6_phase_final_pulse:16
 	cmp.b	#3, r0l
@@ -367,7 +367,7 @@ _at_seq_step:
 .Ls6_phase_pulse:
 	mov.b	@at_fine_timer:24, r0l
 	cmp.b	#0, r0l
-	beq	.Ls6_pp_stop:16
+	beq	.Ls6_pp_stop:8
 	dec.b	r0l
 	mov.b	r0l, @at_fine_timer:24
 	bne	.Lss_ret:16
@@ -385,7 +385,7 @@ _at_seq_step:
 .Ls6_phase_final_pulse:
 	mov.b	@at_fine_timer:24, r0l
 	cmp.b	#0, r0l
-	beq	.Ls6_fp_stop:16
+	beq	.Ls6_fp_stop:8
 	dec.b	r0l
 	mov.b	r0l, @at_fine_timer:24
 	bne	.Lss_ret:16
@@ -409,48 +409,36 @@ _at_seq_step:
 .Ls6_phase_settle:
 	mov.b	@at_fine_timer:24, r0l
 	cmp.b	#0, r0l
-	beq	.Ls6_settled:16
+	beq	.Ls6_settled:8
 	dec.b	r0l
 	mov.b	r0l, @at_fine_timer:24
 	bne	.Lss_ret:16
 
 .Ls6_settled:
-	; Compute live settled swr10 -> save in r2l (preserved across helpers? save on stack!)
+	; Sample only after the motor has stopped and the settle timer expired.
 	mov.l	er2, @-er7
-	jsr	@at_calc_swr10:24
+	jsr	@at_settled_sample:24
 	cmp.b	#0xff, r0l
-	beq	.Ls6_pop_abort:16
+	beq	.Ls6_pop_abort:8
 	mov.b	r0l, r2l		; r2l = settled swr10
 
 	; Compute band-aware pulse_ticks -> r2h (2 = 20 ms < 10 MHz, 4 = 40 ms >= 10 MHz)
 	mov.l	@atas_target_freq_hz:24, er0
 	cmp.l	#10000000, er0
-	blo	.Ls6_low_band:16
+	blo	.Ls6_low_band:8
 	mov.b	#AT_PULSE_HIGH_BAND_TICKS, r2h
-	bra	.Ls6_check_target:16
+	bra	.Ls6_check_target:8
 .Ls6_low_band:
 	mov.b	#AT_PULSE_LOW_BAND_TICKS, r2h
 
 .Ls6_check_target:
-	; Load target_swr10 = at_target_table[at_target_idx]
-	sub.l	er0, er0
-	mov.b	@at_target_idx:24, r0l
-	cmp.b	#5, r0l
-	blo	.Ls6_tidx_ok:16
-	sub.b	r0l, r0l
-.Ls6_tidx_ok:
-	mov.l	#at_target_table, er1
-	add.l	er0, er1
-	mov.b	@er1, r0l		; r0l = target_swr10 (0 = MIN)
-	cmp.b	#0, r0l
-	beq	.Ls6_check_cap:16
-	cmp.b	r0l, r2l		; swr10 <= target?
+	; at_settled_sample returned the preset limit in r1l (0 = MIN).
+	cmp.b	r1l, r2l
 	bls	.Ls6_pop_complete:16
 
-.Ls6_check_cap:
 	mov.b	@at_step_count:24, r0l
 	cmp.b	#AT_MAX_FINE_STEPS, r0l
-	blo	.Ls6_check_first:16
+	blo	.Ls6_check_first:8
 	; No target match or confirmed MIN dip. Keep same-frequency retry available.
 .Ls6_pop_abort:
 	mov.l	@er7+, er2
@@ -459,7 +447,7 @@ _at_seq_step:
 .Ls6_check_first:
 	mov.b	@at_best_swr:24, r0l
 	cmp.b	#99, r0l
-	bne	.Ls6_walk:16
+	bne	.Ls6_walk:8
 	; First settled sample after braking from coarse capture
 	mov.b	r2l, @at_best_swr:24
 	sub.b	r0l, r0l
@@ -473,7 +461,7 @@ _at_seq_step:
 
 	; Forward walk: compare swr10 (r2l) vs best_swr (r0l)
 	cmp.b	r0l, r2l
-	blo	.Ls6_fwd_better:16
+	blo	.Ls6_fwd_better:8
 	beq	.Ls6_fwd_flat:16
 
 	; swr10 > best_swr: passed the null! Flip direction, save rev_prev in at_flat_cnt, & step back.
@@ -564,10 +552,22 @@ _at_seq_step:
 .Ls6_pop_complete:
 	mov.l	@er7+, er2
 .Ls6_complete:
-	; Also validate the final settle after a reverse micro-nudge.
-	jsr	@at_calc_swr10:24
-	cmp.b	#0xff, r0l
-	beq	.Lss_abort:16
+	; All exits, including reverse exhaustion and the final nudge, must
+	; match NOW. No tone, saved frequency or valid bit before this gate.
+	jsr	@at_settled_sample:24
+	cmp.b	#0, r1l
+	bne	.Ls6_limit:8
+	; MIN must recover the observed dip to within one tenth, never
+	; exceeding 2.3:1 even if the historical minimum was worse.
+	mov.b	@at_best_swr:24, r1l
+	cmp.b	#99, r1l
+	bhs	.Lss_abort:16
+	inc.b	r1l
+	cmp.b	#23, r0l
+	bhi	.Lss_abort:16
+.Ls6_limit:
+	cmp.b	r1l, r0l		; 0xff (low forward power) also fails
+	bhi	.Lss_abort:16
 	jsr	@beep_atas_complete_tone:24
 	jsr	@atas_save_tuned_freq:24
 	mov.b	@atas_persisted_flags:24, r0l
@@ -583,6 +583,30 @@ _at_seq_step:
 	mov.w	#100, r0
 	mov.w	r0, @atas_delay_timer:24
 	jsr	@at_reset_fine:24
+	rts
+
+; ---------------------------------------------------------------------------
+; Return the current SWR (r0l) and selected limit (r1l, 0 = MIN).
+; Round UP for fine decisions: e0 holds the division remainder. A truncated
+; 1.51 must not satisfy a 1.5 target. Preserve 99 and the invalid sentinel.
+at_settled_sample:
+	jsr	@at_calc_swr10:24
+	cmp.b	#99, r0l
+	bhs	.Lsample_target:8
+	mov.w	e0, r1
+	beq	.Lsample_target:8
+	inc.b	r0l
+.Lsample_target:
+	sub.l	er1, er1
+	mov.b	@at_target_idx:24, r1l
+	cmp.b	#5, r1l
+	blo	.Lsample_index:8
+	mov.b	#0xff, r0l		; invalid preset cannot authorize a save
+	sub.b	r1l, r1l
+	rts
+.Lsample_index:
+	add.l	#at_target_table, er1
+	mov.b	@er1, r1l
 	rts
 
 ; ---------------------------------------------------------------------------
