@@ -374,7 +374,7 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
             path = Path(tmp) / "ft891_quickdial_fine.patch.json"
             raw = b"{}"
             path.write_bytes(raw)
-            self.assertRegex(FLASH_REVISION, r"^[0-9a-f]{40}$")
+            self.assertRegex(FLASH_REVISION, r"^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
             for digest in FLASH_PIN["recommended_sha256"].values():
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
             session = AcceptanceSession(

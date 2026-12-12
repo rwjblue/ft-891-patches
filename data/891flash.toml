@@ -1,5 +1,5 @@
-# rwjblue/891flash, rwjblue/combined-fixes. Pin the commit, not the branch.
-revision = "4bde83403409bdc8af3edb7eaaded95ce8b5afbc"
+# rwjblue/891flash megamerge branch. Patch contents stay pinned by [recommended_sha256] below.
+revision = "rwjblue/combined-fixes"
 
 # Raw files in patches/ used by both RadioSim and Stage 2D, in stack order.
 [recommended_sha256]
