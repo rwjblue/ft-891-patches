@@ -14,6 +14,7 @@ This repository tracks FT-891 firmware patches and tooling directly on `main` wi
 
 ### Fixed
 
+- Match the [pinned flasher](https://github.com/rwjblue/891flash/commit/7561ec3df3d3054d1536df85b50b61e9e4900677) in the bench kit: show Yaesu’s expected MAIN and PANEL totals and require readback for candidate and stock writes. [Study #190](https://github.com/rwjblue/ft-891-firmware-study/issues/190)
 - Pin `bandupdown` 1.1 for RadioSim and Stage 2D. Holding BAND opens MODE SELECT without stepping on release, including with the [reported MAIN stack](https://github.com/rwjblue/ft-891-patches/issues/73) and stock PANEL. Hardware retest pending.
 
 ## 2026-12-11
