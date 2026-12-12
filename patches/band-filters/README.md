@@ -4,7 +4,7 @@
 
 Stops the FT-891 from wiping your receive filter, DSP, and clarifier settings back to factory defaults every time you change bands, press **`[A/B]`**, or recall a memory/QMB channel. Each band and VFO automatically remembers its own settings across band changes and power cycles.
 
-> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
+> **Simulator-tested (`cpu`). Partial radio check** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `ba90458a75b6…` only). CW on 20 m and 40 m recalled independent DNR and WIDTH settings after band changes and restart. This was not a passband measurement or a same-band mode test ([#73](https://github.com/rwjblue/ft-891-patches/issues/73)). See the [open bench checks](bench-card.md).
 
 ## How it works on the radio
 

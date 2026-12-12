@@ -2,6 +2,14 @@
 
 Use this checklist when testing `patches/menu-favorites` on a physical FT-891 running stock MAIN `01-10` (decoded `AH065_M_V0110.bin`, SHA-256 `ce63d753f453a4de60cde100afaa1da607779b22af7dbd037187277e506272a3`).
 
+## Partial radio check · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.2, patch SHA-256 `8b090ed69976956dc634068aa0728ff8d0b15e383176c5849ce05b22822d6dff` only.
+
+- [x] Assign one numbered favorite and recall it with F + a soft key. The row opened highlighted in browse mode; editing still required a MULTI push.
+
+This does not establish specific rows, hold times, all slots, F-LIST behavior or persistence.
+
 ## Pre-flight
 
 - [ ] Built stackable `.patch.json` files for **`key-bus`** and **`menu-favorites`** against your verified local `AH065_M_V0110.bin`:

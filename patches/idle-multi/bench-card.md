@@ -2,6 +2,14 @@
 
 Use this checklist when testing `patches/idle-multi` (stacked with `patches/key-bus`, and optionally `patches/menu-favorites`) on a physical FT-891 running stock MAIN `01-10`.
 
+## Suspected problem · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.1, patch SHA-256 `5e7769b3221f543052f593abd91840af188fb36dd477c065def1c2004c151632` only.
+
+**Inconclusive ([#70](https://github.com/rwjblue/ft-891-patches/issues/70)), not a pass.** F + turn beeped and dismissed the Shift preview. Plain MULTI showed no effect after an attempted WDH binding.
+
+- [ ] Record binding confirmation, mode, knob focus and WIDTH enable. Compare actual values before and after each turn independently of the display; check the power setting before any TX.
+
 ## Pre-flight
 
 - [ ] Built stackable `.patch.json` files against your verified local `AH065_M_V0110.bin`:

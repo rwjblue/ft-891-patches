@@ -6,7 +6,7 @@ Base patch for MAIN `01-10` that adds a comfortable **`[F]`-Shift layer with liv
 
 *(Mockup highlights active Shift-layer plugin previews in red for clarity; everything renders monochrome black on the actual 160×48 LCD. With `key-bus` installed alone, all plugin slots stay empty and the screen remains stock.)*
 
-> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
+> **Simulator-tested (`cpu`). Partial radio check** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.3, `a2835f34e5a8…` only). Holding F showed the Shift preview and shortcuts worked. Timing and the full key matrix remain open. See the [open bench checks](bench-card.md).
 
 ## How it works on the radio
 

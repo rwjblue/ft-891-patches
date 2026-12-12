@@ -6,7 +6,7 @@ Gives the **MULTI** knob **two on-radio programmable functions** — one when yo
 
 *(Mockup highlights the live toast bars and Shift preview in red for clarity; they render monochrome black on the actual 160×48 LCD.)*
 
-> **Status:** Simulator-tested (`cpu`); **not yet bench-tested on a physical FT-891**. See [`bench-card.md`](bench-card.md) before relying on it on hardware.
+> **Simulator-tested (`cpu`). Suspected problem** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `5e7769b3221f…` only). F + turn beeped and dismissed Shift preview; plain MULTI showed no effect after an attempted WDH binding. Actual value changes are unknown ([#70](https://github.com/rwjblue/ft-891-patches/issues/70)). See the [open bench checks](bench-card.md).
 
 ## How to use it
 

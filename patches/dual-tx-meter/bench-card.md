@@ -2,6 +2,12 @@
 
 Use this checklist when testing `patches/dual-tx-meter` (MAIN `01-10` + PANEL `01-01`, standalone or stacked with `voltmeter` and `key-bus` patches) on a physical FT-891 connected to a **50 Ω dummy load**.
 
+## No functional radio test · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.1, patch SHA-256 `b2491b803a1636cd72db757fc6860ee97c1d9fe76c15c78e83680c6afdbe7164` only.
+
+Only the MAIN portions of this patch and `voltmeter` were installed. No PANEL or transmit test.
+
 ## Pre-flight
 
 - [ ] Built stackable `.patch.json` against your verified local `AH065_M_V0110.bin` and `AH065_P_V0101.bin`:

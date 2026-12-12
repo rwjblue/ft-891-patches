@@ -2,6 +2,14 @@
 
 Use this checklist when testing `patches/softkey-pages` (stacked with `patches/key-bus`, and optionally `menu-favorites` and `idle-multi`; do **not** stack with upstream `ft891_modekeys`) on a physical FT-891 running stock MAIN `01-10`.
 
+## Partial radio check · 2026-12-12
+
+[MAIN-only build `0CC-000QW3`, stock PANEL and DSP](../../docs/bench-2026-12-12.md) · v0.1, patch SHA-256 `7e9b167fc18bc4ff858590c82f69c3685487a8de03173767ca1a723af88d3f10` only.
+
+- [x] Switch pages with F + CLAR and observe the A/B/C labels change. The double beep was initially confusing ([#69](https://github.com/rwjblue/ft-891-patches/issues/69)).
+
+Exact defaults, release behavior, rebinding and persistence remain open.
+
 ## Pre-flight
 
 - [ ] Built stackable `.patch.json` files against your verified local `AH065_M_V0110.bin`:
