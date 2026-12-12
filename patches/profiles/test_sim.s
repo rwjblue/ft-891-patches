@@ -76,8 +76,14 @@ pr_cursor:			.space 1
 pr_timer:			.space 1
 	.global pr_pop_mask
 pr_pop_mask:			.space 1
-	.global pr_hdr_buf
-pr_hdr_buf:			.space 12
+	.global pr_tag_buf
+pr_tag_buf: .space 1
+	.global tx_rx_seq_state, mox_flags, cw_spot_flags, cat_control_flags, io_phdr
+tx_rx_seq_state: .space 1
+mox_flags: .space 1
+cw_spot_flags: .space 1
+cat_control_flags: .space 1
+io_phdr: .space 1
 
 	.align 4
 sim_payload:			.space 176
@@ -86,6 +92,10 @@ sim_fram_slots:			.space 848
 ; Simulated stock FRAM writes counter
 stock_fram_writes:		.space 2
 slot_write_order_err:		.space 1
+slot_phase: .space 1
+slot_writes: .space 1
+edge_on_read: .space 1
+edge_on_save: .space 1
 stock_multi_calls:		.space 1
 mode_switch_calls:		.space 1
 last_mode_arg:			.space 1
@@ -122,6 +132,11 @@ fram_read_block:
 	dec.w	#1, r2
 	bne	.Lfr_zlp:16
 .Lfr_done:
+	mov.b	@edge_on_read:24, r0l
+	beq	.Lfr_exit:16
+	mov.b	r0l, @tx_rx_seq_state:24
+.Lfr_exit:
+	mov.l	#0x12345678, er4
 	mov.l	@er7+, er3
 	mov.l	@er7+, er2
 	mov.l	@er7+, er1
@@ -138,17 +153,44 @@ fram_write_block:
 	cmp.w	#0x5810, r1
 	blo	.Lfw_stock:16
 	sub.w	#0x5810, r1
-	; Atomic-commit invariant check on slot 1 (offset 212): whenever the
-	; 200-byte menu payload (offset 224) is written, slot 1's magic byte
-	; at offset 212 MUST already be invalidated (!= 0x50).
-	cmp.w	#224, r1
-	bne	.Lfw_copy:16
-	mov.b	@sim_fram_slots+212:24, r0l
-	cmp.b	#0x50, r0l
-	bne	.Lfw_copy:16
+	; P2 writes must cycle through invalidate, body + CRC, publish.
+	mov.b	@slot_phase:24, r0l
+	cmp.b	#1, r0l
+	beq	.Lfw_body:16
+	cmp.w	#212, r1
+	bne	.Lfw_error:16
+	cmp.w	#1, r2
+	bne	.Lfw_error:16
+	mov.b	@er3, r0h
+	cmp.b	#2, r0l
+	beq	.Lfw_publish:16
+	cmp.b	#0, r0h
+	bne	.Lfw_error:16
+	mov.b	#1, r0l
+	bra	.Lfw_advance:16
+.Lfw_body:
+	cmp.w	#213, r1
+	bne	.Lfw_error:16
+	cmp.w	#211, r2
+	bne	.Lfw_error:16
+	mov.b	@sim_fram_slots+212:24, r0h
+	bne	.Lfw_error:16
+	mov.b	#2, r0l
+	bra	.Lfw_advance:16
+.Lfw_publish:
+	cmp.b	#0xa2, r0h
+	bne	.Lfw_error:16
+	sub.b	r0l, r0l
+.Lfw_advance:
+	mov.b	r0l, @slot_phase:24
+	bra	.Lfw_copy:16
+.Lfw_error:
 	mov.b	#1, r0l
 	mov.b	r0l, @slot_write_order_err:24
 .Lfw_copy:
+	mov.b	@slot_writes:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @slot_writes:24
 	extu.l	er1
 	add.l	#sim_fram_slots, er1
 .Lfw_lp:
@@ -162,6 +204,7 @@ fram_write_block:
 	inc.w	#1, r0
 	mov.w	r0, @stock_fram_writes:24
 .Lfw_done:
+	mov.l	#0x87654321, er4
 	mov.l	@er7+, er3
 	mov.l	@er7+, er2
 	mov.l	@er7+, er1
@@ -170,6 +213,8 @@ fram_write_block:
 
 	.global vfo_load_rx
 vfo_load_rx:
+	mov.b	@edge_on_save:24, r0l
+	mov.b	r0l, @tx_rx_seq_state:24
 	mov.b	@rx_loads:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @rx_loads:24
@@ -472,6 +517,58 @@ _main:
 	cmp.b	#0, r0l
 	bne	.Lfail10:16
 
+	mov.b	@slot_phase:24, r0l
+	bne	.Lfail10:16
+	mov.b	@slot_writes:24, r0l
+	cmp.b	#6, r0l
+	bne	.Lfail10:16
+
+	; Sequencer edges during staging, before the display shows TX.
+	sub.w	r0, r0
+	mov.w	r0, @stock_fram_writes:24
+	mov.b	r0l, @refresh_calls:24
+	mov.b	#37, r0l
+	mov.b	r0l, @menu_settings_base+104:24
+	jsr	@_pr_f_chord:24
+	mov.b	#1, r0l
+	mov.b	r0l, @edge_on_read:24
+	mov.w	#0x0100, r0
+	jsr	@_pr_modal_key:24
+	mov.b	@menu_settings_base+104:24, r0l
+	cmp.b	#37, r0l
+	bne	.Lfail11:16
+	mov.w	@stock_fram_writes:24, r0
+	bne	.Lfail11:16
+	mov.b	@refresh_calls:24, r0l
+	bne	.Lfail11:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @edge_on_read:24
+	mov.b	r0l, @tx_rx_seq_state:24
+	jsr	@_pr_f_chord:24
+	mov.b	#1, r0l
+	mov.b	r0l, @edge_on_save:24
+	mov.w	#0x0200, r0
+	jsr	@_pr_modal_key:24
+	mov.b	@slot_writes:24, r0l
+	cmp.b	#6, r0l
+	bne	.Lfail11:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @edge_on_save:24
+	mov.b	r0l, @tx_rx_seq_state:24
+
+	; Even a damaged protected byte must fail CRC before any stock write.
+	jsr	@_pr_f_chord:24
+	mov.b	@sim_fram_slots+252:24, r0l
+	xor.b	#1, r0l
+	mov.b	r0l, @sim_fram_slots+252:24
+	mov.w	#0x0100, r0
+	jsr	@_pr_modal_key:24
+	mov.b	@pr_ui_mode:24, r0l
+	cmp.b	#4, r0l
+	bne	.Lfail11:16
+	mov.w	@stock_fram_writes:24, r0
+	bne	.Lfail11:16
+
 	; 7. Cancel on [F] press
 	mov.b	#6, r0l
 	jsr	@_pr_f_chord:24
@@ -525,4 +622,7 @@ _main:
 	rts
 .Lfail10:
 	mov.b	#10, r0l
+	rts
+.Lfail11:
+	mov.b	#11, r0l
 	rts

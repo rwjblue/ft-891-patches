@@ -4,6 +4,7 @@
 
 ## Pre-flight
 
+- [ ] Verify a radio-specific FRAM backup and note settings before testing. Legacy profiles must be saved again.
 - [ ] Build stackable `key-bus.patch.json` (v0.3) and `profiles.patch.json` against verified stock `AH065_M_V0110.bin`.
 - [ ] Flash MAIN via `891flash`, power-cycle the radio, and verify normal RX operation and CAT connectivity.
 
@@ -32,4 +33,4 @@
 
 ## Rollback
 
-Reflash stock `AH065_M_V0110.SFL` via `891flash`. Profile slots live in unused FRAM (`0x5810`–`0x5B5F`) and are ignored by stock firmware.
+Reflash stock `AH065_M_V0110.SFL` via `891flash`. Profile slots live in unused FRAM (`0x5810`–`0x5B5F`) and are ignored by stock firmware. Reflashing does not undo changes already written to stock settings. Verify them separately against your backup.

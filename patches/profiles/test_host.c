@@ -14,10 +14,27 @@
 
 #define PROFILE_SLOTS 4u
 #define PROFILE_MENU_LEN 200u
-#define PROFILE_HDR_LEN 12u
-#define PROFILE_SLOT_LEN (PROFILE_HDR_LEN + PROFILE_MENU_LEN)
-#define PROFILE_MAGIC 0x50u
-#define PROFILE_VER 1u
+#define PROFILE_HDR_LEN 10u
+#define PROFILE_CRC_OFFSET (PROFILE_HDR_LEN + PROFILE_MENU_LEN)
+#define PROFILE_SLOT_LEN (PROFILE_CRC_OFFSET + 2u)
+#define PROFILE_V2 0xa2u
+
+static uint16_t profile_crc(const uint8_t *slot) {
+    uint16_t crc = 0xffffu;
+    for (size_t i = 0; i < PROFILE_CRC_OFFSET; i++) {
+        crc ^= (uint16_t)slot[i] << 8;
+        for (int bit = 0; bit < 8; bit++) {
+            crc = (uint16_t)((crc << 1) ^ ((crc & 0x8000u) ? 0x1021u : 0u));
+        }
+    }
+    return crc;
+}
+
+static void seal(uint8_t *slot) {
+    uint16_t crc = profile_crc(slot);
+    slot[PROFILE_CRC_OFFSET] = (uint8_t)(crc >> 8);
+    slot[PROFILE_CRC_OFFSET + 1] = (uint8_t)crc;
+}
 
 static const uint8_t PROTECTED_OFFSETS[14] = {
     0, 1, 2, 3, 4, 24, 30, 36, 37, 38, 39, 53, 91, 144
@@ -39,6 +56,8 @@ typedef struct {
     uint8_t ui_mode; /* 0=idle, 1=picker, 2=LOADED, 3=SAVED, 4=EMPTY */
     uint8_t cursor;
     uint8_t pop_mask;
+    bool tx;
+    uint8_t seq;
     unsigned int mode_switch_calls;
     unsigned int refresh_calls;
 } Radio;
@@ -46,7 +65,7 @@ typedef struct {
 static void scan_populated(Radio *r) {
     uint8_t mask = 0u;
     for (uint8_t i = 0u; i < PROFILE_SLOTS; i++) {
-        if (r->fram[i][0] == PROFILE_MAGIC && r->fram[i][1] == PROFILE_VER) {
+        if (r->fram[i][0] == PROFILE_V2) {
             mask |= (uint8_t)(1u << i);
         }
     }
@@ -54,20 +73,27 @@ static void scan_populated(Radio *r) {
 }
 
 static void save_profile(Radio *r) {
-    uint8_t *slot = r->fram[r->cursor & 3u];
-    slot[0] = PROFILE_MAGIC;
-    slot[1] = PROFILE_VER;
-    slot[2] = (uint8_t)(r->operating_mode & 0x0fu);
-    slot[3] = (uint8_t)(r->proc_eq_and_split_flags & 0x05u);
-    slot[4] = (uint8_t)(r->vox_and_keyer_flags & 0xc0u);
-    slot[5] = r->monitor_level_voice;
-    slot[6] = r->monitor_level_cw;
-    slot[7] = r->cw_pitch_setting;
-    slot[8] = r->cw_key_speed_wpm;
-    slot[9] = r->speech_proc_level;
-    slot[10] = (uint8_t)(r->tx_meter_select & 0x0fu);
-    slot[11] = 0u;
+    if (r->tx || r->seq) {
+        r->ui_mode = 0u;
+        return;
+    }
+    uint8_t slot[PROFILE_SLOT_LEN];
+    slot[0] = PROFILE_V2;
+    slot[1] = (uint8_t)(r->operating_mode & 0x0fu);
+    slot[2] = (uint8_t)(r->proc_eq_and_split_flags & 0x05u);
+    slot[3] = (uint8_t)(r->vox_and_keyer_flags & 0xc0u);
+    slot[4] = r->monitor_level_voice;
+    slot[5] = r->monitor_level_cw;
+    slot[6] = r->cw_pitch_setting;
+    slot[7] = r->cw_key_speed_wpm;
+    slot[8] = r->speech_proc_level;
+    slot[9] = (uint8_t)(r->tx_meter_select & 0x0fu);
     memcpy(slot + PROFILE_HDR_LEN, r->menu, PROFILE_MENU_LEN);
+    seal(slot);
+    uint8_t *dest = r->fram[r->cursor & 3u];
+    dest[0] = 0;
+    memcpy(dest + 1, slot + 1, PROFILE_SLOT_LEN - 1);
+    dest[0] = PROFILE_V2;
     scan_populated(r);
     r->ui_mode = 3u;
 }
@@ -77,8 +103,15 @@ static uint8_t clamp(uint8_t value, uint8_t min, uint8_t max) {
 }
 
 static bool load_profile(Radio *r) {
+    if (r->tx || r->seq) {
+        r->ui_mode = 0u;
+        return false;
+    }
     const uint8_t *slot = r->fram[r->cursor & 3u];
-    if (slot[0] != PROFILE_MAGIC || slot[1] != PROFILE_VER) {
+    uint16_t crc = profile_crc(slot);
+    if (slot[0] != PROFILE_V2 || slot[1] >= 11u ||
+        slot[PROFILE_CRC_OFFSET] != (uint8_t)(crc >> 8) ||
+        slot[PROFILE_CRC_OFFSET + 1] != (uint8_t)crc) {
         r->ui_mode = 4u;
         return false;
     }
@@ -92,17 +125,17 @@ static bool load_profile(Radio *r) {
         r->menu[PROTECTED_OFFSETS[i]] = saved_prot[i];
     }
 
-    r->proc_eq_and_split_flags = (uint8_t)((r->proc_eq_and_split_flags & 0xfau) | (slot[3] & 0x05u));
-    r->vox_and_keyer_flags = (uint8_t)((r->vox_and_keyer_flags & 0x3fu) | (slot[4] & 0xc0u));
-    r->monitor_level_voice = clamp(slot[5], 0u, 100u);
-    r->monitor_level_cw = clamp(slot[6], 0u, 100u);
-    r->cw_pitch_setting = clamp(slot[7], 0u, 75u);
-    r->cw_key_speed_wpm = clamp(slot[8], 4u, 60u);
-    r->speech_proc_level = clamp(slot[9], 0u, 100u);
-    r->tx_meter_select = (uint8_t)((r->tx_meter_select & 0xf0u) | clamp(slot[10] & 0x0fu, 0u, 4u));
+    r->proc_eq_and_split_flags = (uint8_t)((r->proc_eq_and_split_flags & 0xfau) | (slot[2] & 0x05u));
+    r->vox_and_keyer_flags = (uint8_t)((r->vox_and_keyer_flags & 0x3fu) | (slot[3] & 0xc0u));
+    r->monitor_level_voice = clamp(slot[4], 0u, 100u);
+    r->monitor_level_cw = clamp(slot[5], 0u, 100u);
+    r->cw_pitch_setting = clamp(slot[6], 0u, 75u);
+    r->cw_key_speed_wpm = clamp(slot[7], 4u, 60u);
+    r->speech_proc_level = clamp(slot[8], 0u, 100u);
+    r->tx_meter_select = (uint8_t)((r->tx_meter_select & 0xf0u) | clamp(slot[9] & 0x0fu, 0u, 4u));
 
-    if (slot[2] < 11u && slot[2] != (r->operating_mode & 0x0fu)) {
-        r->operating_mode = (uint8_t)((r->operating_mode & 0xf0u) | slot[2]);
+    if (slot[1] != (r->operating_mode & 0x0fu)) {
+        r->operating_mode = (uint8_t)((r->operating_mode & 0xf0u) | slot[1]);
         r->mode_switch_calls++;
     }
     r->refresh_calls++;
@@ -228,22 +261,52 @@ static void test_mode_and_runtime_limits(void) {
     save_profile(&r);
     r.operating_mode = 1u;
     r.tx_meter_select = 0xa0u;
-    r.fram[0][10] = 0xffu;
+    r.fram[0][9] = 0xffu;
+    seal(r.fram[0]);
     assert(load_profile(&r));
     assert(r.operating_mode == 10u && r.tx_meter_select == 0xa4u);
     assert(r.cw_key_speed_wpm == 4u);
-    r.fram[0][2] = 11u;
-    r.fram[0][8] = 255u;
+    r.fram[0][7] = 255u;
+    seal(r.fram[0]);
     assert(load_profile(&r));
     assert(r.operating_mode == 10u && r.cw_key_speed_wpm == 60u);
+    r.fram[0][1] = 11u;
+    seal(r.fram[0]);
+    assert(!load_profile(&r));
+}
+
+static void test_reject_every_single_bit_and_incomplete_save(void) {
+    Radio r = {0};
+    r.menu[102] = 50u;
+    save_profile(&r);
+    r.menu[102] = 37u;
+    for (size_t i = 0; i < PROFILE_SLOT_LEN * 8; i++) {
+        uint8_t mask = (uint8_t)(1u << (i % 8));
+        r.fram[0][i / 8] ^= mask;
+        assert(!load_profile(&r));
+        r.fram[0][i / 8] ^= mask;
+    }
+    r.fram[0][0] = 0;
+    assert(!load_profile(&r));
+    assert(r.menu[102] == 37u && !r.refresh_calls);
+    r.fram[0][0] = PROFILE_V2;
+    r.seq = 1u;
+    save_profile(&r);
+    assert(!load_profile(&r));
+    r.seq = 0u;
+    r.tx = true;
+    save_profile(&r);
+    assert(!load_profile(&r));
+    assert(r.menu[102] == 37u && r.fram[0][PROFILE_HDR_LEN + 102] == 50u);
 }
 
 int main(void) {
+    test_reject_every_single_bit_and_incomplete_save();
     test_mode_and_runtime_limits();
     test_empty_slots_do_not_modify_radio();
     test_save_and_load_ft8_vs_cw_roundtrip();
     test_protected_menu_bytes_never_overwritten();
     test_same_mode_skips_redundant_mode_switch();
-    puts("profiles host C tests: 5/5 passed");
+    puts("profiles host C tests: 6/6 passed");
     return 0;
 }

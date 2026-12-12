@@ -1,5 +1,7 @@
 """Profile picker actions against MAIN, PANEL, stock FRAM and the DSP queue."""
 
+from binascii import crc_hqx
+
 from tools.acceptance import RadioTestCase
 
 SLOT = 0x5810
@@ -14,7 +16,9 @@ class ProfilesAcceptanceTests(RadioTestCase):
         self.long_hold("MULTI")
         # MAIN rebuilds its scratch payload while PANEL displays the last frame.
         self.assert_sub_line("SAVED  P1:SSB", board="panel")
-        self.assert_fram(SLOT, b"P\x01")
+        slot = self.fram(SLOT, 212)
+        self.assertEqual(slot[0], 0xA2)
+        self.assertEqual(slot[210:], crc_hqx(slot[:210], 0xFFFF).to_bytes(2, "big"))
 
     def recall(self):
         self.chord("F", "QMB")
@@ -26,6 +30,12 @@ class ProfilesAcceptanceTests(RadioTestCase):
         image[SLOT + offset : SLOT + offset + len(data)] = data
         self.sim.load_fram(bytes(image))
 
+    def seed_valid(self, offset, data):
+        slot = bytearray(self.fram(SLOT, 212))
+        slot[offset : offset + len(data)] = data
+        slot[210:] = crc_hqx(slot[:210], 0xFFFF).to_bytes(2, "big")
+        self.overwrite(0, slot)
+
     def test_save_load_persistence_and_protected_menus(self):
         self.cat("MD02;PC037;KS025;MS3;")
         self.save()
@@ -35,17 +45,104 @@ class ProfilesAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("MD0;PC;KS;MS;"), "MD01;PC050;KS031;MS0;")
         live = self.ram(0xFF8D66, 200)
         # Make every saved protected byte differ, without changing live calibration.
-        saved = bytearray(self.fram(SLOT + 12, 200))
+        saved = bytearray(self.fram(SLOT + 10, 200))
         for i in PROTECTED:
             saved[i] = live[i] ^ 1
-        self.overwrite(12, saved)
+        self.seed_valid(10, saved)
+        before = self.sim.fram_bytes()
+        alignment = self.ram(0xFF8BA2, 302)
         self.recall()
-        for i in PROTECTED:
-            self.assertEqual(self.ram(0xFF8D66 + i)[0], live[i])
-            self.assertEqual(self.fram(0x01E6 + i)[0], live[i])
-        self.assertEqual(self.cat("MD0;PC;KS;MS;"), "MD02;PC037;KS025;MS3;")
-        self.power_cycle()
-        self.assertEqual(self.cat("MD0;PC;KS;MS;"), "MD02;PC037;KS025;MS3;")
+        for reboot in (False, True):
+            if reboot:
+                self.power_cycle()
+            with self.subTest(reboot=reboot):
+                self.assertEqual(self.cat("MD0;PC;KS;MS;"), "MD02;PC037;KS025;MS3;")
+                for i in PROTECTED:
+                    self.assertEqual(self.ram(0xFF8D66 + i)[0], live[i])
+                    self.assertEqual(self.fram(0x01E6 + i)[0], live[i])
+                self.assert_ram(0xFF8BA2, alignment)
+                self.assert_fram(0, before[:0x138])  # signatures and factory alignment
+                after = self.sim.fram_bytes()
+                # Only speed, TX meter, HF SSB power and RX band mode differ.
+                self.assertEqual(
+                    {i for i, (a, b) in enumerate(zip(before, after)) if a != b},
+                    {0x198, 0x19F, 0x24C, 0x9AC},
+                )
+
+    def live(self):
+        return (
+            self.ram(0xFF2070),
+            self.ram(0xFF8CD3, 2),
+            self.ram(0xFF8CE6, 3),
+            self.ram(0xFF8D18, 8),
+            self.ram(0xFF8D66, 200),
+        )
+
+    def test_recheck_slot_after_picker_opens(self):
+        self.save()
+        self.cat("PC037;KS025;")
+        self.chord("F", "QMB")
+        self.assert_sub_line("LD/SV", contains=True, board="panel")
+        opened = self.sim.snapshot()
+        slot = self.fram(SLOT, 212)
+        for case, offset in (
+            ("commit", 0),
+            ("mode", 1),
+            ("speed", 7),
+            ("power", 10 + 102),
+            ("last menu byte", 209),
+            ("CRC", 211),
+            ("invalid mode with valid CRC", None),
+            ("legacy", None),
+            ("uncommitted", None),
+            ("truncated", None),
+        ):
+            with self.subTest(case=case):
+                self.sim.restore(opened)
+                damaged = bytearray(slot)
+                if offset is not None:
+                    damaged[offset] ^= 1
+                elif case == "invalid mode with valid CRC":
+                    damaged[1] = 11
+                    damaged[210:] = crc_hqx(damaged[:210], 0xFFFF).to_bytes(2, "big")
+                elif case == "legacy":
+                    damaged[:2] = b"P\x01"
+                elif case == "truncated":
+                    damaged[120:] = b"\xff" * 92
+                else:
+                    damaged[0] = 0
+                self.overwrite(0, damaged)
+                before = self.sim.fram_bytes()
+                live = self.live()
+                self.tap("MULTI")
+                self.assertEqual(self.live(), live)
+                self.assertEqual(self.sim.fram_bytes(), before)
+                self.assert_sub_line("EMPTY", contains=True, board="panel")
+
+    def test_ptt_edge_during_multi_hold_and_release(self):
+        self.save()
+        self.cat("PC037;")
+        self.chord("F", "QMB")
+        self.press("MULTI", settle_ms=100)
+        pressed = self.sim.snapshot()
+        for save, delay in ((False, 30), (True, 925)):
+            with self.subTest(save=save):
+                self.sim.restore(pressed)
+                self.advance(delay)
+                self.assert_ram(0xFF901A, b"\x01")  # picker still active
+                before = self.sim.fram_bytes()
+                live = self.live()
+                self.sim.set_ptt(mic=True)
+                if not save:
+                    self.release("MULTI", settle_ms=0)
+                self.advance(120)
+                self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
+                self.assertEqual(self.live(), live)
+                self.assertEqual(self.sim.fram_bytes(), before)
+                if save:
+                    self.release("MULTI")
+                self.ptt(False)
+                self.assertEqual(self.cat("PC;"), "PC037;")
 
     def test_memory_one_enters_memory_tune_without_rewriting_channel(self):
         self.cat("MD02;")
@@ -64,7 +161,7 @@ class ProfilesAcceptanceTests(RadioTestCase):
         tx = self.ram(0xFF2124, 90)
         self.assertNotEqual(tx[0] & 15, 1)
         self.save()
-        self.assert_fram(SLOT + 2, b"\x01")
+        self.assert_fram(SLOT + 1, b"\x01")
         self.cat("MD03;")
         self.recall()
         self.assertEqual(self.cat("MD0;ST;"), "MD02;ST1;")
@@ -73,15 +170,15 @@ class ProfilesAcceptanceTests(RadioTestCase):
     def test_data_fm_header_round_trip(self):
         self.save()
         # CAT MD doesn't select this mode; seed the stored mode directly.
-        self.overwrite(2, b"\x0a")
+        self.seed_valid(1, b"\x0a")
         self.recall()
         self.assertEqual(self.ram(0xFF20CA)[0] & 15, 10)
         self.save()
-        self.assert_fram(SLOT + 2, b"\x0a")
+        self.assert_fram(SLOT + 1, b"\x0a")
 
     def test_invalid_runtime_values_are_bounded(self):
         self.save()
-        self.overwrite(5, b"\xff" * 6)
+        self.seed_valid(4, b"\xff" * 6)
         self.recall()
         self.assert_ram(0xFF8CE6, bytes([100, 100, 75]))
         self.assert_ram(0xFF8D18, bytes([60]))

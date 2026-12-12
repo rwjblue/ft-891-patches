@@ -10,7 +10,7 @@ Adds **four on-radio user-recordable operating profiles** (**`P1:SSB`**, **`P2:C
 
 ## How to use it
 
-All four slots start **empty** on first boot so you can never accidentally load guessed TX power or PTT settings you did not save yourself.
+Unsaved and version 1 slots appear **empty**. Save each profile again after upgrading.
 
 ### Saving a profile (configure your radio once per operating style)
 
@@ -50,17 +50,20 @@ All four slots start **empty** on first boot so you can never accidentally load 
 
 Four 212-byte slots (`0x5810 + slot * 212`, `slot = 0..3`):
 
-- `+0` (`1 B`): magic `'P'` (`0x50`)
-- `+1` (`1 B`): format version (`0x01`)
-- `+2` (`1 B`): operating mode (`0..10`, including DATA-FM, applied via stock `vfo_set_operating_mode` `0x006C1C` when changed)
-- `+3` (`1 B`): `proc_eq_and_split_flags & 0x05` (`0xFF8CD3` bits 0 & 2; SPLIT bit 4 and VFO-B bit 7 preserved)
-- `+4` (`1 B`): `vox_and_keyer_flags & 0xC0` (`0xFF8CD4` bits 7 & 6)
-- `+5..+9` (`5 B`): `monitor_level_voice` (`0xFF8CE6`), `monitor_level_cw` (`0xFF8CE7`), `cw_pitch_setting` (`0xFF8CE8`), `cw_key_speed_wpm` (`0xFF8D18`), `speech_proc_level` (`0xFF8D1A`)
-- `+10` (`1 B`): `tx_meter_select & 0x0F` (`0xFF8D1F` low nibble)
-- `+11` (`1 B`): reserved (`0x00`)
-- `+12..+211` (`200 B`): numbered menu block (`0xFF8D66`–`0xFF8E2D`)
+- `+0`: commit and format tag (0xA2 for v2, zero while saving)
+- `+1`: RX operating mode (0..10, including DATA-FM)
+- `+2..3`: MEQ/PROC/MONI (mask 0x05) and VOX/KEYER (mask 0xC0)
+- `+4..9`: voice and CW monitor levels, CW pitch and speed, speech processor level and TX meter selection
+- `+10..209`: all 200 numbered menu bytes
+- `+210..211`: big-endian CRC-16/CCITT-FALSE over bytes 0..209 (polynomial 0x1021, initial 0xFFFF, no reflection or final XOR)
 
-On load, 14 protected offsets inside `0xFF8D66`–`0xFF8E2D` (`0..4`, `24`, `30`, `36..39`, `53`, `91`, `144`) are snapshotted onto the stack before `fram_read_block` and restored immediately afterward, then the updated runtime fields and 200-byte menu block are persisted to stock FRAM (`0x0153`, `0x0166`, `0x0198`, `0x01E6`) followed by a forced DSP parameter sync and full refresh. Both save and recall select the RX VFO first. On a mode change the stock selector enters Memory Tune or refuses the change on a fixed channel; the stored channel stays intact. Other settings still load. Version 1 has no payload checksum: monitor and processor levels, pitch, key speed and meter selection are bounded on recall, but the menu snapshot is trusted.
+Save stages one snapshot, clears the old tag, writes the body and CRC, then publishes the tag last. An interrupted replacement can lose the old slot. The picker checks only the tag. MULTI reads the entire slot again into a 212-byte stack buffer, checks the tag, CRC and mode, then applies that same snapshot. A failed check shows **EMPTY** without changing live settings or FRAM. The CRC detects accidental damage, not intentional edits or every possible multi-bit error.
+
+Both actions check for normal RX, idle sequencing and no active TX requests at entry and again before writing. On recall the 14 global offsets (0..4, 24, 30, 36..39, 53, 91 and 144) come from live RAM, not the slot. Levels, pitch, speed and meter selection are bounded. Recall persists the result to stock FRAM, requests a DSP sync and refreshes the display. Both actions select the RX VFO. A mode change enters Memory Tune or keeps the current mode on a fixed channel; other settings still load.
+
+### Upgrades and rollback
+
+Version 1 slots have no checksum and appear empty. Recreate them from known-good live settings; there is no automatic migration. **Restoring stock firmware does not restore settings.** Stock ignores the profile slots but still uses the ordinary settings and VFO records that a valid recall updated. Keep a verified, radio-specific FRAM backup and a record of your settings. Check power, mode and audio/PTT routing before transmitting. Restoring settings is separate from reverting firmware; do not substitute another radio’s alignment data.
 
 ### Resource footprint
 
@@ -68,8 +71,8 @@ On load, 14 protected offsets inside `0xFF8D66`–`0xFF8E2D` (`0..4`, `24`, `30`
 | --- | --- | --- |
 | `key-bus` pointer slots | `f_chord[6]` (`0x40218`) + `modal_key[0]` (`0x402A0`) — 2 × 4 B | Zero conflict with `menu-favorites`, `softkey-pages`, or `idle-multi`. |
 | MAIN flash hooks | `0x00B52C` (`jsr` `multi_knob_handler` in `display_task`), `0x022F80` (`jsr` `status_overlay_builder` in `panel_build_operating_payload`) — 2 × 4 B | Clear of `idle-multi` (`0x00B98C`, `0x022F6C`), `dual-tx-meter` (`0x022F94`), and `voltmeter` (`0x022280`). |
-| MAIN flash cave | `0x41E00`–`0x424B7` (1720 B) | High erased arena. |
-| MAIN scratch RAM | `0xFF9018`–`0xFF9029` (18 B) | 2 B RAM magic (`'PR'`) + 4 B picker state + 12 B FRAM header scratch. |
+| MAIN flash cave | `0x41E00`–`0x4247B` (1660 B) | High erased arena. |
+| MAIN scratch RAM | `0xFF9018`–`0xFF901E` (7 B) | 2 B RAM magic, 4 B picker state, 1 B tag scratch. Save and load also stage 212 B on the stack. |
 | External SPI FRAM | `0x5810`–`0x5B5F` (848 B) | 4 × 212 B user-recorded slots. |
 
 ### Build & verify
