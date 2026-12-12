@@ -286,8 +286,8 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail4:16
 
-	; 5. Settle 8 ticks at 1.5:1 (fwd=128, rev=26 -> swr10=15 <= target 15) -> completes!
-	mov.b	#26, r0l
+	; 5. Settle 8 ticks at 1.5:1 (fwd=128, rev=25 -> rounded up to 15) -> completes!
+	mov.b	#25, r0l
 	mov.b	r0l, @tx_rev_power_cal:24
 	mov.b	#8, r4l
 .Lsettle_loop:
@@ -328,8 +328,8 @@ _main:
 	cmp.b	#2, r0l
 	bne	.Lfail6:16
 
-	; Complete pulse (2) + settle (8) at 1.2:1 (rev=12 -> swr10=12)
-	mov.b	#12, r0l
+	; Complete pulse (2) + settle (8) at 1.2:1 (rev=11 -> swr10=12)
+	mov.b	#11, r0l
 	mov.b	r0l, @tx_rev_power_cal:24
 	mov.b	#10, r4l
 .Lmin_l1:
@@ -340,7 +340,7 @@ _main:
 	cmp.b	#12, r0l
 	bne	.Lfail6:16
 
-	; Next pulse overshoots to 1.6:1 (rev=30 -> swr10=16 > 12) -> flips dir!
+	; Next pulse overshoots to 1.6:1 (rev=30 -> rounded up to 17 > 12) -> flips dir!
 	mov.b	#30, r0l
 	mov.b	r0l, @tx_rev_power_cal:24
 	mov.b	#10, r4l
@@ -371,7 +371,7 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail6:16
 
-	; Reverse step-back #2 recovers partway (1.6 -> 1.5, rev=26 -> swr10=15):
+	; Reverse step-back #2 recovers partway (17 -> 16 rounded up, rev=26):
 	; must stay in reverse direction (bit 7 still 1, phase == 1) instead of flipping back!
 	mov.b	#26, r0l
 	mov.b	r0l, @tx_rev_power_cal:24
@@ -387,8 +387,8 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail6:16
 
-	; Reverse step-back #2 lands back at 1.2:1 (rev=12) -> completes!
-	mov.b	#12, r0l
+	; Reverse step-back lands back at 1.2:1 (rev=11) -> completes!
+	mov.b	#11, r0l
 	mov.b	r0l, @tx_rev_power_cal:24
 	mov.b	#10, r4l
 .Lmin_l3:
@@ -435,9 +435,50 @@ _main:
 	cmp.b	#2, r0l
 	bne	.Lfail8:16
 
+	; 9. The final nudge has an independent settle interval. Change the
+	; meter only on its last tick, with a previously good MIN DIP.
+	.macro final_sample fwd, rev, preset
+	mov.b	#6, r0l
+	mov.b	r0l, @atas_seq_state:24
+	mov.b	#\preset, r0l
+	mov.b	r0l, @at_target_idx:24
+	mov.b	#12, r0l
+	mov.b	r0l, @at_best_swr:24
+	mov.b	#3, r0l
+	mov.b	r0l, @at_fine_phase:24
+	mov.b	#2, r0l
+	mov.b	r0l, @at_fine_timer:24
+	jsr	@_at_seq_step:24
+	mov.b	@atas_seq_state:24, r0l
+	cmp.b	#6, r0l
+	bne	.Lfail9:16
+	mov.b	#\fwd, r0l
+	mov.b	r0l, @adc_fwd_power_raw:24
+	mov.b	#\rev, r0l
+	mov.b	r0l, @tx_rev_power_cal:24
+	jsr	@_at_seq_step:24
+	.endm
+	final_sample 128, 26, 0	; just above 1.5 despite truncating to 15
+	final_sample 128, 32, 3	; missed the minimum
+	final_sample 9, 0, 3	; invalid forward sample
+	mov.b	@stub_abort_cnt:24, r0l
+	cmp.b	#5, r0l
+	bne	.Lfail9:16
+	mov.b	@stub_complete_cnt:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail9:16
+	mov.b	@stub_save_freq_cnt:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail9:16
+	final_sample 128, 16, 3	; recovered within 0.1
+	mov.b	@stub_save_freq_cnt:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail9:16
 	sub.b	r0l, r0l
 	rts
 
+.Lfail9: mov.b #9, r0l
+	rts
 .Lfail1: mov.b #1, r0l
 	rts
 .Lfail2: mov.b #2, r0l

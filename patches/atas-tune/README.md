@@ -1,6 +1,6 @@
 # `atas-tune` — Smart ATAS-120A Tuning (Configurable SWR Target & 40 m Soft-Landing)
 
-> **Status:** `cpu` simulated (dual-MCU `RadioSim` against real MAIN `01-10` + PANEL `01-01` firmware with the physical Virtual ATAS-120A model); **NOT yet bench-tested on a physical FT-891 / ATAS-120A**.
+> **Status:** `cpu` simulated (dual-MCU `RadioSim` against real MAIN `01-10` + PANEL `01-01` firmware with a virtual antenna model and injected meter samples); **NOT yet bench-tested on a physical FT-891 / ATAS-120A**.
 
 Fixes the two linked **ATAS-120A** pain points in stock FT-891 firmware — especially on **40 meters**, where the electrically short whip has a razor-sharp ~15–30 kHz SWR null (proposed by N8JRD in [#41](https://github.com/rwjblue/ft-891-patches/issues/41)):
 
@@ -15,8 +15,17 @@ Fixes the two linked **ATAS-120A** pain points in stock FT-891 firmware — espe
   - `0` (default): `<= 1.5:1` (`ATAS SWR<=1.5`)
   - `1`: `<= 1.8:1` (`ATAS SWR<=1.8`)
   - `2`: `<= 2.0:1` (`ATAS SWR<=2.0`)
-  - `3`: `MIN` dip-seek (`ATAS: MIN DIP`) — pulsed crawl to true minimum + 1-tap reverse step-back
+  - `3`: `MIN` dip-seek (`ATAS: MIN DIP`) — seek the lowest observed SWR, then check the settled reading after stepping back
   - `4`: `<= 1.3:1` (`ATAS SWR<=1.3`)
+
+## When a tune counts as a match
+
+After the motor stops, State 6 waits 80 ms for coast and ADC settling. Every completion path, including the reverse retry limit and the last 10 ms nudge, checks the **current** reading before beeping, saving the frequency or setting tuned-valid. Fine-tune SWR rounds **up** to tenths so 1.51:1 cannot pass a 1.5:1 limit.
+
+- Numeric presets require the settled reading to meet the selected limit.
+- MIN DIP requires an observed minimum and a final reading no more than 0.1 above that minimum, with a hard ceiling of 2.3:1. This allows one measurement step at the dip and covers the simulated 2.2:1 marginal-ground case. Coarse capture alone is not a match.
+
+A failed check follows the stock abort path: stop the motor, drop the TX request, clear tuned-valid, and leave the previous frequency unchanged. After cooldown you can retry on the same frequency. RadioSim exercises both recoveries and failed landings by controlling meter inputs. It cannot establish actual backlash, motor travel or RF performance on a physical installation.
 
 ## Safety Invariants
 

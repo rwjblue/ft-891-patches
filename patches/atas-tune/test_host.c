@@ -9,8 +9,8 @@ static uint8_t rev_for_swr10(uint8_t fwd, uint8_t swr10)
     if (swr10 <= 10u) {
         return 0u;
     }
-    return (uint8_t)(((uint32_t)fwd * (swr10 - 10u) + ((swr10 + 10u) / 2u))
-                     / (swr10 + 10u));
+    /* Pick a sample at or just below the requested upper bound. */
+    return (uint8_t)(((uint32_t)fwd * (swr10 - 10u)) / (swr10 + 10u));
 }
 
 static void init_state(struct at_sim_state *s)
@@ -234,6 +234,52 @@ static void test_preset_gate_and_failed_settle(void)
     }
 }
 
+static void test_finish_requires_current_match(void)
+{
+    /* Settled samples with a stale valid bit from the previous frequency. */
+    static const struct {
+        uint8_t preset, phase, best, rev_flags, prev, fwd, rev, success;
+    } cases[] = {
+        {0, AT_PHASE_FINAL_SETTLE, 14, 3, 16, 128, 26, 0}, /* just over 1.5 */
+        {0, AT_PHASE_FINAL_SETTLE, 14, 3, 16, 125, 25, 1}, /* exactly 1.5 */
+        {3, AT_PHASE_FINAL_SETTLE, 12, 3, 14, 128, 22, 0}, /* failed nudge */
+        {3, AT_PHASE_FINAL_SETTLE, 12, 3, 14, 128, 16, 1}, /* within 0.1 */
+        {3, AT_PHASE_FINAL_SETTLE, 12, 3, 14, 9, 0, 0},
+        {5, AT_PHASE_FINAL_SETTLE, 12, 3, 14, 128, 0, 0}, /* invalid preset */
+        {3, AT_PHASE_FINAL_SETTLE, 99, 3, 14, 128, 0, 0}, /* no baseline */
+        {3, AT_PHASE_FINAL_SETTLE, 23, 3, 24, 128, 51, 0}, /* over 2.3 */
+        {3, AT_PHASE_FINAL_SETTLE, 22, 3, 24, 128, 50, 1},
+        {3, AT_PHASE_SETTLE, 13, 1, 17, 128, 51, 0}, /* missed first reverse */
+        {3, AT_PHASE_SETTLE, 13, 13, 30, 128, 64, 0}, /* reverse exhausted */
+        {0, AT_PHASE_SETTLE, 20, 13, 23, 128, 32, 0}, /* better, not matched */
+        {3, AT_PHASE_SETTLE, 13, 13, 99, 128, 128, 0}, /* saturated */
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        struct at_sim_state s;
+        init_state(&s);
+        s.seq_state = 6;
+        s.active_flags = 0x30;
+        s.persisted_flags = 0x40;
+        s.target_idx = cases[i].preset;
+        s.fine_phase = cases[i].phase;
+        s.fine_timer = 2;
+        s.best_swr = cases[i].best;
+        s.rev_flags = cases[i].rev_flags;
+        s.flat_cnt = cases[i].prev;
+        at_step_10ms(&s);
+        assert(!s.save_freq_calls && !s.complete_calls && !s.abort_calls);
+        s.fwd_raw = cases[i].fwd;
+        s.rev_cal = cases[i].rev;
+        at_step_10ms(&s);
+        assert(s.seq_state == 8 && s.motor_stop_voltage_calls == 1);
+        assert(!(s.active_flags & 0x30));
+        assert(s.complete_calls == cases[i].success);
+        assert(s.save_freq_calls == cases[i].success);
+        assert(s.abort_calls == !cases[i].success);
+        assert(!!(s.persisted_flags & 0x40) == cases[i].success);
+    }
+}
+
 static void test_safety_and_delegation(void)
 {
     struct at_sim_state s;
@@ -267,6 +313,7 @@ int main(void)
     test_coarse_capture_and_timeout_cap();
     test_fine_tune_target_stop_and_min_dip_stepback();
     test_preset_gate_and_failed_settle();
+    test_finish_requires_current_match();
     test_safety_and_delegation();
     puts("atas-tune host behavioral tests passed");
     return 0;

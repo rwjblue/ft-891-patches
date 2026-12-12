@@ -87,6 +87,79 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.assert_sub_line("ATAS SWR<=1.5", contains=True)
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
 
+    def test_only_current_settled_match_commits(self) -> None:
+        # Seed a prior valid 40 m tune so the virtual motor skips homing.
+        self.tap("F")
+        self.long_hold("A")
+        self.cat("EX16152;")
+        image = bytearray(self.sim.fram_bytes())
+        previous = (7100000).to_bytes(4, "big")
+        image[0x17D] = 0x40
+        image[0x17E:0x182] = previous
+        image[FRAM_AT_CONFIG : FRAM_AT_CONFIG + 2] = bytes([0xA7, 3])
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+        self.sim.set_atas(attached=True, pos_um=469000, min_swr10=12, coast_ms=45)
+        self.cat("FA007150000;", wait_ms=150)
+        ready = self.sim.snapshot()
+
+        # Model missed steps and backlash with controlled reverse ADC inputs
+        # after coarse capture. None drops forward power below the floor.
+        for name, preset, samples, success in (
+            ("missed reverse step", 3, [7, 23, 28], False),
+            ("backlash recovered", 3, [7, 23, 23, 7], True),
+            ("reverse exhausted", 3, [7, 23] + [23] * 7, False),
+            ("nudge missed dip", 3, [7, 23, 20, 23, 16], False),
+            ("nudge lost power", 3, [7, 23, 20, 23, None], False),
+            ("nudge recovered", 3, [7, 23, 20, 23, 7], True),
+            ("MIN above ceiling", 3, [28, 30, 28], False),
+            ("above selected target", 0, [16, 23, 16], False),
+            ("target reached", 0, [7], True),
+        ):
+            with self.subTest(case=name):
+                self.sim.restore(ready)
+                if preset == 0:
+                    for _ in range(2):
+                        self.chord("F", "VM", settle_ms=80)
+                self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), preset)
+                self.tap("A", settle_ms=0)
+                self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 6, poll_ms=5)
+                self.sim.set_atas(attached=False)
+                for index, rev in enumerate(samples):
+                    self.sim.set_meters(
+                        fwd_power=9 if rev is None else 128, rev_power=rev or 0
+                    )
+                    self.wait_until(
+                        lambda: self._u8(0xFF903A) in (0, 3), timeout_ms=50, poll_ms=2
+                    )
+                    if name.startswith("nudge") and index == len(samples) - 1:
+                        self.assertEqual(self._u8(0xFF903A), 3)  # final settle
+                    self.wait_until(
+                        lambda: (
+                            self._u8(0xFF903A) in (1, 2)
+                            or self._u8(MAIN_ATAS_SEQ_STATE) == 8
+                        ),
+                        timeout_ms=100,
+                        poll_ms=2,
+                    )
+                    if index < len(samples) - 1:
+                        self.assertEqual(self._u8(MAIN_ATAS_SEQ_STATE), 6)
+                        self.assert_fram(0x17E, previous)
+                self.assertEqual(self._u8(MAIN_ATAS_SEQ_STATE), 8)
+                self.assertFalse(self._u8(MAIN_ATAS_ACTIVE_FLAGS) & 0x30)
+                self.assertEqual(self._u8(0xFF245F), 0x60)  # motor stop voltage
+                self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 0)
+                self.assertEqual(self._u8(0xFF245F), 0)
+                self.assertFalse(self.dsp().tx_active)
+                self.assertEqual(bool(self._u8(0xFF8CFD) & 0x40), success)
+                self.assertEqual(bool(self.fram(0x17D, 1)[0] & 0x40), success)
+                expected = (7150000).to_bytes(4, "big") if success else previous
+                self.assert_fram(0x17E, expected)
+                self.assert_ram(0xFF8CFE, expected)
+                if not success:
+                    self.tap("A", settle_ms=100)
+                    self.assertNotEqual(self._u8(MAIN_ATAS_SEQ_STATE), 0)
+
     def test_40m_soft_landing_marginal_ground_and_overcurrent(self) -> None:
         self.assert_on_operating_screen()
         # Bind F-LIST slot 0 (TNR) to soft key [A] so every tune runs from the operating screen
@@ -108,6 +181,8 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.assertTrue(done, "40 m MIN DIP cold-start tune timed out")
         st_min = self.sim.status()
         self.assertLessEqual(st_min.atas_swr10, 13)
+        self.assert_fram(0x17E, (7100000).to_bytes(4, "big"))
+        self.assertTrue(self.fram(0x17D, 1)[0] & 0x40)
         self.assertLessEqual(abs(st_min.atas_pos_um - st_min.atas_target_um), 250)
         self.assert_on_operating_screen()
 
@@ -125,6 +200,8 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.assertTrue(done, "40 m <= 1.5:1 tune timed out")
         self.assertLess(elapsed, 6000)
         self.assertLessEqual(self.sim.status().atas_swr10, 16)
+        self.assert_fram(0x17E, (7150000).to_bytes(4, "big"))
+        self.assertTrue(self.fram(0x17D, 1)[0] & 0x40)
 
         # 3. Marginal ground plane (min_swr=2.2:1, above stock < 2.1:1 capture!).
         #    Stock blows into the 500 mm end-stop; patched must capture & lock cleanly at <= 2.3:1!
@@ -137,6 +214,8 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         st_marg = self.sim.status()
         self.assertLessEqual(st_marg.atas_swr10, 23)
         self.assertLess(st_marg.atas_pos_um, 495000)
+        self.assert_fram(0x17E, (7150000).to_bytes(4, "big"))
+        self.assertTrue(self.fram(0x17D, 1)[0] & 0x40)
 
         # Freeze meter inputs after coarse capture to force a flat mismatch or PA dropout.
         self.sim.restore(snap_40m)
