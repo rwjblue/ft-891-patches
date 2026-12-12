@@ -1,8 +1,7 @@
 """Build a checksum-verified staged bench-testing kit outside any Git/jj repo.
 
 Prepares decoded stock images, stackable `.patch.json` files (with real stock
-`expect` bytes), pre-composed Stage 2A..2D `.bin` images matching
-`ft-891-firmware-study/docs/bench-playbook.md`, a `SHA256SUMS.txt` manifest,
+`expect` bytes), independent candidate `.bin` images, a `SHA256SUMS.txt` manifest,
 and a `BENCH_COMMANDS.md` cheat sheet for `891flash` / `ft891flash`.
 
 Never touches a serial port or flashes a radio, and refuses any `--out-dir`
@@ -71,50 +70,44 @@ class BenchStage:
     slug: str
     title: str
     local_patches: tuple[str, ...]
-    upstream_patches: tuple[str, ...]
-    writes_panel: bool
-    requires_upstream: bool = False
+    upstream_patches: tuple[str, ...] = ()
+    panel_patches: tuple[str, ...] = ()
+
+    @property
+    def main_patches(self) -> tuple[str, ...]:
+        return self.local_patches + self.upstream_patches
 
 
+# Each candidate starts from stock, not from the preceding stage.
 BENCH_STAGES: tuple[BenchStage, ...] = (
     BenchStage(
-        slug="stage-2a-band-filters",
-        title="Stage 2A — band-filters (MAIN only, 2 bytes)",
-        local_patches=("band-filters",),
-        upstream_patches=(),
-        writes_panel=False,
+        "stage-2a-band-filters", "Stage 2A — band-filters (2 bytes)", ("band-filters",)
     ),
     BenchStage(
-        slug="stage-2b-key-bus-suite",
-        title="Stage 2B — key-bus v0.3 + front-panel plugins + band-filters + data-wide-default + quick-tune + atas-tune (MAIN only)",
-        local_patches=(
-            "band-filters",
-            "data-wide-default",
-            "key-bus",
-            "menu-favorites",
-            "idle-multi",
-            "softkey-pages",
-            "profiles",
-            "quick-tune",
-            "atas-tune",
-        ),
-        upstream_patches=(),
-        writes_panel=False,
+        "stage-2a-data-wide-default", "Stage 2A — DATA width", ("data-wide-default",)
     ),
     BenchStage(
-        slug="stage-2c-dual-tx-meter",
-        title="Stage 2C — Stage 2B + dual-tx-meter (MAIN + PANEL)",
-        local_patches=LOCAL_PATCH_ORDER,
-        upstream_patches=(),
-        writes_panel=True,
+        "stage-2b-ui",
+        "Stage 2B — UI",
+        ("key-bus", "menu-favorites", "idle-multi", "softkey-pages"),
+    ),
+    BenchStage("stage-2b-profiles", "Stage 2B — Profiles", ("key-bus", "profiles")),
+    BenchStage(
+        "stage-2b-quick-tune", "Stage 2B — Quick Tune", ("key-bus", "quick-tune")
+    ),
+    BenchStage("stage-2b-atas-tune", "Stage 2B — ATAS", ("key-bus", "atas-tune")),
+    BenchStage(
+        "stage-2c-dual-tx-meter",
+        "Stage 2C — Dual TX meter",
+        ("dual-tx-meter",),
+        panel_patches=("dual-tx-meter",),
     ),
     BenchStage(
-        slug="stage-2d-recommended-13mod",
-        title="Stage 2D — Full 13-mod Recommended Pack (10 local + 3 upstream 891flash)",
-        local_patches=LOCAL_PATCH_ORDER,
-        upstream_patches=UPSTREAM_RECOMMENDED,
-        writes_panel=True,
-        requires_upstream=True,
+        "stage-2d-recommended-13mod",
+        "Stage 2D — Full 13-mod Recommended Pack (10 local + 3 upstream 891flash)",
+        LOCAL_PATCH_ORDER,
+        UPSTREAM_RECOMMENDED,
+        panel_patches=("dual-tx-meter", "ft891_voltmeter"),
     ),
 )
 
@@ -242,36 +235,28 @@ def compose_stage_images(
     stage: BenchStage,
 ) -> tuple[bytes, bytes]:
     """Validate and apply exactly the documents that will ship with the kit."""
-    names = stage.local_patches + stage.upstream_patches
+    names = stage.main_patches
     if len(names) != len(set(names)):
         raise ValueError(f"{stage.slug}: duplicate patch")
     missing = set(names) - patch_docs.keys()
     if missing:
         raise ValueError(f"{stage.slug}: missing patch documents: {sorted(missing)}")
+    if not set(stage.panel_patches).issubset(names):
+        raise ValueError(f"{stage.slug}: unidentified PANEL patch")
     docs = {name: patch_docs[name] for name in names}
     _validate_stack(docs)
     stock = {"main": stock_main, "panel": stock_panel}
     buffers = {board: bytearray(data) for board, data in stock.items()}
     written = {board: bytearray(len(data)) for board, data in stock.items()}
     for name, doc in docs.items():
-        if not doc.get("targets"):
-            raise ValueError(f"{name}: missing patch targets")
-        for board, regions in patch_regions(doc).items():
-            if board not in stock or (board == "panel" and not stage.writes_panel):
-                raise ValueError(f"{stage.slug}: unexpected board {board!r} for {name}")
-            target = doc["targets"][board]
-            if not regions or "base_size" not in target or "base_sha256" not in target:
-                raise ValueError(
-                    f"{name}: missing {board} regions or stock fingerprint"
-                )
-            _verify_board_image(
-                stock[board], target["base_size"], target["base_sha256"], name
+        targets = patch_regions(doc, stock, name)
+        expected = {"main", "panel"} if name in stage.panel_patches else {"main"}
+        if targets.keys() != expected:
+            raise ValueError(
+                f"{stage.slug}: unexpected board targets for {name}: {sorted(targets)}"
             )
+        for board, regions in targets.items():
             for region in regions:
-                if not region.data:
-                    raise ValueError(
-                        f"{name}: empty {board} region at {region.address:#x}"
-                    )
                 _apply_region_checked(
                     buffers[board], written[board], region, board=board, owner=name
                 )
@@ -307,7 +292,7 @@ def _format_bench_commands(
         "- **MAIN:** With the PSU OFF, slide rear PGM LEFT. Reconnect DC and USB, then switch on the supply. Leave the screen blank; never press [PWR/LOCK] with PGM LEFT. After the update, switch the PSU OFF before returning PGM RIGHT.",
         "- **PANEL:** With the PSU OFF, confirm PGM RIGHT. Connect DC and USB and turn on the supply. Hold [BAND]+[FAST] and press [PWR/LOCK]. Confirm the orange TX/BUSY LED before starting. These are separate sessions: do not run both board commands back-to-back.",
         "- Do not interrupt power or USB during a write. Compare the 0x4B User MAT sum printed by ft891flash with the selected decoded image below (32-bit byte sum, not SHA-256). A mismatch means stop, do not transmit, and recover with verified stock for that board.",
-        "- All stages include band-filters: restore stock MAIN before Service Alignment Mode. Check XIT before transmitting.",
+        "- For candidates with band-filters, restore stock MAIN before Service Alignment Mode. Check XIT before transmitting.",
         "",
         "| Image | Expected 0x4B sum |",
         "| --- | --- |",
@@ -323,7 +308,7 @@ def _format_bench_commands(
         "",
         "Select `"
         + str(out_dir / "stock")
-        + "` as the firmware folder, tick the stage's patches, and flash one board at a time.",
+        + "` as the firmware folder, select only the listed patches for that board, and flash one board at a time. The names below are patch file stems. Each candidate starts from stock; the lists are not cumulative.",
         "",
         "## 3. Option B — Headless CLI (`ft891flash`)",
         "",
@@ -339,11 +324,22 @@ def _format_bench_commands(
     for stage in built_stages:
         lines.append(f"### {stage.title}")
         lines.append("")
+        lines.append("- MAIN: " + ", ".join(stage.main_patches))
+        if stage.panel_patches:
+            lines.append("- PANEL: " + ", ".join(stage.panel_patches))
+            lines.append(
+                "- Rollback: restore stock only on boards changed in this trial, in separate sessions."
+            )
+        else:
+            lines.append(
+                "- PANEL: stock (no write). Rollback: restore stock MAIN only; leave PANEL untouched."
+            )
+        lines.append("")
         lines.append("```sh")
         lines.append(
             f'ft891flash --main "$PORT" "{out_dir}/stages/{stage.slug}/AH065_M_V0110.bin"'
         )
-        if stage.writes_panel:
+        if stage.panel_patches:
             lines.extend(
                 [
                     "```",
@@ -369,19 +365,36 @@ def _format_bench_commands(
 
     lines.extend(
         [
-            "## 4. Stock recovery",
+            "## 4. Stock MAIN rollback",
             "",
-            "Recover only the affected board. For PANEL, start again with PGM RIGHT and [BAND]+[FAST]+[PWR/LOCK]; confirm orange before retrying stock PANEL. If entry fails, stop and consult Yaesu service. After recovery, power down, confirm PGM RIGHT, then restart normally and verify versions in 18-01 and 18-03.",
+            "For a MAIN-only trial, stop after restoring MAIN. Never write PANEL to undo a MAIN-only change.",
             "",
             "```sh",
             f'ft891flash --main "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
             "```",
             "",
-            "PANEL recovery only (PGM RIGHT, orange LED):",
+        ]
+    )
+    if any(stage.panel_patches for stage in built_stages):
+        lines.extend(
+            [
+                "### Stock PANEL rollback — only if PANEL was changed",
+                "",
+                "Start a separate PANEL session as above (PGM RIGHT, [BAND]+[FAST]+[PWR/LOCK], orange LED).",
+                "",
+                "```sh",
+                f'ft891flash --panel "$PORT" "{out_dir}/stock/AH065_P_V0101.bin"',
+                "```",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "## Interrupted write or failed verification",
             "",
-            "```sh",
-            f'ft891flash --panel "$PORT" "{out_dir}/stock/AH065_P_V0101.bin"',
-            "```",
+            "Stop. A mixed pair of complete images is not an interrupted-write test. Do not boot normally or transmit with an incomplete image. Follow the board-specific update procedure above for the affected board only using verified stock. If update mode is unavailable, consult Yaesu service. After successful recovery, power down, confirm PGM RIGHT, restart and verify versions in 18-01 and 18-03.",
+            "",
+            "Record physical trials separately in [#25](https://github.com/rwjblue/ft-891-patches/issues/25).",
             "",
         ]
     )
@@ -445,7 +458,7 @@ def build_bench_kit(
     # Compose and collision-check all applicable stages before writing anything
     stage_outputs: list[tuple[BenchStage, bytes, bytes]] = []
     for stage in BENCH_STAGES:
-        if stage.requires_upstream and flash_patches_dir is None:
+        if stage.upstream_patches and flash_patches_dir is None:
             continue
         m_img, p_img = compose_stage_images(stock_main, stock_panel, patch_docs, stage)
         stage_outputs.append((stage, m_img, p_img))
@@ -490,7 +503,7 @@ def build_bench_kit(
     for stage, m_img, p_img in stage_outputs:
         sdir = stages_dir / stage.slug
         write_tracked(sdir / "AH065_M_V0110.bin", m_img)
-        if stage.writes_panel:
+        if stage.panel_patches:
             write_tracked(sdir / "AH065_P_V0101.bin", p_img)
         built_stages.append(stage)
 

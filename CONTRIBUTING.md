@@ -39,7 +39,7 @@ mise -E h8 run build-patch patches/<name>/patch.toml --stackable \
 
 ### Dual-MCU acceptance tests (running locally requires your own stock firmware)
 
-Every patch needs a `test_acceptance.py` suite. Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test_acceptance.py` and `tests/acceptance/test_recommended_pack.py`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.py`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `ptt`, `cat`, `power_cycle`, `wait_until`, plus `assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_fram`, `assert_lcd_changed`):
+Every patch needs a `test_acceptance.py` suite. Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test_acceptance.py` and `tests/acceptance/test_*.py`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.py`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `ptt`, `cat`, `power_cycle`, `wait_until`, plus `assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_fram`, `assert_lcd_changed`):
 
 ```sh
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip

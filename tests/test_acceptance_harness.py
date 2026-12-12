@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -273,6 +275,62 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
                 board="main",
                 owner="p3",
             )
+
+    def test_upstream_fingerprint_uses_pristine_stock_for_both_boards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stock = {"main": b"abc", "panel": b"xyz"}
+            session = AcceptanceSession(
+                stock_main=stock["main"],
+                stock_panel=stock["panel"],
+                radiosim_mod=_FakeRadioSimModule,
+                flash_patches_dir=root,
+            )
+
+            def write(name, offset):
+                targets = {
+                    board: {
+                        "base_size": len(image),
+                        "base_sha256": hashlib.sha256(image).hexdigest(),
+                        "regions": [
+                            {
+                                "offset": offset,
+                                "hex": "21",
+                                "expect": image[offset : offset + 1].hex(),
+                            }
+                        ],
+                    }
+                    for board, image in stock.items()
+                }
+                path = root / f"{name}.patch.json"
+                path.write_text(json.dumps({"targets": targets}))
+                return path, targets
+
+            write("first", 0)
+            path, targets = write("second", 1)
+
+            def stack():
+                return session.build_stack(upstream_patches=("first", "second"))
+
+            self.assertEqual(stack(), (b"!!c", b"!!z"))
+            for board in stock:
+                for field, value, error in (
+                    ("base_size", 4, "expected 4 bytes"),
+                    ("base_sha256", "0" * 64, "SHA-256 mismatch"),
+                    ("base_size", None, "stock fingerprint"),
+                    ("base_sha256", None, "stock fingerprint"),
+                ):
+                    with self.subTest(board=board, field=field, value=value):
+                        bad = targets[board].copy()
+                        if value is None:
+                            del bad[field]
+                        else:
+                            bad[field] = value
+                        path.write_text(
+                            json.dumps({"targets": {**targets, board: bad}})
+                        )
+                        with self.assertRaisesRegex(ValueError, error):
+                            stack()
 
     def test_lcd_region_diff_count(self) -> None:
         a = bytearray(LCD_FB_SIZE)
