@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.acceptance import (
     _SFL_CIPHER_TABLE,
+    FLASH_PIN,
+    FLASH_REVISION,
     LCD_FB_SIZE,
     MAIN_MENU_SELECTED_INDEX,
     MAIN_OP_PAYLOAD_BASE,
@@ -36,6 +40,7 @@ from tools.acceptance import (
     lcd_region_diff_count,
     load_menu_id_tables,
     parse_jobs,
+    read_upstream_patch,
     set_active_session,
 )
 from tools.patchbuild import Region
@@ -358,6 +363,36 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
             self.assertEqual(
                 discover_flash_patches_dir(patches_dir), patches_dir.resolve()
             )
+
+            with patch.dict(os.environ, {"FT891_FLASH_DIR": str(root)}):
+                self.assertEqual(discover_flash_patches_dir(), patches_dir.resolve())
+                with self.assertRaisesRegex(RuntimeError, "No 891flash patches"):
+                    discover_flash_patches_dir(root / "missing")
+
+    def test_pinned_upstream_bytes_checked_before_parsing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ft891_quickdial_fine.patch.json"
+            raw = b"{}"
+            path.write_bytes(raw)
+            self.assertRegex(FLASH_REVISION, r"^[0-9a-f]{40}$")
+            for digest in FLASH_PIN["recommended_sha256"].values():
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
+            session = AcceptanceSession(
+                stock_main=b"a",
+                stock_panel=b"b",
+                radiosim_mod=_FakeRadioSimModule,
+                flash_patches_dir=path.parent,
+            )
+            with self.assertRaisesRegex(ValueError, "patch SHA-256 mismatch"):
+                session.build_stack(upstream_patches=("ft891_quickdial_fine",))
+            with patch.dict(
+                FLASH_PIN["recommended_sha256"],
+                {"ft891_quickdial_fine": hashlib.sha256(raw).hexdigest()},
+            ):
+                self.assertEqual(read_upstream_patch(path), raw)
+                path.write_bytes(raw + b"\n")
+                with self.assertRaisesRegex(ValueError, "patch SHA-256 mismatch"):
+                    read_upstream_patch(path)
 
     def test_radio_test_case_assertions_with_fake_sim(self) -> None:
         session = AcceptanceSession(

@@ -23,11 +23,14 @@ from pathlib import Path
 from typing import Sequence
 
 from tools.acceptance import (
+    FLASH_REVISION,
+    UPSTREAM_RECOMMENDED,
     _apply_region_checked,
     _verify_board_image,
     discover_flash_patches_dir,
     load_stock_images,
     patch_regions,
+    read_upstream_patch,
 )
 from tools.check_allocations import check_no_overlaps, validate_allocations
 from tools.patchbuild import (
@@ -56,12 +59,6 @@ LOCAL_PATCH_ORDER: tuple[str, ...] = (
     "quick-tune",
     "atas-tune",
     "dual-tx-meter",
-)
-
-UPSTREAM_RECOMMENDED: tuple[str, ...] = (
-    "ft891_voltmeter",
-    "ft891_bandupdown",
-    "ft891_quickdial_fine",
 )
 
 
@@ -355,10 +352,17 @@ def _format_bench_commands(
         lines.append("```")
         lines.append("")
 
-    if not has_upstream:
+    if has_upstream:
         lines.extend(
             [
-                "> **Note:** Sibling `fventuri/891flash/patches/` was not found, so Stage 2D (13-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` to include upstream `voltmeter`, `bandupdown`, and `quickdial_fine`.",
+                f"Recommended patch files verified against `rwjblue/891flash@{FLASH_REVISION}`. Use this revision for the flashing tools too.",
+                "",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                f"> **Note:** Stage 2D (13-mod Recommended Pack) was omitted. Re-run with `--flash-dir /path/to/891flash` at `rwjblue/891flash@{FLASH_REVISION}`.",
                 "",
             ]
         )
@@ -392,7 +396,9 @@ def _format_bench_commands(
         [
             "## Interrupted write or failed verification",
             "",
-            "Stop. A mixed pair of complete images is not an interrupted-write test. Do not boot normally or transmit with an incomplete image. Follow the board-specific update procedure above for the affected board only using verified stock. If update mode is unavailable, consult Yaesu service. After successful recovery, power down, confirm PGM RIGHT, restart and verify versions in 18-01 and 18-03.",
+            "If erase completion is unknown (including an erase timeout), keep power on and USB connected. Do not retry or power-cycle while erase may still be active. If unsure, contact Yaesu service. Proceed with recovery only once idle.",
+            "",
+            "A mixed pair of complete images is not an interrupted-write test. Do not boot normally or transmit with an incomplete image. Follow the board-specific update procedure above for the affected board only using verified stock. If update mode is unavailable, consult Yaesu service. After successful recovery, power down, confirm PGM RIGHT, restart and verify versions in 18-01 and 18-03.",
             "",
             "Record physical trials separately in [#25](https://github.com/rwjblue/ft-891-patches/issues/25).",
             "",
@@ -452,7 +458,7 @@ def build_bench_kit(
     if flash_patches_dir is not None:
         for name in UPSTREAM_RECOMMENDED:
             src = flash_patches_dir / f"{name}.patch.json"
-            upstream_sources[name] = src.read_bytes()
+            upstream_sources[name] = read_upstream_patch(src)
             patch_docs[name] = json.loads(upstream_sources[name])
 
     # Compose and collision-check all applicable stages before writing anything
@@ -575,7 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--flash-dir",
         type=Path,
         default=None,
-        help="Optional path to fventuri/891flash (or its patches/ dir) for Stage 2D.",
+        help=f"Path to rwjblue/891flash at {FLASH_REVISION} (or its patches/ dir) for Stage 2D.",
     )
     p.add_argument(
         "--gcc-image",

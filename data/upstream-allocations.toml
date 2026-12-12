@@ -1,7 +1,5 @@
-# Snapshot of published fventuri/891flash flash-cave, scratch-RAM, and FRAM claims
-# In-place MAIN/PANEL regions audited against fventuri/891flash @ a0d1661f.
-# Also reserve quickdial_fine reset hook 0x127a0, cave extensions and scope RAM from
-# rwjblue/891flash combined-fixes @ 8f1286cf ahead of a possible repin.
+# MAIN/PANEL hooks and caves checked against the rwjblue/891flash pin in data/891flash.toml.
+# Keep legacy fventuri/891flash scope RAM reserved alongside the relocated workspace.
 # All ranges are half-open [start, end).
 
 [arenas]

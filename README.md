@@ -53,9 +53,17 @@ mise -E h8 run verify-all     # Full check + H8SX link/disassembly audit + MIT C
 mise -E h8 run build-patch patches/<name>/patch.toml --stackable --out /tmp/<name>.patch.json
 ```
 
-To run full dual-MCU acceptance tests (`patches/*/test_acceptance.py` and the 13-mod Recommended Pack integration suite) against your own copy of Yaesu's December 2022 firmware `.ZIP` (requires a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`):
+Dual-MCU acceptance tests use your copy of Yaesu's December 2022 firmware `.ZIP` and a local [`ft-891-firmware-study`](https://github.com/rwjblue/ft-891-firmware-study) checkout for `RadioSim`.
+
+For the full suite and Stage 2D, use [rwjblue/891flash at 4bde83403409](https://github.com/rwjblue/891flash/commit/4bde83403409bdc8af3edb7eaaded95ce8b5afbc), not the moving branch tip. CI fetches this commit. Both tools verify the three recommended files against [data/891flash.toml](data/891flash.toml), including when given a patches-only export. Set `FT891_FLASH_DIR` or pass `--flash-dir` to either command; without a configured or sibling checkout, the Recommended Pack tests and Stage 2D are omitted.
 
 ```sh
+# In a fresh directory for the companion checkout:
+export FT891_FLASH_DIR=/path/to/891flash
+git init "$FT891_FLASH_DIR"
+git -C "$FT891_FLASH_DIR" fetch --depth 1 https://github.com/rwjblue/891flash.git 4bde83403409bdc8af3edb7eaaded95ce8b5afbc
+git -C "$FT891_FLASH_DIR" checkout --detach FETCH_HEAD
+
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip menu-favorites
 
@@ -67,7 +75,7 @@ Each kit candidate starts from stock, not the previous stage. Stage 2A offers se
 
 RadioSim boots every combination of complete MAIN and PANEL binaries emitted by the kit, including stock, and checks CAT, RX and both watchdogs. This does not test recovery from an interrupted write. Track physical trials in [#25](https://github.com/rwjblue/ft-891-patches/issues/25).
 
-Stage 2D combines ten local patches with `voltmeter`, `bandupdown` and `quickdial_fine`. Leave [waitdefer](https://github.com/fventuri/891flash/issues/6) and [scope](https://github.com/fventuri/891flash/issues/7) out until upstream fixes are released. The kit checks raw and decoded stock images from the ZIP, rejects incompatible stacks and lists per-image User MAT sums and board-specific recovery steps in `BENCH_COMMANDS.md`.
+Stage 2D combines ten local patches with `voltmeter`, `bandupdown` and `quickdial_fine`. The pin includes fixes for [waitdefer](https://github.com/fventuri/891flash/issues/6) and [scope](https://github.com/fventuri/891flash/issues/7), but neither is in the pack. Before adding them, verify FC-50 WAIT handling at `0xFF241F` and test the relocated scope workspace with the full stack. The kit checks raw and decoded stock images from the ZIP, rejects incompatible stacks and lists per-image User MAT sums and board-specific recovery steps in `BENCH_COMMANDS.md`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the per-patch directory layout, H8 GCC container setup, simulator testing, and cave/RAM/FRAM allocation hygiene.
 

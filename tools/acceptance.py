@@ -45,6 +45,10 @@ from tools.patchbuild import (
     read_spec,
 )
 
+FLASH_PIN = tomllib.loads((ROOT / "data/891flash.toml").read_text(encoding="utf-8"))
+FLASH_REVISION = FLASH_PIN["revision"]
+UPSTREAM_RECOMMENDED = tuple(FLASH_PIN["recommended_sha256"])
+
 FLASH_SIZE = 393216  # 384 KiB H8SX/1653 flash
 LCD_W = 160
 LCD_H = 48
@@ -448,23 +452,34 @@ def discover_study_dir(explicit: Path | None = None) -> Path:
 
 
 def discover_flash_patches_dir(explicit: Path | None = None) -> Path | None:
-    """Locate optional fventuri/891flash patches directory for Recommended Pack tests."""
-    candidates: list[Path] = []
-    if explicit is not None:
-        p = explicit.expanduser()
-        candidates.extend([p / "patches", p])
-    env_dir = os.environ.get("FT891_FLASH_DIR")
-    if env_dir:
-        p = Path(env_dir).expanduser()
-        candidates.extend([p / "patches", p])
-    candidates.append(ROOT.parent.parent / "fventuri" / "891flash" / "patches")
-    candidates.append(
-        Path.home() / "src" / "github" / "fventuri" / "891flash" / "patches"
+    """Do not fall back to a different checkout for a configured source."""
+    configured = explicit or os.environ.get("FT891_FLASH_DIR")
+    roots = (
+        [Path(configured).expanduser()]
+        if configured
+        else [ROOT.parent / "891flash", Path.home() / "src/github/rwjblue/891flash"]
     )
-    for cand in candidates:
-        if cand.is_dir() and any(cand.glob("*.patch.json")):
-            return cand.resolve()
+    for root in roots:
+        for candidate in (root / "patches", root):
+            if candidate.is_dir() and any(candidate.glob("*.patch.json")):
+                return candidate.resolve()
+    if configured:
+        raise AcceptanceConfigError(
+            f"No 891flash patches in {configured}; use rwjblue/891flash at {FLASH_REVISION}"
+        )
     return None
+
+
+def read_upstream_patch(path: Path) -> bytes:
+    """Verify the exact bytes consumed, including from a patches-only export."""
+    raw = path.read_bytes()
+    name = path.name.removesuffix(".patch.json")
+    expected = FLASH_PIN["recommended_sha256"].get(name)
+    if expected is not None and hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(
+            f"{path}: patch SHA-256 mismatch; use rwjblue/891flash at {FLASH_REVISION}"
+        )
+    return raw
 
 
 def import_radiosim(study_dir: Path | None = None) -> Any:
@@ -525,7 +540,7 @@ def _load_upstream_patch_regions(
     path = flash_patches_dir / filename
     if not path.is_file():
         raise FileNotFoundError(f"upstream patch JSON not found: {path}")
-    return patch_regions(json.loads(path.read_bytes()), stock, patch_name)
+    return patch_regions(json.loads(read_upstream_patch(path)), stock, patch_name)
 
 
 def patch_regions(
@@ -663,7 +678,7 @@ class AcceptanceSession:
             if self.flash_patches_dir is None:
                 raise AcceptanceConfigError(
                     f"upstream patch {up_name!r} requires FT891_FLASH_DIR "
-                    "(or sibling fventuri/891flash/patches/)"
+                    f"(rwjblue/891flash at {FLASH_REVISION})"
                 )
             apply_map(
                 f"891flash/{up_name}",
@@ -770,7 +785,7 @@ class RadioTestCase(unittest.TestCase):
         if cls.upstream_patches and session.flash_patches_dir is None:
             raise unittest.SkipTest(
                 "upstream 891flash patches directory not found "
-                "(set FT891_FLASH_DIR or clone fventuri/891flash alongside this repo)"
+                f"(set FT891_FLASH_DIR to rwjblue/891flash at {FLASH_REVISION})"
             )
 
         cls._session = session
@@ -1634,7 +1649,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--flash-dir",
         type=Path,
         default=None,
-        help="Optional path to fventuri/891flash (or its patches/ dir) for Recommended Pack tests.",
+        help=f"Path to rwjblue/891flash at {FLASH_REVISION} (or its patches/ dir) for Recommended Pack tests.",
     )
     cli.add_argument(
         "--gcc-image",
@@ -1687,11 +1702,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         resolved_study_dir = discover_study_dir(args.study_dir)
         radiosim_mod = import_radiosim(resolved_study_dir)
         modules = discover_acceptance_modules(args.filters)
+        flash_patches_dir = discover_flash_patches_dir(args.flash_dir)
     except (AcceptanceConfigError, ValueError) as exc:
         print(f"test-acceptance: {exc}", file=sys.stderr)
         return 2
 
-    flash_patches_dir = discover_flash_patches_dir(args.flash_dir)
     verbosity = 1 if args.quiet else 2
 
     if jobs > 1 and len(modules) > 1:

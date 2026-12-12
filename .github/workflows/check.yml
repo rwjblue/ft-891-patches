@@ -92,7 +92,12 @@ jobs:
         if: steps.gate.outputs.enabled == 'true'
         run: |
           git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
-          git clone --depth 1 https://github.com/fventuri/891flash.git "$RUNNER_TEMP/891flash"
+          revision=$(python -c 'import tomllib; print(tomllib.load(open("data/891flash.toml", "rb"))["revision"])')
+          flash="$RUNNER_TEMP/891flash"
+          git init -q "$flash"
+          git -C "$flash" fetch --depth 1 https://github.com/rwjblue/891flash.git "$revision"
+          git -C "$flash" checkout --detach FETCH_HEAD
+          test "$(git -C "$flash" rev-parse HEAD)" = "$revision"
 
       - name: Download private stock firmware archive into RUNNER_TEMP
         if: steps.gate.outputs.enabled == 'true'

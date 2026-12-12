@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from tools.bench_kit import (
     BENCH_STAGES,
+    FLASH_REVISION,
     BenchStage,
     _clean_managed_outputs,
     _ensure_safe_output_path,
@@ -171,6 +172,7 @@ class BenchKitTests(unittest.TestCase):
         )
         self.assertIn("shasum -a 256 -c SHA256SUMS.txt", md)
         self.assertIn("891flash -patches", md)
+        self.assertIn(f"rwjblue/891flash@{FLASH_REVISION}", md)
         for expected in (
             "PGM LEFT",
             "PSU OFF",
@@ -178,6 +180,8 @@ class BenchKitTests(unittest.TestCase):
             "orange",
             "0x4B",
             "0x00000100",
+            "keep power on and USB connected",
+            "Do not retry or power-cycle",
         ):
             self.assertIn(expected, md)
         self.assertEqual(
