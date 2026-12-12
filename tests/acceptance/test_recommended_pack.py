@@ -1,14 +1,14 @@
 """Full 13-mod Recommended Pack integration acceptance tests.
 
 Stacks all 10 local rwjblue/ft-891-patches mods together with 3 upstream
-fventuri/891flash mods (voltmeter, bandupdown, quickdial_fine)
+pinned rwjblue/891flash mods (voltmeter, bandupdown, quickdial_fine)
 and verifies they compose with zero byte collisions, pass strict WDT
 watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
 """
 
 from __future__ import annotations
 
-from tools.acceptance import RadioTestCase
+from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase
 
 
 class RecommendedPackAcceptanceTests(RadioTestCase):
@@ -24,11 +24,7 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         "quick-tune",
         "atas-tune",
     )
-    upstream_patches = (
-        "ft891_voltmeter",
-        "ft891_bandupdown",
-        "ft891_quickdial_fine",
-    )
+    upstream_patches = UPSTREAM_RECOMMENDED
 
     def test_erased_fram_cold_boot(self) -> None:
         self.cold_boot_erased_fram()

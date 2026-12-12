@@ -47,6 +47,8 @@ mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run test-acceptance softkey-pages
 ```
 
+For the Recommended Pack, [set up the pinned `rwjblue/891flash` checkout](README.md#local-checks-and-toolchain) first. To repin, update the revision and raw patch SHA-256 values in [data/891flash.toml](data/891flash.toml), recheck the upstream allocation ledger and run both full acceptance and `bench-kit` against that revision. The tools accept a checkout or its `patches/` directory. An explicit `--flash-dir` takes precedence over `FT891_FLASH_DIR`; neither falls back to another source on failure.
+
 Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs, and multi-suite runs execute across CPU cores in parallel by default (`--jobs auto` / `-j 1` to serialize). Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/test_acceptance_harness.py` instead). On this repository's own branches and `main`, the `Dual-MCU Acceptance` workflow job runs automatically when the read-only `FT891_STOCK_TOKEN` secret is configured, and skips cleanly on external fork PRs.
 
 ## Patch directory layout
