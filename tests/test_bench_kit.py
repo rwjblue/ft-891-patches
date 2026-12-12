@@ -13,6 +13,7 @@ from unittest.mock import patch
 from tools.bench_kit import (
     BENCH_STAGES,
     FLASH_REVISION,
+    FLASH_SIZE,
     BenchStage,
     _clean_managed_outputs,
     _ensure_safe_output_path,
@@ -163,12 +164,21 @@ class BenchKitTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                         _extract_stock_sfls(path)
 
+    def test_mcu_total_requires_a_complete_decoded_image(self) -> None:
+        # Synthetic bytes with the raw sum of the study #190 MAIN candidate.
+        count, remainder = divmod(0x03F60950, 255)
+        image = (b"\xff" * count + bytes([remainder])).ljust(FLASH_SIZE, b"\0")
+        self.assertEqual(_flash_sum(image), "0x05F40950")
+        for invalid in (image[:-1], image + b"\xff"):
+            with self.assertRaisesRegex(ValueError, "decoded MCU bytes"):
+                _flash_sum(invalid)
+
     def test_format_bench_commands_covers_stages_and_revert(self) -> None:
         md = _format_bench_commands(
             Path("/tmp/ft891-bench-kit"),
             BENCH_STAGES,
             has_upstream=True,
-            flash_sums={"example.bin": _flash_sum(bytes([255, 1]))},
+            flash_sums={"example.bin": _flash_sum(bytes(FLASH_SIZE))},
         )
         self.assertIn("shasum -a 256 -c SHA256SUMS.txt", md)
         self.assertIn("891flash -patches", md)
@@ -179,11 +189,20 @@ class BenchKitTests(unittest.TestCase):
             "[BAND]+[FAST]+[PWR/LOCK]",
             "orange",
             "0x4B",
-            "0x00000100",
+            "| `example.bin` | `0x01FE0000` |",
             "keep power on and USB connected",
             "Do not retry or power-cycle",
         ):
             self.assertIn(expected, md)
+        commands = [s for s in md.splitlines() if s.startswith("ft891flash ")]
+        self.assertTrue(commands[0].startswith("ft891flash --dry-run --main "))
+        self.assertNotIn("--readback", commands[0])
+        for board in ("main", "panel"):
+            writes = [s for s in commands[1:] if s.startswith(f"ft891flash --{board} ")]
+            self.assertTrue(any("/stages/" in s for s in writes))
+            self.assertTrue(any("/stock/" in s for s in writes))
+            for command in writes:
+                self.assertIn(f'--{board} --readback "$PORT"', command)
         self.assertEqual(
             BENCH_STAGES[-1].upstream_patches,
             ("ft891_voltmeter", "ft891_bandupdown", "ft891_quickdial_fine"),
@@ -230,6 +249,7 @@ class BenchKitTests(unittest.TestCase):
             has_upstream=False,
             flash_sums={},
         )
+        self.assertIn(f"rwjblue/891flash@{FLASH_REVISION}", md_no_up)
         self.assertNotIn("--panel", md_no_up)
         self.assertIn("Stage 2D (13-mod Recommended Pack) was omitted", md_no_up)
 

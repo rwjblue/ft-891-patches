@@ -24,6 +24,7 @@ from typing import Sequence
 
 from tools.acceptance import (
     FLASH_REVISION,
+    FLASH_SIZE,
     UPSTREAM_RECOMMENDED,
     _apply_region_checked,
     _verify_board_image,
@@ -261,7 +262,12 @@ def compose_stage_images(
 
 
 def _flash_sum(data: bytes) -> str:
-    return f"0x{sum(data) & 0xFFFFFFFF:08X}"
+    """Expected 0x4B reply for a decoded MAIN or PANEL image, not a file hash."""
+    if len(data) != FLASH_SIZE:
+        raise ValueError(f"expected {FLASH_SIZE} decoded MCU bytes, got {len(data)}")
+    # December 2022 YFSW023 adds this after summing the image for both MCUs.
+    # It does not establish boot ROM coverage or imply any extra file bytes.
+    return f"0x{sum(data) + 0x01FE0000:08X}"
 
 
 def _format_bench_commands(
@@ -286,11 +292,14 @@ def _format_bench_commands(
         "",
         "## Before each board update (including stock recovery)",
         "",
+        f"Use the tools built from `rwjblue/891flash@{FLASH_REVISION}`, even for stock. A dry run checks the bootloader, not the contents of flash. Verify the physical radio and target board separately.",
+        "",
         "Back up settings. Turn off the radio and DC supply, unplug DC and disconnect the antenna, microphone, key, accessories and other cables. Use only stable DC and the update USB cable. Close CAT software and confirm the target board and image before writing.",
         "",
         "- **MAIN:** With the PSU OFF, slide rear PGM LEFT. Reconnect DC and USB, then switch on the supply. Leave the screen blank; never press [PWR/LOCK] with PGM LEFT. After the update, switch the PSU OFF before returning PGM RIGHT.",
         "- **PANEL:** With the PSU OFF, confirm PGM RIGHT. Connect DC and USB and turn on the supply. Hold [BAND]+[FAST] and press [PWR/LOCK]. Confirm the orange TX/BUSY LED before starting. These are separate sessions: do not run both board commands back-to-back.",
-        "- Do not interrupt power or USB during a write. Compare the 0x4B User MAT sum printed by ft891flash with the selected decoded image below (32-bit byte sum, not SHA-256). A mismatch means stop, do not transmit, and recover with verified stock for that board.",
+        "- Do not interrupt power or USB during programming or verification. Require both the expected 0x4B total below and a full same-session byte comparison. Missing or mismatched results mean stop: do not retry, transmit or advance to another board.",
+        "- These are [Yaesu updater predictions](https://github.com/rwjblue/ft-891-firmware-study/issues/190), not SHA-256: sum the 393,216 decoded bytes and add 0x01FE0000. PANEL's reply and readback through MAIN are not yet bench-confirmed. Allow at least 3½ minutes for PANEL readback alone.",
         "- For candidates with band-filters, restore stock MAIN before Service Alignment Mode. Check XIT before transmitting.",
         "",
         "| Image | Expected 0x4B sum |",
@@ -314,7 +323,7 @@ def _format_bench_commands(
         "Replace `$PORT` with your CP210x Enhanced CAT serial device (run `ft891flash --list` first, and verify with `--dry-run` before writing):",
         "",
         "```sh",
-        "# MAIN handshake only: follow the PSU and PGM procedure above",
+        "# MAIN file and handshake check only: follow the PSU and PGM procedure above",
         f'ft891flash --dry-run --main "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
         "```",
         "",
@@ -336,7 +345,7 @@ def _format_bench_commands(
         lines.append("")
         lines.append("```sh")
         lines.append(
-            f'ft891flash --main "$PORT" "{out_dir}/stages/{stage.slug}/AH065_M_V0110.bin"'
+            f'ft891flash --main --readback "$PORT" "{out_dir}/stages/{stage.slug}/AH065_M_V0110.bin"'
         )
         if stage.panel_patches:
             lines.extend(
@@ -349,7 +358,7 @@ def _format_bench_commands(
                 ]
             )
             lines.append(
-                f'ft891flash --panel "$PORT" "{out_dir}/stages/{stage.slug}/AH065_P_V0101.bin"'
+                f'ft891flash --panel --readback "$PORT" "{out_dir}/stages/{stage.slug}/AH065_P_V0101.bin"'
             )
         lines.append("```")
         lines.append("")
@@ -357,7 +366,7 @@ def _format_bench_commands(
     if has_upstream:
         lines.extend(
             [
-                f"Recommended patch files verified against `rwjblue/891flash@{FLASH_REVISION}`. Use this revision for the flashing tools too.",
+                "Recommended patch files verified against the pinned revision above.",
                 "",
             ]
         )
@@ -376,7 +385,7 @@ def _format_bench_commands(
             "For a MAIN-only trial, stop after restoring MAIN. Never write PANEL to undo a MAIN-only change.",
             "",
             "```sh",
-            f'ft891flash --main "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
+            f'ft891flash --main --readback "$PORT" "{out_dir}/stock/AH065_M_V0110.bin"',
             "```",
             "",
         ]
@@ -389,7 +398,7 @@ def _format_bench_commands(
                 "Start a separate PANEL session as above (PGM RIGHT, [BAND]+[FAST]+[PWR/LOCK], orange LED).",
                 "",
                 "```sh",
-                f'ft891flash --panel "$PORT" "{out_dir}/stock/AH065_P_V0101.bin"',
+                f'ft891flash --panel --readback "$PORT" "{out_dir}/stock/AH065_P_V0101.bin"',
                 "```",
                 "",
             ]
@@ -530,7 +539,8 @@ def build_bench_kit(
     sums_path = resolved_out / "SHA256SUMS.txt"
     _ensure_safe_output_path(resolved_out, sums_path)
     sum_comments = [
-        f"# 0x4B User MAT {value}  {path}" for path, value in sorted(flash_sums.items())
+        f"# Expected 0x4B User MAT {value}  {path}"
+        for path, value in sorted(flash_sums.items())
     ]
     sums_path.write_text(
         "\n".join(checksum_lines + sum_comments) + "\n", encoding="utf-8"

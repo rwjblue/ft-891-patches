@@ -28,6 +28,16 @@ class BenchKitAcceptanceTests(RadioTestCase):
             )
             main_file = "AH065_M_V0110.bin"
             panel_file = "AH065_P_V0101.bin"
+            commands = (kit / "BENCH_COMMANDS.md").read_text(encoding="utf-8")
+            checksums = (kit / "SHA256SUMS.txt").read_text(encoding="utf-8")
+            for name, expected in (
+                (main_file, "0x060165E8"),
+                (panel_file, "0x076605CC"),
+            ):
+                self.assertIn(f"| `stock/{name}` | `{expected}` |", commands)
+                self.assertIn(
+                    f"# Expected 0x4B User MAT {expected}  stock/{name}", checksums
+                )
             mains = {"stock": (kit / "stock" / main_file).read_bytes()}
             panels = {"stock": (kit / "stock" / panel_file).read_bytes()}
             self.assertEqual(
