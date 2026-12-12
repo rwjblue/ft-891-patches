@@ -77,9 +77,4 @@ Version 1 slots have no checksum and appear empty. Recreate them from known-good
 
 ### Build & verify
 
-```sh
-mise run test-c profiles
-mise -E h8 run verify-all profiles
-mise -E h8 run build-patch patches/profiles/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/profiles.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all profiles` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

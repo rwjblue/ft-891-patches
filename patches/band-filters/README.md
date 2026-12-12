@@ -54,9 +54,4 @@ Replacing the entry of `filter_reset` (`0x00324A`, its only two callers in MAIN 
 
 ### Build & verify
 
-```sh
-mise run test-c band-filters
-mise -E h8 run verify-all band-filters
-mise -E h8 run build-patch patches/band-filters/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/band-filters.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all band-filters` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

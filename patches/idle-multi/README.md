@@ -58,9 +58,4 @@ Gives the **MULTI** knob **two on-radio programmable functions** — one when yo
 
 ### Build & verify
 
-```sh
-mise run test-c idle-multi
-mise -E h8 run verify-all idle-multi
-mise -E h8 run build-patch patches/idle-multi/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/idle-multi.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all idle-multi` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

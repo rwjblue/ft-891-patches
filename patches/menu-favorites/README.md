@@ -66,9 +66,4 @@ Every one of the 159 numbered Menu items has a **globally unique 3-character mne
 
 ### Build & verify
 
-```sh
-mise run test-c menu-favorites
-mise -E h8 run verify-all menu-favorites
-mise -E h8 run build-patch patches/menu-favorites/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/menu-favorites.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all menu-favorites` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

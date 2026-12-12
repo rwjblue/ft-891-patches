@@ -63,9 +63,4 @@ Dependent patches declare `requires = ["key-bus"]` and populate their slots via 
 
 ### Build & verify
 
-```sh
-mise run test-c key-bus
-mise -E h8 run verify-all key-bus
-mise -E h8 run build-patch patches/key-bus/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/key-bus.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all key-bus` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

@@ -53,10 +53,4 @@ There are **no new menus or button gestures to learn**. Pick your primary TX met
 
 ### Build & verify
 
-```sh
-mise run test-c dual-tx-meter
-mise -E h8 run verify-all dual-tx-meter
-mise -E h8 run build-patch patches/dual-tx-meter/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --image /path/to/AH065_P_V0101.bin \
-  --stackable --out /tmp/dual-tx-meter.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all dual-tx-meter` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

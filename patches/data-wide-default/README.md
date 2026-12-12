@@ -46,9 +46,4 @@ Changing those five 1-byte immediate constants from `0x09` (`500 Hz`) to `0x10` 
 
 ### Build & verify
 
-```sh
-mise run test-c data-wide-default
-mise -E h8 run verify-all data-wide-default
-mise -E h8 run build-patch patches/data-wide-default/patch.toml \
-  --image /path/to/AH065_M_V0110.bin --stackable --out /tmp/data-wide-default.patch.json
-```
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all data-wide-default` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).
