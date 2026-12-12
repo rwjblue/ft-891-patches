@@ -1,0 +1,56 @@
+name = "FT-891 Build Version Identity & CAT VS;"
+version = "0.1"
+note = "Reports the installed firmware build identity across Menu 18-01 MAIN (10-char DDD-MMMMMM), the power-on 0x71 Version Info screen (MAIN:DDD-MMMMMM+SSSS), and read-only CAT VS; (up to 127-byte NUL-terminated ASCII reply). Uses three fixed ROM ASCII slots at 0x43000..0x4309F for dynamic build-time splicing, 0 B RAM, and 0 B FRAM. Replaces only the unused VS error-stub pointer in cat_handler_table (0x019570) so it stacks cleanly with scope and every other patch. Simulator-tested; NOT yet bench-tested on a physical FT-891."
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+# Fixed-address 160-byte .rodata slot table:
+#   0x43000 (10 B) : Menu 18-01 MAIN code (DDD-MMMMMM)
+#   0x4300C (20 B) : 0x71 Version Info Line 1 ("MAIN:" + 15-char DDD-MMMMMM+SSSS at 0x43011)
+#   0x43020 (128 B): NUL-terminated CAT VS; reply (max 127 B + NUL)
+[[target.main.place]]
+address = 0x43000
+sources = ["slots.s"]
+over = "erased"
+size = 160
+
+[[target.main.place]]
+address = 0x430a0
+sources = ["entry.s"]
+over = "erased"
+size = 216
+
+# panel_build_menu_screen: jsr menu_item_format_value (0x0129fe)
+[[target.main.hook]]
+address = 0x0253a2
+insn = "jsr"
+symbol = "_bv_menu_hook"
+
+# panel_tx_build_frame: jsr panel_build_version_info_screen (0x025ee4)
+[[target.main.hook]]
+address = 0x02246a
+insn = "jsr"
+symbol = "_bv_ver_info_hook"
+
+# cat_handler_table[111] (unused VS command error stub 0x01d19c)
+[[target.main.ptr]]
+address = 0x019570
+symbol = "_bv_cat_vs"
+over = "stock"
+
+[target.main.symbols]
+menu_item_format_value = 0x0129fe
+panel_build_version_info_screen = 0x025ee4
+panel_ver_info_line1 = 0xff255f
+cat_send_error = 0x019358
+cat_control_flags = 0xff2034
+cat_tx_index = 0xff2ec2
+cat_tx_length = 0xff2ec4
+cat_tx_buffer = 0xff5849
+cat_cmd_param_len = 0xff8204
+io_scr_4 = 0xfffe92

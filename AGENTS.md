@@ -21,4 +21,5 @@ commit-message-default: auto
 
 - This repository does not cut versioned releases and does **not** use an `[Unreleased]` section in [`CHANGELOG.md`](CHANGELOG.md).
 - Add entries directly under today's `## YYYY-MM-DD` heading (`### Added`, `### Changed`, `### Fixed`), creating the date heading at the top of `CHANGELOG.md` if it does not exist yet. Keep entries concise and scoped to meaningful patch additions/changes, tooling updates, or docs updates.
+- Always backtick the exact patch ID (for example `` `atas-tune` `` or `` `patches/atas-tune` ``) in `CHANGELOG.md` bullets so the `ft891.n1rwj.com/flash.html` Version Decoder (`build_changelog_index.py` in `ft-891-firmware-study`) can attribute changes accurately for "What's new for me?".
 - If a follow-up change supersedes or replaces an earlier entry from the same day, coalesce them into a single entry describing the resulting state (linking both PRs if helpful).
