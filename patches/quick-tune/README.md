@@ -7,9 +7,9 @@ receive screen to request a CW tuning carrier from SSB, CW, DATA-U/L, AM
 or FM. Quick Tune shows SWR and requests the lower of 5 W and your
 current power setting.
 
-> **Simulator only.** We haven't measured RF power on a physical FT-891.
-> Follow the [bench card](bench-card.md) and use a rated 50 Ω dummy load
-> and an external peak-reading meter for initial tests.
+> **Radio tested (`1.0.0`).** Tested on a physical FT-891 on 2026-12-13;
+> output stayed at or below 5 W on an external wattmeter and returned cleanly
+> to receive. Always transmit into a rated 50 Ω dummy load or matched antenna.
 
 ## How to cancel a tune
 

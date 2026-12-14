@@ -7,10 +7,10 @@ The tools here never connect to a radio.
 
 ## Start with what you want to do
 
-- **I own a radio.** [Browse the patch guides](patches/README.md) by task.
-  Each links to its bench card. Compare the [MAIN-only results](docs/bench-2026-12-12.md)
-  with [what worked on one MAIN + PANEL stack](docs/bench-2026-12-12.md#paired-main-and-panel).
-  Neither trial completed a bench card. You can
+- **I own a radio.** [Browse the patch guides](patches/README.md) by task
+  for current SemVer versions (`1.0.0`+ once radio-tested) and bench cards.
+  See the session notes from [2026-12-13](docs/bench-2026-12-13.md) and
+  [2026-12-12](docs/bench-2026-12-12.md). You can
   [compare the controls in a browser](https://ft891.n1rwj.com/simulator.html)
   with your own ZIP, without plugging in a radio.
 - **I want to suggest a change.** [Search the wishlist](https://github.com/rwjblue/ft-891-patches/issues?q=is%3Aissue+is%3Aopen+label%3Awishlist)

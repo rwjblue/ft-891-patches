@@ -22,6 +22,15 @@ ROM_SECTIONS = (".text", ".rodata")
 SYMBOL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 PATCH_ID = re.compile(r"[a-z][a-z0-9_-]{1,39}")
 HEX_BYTES = re.compile(r"(?:[0-9a-fA-F]{2})+")
+SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+MAJOR_MINOR = re.compile(r"^(\d+\.\d+)(?:\.\d+)?$")
+TESTING_STATUSES = ("bench", "cpu", "issue", "untested")
+TESTING_LABELS = {
+    "bench": "Radio tested",
+    "cpu": "Simulator tested",
+    "issue": "Known issue",
+    "untested": "Untested",
+}
 GCC_FLAGS = [
     "-msx",
     "-std=c99",
@@ -106,6 +115,13 @@ class Target:
 
 
 @dataclass(frozen=True)
+class Testing:
+    status: str
+    tested_version: str | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True)
 class Spec:
     root: Path
     name: str
@@ -115,6 +131,26 @@ class Spec:
     allocations: Allocations = Allocations()
     requires: tuple[str, ...] = ()
     conflicts: tuple[str, ...] = ()
+    testing: Testing | None = None
+
+
+def major_minor(version):
+    if not isinstance(version, str):
+        return None
+    match = MAJOR_MINOR.fullmatch(version.strip())
+    return match.group(1) if match else None
+
+
+def effective_testing(spec):
+    """Resolve effective (status, note) using SemVer major.minor carryover."""
+    testing = spec.testing
+    if testing is None:
+        return ("untested", None)
+    if testing.status == "bench":
+        if major_minor(spec.version) == testing.tested_version:
+            return ("bench", testing.note)
+        return ("cpu", None)
+    return (testing.status, testing.note)
 
 
 def load_profile(path=PROFILE_PATH):
@@ -367,13 +403,37 @@ def _target(root, board, value, profile):
     )
 
 
+def _testing(value):
+    if value is None:
+        return None
+    _table(value, "status tested_version note", "testing")
+    status = _text(value.get("status"), "testing.status")
+    if status not in TESTING_STATUSES:
+        raise ValueError(
+            f"testing.status: expected one of {', '.join(TESTING_STATUSES)}, got {status!r}"
+        )
+    tested_version = value.get("tested_version")
+    if tested_version is not None:
+        tested_version = _text(tested_version, "testing.tested_version")
+        if not re.fullmatch(r"\d+\.\d+", tested_version):
+            raise ValueError(
+                f"testing.tested_version: expected MAJOR.MINOR (e.g. '1.0'), got {tested_version!r}"
+            )
+    if status == "bench" and tested_version is None:
+        raise ValueError("testing.tested_version: required when status is 'bench'")
+    note = value.get("note")
+    if note is not None:
+        note = _text(note, "testing.note")
+    return Testing(status=status, tested_version=tested_version, note=note)
+
+
 def read_spec(path, *, profile=None):
     path = Path(path).resolve(strict=True)
     with path.open("rb") as f:
         value = tomllib.load(f)
     _table(
         value,
-        "name version note target allocations requires conflicts",
+        "name version note target allocations requires conflicts testing",
         "spec",
     )
     targets = value.get("target")
@@ -399,6 +459,7 @@ def read_spec(path, *, profile=None):
         _allocations(value.get("allocations")),
         requires,
         conflicts,
+        _testing(value.get("testing")),
     )
 
 
@@ -740,6 +801,14 @@ def patch_document(spec, linked, images, *, stackable=False):
         doc["requires"] = list(spec.requires)
     if spec.conflicts:
         doc["conflicts"] = list(spec.conflicts)
+    if spec.testing is not None:
+        status, note = effective_testing(spec)
+        testing_doc = {"status": status}
+        if spec.testing.tested_version is not None:
+            testing_doc["tested_version"] = spec.testing.tested_version
+        if note is not None:
+            testing_doc["note"] = note
+        doc["testing"] = testing_doc
     doc["allocations"] = {
         bucket: list(claims) for bucket, claims in asdict(spec.allocations).items()
     }

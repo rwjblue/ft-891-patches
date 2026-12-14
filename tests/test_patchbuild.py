@@ -327,6 +327,62 @@ hex = "10"
                 [{"offset": "0x1000", "hex": "10"}],
             )
 
+    def test_testing_metadata_and_semver_carryover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "radio-mod"
+            root.mkdir()
+            (root / "entry.s").write_text(".h8300sx\n.text\n_e:\n\trts\n")
+            spec_path = root / "patch.toml"
+
+            def load(version, testing_block):
+                spec_path.write_text(
+                    f"""name = "Radio Mod"
+version = "{version}"
+note = "Test."
+{testing_block}
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                    encoding="utf-8",
+                )
+                return pb.read_spec(spec_path)
+
+            # Matching major.minor (including patch bump) keeps bench status.
+            s1 = load(
+                "1.0.0",
+                '[testing]\nstatus = "bench"\ntested_version = "1.0"\nnote = "OK"',
+            )
+            self.assertEqual(pb.effective_testing(s1), ("bench", "OK"))
+            doc1 = pb.patch_document(s1, {"main": []}, {})
+            self.assertEqual(
+                doc1["testing"],
+                {"status": "bench", "tested_version": "1.0", "note": "OK"},
+            )
+
+            s2 = load(
+                "1.0.2",
+                '[testing]\nstatus = "bench"\ntested_version = "1.0"\nnote = "OK"',
+            )
+            self.assertEqual(pb.effective_testing(s2), ("bench", "OK"))
+
+            # Minor or major bump without retesting resets to simulator-tested (cpu).
+            s3 = load(
+                "1.1.0",
+                '[testing]\nstatus = "bench"\ntested_version = "1.0"\nnote = "OK"',
+            )
+            self.assertEqual(pb.effective_testing(s3), ("cpu", None))
+            doc3 = pb.patch_document(s3, {"main": []}, {})
+            self.assertEqual(
+                doc3["testing"], {"status": "cpu", "tested_version": "1.0"}
+            )
+
+            # bench requires tested_version.
+            with self.assertRaisesRegex(ValueError, "tested_version"):
+                load("1.0.0", '[testing]\nstatus = "bench"')
+
 
 if __name__ == "__main__":
     unittest.main()

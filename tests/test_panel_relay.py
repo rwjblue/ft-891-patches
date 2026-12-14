@@ -10,7 +10,7 @@ class PanelRelaySpec(unittest.TestCase):
     def test_standalone_main_experiment(self):
         name = "panel-relay"
         spec = read_spec(ROOT / "patches" / name / "patch.toml")
-        self.assertEqual(spec.version, "0.1")
+        self.assertEqual(spec.version, "0.1.0")
         self.assertEqual(spec.targets.keys(), {"main"})
         self.assertEqual(spec.allocations, Allocations())
         self.assertFalse(spec.requires)

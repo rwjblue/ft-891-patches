@@ -1,41 +1,29 @@
 # Which patch changes what?
 
-These are [simulator-tested prototypes](../README.md), not a list of
-hardware approvals. Each guide describes the intended behavior and its
-evidence. Try the [browser simulator](https://ft891.n1rwj.com/simulator.html)
-with your own stock update before considering hardware. For patches already
-bundled with the updater, see the [891flash catalog](https://github.com/fventuri/891flash/tree/main/patches).
+Each patch declares its SemVer version and test status in its `patch.toml`
+(summarized in the [table below](#stacking-reference)). Try the
+[browser simulator](https://ft891.n1rwj.com/simulator.html) with your own stock
+update before flashing hardware. For patches already bundled with the updater,
+see the [891flash catalog](https://github.com/fventuri/891flash/tree/main/patches).
 
-## Hardware status
+## Versioning and hardware status
 
-**No local bench card is complete.** Two December 12 trials cover different
-builds. Simulator tests describe the files tested, not what a radio has installed.
+Local patches use SemVer (`MAJOR.MINOR.PATCH`) and key hardware test status to
+`MAJOR.MINOR`:
 
-### MAIN + PANEL · `0CC-000QC7`
+- **Radio tested (`1.0.0`+):** flashed to a physical FT-891 and confirmed working
+  in real use (TX patches require a dummy load / wattmeter or antenna check).
+  Patch bumps (`1.0.0` → `1.0.1`) keep `Radio tested`; minor or major bumps
+  reset to `Simulator tested` until re-verified on hardware.
+- **Simulator tested (`0.Y.Z`):** passes dual-MCU `RadioSim` acceptance tests;
+  not yet verified on a physical radio.
+- **Known issue:** broken or flaky on hardware (for example `idle-multi`,
+  [#70](https://github.com/rwjblue/ft-891-patches/issues/70)).
 
-[One operator reported](../docs/bench-2026-12-12.md#paired-main-and-panel) that holding BAND opened MODE SELECT,
-CW width returned on screen after switching to SSB and back, and Menu 14-01
-listed six Quick Dial choices. Shift favorites, HF power and SSB BFO edits, page
-switching and the P1/P2 indicator worked. The operator saw the build code
-in Menu 18-01 and reported working voltage and dual TX displays.
-
-This is evidence of behavior, **not an exact file match**. No meter calibration,
-RF or DSP measurement, or full PANEL readback. The new Menu Favorites 0.5
-power rows and DATA width weren't tested. Idle MULTI wasn't selected.
-
-### MAIN only · `0CC-000QW3`
-
-[Exact file hashes](../docs/bench-2026-12-12.md#public-patch-files) for the earlier
-trial with stock PANEL and DSP, no TX. The table below applies only to those
-digests, not to later files with the same version.
-
-| Result | Scope |
-| --- | --- |
-| Partial | `key-bus` Shift preview and shortcuts; `menu-favorites` numbered assignment and recall; `softkey-pages` toggle and labels; `band-filters` CW DNR and WIDTH recall on 20/40 m across band changes and restart. |
-| Suspected problem | `idle-multi`: beep and lost preview; no visible WDH response. Value changes unknown ([#70](https://github.com/rwjblue/ft-891-patches/issues/70)). |
-| Known regression | Community `bandupdown` `885aa0c5…`: quick stepping worked but a two-second hold stepped up on release instead of opening MODE SELECT ([#73](https://github.com/rwjblue/ft-891-patches/issues/73)). |
-| No functional test here | `data-wide-default` not exercised; `dual-tx-meter` and `voltmeter` MAIN only. |
-| Not installed | `profiles`, `quick-tune`, `atas-tune`, `build-version`. |
+Session notes live in [2026-12-13](../docs/bench-2026-12-13.md) (`quick-tune`
+and `menu-favorites` power rows) and [2026-12-12](../docs/bench-2026-12-12.md)
+(MAIN-only `0CC-000QW3` and paired `0CC-000QC7`). Each patch's `bench-card.md`
+is a thorough QA checklist for deeper verification and upstreaming.
 
 ## Get to a control faster
 
@@ -93,19 +81,19 @@ conflict is declared, not that every combination has been tested.
 
 <!-- catalog:start -->
 
-| Patch | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
-| --- | --- | ---: | ---: | --- | --- |
-| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | MAIN: 1464 | 10 | 2 | key-bus | — |
-| [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | MAIN: 0 | 0 | 0 | — | ifshift_preserve |
-| [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | MAIN: 376 | 0 | 0 | — | — |
-| [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | MAIN: 0 | 0 | 0 | — | — |
-| [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
-| [`idle-multi`](idle-multi/patch.toml) · [test](idle-multi/bench-card.md) | MAIN: 1628 | 7 | 3 | key-bus | — |
-| [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | MAIN: 1012 | 1 | 0 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | MAIN: 2036 | 10 | 4 | key-bus | — |
-| [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | MAIN: 258 | 0 | 0 | — | — |
-| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | MAIN: 1660 | 7 | 848 | key-bus | — |
-| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | MAIN: 764 | 6 | 0 | key-bus | — |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | MAIN: 2304 | 41 | 32 | key-bus | modekeys |
+| Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
+| --- | --- | --- | --- | ---: | ---: | --- | --- |
+| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1464 | 10 | 2 | key-bus | — |
+| [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | ifshift_preserve |
+| [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
+| [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
+| [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
+| [`idle-multi`](idle-multi/patch.toml) · [test](idle-multi/bench-card.md) | `0.2.0` | Known issue | MAIN: 1628 | 7 | 3 | key-bus | — |
+| [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1012 | 1 | 0 | — | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2036 | 10 | 4 | key-bus | — |
+| [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
+| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1660 | 7 | 848 | key-bus | — |
+| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `1.0.0` | Radio tested | MAIN: 764 | 6 | 0 | key-bus | — |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2304 | 41 | 32 | key-bus | modekeys |
 
 <!-- catalog:end -->

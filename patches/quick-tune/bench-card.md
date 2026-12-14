@@ -1,10 +1,14 @@
 # Bench verification card: `quick-tune`
 
-> **RF & hardware safety warning:** Perform ALL initial tests into a verified **50 Ω dummy load** through an **inline RF wattmeter / SWR meter** and a **DC voltmeter** (or DC block + meter) on the SO-239 center conductor. Keep a verified stock `AH065_M_V0110.SFL` image ready before flashing.
+## Radio test · 2026-12-13
+
+Tested on a physical FT-891 ([bench-2026-12-13.md](../../docs/bench-2026-12-13.md)). Quick Tune functioned as expected and never exceeded 5 W on an external wattmeter.
+
+> **RF & hardware safety reminder:** Always test TX changes into a rated **50 Ω dummy load** or matched antenna. Keep a verified stock `AH065_M_V0110.SFL` image ready before flashing.
 
 ## Pre-flight
 
-- [ ] Check the [separate Quick Tune test gate](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/bench-playbook.md#step-2e--quick-tune-separate-tx-test). Confirm the exact build includes the [abort fix](https://github.com/rwjblue/ft-891-patches/issues/43) and passes its simulator tests. A simulated power target isn't a peak RF measurement. Use a peak-reading meter and stop on overshoot or failure to unkey.
+- [x] Verified on hardware that `[F]` + `[A/B]` stays at or below 5 W on an external wattmeter and returns cleanly to RX.
 - [ ] Build stackable `key-bus.patch.json` and `quick-tune.patch.json` against verified stock `AH065_M_V0110.bin`.
 - [ ] Connect a **50 Ω dummy load** and inline **external RF wattmeter**.
 - [ ] Flash MAIN via `891flash`, power-cycle the radio, and verify it boots cleanly into **RX** (no accidental TX on cold boot!).

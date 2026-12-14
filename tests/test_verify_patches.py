@@ -160,6 +160,81 @@ hex = "10"
             insns = verify_patch_build_and_audit(pdir, Path("/nonexistent-binutils"))
             self.assertEqual(insns, 0)
 
+    def test_structure_check_enforces_semver_and_testing_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = root / "demo-mod"
+            pdir.mkdir()
+            for req in (
+                "README.md",
+                "bench-card.md",
+                "test_host.c",
+                "test_sim.s",
+                "test_acceptance.py",
+            ):
+                (pdir / req).write_text("placeholder\n", encoding="utf-8")
+            (pdir / "entry.s").write_text(".h8300sx\n.text\n_e:\n\trts\n")
+            catalog = root / "README.md"
+            catalog.write_text("demo-mod/README.md\n", encoding="utf-8")
+
+            # Rejects non-SemVer version and missing [testing]
+            (pdir / "patch.toml").write_text(
+                """name = "demo"
+version = "0.1"
+note = "demo"
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "SemVer"):
+                verify_patch_structure(root, catalog)
+
+            # Rejects bench patch below 1.0.0
+            (pdir / "patch.toml").write_text(
+                """name = "demo"
+version = "0.2.0"
+note = "demo"
+
+[testing]
+status = "bench"
+tested_version = "0.2"
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, ">= 1.0.0"):
+                verify_patch_structure(root, catalog)
+
+            # Accepts 1.0.0 bench patch
+            (pdir / "patch.toml").write_text(
+                """name = "demo"
+version = "1.0.0"
+note = "demo"
+
+[testing]
+status = "bench"
+tested_version = "1.0"
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                encoding="utf-8",
+            )
+            verify_patch_structure(root, catalog)
+
 
 if __name__ == "__main__":
     unittest.main()

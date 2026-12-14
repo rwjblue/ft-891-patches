@@ -1,16 +1,17 @@
 """Refresh the stacking table without rewriting the operator guide."""
 
-from tools.patchbuild import read_spec
+from tools.patchbuild import TESTING_LABELS, effective_testing, read_spec
 from tools.verify_patches import CATALOG_PATH, discover_patch_dirs
 
 
 def stacking_table():
     rows = [
-        "| Patch | Board: cave bytes | RAM | FRAM | Requires | Conflicts |",
-        "| --- | --- | ---: | ---: | --- | --- |",
+        "| Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |",
+        "| --- | --- | --- | --- | ---: | ---: | --- | --- |",
     ]
     for folder in discover_patch_dirs():
         spec = read_spec(folder / "patch.toml")
+        status, _ = effective_testing(spec)
         boards = []
         for board, target in spec.targets.items():
             sizes = [p.size for p in target.places if p.over == "erased"]
@@ -21,6 +22,8 @@ def stacking_table():
         name = folder.name
         cells = [
             f"[`{name}`]({name}/patch.toml) · [test]({name}/bench-card.md)",
+            f"`{spec.version}`",
+            TESTING_LABELS[status],
             ", ".join(boards),
             str(ram),
             str(fram),

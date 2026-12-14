@@ -1,0 +1,4 @@
+section = "Changed"
+summary = "Switch local patches to SemVer (X.Y.Z) with [testing] metadata in patch.toml, promote radio-tested patches (including quick-tune after external <= 5 W wattmeter verification and menu-favorites 16-01..16-06 live power editing) to 1.0.0, and key hardware status to MAJOR.MINOR."
+mods = ["key-bus", "menu-favorites", "softkey-pages", "band-filters", "dual-tx-meter", "quick-tune"]
+links = ["https://github.com/rwjblue/ft-891-patches/blob/main/docs/bench-2026-12-13.md"]

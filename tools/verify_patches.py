@@ -7,7 +7,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from tools.patchbuild import PTR_SIZE, binutils_dir, link_target, read_spec
+from tools.patchbuild import (
+    PTR_SIZE,
+    SEMVER,
+    binutils_dir,
+    effective_testing,
+    link_target,
+    read_spec,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PATCHES_DIR = ROOT / "patches"
@@ -92,9 +99,37 @@ def verify_patch_structure(
         spec_path = patch_dir / "patch.toml"
         if spec_path.is_file():
             try:
-                read_spec(spec_path)
+                spec = read_spec(spec_path)
             except ValueError as exc:
                 errors.append(f"patches/{patch_dir.name}/patch.toml: {exc}")
+            else:
+                if not SEMVER.fullmatch(spec.version):
+                    errors.append(
+                        f"patches/{patch_dir.name}/patch.toml: version must be SemVer MAJOR.MINOR.PATCH, got {spec.version!r}"
+                    )
+                if spec.testing is None:
+                    errors.append(
+                        f"patches/{patch_dir.name}/patch.toml: missing required [testing] table"
+                    )
+                else:
+                    eff_status, _ = effective_testing(spec)
+                    major = (
+                        int(spec.version.split(".")[0])
+                        if SEMVER.fullmatch(spec.version)
+                        else 0
+                    )
+                    if eff_status == "bench" and major < 1:
+                        errors.append(
+                            f"patches/{patch_dir.name}/patch.toml: radio-tested patches must be >= 1.0.0, got {spec.version!r}"
+                        )
+                    if (
+                        spec.testing.status == "bench"
+                        and spec.testing.tested_version is not None
+                        and int(spec.testing.tested_version.split(".")[0]) < 1
+                    ):
+                        errors.append(
+                            f"patches/{patch_dir.name}/patch.toml: testing.tested_version for bench must be >= 1.0, got {spec.testing.tested_version!r}"
+                        )
         if catalog_path.is_file() and f"{patch_dir.name}/README.md" not in catalog_text:
             errors.append(
                 f"patches/README.md: missing catalog entry for {patch_dir.name}"

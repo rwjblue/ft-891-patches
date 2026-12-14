@@ -273,8 +273,11 @@ _main:
 
     (patch_dir / "patch.toml").write_text(
         f"""name = "FT-891 {slug}"
-version = "0.1"
+version = "0.1.0"
 note = "Skeleton patch for {slug}. Replace entry.s, hooks, and tests before bench-testing on a physical FT-891."
+
+[testing]
+status = "cpu"
 
 {alloc_block}
 
