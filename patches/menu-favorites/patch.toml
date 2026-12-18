@@ -1,6 +1,6 @@
 name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
-version = "1.9.3"
-note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold either any numbered menu item (01-01..18-03) or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803) and 10 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, or any of the six HF and 50 MHz power settings (16-01 through 16-06) in a live overlay. Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them. With Soft-key pages 2.0 (hybrid per-mode Page 1 + universal Page 2), exposes MODEKEYS (SSBA..FMC) and PAGES (P2A..P2C) with full F-LIST, Menu, and MODS shortcut support across all 15 slots. With legacy Soft-key pages 1.x or compatible community modekeys 1.0/1.1, preserves the prior PAGES or MODEKEYS layout. With Shift MULTI 0.4, configure the shifted binding independently of the key layout."
+version = "1.10.0"
+note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03), dynamic TX power (TOOL:PWR, 0xa5), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803) and 10 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, or any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — in a live overlay. Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including TOOL:PWR on FAV and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them. With Soft-key pages 2.0+ (hybrid per-mode Page 1 + universal Page 2), exposes MODEKEYS (SSBA..FMC) and PAGES (P2A..P2C) with full F-LIST, Menu, and MODS shortcut support across all 15 slots. With legacy Soft-key pages 1.x or compatible community modekeys 1.0/1.1, preserves the prior PAGES or MODEKEYS layout. With Shift MULTI 0.4+, configure the shifted binding independently of the key layout."
 requires = ["key-bus", "display-bus"]
 
 [testing]
@@ -21,7 +21,7 @@ note = "RX live Menu focus tag, selected menu index and slow-tick countdown"
 [[allocations.fram]]
 start = 0x5800
 end = 0x5804
-note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 0xc0..0xea F-LIST)"
+note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 0xa5 TOOL:PWR, 0xc0..0xea F-LIST)"
 
 [target.main]
 release = "01-10"
@@ -30,13 +30,24 @@ release = "01-10"
 address = 0x40600
 sources = ["entry.s", "menu_abbr_table.s"]
 over = "erased"
-size = 1400
+size = 1492
+
+# FBM1: optional MODS bind entry at 0x43ff8; FPW1: live numbered recall at 0x44000.
+[[target.main.bytes]]
+address = 0x43ff4
+hex = "46424d31"
+expect = "ffffffff"
 
 [[target.main.place]]
-address = 0x43ffc
+address = 0x43ff8
 sources = ["api.s"]
 over = "erased"
 size = 4
+
+[[target.main.bytes]]
+address = 0x43ffc
+hex = "46505731"
+expect = "ffffffff"
 
 [[target.main.place]]
 address = 0x44000
@@ -48,13 +59,13 @@ size = 756
 address = 0x40c00
 sources = ["fk-keys-impl.s"]
 over = "erased"
-size = 589
+size = 711
 
 [[target.main.place]]
 address = 0x44400
 sources = ["fk.s"]
 over = "erased"
-size = 1541
+size = 1563
 
 [[target.main.place]]
 address = 0x46000
@@ -270,6 +281,8 @@ softkey_temp_func_id = 0xff2426
 softkey_focus_timer = 0xff247a
 menu_selected_index = 0xff8cd6
 menu_cursor_row = 0xff8cd7
+synth_tx_pwr_band_group = 0xff23af
+synth_tx_mode_id = 0xff23ab
 fav_ram_magic = 0xff9000
 fav_ram_buf = 0xff9002
 fav_ram_slots = 0xff9003

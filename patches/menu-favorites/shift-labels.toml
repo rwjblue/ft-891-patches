@@ -10,7 +10,7 @@
 #   - Every menu abbreviation is 3 printable ASCII chars and globally unique
 #   - Zero menu abbreviations collide with any stock F-LIST label or reserved label
 
-reserved = ["PG1", "PG2"]
+reserved = ["PG1", "PG2", "PWR"]
 
 [[group]]
 code = "01"
@@ -978,7 +978,7 @@ description = "Processor EQ band 3 bandwidth"
 
 [[menu]]
 id = "16-01"
-abbr = "PWR"
+abbr = "HSP"
 description = "HF SSB TX power (default [F]+[B])"
 
 [[menu]]

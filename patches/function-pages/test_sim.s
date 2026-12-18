@@ -7,6 +7,9 @@
 fp_tools: .long -1, tool, 0, 0x40001, 0x60000, tool
 	.global fp_descriptors, fp_press, fp_feedback, fp_slot, fp_notice
 	.global skp_marker, skp_bind
+	.global fav_bind_marker, fav_bind_mods
+	.global fk_multi_marker, fk_multi_valid, fk_multi_bind
+	.global beep_long_hold_confirm
 fp_descriptors:
 	.space 8
 	.byte 0xa1, 1, 5
@@ -21,6 +24,8 @@ fp_feedback: .byte 0
 fp_slot: .byte 0
 fp_notice: .byte 0
 skp_marker: .long -1
+fav_bind_marker: .long -1
+fk_multi_marker: .long -1
 key_bus_api: .long 0
 held_keys: .long 0
 
@@ -58,6 +63,11 @@ wait_flags: .byte 0
 tx_seq: .byte 0
 stock_page: .byte 2
 clicks: .byte 0
+confirms: .byte 0
+fav_bound_slot: .byte 0xff
+fav_bound_code: .byte 0
+multi_bound_code: .byte 0
+multi_allow_pwr: .byte 0
 picked: .byte 0
 bound: .byte 0
 grid: .space 109
@@ -67,6 +77,37 @@ beep_key_click:
 	mov.b @clicks:24, r0l
 	inc.b r0l
 	mov.b r0l, @clicks:24
+	rts
+beep_long_hold_confirm:
+	mov.b @confirms:24, r0l
+	inc.b r0l
+	mov.b r0l, @confirms:24
+	rts
+fav_bind_mods:
+	cmp.b #2, r1l
+	bhi .Lfb_no
+	cmp.b #0xa5, r1h
+	bne .Lfb_no
+	mov.b r1l, @fav_bound_slot:24
+	mov.b r1h, @fav_bound_code:24
+	mov.b #1, r0l
+	rts
+.Lfb_no:
+	sub.b r0l, r0l
+	rts
+fk_multi_valid:
+	cmp.b #0xa5, r0l
+	bne .Lmv_no
+	mov.b @multi_allow_pwr:24, r0l
+	rts
+.Lmv_no:
+	sub.b r0l, r0l
+	rts
+fk_multi_bind:
+	cmp.b #0xa5, r1h
+	bne .Lmv_no
+	mov.b r1h, @multi_bound_code:24
+	mov.b #1, r0l
 	rts
 skp_bind:
 	mov.b r0l, @bound:24
@@ -269,6 +310,87 @@ _main:
 	sub.b r0l, r0l
 	mov.b r0l, @fp_active:24
 	mov.b r0l, @fp_feedback:24
+
+	; === MODS root F+A/B/C -> FAV (FBM1) and F+MULTI -> shift-multi (FKM2) ===
+	; Re-register slot 5 with code 0xa5 (TOOL:PWR) and keep slot 1 as 0xa1 (QTUNE).
+	mov.l #tool, er0
+	mov.l er0, @fp_tools+20:24
+	mov.b #0xa5, r0l
+	mov.b r0l, @fp_descriptors+40:24
+	mov.b #0xa1, r0l
+	mov.b r0l, @fp_descriptors+8:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_descriptors+9:24
+	mov.b r0l, @fp_descriptors+41:24
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
+	; Cursor 0 = slot 1 (0xa1 QTUNE): F+B and F+MULTI stay inert even with markers!
+	mov.l #0x46424d31, er0        ; FBM1
+	mov.l er0, @fav_bind_marker:24
+	mov.l #0x464b4d32, er0        ; FKM2
+	mov.l er0, @fk_multi_marker:24
+	mov.b #1, r0l
+	mov.b r0l, @multi_allow_pwr:24
+	sub.b r0l, r0l
+	mov.b r0l, @fp_cursor:24
+	mov.l #0x0a000000, er0        ; F + B
+	mov.l er0, @held_keys:24
+	mov.w #0x0301, r0             ; F multi_press
+	jsr @_fp_key
+	check fp_active, 1
+	check fav_bound_code, 0
+	check confirms, 0
+	mov.l #0x03000000, er0        ; F + MULTI
+	mov.l er0, @held_keys:24
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	check fp_active, 1
+	check multi_bound_code, 0
+	check confirms, 0
+	; Cursor 1 = slot 5 (0xa5 TOOL:PWR): F+B inside BIND MODS (fp_feedback=1) cancels, does not bind!
+	mov.b #1, r0l
+	mov.b r0l, @fp_cursor:24
+	mov.b r0l, @fp_feedback:24
+	mov.l #0x0a000000, er0
+	mov.l er0, @held_keys:24
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	check fp_active, 1
+	check fp_feedback, 0
+	check fav_bound_code, 0
+	; Cursor 1 = 0xa5 at MODS root: F+B binds FAV slot 1, closes MODS, beeps!
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	check fp_active, 0
+	check popup, 0
+	check fav_bound_slot, 1
+	check fav_bound_code, 0xa5
+	check confirms, 1
+	; Cursor 1 = 0xa5 with old shift-multi 0.4 (multi_allow_pwr=0): F+MULTI stays inert!
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
+	sub.b r0l, r0l
+	mov.b r0l, @multi_allow_pwr:24
+	mov.l #0x03000000, er0
+	mov.l er0, @held_keys:24
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	check fp_active, 1
+	check multi_bound_code, 0
+	check confirms, 1
+	; Cursor 1 = 0xa5 with updated shift-multi 0.5 (multi_allow_pwr=1): F+MULTI binds, closes MODS, beeps!
+	mov.b #1, r0l
+	mov.b r0l, @multi_allow_pwr:24
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	check fp_active, 0
+	check popup, 0
+	check multi_bound_code, 0xa5
+	check confirms, 2
 
 	cmp.l er6, er7
 	bne .Lfail:16

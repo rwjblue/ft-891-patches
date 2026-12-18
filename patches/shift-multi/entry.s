@@ -72,11 +72,13 @@ is_bindable_flist:
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
 ;   Input:  r0l = encoded dial entry byte
-;   Output: r0l = 1 if editable menu (0x00..0x9a) or adjustable F-LIST, else 0.
+;   Output: r0l = 1 if editable menu (0x00..0x9a), 0xa5 TOOL:PWR, or adjustable F-LIST, else 0.
 ; ---------------------------------------------------------------------------
 entry_is_valid:
 	cmp.b	#0x9a, r0l
 	bls	.Leiv_ok:8
+	cmp.b	#0xa5, r0l		; TOOL:PWR (dynamic TX power)
+	beq	.Leiv_ok:8
 	cmp.b	#0xc0, r0l
 	blo	.Leiv_bad:8
 	add.b	#0x40, r0l		; val - 0xc0
@@ -89,8 +91,34 @@ entry_is_valid:
 	rts
 
 ; ---------------------------------------------------------------------------
+; Internal helper: resolve_tx_pwr
+;   Output: r0l = resolved Menu index (0x84..0x89) for the active TX VFO.
+;   Preserves er1..er6; clobbers r0l, r0h.
+; ---------------------------------------------------------------------------
+resolve_tx_pwr:
+	mov.b	#0x84, r0l		; HF base (16-01)
+	mov.b	@synth_tx_pwr_band_group:24, r0h
+	cmp.b	#4, r0h
+	blo	.Lrtp_mode:8
+	add.b	#3, r0l			; 50 MHz base (16-04)
+.Lrtp_mode:
+	mov.b	@synth_tx_mode_id:24, r0h
+	cmp.b	#2, r0h			; 0/1 (LSB/USB) -> +0
+	blo	.Lrtp_done:8
+	inc.b	r0l			; +1 = AM
+	cmp.b	#4, r0h			; 4 (AM) -> +1
+	beq	.Lrtp_done:8
+	inc.b	r0l			; +2 = CW/FM/RTTY/DATA
+.Lrtp_done:
+	rts
+
+; ---------------------------------------------------------------------------
 ; Internal helper: ensure_loaded
-;   Loads FRAM 0x5804..0x5806 into sm_ram_buf (or seeds defaults 'M', 0xca, 0x84).
+;   Loads FRAM 0x5804..0x5806 into sm_ram_buf with zero FRAM writes:
+;     - ['S', res, val] (valid):  verbatim -> ['S', res, val]
+;     - ['M', res, 0x84]:         migrated -> ['M', res, 0xa5] (TOOL:PWR)
+;     - ['M', res, val] (other):  preserved -> ['M', res, val]
+;     - blank / corrupt / invalid: default -> [0x00, 0xca, 0xa5]
 ;   Preserves er1..er3; clobbers er0.
 ; ---------------------------------------------------------------------------
 ensure_loaded:
@@ -108,26 +136,34 @@ ensure_loaded:
 	jsr	@fram_read_block:24
 
 	mov.b	@sm_ram_buf:24, r0l
-	cmp.b	#0x4d, r0l		; 'M'
+	cmp.b	#0x53, r0l		; 'S' (explicit v0.5+ record)
+	beq	.Lel_check_s:8
+	cmp.b	#0x4d, r0l		; 'M' (legacy v0.4 record)
 	bne	.Lel_seed:8
 
+	mov.b	@sm_ram_shift:24, r0l
+	cmp.b	#0xa5, r0l		; v0.4 never wrote 0xa5 under 'M'
+	beq	.Lel_seed:8
+	cmp.b	#0x84, r0l		; legacy default 16-01 -> migrate to TOOL:PWR
+	bne	.Lel_check_s:8
+	mov.b	#0xa5, r0l
+	mov.b	r0l, @sm_ram_shift:24
+	bra	.Lel_mark:8
+
+.Lel_check_s:
 	mov.b	@sm_ram_shift:24, r0l
 	jsr	@entry_is_valid:24
 	beq	.Lel_seed:8
 	bra	.Lel_mark:8
 
 .Lel_seed:
-	mov.b	#0x4d, r0l
+	; Unpersisted default in RAM only (lazy seed: 0 FRAM writes on boot/preview).
+	sub.b	r0l, r0l
 	mov.b	r0l, @sm_ram_buf:24
 	mov.b	#0xca, r0l		; reserved byte; keep the legacy seed
 	mov.b	r0l, @sm_ram_buf+1:24
-	mov.b	#0x84, r0l		; Shift MULTI default: Menu 16-01 HF SSB PWR
+	mov.b	#0xa5, r0l		; Shift MULTI default: TOOL:PWR (dynamic TX power)
 	mov.b	r0l, @sm_ram_shift:24
-
-	mov.w	#0x5804, r1
-	mov.w	#3, r2
-	mov.l	#sm_ram_buf, er3
-	jsr	@fram_write_block:24
 
 .Lel_mark:
 	mov.b	#0xff, r0l
@@ -145,11 +181,12 @@ ensure_loaded:
 ; ---------------------------------------------------------------------------
 ; Internal helper: save_dial
 ;   Input: r1h = validated encoded entry byte
+;   Writes ['S', reserved, r1h] to FRAM 0x5804..0x5806 and updates RAM cache.
 ; ---------------------------------------------------------------------------
 save_dial:
 	jsr	@ensure_loaded:24
 
-	mov.b	#0x4d, r0l
+	mov.b	#0x53, r0l		; 'S' (explicit binding magic)
 	mov.b	r0l, @sm_ram_buf:24
 
 	mov.b	r1h, @sm_ram_shift:24
@@ -295,6 +332,12 @@ _sm_f_chord:
 ; ---------------------------------------------------------------------------
 dispatch_binding:
 	stm.l	er4-er6, @-er7
+	cmp.b	#0xa5, r1h		; TOOL:PWR -> resolve active TX VFO bucket
+	bne	.Ldb_kind:8
+	bsr	resolve_tx_pwr:16
+	mov.b	r0l, r1h
+	bra	.Ldb_menu:16
+.Ldb_kind:
 	cmp.b	#0xc0, r1h
 	blo	.Ldb_menu:16
 
@@ -574,6 +617,11 @@ _sm_f_preview:
 
 	add.l	#45, er2		; dst = @(45, payload) (11 chars remaining)
 	mov.b	@sm_ram_shift:24, r0l	; Shift MULTI ([F] + turn MULTI)
+	cmp.b	#0xa5, r0l
+	bne	.Lfp_kind:8
+	bsr	resolve_tx_pwr:16
+	bra	.Lfp_menu:16
+.Lfp_kind:
 	cmp.b	#0x9a, r0l
 	bls	.Lfp_menu:16
 	cmp.b	#0xc0, r0l

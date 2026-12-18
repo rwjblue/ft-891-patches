@@ -350,7 +350,7 @@ _fav_fk:
 	mov.b r0h, @er1+
 	mov.b r0l, r2l
 	cmp.b #0x9e, r2l
-	bhi .Lfunction
+	bhi .Lcheck_pwr
 	mov.l #.Lmenu_name, er0
 	bsr .Lcopy:16
 	mov.l #.Lcounts, er3
@@ -366,6 +366,11 @@ _fav_fk:
 	bsr .Ldigits:16
 	inc.b r2l
 	bra .Llast_pair
+.Lcheck_pwr:
+	cmp.b #0xa5, r2l
+	bne .Lfunction
+	mov.l #.Ltool_pwr, er0
+	bra .Lappend:16
 .Lfunction:
 	add.b #0x40, r2l
 	cmp.b #42, r2l
@@ -564,6 +569,7 @@ fk_idle:
 	.byte 3,7,2,11,20,7,13,12,6,11,9,4,2,7,18,23,1,3
 .Lmenu_name:    .asciz "MENU:"
 .Lfunc_name:    .asciz "FUNC:"
+.Ltool_pwr:     .asciz "TOOL:PWR;"
 .Lresource_row: .asciz ",FAV,007,01;"
 .Llist_end:     .asciz ",END;"
 .Lyes:          .asciz ",Y;"

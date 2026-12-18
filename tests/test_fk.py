@@ -37,6 +37,20 @@ class FKTests(unittest.TestCase):
         api = next(p for p in main["place"] if "fk-multi.s" in p["sources"])
         self.assertEqual(api["address"], symbols["fk_multi_valid"])
         self.assertEqual(api["address"] + 4, symbols["fk_multi_owner"])
+        grid = tomllib.loads(
+            (FAVORITES.parent / "function-pages/patch.toml").read_text()
+        )["target"]["main"]["symbols"]
+        self.assertEqual(grid["fk_multi_marker"], marker)
+        self.assertEqual(grid["fk_multi_valid"], api["address"])
+        self.assertEqual(grid["fk_multi_bind"], api["address"] + 8)
+        fbm_marker = grid["fav_bind_marker"]
+        self.assertIn(
+            {"address": fbm_marker, "hex": b"FBM1".hex(), "expect": "ffffffff"},
+            handler["bytes"],
+        )
+        fbm_api = next(p for p in handler["place"] if "api.s" in p["sources"])
+        self.assertEqual(fbm_api["address"], fbm_marker + 4)
+        self.assertEqual(grid["fav_bind_mods"], fbm_api["address"])
         self.assertEqual(
             main["symbols"]["fk_idle"],
             next(p["address"] for p in handler["place"] if "fk-keys.s" in p["sources"]),

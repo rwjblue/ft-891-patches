@@ -11,13 +11,15 @@
 #define SM_MATRIX_F_ONLY 0x02000000u
 
 #define SM_MENU_MAX_EDITABLE 0x9au /* 01-01..16-23 (excludes 17-01 RESET & 18-xx RO) */
+#define SM_TOOL_PWR_CODE 0xa5u     /* TOOL:PWR (band- and mode-aware dynamic TX power) */
 #define SM_FLIST_TAG_BASE 0xc0u    /* 0xc0..0xea = 0xc0 + func_id 0..42 */
 #define SM_FLIST_MAX_ID 0x2au      /* 42 */
 
-#define SM_DEFAULT_BINDING 0x84u /* 16-01 HF SSB PWR */
+#define SM_DEFAULT_BINDING SM_TOOL_PWR_CODE /* TOOL:PWR (dynamic TX power) */
 
 #define SM_RAM_MAGIC 0x1d1eu
-#define SM_FRAM_MAGIC 0x4du /* 'M' */
+#define SM_FRAM_MAGIC_LEGACY 0x4du /* 'M' (v0.4 legacy record) */
+#define SM_FRAM_MAGIC 0x53u        /* 'S' (v0.5+ explicit record) */
 #define SM_TOAST_SENTINEL 0xfeu
 
 /* Bitmasks of stock multi_knob_adjust_dispatch (0x00bd20) adjustable func IDs:
@@ -54,6 +56,8 @@ typedef struct {
     uint8_t stock_adjust_popup;
     uint8_t tuner_active_flags;
     uint8_t menu_selected_index;
+    uint8_t synth_tx_pwr_band_group; /* 0xff23af: 0..3 HF, 4..5 50 MHz */
+    uint8_t synth_tx_mode_id;        /* 0xff23ab: 0/1 SSB, 4 AM, else other */
     uint8_t softkey_temp_func_id;
     uint16_t softkey_focus_timer;
 
@@ -66,7 +70,7 @@ typedef struct {
     /* Scratch RAM (0xFF9006..0xFF900b) + FRAM (0x5804..0x5806) */
     enum { SM_PASS, SM_TURN, SM_EXIT_PENDING } f_state; /* 0xff9017 */
     uint16_t ram_magic;
-    uint8_t ram_buf[3]; /* [0] = 'M', [1] = reserved, [2] = binding */
+    uint8_t ram_buf[3]; /* [0] = 'S'/'M'/0x00, [1] = reserved, [2] = effective binding */
     uint8_t toast_entry; /* 0x00..0x9a menu or 0xc0..0xea F-LIST, else 0xff */
     uint8_t fram[3];
 
@@ -101,13 +105,24 @@ static inline bool sm_is_bindable_flist(uint8_t func_id) {
 }
 
 static inline bool sm_entry_is_valid(uint8_t val) {
-    if (val <= SM_MENU_MAX_EDITABLE) {
+    if (val <= SM_MENU_MAX_EDITABLE || val == SM_TOOL_PWR_CODE) {
         return true;
     }
     if (val >= SM_FLIST_TAG_BASE) {
         return sm_is_bindable_flist((uint8_t)(val - SM_FLIST_TAG_BASE));
     }
     return false;
+}
+
+static inline uint8_t sm_resolve_tx_pwr(const ShiftMultiState *s) {
+    uint8_t idx = (s->synth_tx_pwr_band_group < 4u) ? 0x84u : 0x87u;
+    if (s->synth_tx_mode_id < 2u) {
+        return idx;
+    }
+    if (s->synth_tx_mode_id == 4u) {
+        return (uint8_t)(idx + 1u);
+    }
+    return (uint8_t)(idx + 2u);
 }
 
 static inline void sm_ensure_loaded(ShiftMultiState *s) {
@@ -118,16 +133,22 @@ static inline void sm_ensure_loaded(ShiftMultiState *s) {
     for (int i = 0; i < 3; i++) {
         s->ram_buf[i] = s->fram[i];
     }
-    bool valid = (s->ram_buf[0] == SM_FRAM_MAGIC) &&
-                 sm_entry_is_valid(s->ram_buf[2]);
-    if (!valid) {
-        s->ram_buf[0] = SM_FRAM_MAGIC;
-        s->ram_buf[1] = 0xcau; /* reserved; legacy seed */
-        s->ram_buf[2] = SM_DEFAULT_BINDING;
-        s->fram_write_calls++;
-        for (int i = 0; i < 3; i++) {
-            s->fram[i] = s->ram_buf[i];
+    bool valid = false;
+    if (s->ram_buf[0] == SM_FRAM_MAGIC) {
+        valid = sm_entry_is_valid(s->ram_buf[2]);
+    } else if (s->ram_buf[0] == SM_FRAM_MAGIC_LEGACY &&
+               s->ram_buf[2] != SM_TOOL_PWR_CODE) {
+        if (s->ram_buf[2] == 0x84u) {
+            s->ram_buf[2] = SM_TOOL_PWR_CODE;
+            valid = true;
+        } else {
+            valid = sm_entry_is_valid(s->ram_buf[2]);
         }
+    }
+    if (!valid) {
+        s->ram_buf[0] = 0x00u; /* unpersisted default (lazy seed: 0 FRAM writes) */
+        s->ram_buf[1] = 0xcau;
+        s->ram_buf[2] = SM_DEFAULT_BINDING;
     }
     s->toast_entry = 0xffu;
     s->ram_magic = SM_RAM_MAGIC;
@@ -205,6 +226,9 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
 }
 
 static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
+    if (entry == SM_TOOL_PWR_CODE) {
+        entry = sm_resolve_tx_pwr(s);
+    }
     if (entry >= SM_FLIST_TAG_BASE) {
         uint8_t func_id = (uint8_t)(entry - SM_FLIST_TAG_BASE);
         s->softkey_temp_func_id = func_id;
@@ -337,6 +361,9 @@ static inline void sm_f_preview(
     payload[44] = ':';
 
     uint8_t binding = s->ram_buf[2];
+    if (binding == SM_TOOL_PWR_CODE) {
+        binding = sm_resolve_tx_pwr(s);
+    }
     if (binding <= SM_MENU_MAX_EDITABLE) {
         for (int i = 0; i < 11; i++) {
             payload[45 + i] = menu_labels[binding][15 + i];

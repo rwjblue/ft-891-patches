@@ -504,6 +504,21 @@ _main:
 	cmp.b #0xff, r0l
 	bne .Lfail_7:16
 	bclr #1, @faults:24
+	; Save TOOL:PWR (0xa5) on P2 B (slot 13) via fk_save_action and read back suffix ",TOOL:PWR;"
+	mov.w #0xa50d, r1
+	jsr @fk_save_action:24
+	cmp.b #0xa0, r0l
+	bne .Lfail_7:16
+	mov.l @er2, er0
+	cmp.l #0x2c544f4f, er0      ; ",TOO"
+	bne .Lfail_7:16
+	mov.l @(4,er2), er0
+	cmp.l #0x4c3a5057, er0      ; "L:PW"
+	bne .Lfail_7:16
+	mov.w #0xff0d, r1
+	jsr @fk_pages_binding:24
+	cmp.b #0xa0, r0l
+	bne .Lfail_7:16
 	mov.l @er7+, er6
 
 	cmp.l er6, er7

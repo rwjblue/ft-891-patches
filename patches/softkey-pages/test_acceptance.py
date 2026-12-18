@@ -95,7 +95,7 @@ class NumberedKeys:
                     self.turn_multi(1)
             self.tap("F")
             if page == 1:
-                self.assert_softkeys("PWR", "AMP", "HFP", board="panel")
+                self.assert_softkeys("HSP", "AMP", "HFP", board="panel")
                 self.assert_ram(MAIN_SOFT_KEY_ASSIGNMENTS, original)
                 self.chord("F", "CLAR")
                 self.long_hold("F", hold_ms=2250)
@@ -122,7 +122,7 @@ class NumberedKeys:
         self.power_cycle()
         self.assert_softkeys("TNR", "TNR", "TNR", board="panel")
         self.chord("F", "CLAR")
-        self.assert_softkeys("PWR", "AMP", "HFP", board="panel")
+        self.assert_softkeys("HSP", "AMP", "HFP", board="panel")
         self.tap("B")
         if "menu-favorites" in self.patches:
             self.assert_toast("HF AM PWR", board="panel")
@@ -188,7 +188,7 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         self.tap("F")
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "PWR", "BFO", "PG1", inverted=(True,) * 4, board="panel"
+                "KEY", "HSP", "BFO", "PG1", inverted=(True,) * 4, board="panel"
             )
         self.chord("F", "A")
         self.assert_toast("KEYER TYPE", board="panel")
@@ -538,7 +538,7 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         self.assert_fram(FRAM_SKP_BASE, b"\xff" * 80)
         # First real mutation (flip to P2) flushes 0x5BA0..0x5BEF and preserves legacy FRAM.
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "PWR", "MON", board="panel")
+        self.assert_softkeys("WDH", "HSP", "MON", board="panel")
         self.assert_fram(FRAM_SKP_BASE, bytes([0x48, 1]))
         self.assert_fram(OVERRIDES + 13 * 4, record(13, 0x84))
         self.assert_fram(LEGACY_V1_BASE, v1_bank)
@@ -609,7 +609,7 @@ class PagesCATTests(RadioTestCase):
         self.assert_softkeys("WDH", "HFP", "NB", board="panel")
         # Switch to CW to confirm CW P1 got its cross-mode Menu + FUNC writes!
         self.cat("MD03;")
-        self.assert_softkeys("PWR", "SCP", "SPL", board="panel")
+        self.assert_softkeys("HSP", "SCP", "SPL", board="panel")
         self.cat("MD02;")
         self.chord("F", "CLAR")
         self.assert_softkeys("WDH", "TNR", "MOX", board="panel")

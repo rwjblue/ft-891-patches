@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+summary = "Dynamic TX Power Shortcut (TOOL:PWR, code 0xa5): new dynamic-power MODS tool resolves the active TX VFO's band and mode power register (16-01 through 16-06) at runtime and opens live RX editing via Menu Favorites (or stock Menu browse fallback). Shift MULTI 0.5 defaults to TOOL:PWR with lazy RAM seeding and non-destructive upgrade from legacy 0.4 defaults while preserving custom bindings and explicit 16-01 selections. Menu Favorites 1.10, Function Pages 0.7, and Soft-key pages 2.1 support TOOL:PWR across plain soft keys, Shift favorites, Shift MULTI, on-panel MODS chords, and CAT FK v1, and rename numbered 16-01 preview from PWR to HSP. Simulator tested only."
+mods = ["dynamic-power", "function-pages", "menu-favorites", "shift-multi", "softkey-pages"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/183"]

@@ -24,6 +24,7 @@ class ModsActionsTests(unittest.TestCase):
         self.assertEqual(codes["TOOL:SWEEP"], 0xA2)
         self.assertEqual(codes["TOOL:PROFL"], 0xA3)
         self.assertEqual(codes["TOOL:PLOT"], 0xA4)
+        self.assertEqual(codes["TOOL:PWR"], 0xA5)
 
     def test_duplicate_id_or_code_across_providers(self):
         action = read_spec(PATCHES / "profiles/patch.toml").actions[0]

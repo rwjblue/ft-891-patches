@@ -1,5 +1,5 @@
 name = "FT-891 Hybrid Per-Mode & Two-Page Soft Keys ([F]+[CLAR])"
-version = "2.0.0"
+version = "2.1.0"
 note = "Combines per-mode Page 1 soft keys (SSB, CW, DATA/RTTY, FM/AM switching automatically with operating mode) with a universal Page 2 toggled via [F]+[CLAR] on the operating screen (15 plain soft-key slots total). All 15 slots support stock F-LIST functions, numbered Menu items (double-tap in Menu browse), and eligible MODS shortcuts (hold on MODS grid). Persists in external FRAM 0x5ba0..0x5bef with non-destructive first-boot migration from softkey-pages 1.x (0x5807/0x5b80) or upstream modekeys (0x5600). Menu Favorites 1.9 adds CAT FK v1 discovery and configuration as MODEKEYS,FFF + PAGES,038. Requires patches/key-bus and conflicts with upstream ft891_modekeys."
 requires = ["key-bus"]
 conflicts = ["modekeys"]
@@ -82,7 +82,7 @@ size = 8
 address = 0x45000
 sources = ["fk-pages.s"]
 over = "erased"
-size = 809
+size = 821
 
 # FKA1: optional dynamic action discovery and writes on all 15 slots.
 [[target.main.ptr]]

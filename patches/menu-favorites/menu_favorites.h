@@ -23,6 +23,7 @@
 #define KEY_MATRIX_F_PLUS_C 0x22000000u
 
 #define MENU_MAX_INDEX 0x9eu /* 158 (18-03) */
+#define TOOL_PWR_CODE 0xa5u  /* TOOL:PWR (dynamic TX power) */
 #define FLIST_TAG_BASE 0xc0u /* 0xc0..0xea -> F-LIST function ID 0..42 */
 #define FLIST_MAX_ID 0x2au   /* 42 */
 #define FLIST_TAG_MAX (FLIST_TAG_BASE + FLIST_MAX_ID)
@@ -64,6 +65,8 @@ typedef struct {
     uint16_t softkey_focus_timer;
     uint16_t panel_popup_aux_timer;
     uint8_t wait_display_flags;
+    uint8_t synth_tx_pwr_band_group; /* 0xff23af: 0..3 HF, 4..5 50 MHz */
+    uint8_t synth_tx_mode_id;        /* 0xff23ab: 0/1 SSB, 4 AM, else other */
     uint8_t live_menu; /* zero when the live overlay is closed */
     unsigned int beep_error_calls;
     bool func_press_arms_aux;
@@ -94,7 +97,19 @@ typedef struct {
 
 static inline bool fav_entry_is_valid(uint8_t val) {
     return (val <= MENU_MAX_INDEX) ||
+           (val == TOOL_PWR_CODE) ||
            (val >= FLIST_TAG_BASE && val <= FLIST_TAG_MAX);
+}
+
+static inline uint8_t fav_resolve_tx_pwr(const MenuFavState *s) {
+    uint8_t idx = (s->synth_tx_pwr_band_group < 4u) ? 0x84u : 0x87u;
+    if (s->synth_tx_mode_id < 2u) {
+        return idx;
+    }
+    if (s->synth_tx_mode_id == 4u) {
+        return (uint8_t)(idx + 1u);
+    }
+    return (uint8_t)(idx + 2u);
 }
 
 static inline int fav_key_to_slot(uint8_t key_code) {
@@ -164,6 +179,14 @@ static inline void fav_save_slot(MenuFavState *s, int slot, uint8_t value) {
     for (int i = 0; i < 4; i++) {
         s->fram[i] = s->fav_ram_buf[i];
     }
+}
+
+static inline bool fav_bind_mods(MenuFavState *s, int slot, uint8_t code) {
+    if (slot < 0 || slot > 2 || code != TOOL_PWR_CODE) {
+        return false;
+    }
+    fav_save_slot(s, slot, code);
+    return true;
 }
 
 static inline bool fav_key_press_step(MenuFavState *s) {
@@ -299,6 +322,9 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         return true;
     }
 
+    if (entry == TOOL_PWR_CODE) {
+        entry = fav_resolve_tx_pwr(s);
+    }
     if (entry == 0x0cu || entry == 0x62u || (entry >= 0x84u && entry <= 0x89u)) {
         if (!(s->radio_mode_flags & 0x06u) && !(s->panel_popup_screen_flags & 0x08u) &&
             !(s->panel_special_mode_flags & 2u)) {
@@ -366,6 +392,13 @@ static inline void fav_f_preview(
             dst[1] = (uint8_t)abbr[0];
             dst[2] = (uint8_t)abbr[1];
             dst[3] = (uint8_t)abbr[2];
+            dst[4] = ' ';
+            dst[5] = ' ';
+        } else if (entry == TOOL_PWR_CODE) {
+            dst[0] = 0x83u;
+            dst[1] = 'P';
+            dst[2] = 'W';
+            dst[3] = 'R';
             dst[4] = ' ';
             dst[5] = ' ';
         } else if (entry >= FLIST_TAG_BASE && entry <= FLIST_TAG_MAX) {

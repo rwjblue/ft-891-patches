@@ -72,9 +72,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
   modekeys 1.0 and Favorites, [configure all four sets over CAT](menu-favorites/README.md#changing-a-per-mode-key-over-cat)
   without changing mode.
 - [Shift MULTI](shift-multi/README.md) adjusts a programmable setting with
-  **F + turn MULTI**. Plain MULTI stays stock. With Menu Favorites 1.8,
+  **F + turn MULTI** (default `TOOL:PWR`, band- and mode-aware TX power). Plain
+  MULTI stays stock. With Menu Favorites 1.10,
   [configure the shortcut over CAT](shift-multi/README.md#configure-over-cat)
-  without changing its value. [Profiles](profiles/README.md) opens four settings
+  without changing its value. [Dynamic TX power](dynamic-power/README.md) adds
+  **MODS → PWR** (`TOOL:PWR`, `0xa5`), a single band- and mode-aware TX power
+  shortcut assignable to plain soft keys, Shift favorites, and Shift MULTI.
+  [Profiles](profiles/README.md) opens four settings
   slots from **MODS → PROFL**. A profile is not a full settings backup.
 
 ## Change what the radio remembers or shows
@@ -147,18 +151,19 @@ conflict is declared, not that every combination has been tested.
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
-| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 1826 | 8 | 0 | key-bus, lifecycle-bus | — |
+| [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 248 | 0 | 0 | function-pages | — |
+| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.0` | Simulator tested | MAIN: 1994 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1140 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.9.3` | Simulator tested | MAIN: 5396 | 10 | 4 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.10.0` | Simulator tested | MAIN: 5632 | 10 | 4 | key-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 754 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.1` | Simulator tested | MAIN: 1540 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.3.0` | Simulator tested | MAIN: 466 | 0 | 0 | key-bus, function-pages, tx-bus, display-bus | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 608 | 64 | 0 | badge-bus | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
-| [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 1760 | 7 | 3 | key-bus | — |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.0.0` | Simulator tested | MAIN: 5069 | 92 | 112 | key-bus | modekeys |
+| [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1968 | 7 | 3 | key-bus | — |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.1.0` | Simulator tested | MAIN: 5081 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 520 | 10 | 0 | badge-bus, swr-meter | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 750 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |

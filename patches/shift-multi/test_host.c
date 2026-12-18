@@ -34,6 +34,9 @@ static void test_adjustable_bitmask_and_validity(void) {
     assert(sm_entry_is_valid(0x9au));
     assert(!sm_entry_is_valid(0x9bu));
     assert(!sm_entry_is_valid(0x9eu));
+    assert(!sm_entry_is_valid(0xa4u));
+    assert(sm_entry_is_valid(SM_TOOL_PWR_CODE));
+    assert(!sm_entry_is_valid(0xa6u));
 
     assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 10u)); /* WDH */
     assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 30u)); /* SPD */
@@ -50,7 +53,7 @@ static void test_stock_turn_and_same_id_favorite_isolation(void) {
     assert(!s.menu_edit_step_calls);
 
     /* A stale old binding must not invalidate the shifted assignment. */
-    s.fram[0] = SM_FRAM_MAGIC;
+    s.fram[0] = SM_FRAM_MAGIC_LEGACY;
     s.fram[2] = SM_FLIST_TAG_BASE + 10u;
     s.active_key_code = SM_KEY_F;
     s.debounced_key_matrix = SM_MATRIX_F_ONLY;
@@ -77,9 +80,11 @@ static void test_shifted_menu_dial_and_toast(void) {
     s.menu_selected_index = 0x11u;
 
     sm_multi_knob_turn(&s);
+    assert(s.fram_write_calls == 0u); /* lazy seed: 0 FRAM writes on boot/turn */
+    assert(s.ram_buf[0] == 0x00u && s.ram_buf[2] == SM_TOOL_PWR_CODE);
     assert((s.key_event_flags & SM_KEY_SUPPRESS_BIT) != 0u);
     assert(s.menu_edit_step_calls == 1u);
-    assert(s.last_menu_edit_idx == 0x84u);
+    assert(s.last_menu_edit_idx == 0x84u); /* band=0, mode=0 -> 16-01 */
     assert(s.menu_save_calls == 1u);
     assert(s.menu_selected_index == 0x11u);
     assert((s.radio_mode_flags & SM_RADIO_DIRTY_BIT) == 0u);
@@ -132,7 +137,7 @@ static void test_on_radio_binding_menu_and_flist(void) {
     assert(sm_f_press(&s));
     assert(sm_f_chord(&s, SM_KEY_MULTI));
     assert(!sm_menu_exit(&s));
-    assert(s.fram[2] == 0x62u && s.beep_confirm_calls == 1u);
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0x62u && s.beep_confirm_calls == 1u);
     assert(s.key_event_flags & SM_KEY_SUPPRESS_BIT);
     s.radio_mode_flags = 0u;
     s.panel_popup_screen_flags = SM_POPUP_FLIST_ONLY;
@@ -140,7 +145,7 @@ static void test_on_radio_binding_menu_and_flist(void) {
     assert(!sm_f_chord(&s, SM_KEY_MULTI));
     s.flist_cursor_func_id = 30u;
     assert(sm_f_chord(&s, SM_KEY_MULTI));
-    assert(s.fram[2] == 0xdeu && s.beep_confirm_calls == 2u);
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0xdeu && s.beep_confirm_calls == 2u);
     assert(s.panel_popup_screen_flags == 0u);
 }
 
@@ -153,19 +158,79 @@ static void test_f_preview_renders_menu_and_flist(void) {
     memset(payload, 0, sizeof(payload));
 
     memcpy(&menu_labels[0x84][0], "16-01TX GNRL   HF SSB PWR          ", 35);
+    memcpy(&menu_labels[0x85][0], "16-02TX GNRL   HF AM PWR           ", 35);
+    memcpy(&menu_labels[0x86][0], "16-03TX GNRL   HF PWR              ", 35);
+    memcpy(&menu_labels[0x87][0], "16-04TX GNRL   50M SSB PWR         ", 35);
+    memcpy(&menu_labels[0x88][0], "16-05TX GNRL   50M AM PWR          ", 35);
+    memcpy(&menu_labels[0x89][0], "16-06TX GNRL   50M PWR             ", 35);
     func_labels[30][0] = 0x33u;
     memcpy(&func_labels[30][1], "SPD  ", 5);
 
-    /* Default Shift MULTI = 16-01 HF SSB PWR -> "MLT:HF SSB PWR " */
+    /* Default Shift MULTI = TOOL:PWR -> resolves active TX VFO bucket with 0 FRAM writes */
     ShiftMultiState s = make_base_state();
     sm_f_preview(&s, payload, menu_labels, func_labels);
+    assert(s.fram_write_calls == 0u);
     assert((payload[36] & 0x01u) != 0u);
     assert(memcmp(&payload[41], "MLT:HF SSB PWR ", 15) == 0);
+
+    s.synth_tx_pwr_band_group = 4u; /* 50 MHz */
+    s.synth_tx_mode_id = 2u;        /* CW-U -> 16-06 50M PWR */
+    sm_f_preview(&s, payload, menu_labels, func_labels);
+    assert(memcmp(&payload[41], "MLT:50M PWR    ", 15) == 0);
 
     /* F-LIST Shift MULTI = SPD -> "MLT:SPD        " */
     s.ram_buf[2] = SM_FLIST_TAG_BASE + 30u;
     sm_f_preview(&s, payload, menu_labels, func_labels);
     assert(memcmp(&payload[41], "MLT:SPD        ", 15) == 0);
+}
+
+static void test_migration_and_dynamic_power_buckets(void) {
+    /* Legacy 'M' + 0x84 migrates to TOOL:PWR (0xa5) with 0 FRAM writes */
+    ShiftMultiState s = make_base_state();
+    s.fram[0] = SM_FRAM_MAGIC_LEGACY;
+    s.fram[1] = 0x77u;
+    s.fram[2] = 0x84u;
+    sm_ensure_loaded(&s);
+    assert(s.fram_write_calls == 0u);
+    assert(s.ram_buf[0] == SM_FRAM_MAGIC_LEGACY && s.ram_buf[1] == 0x77u &&
+           s.ram_buf[2] == SM_TOOL_PWR_CODE);
+
+    /* Legacy 'M' + custom (SPD 0xde) stays untouched */
+    s = make_base_state();
+    s.fram[0] = SM_FRAM_MAGIC_LEGACY;
+    s.fram[1] = 0x55u;
+    s.fram[2] = 0xdeu;
+    sm_ensure_loaded(&s);
+    assert(s.fram_write_calls == 0u);
+    assert(s.ram_buf[0] == SM_FRAM_MAGIC_LEGACY && s.ram_buf[1] == 0x55u &&
+           s.ram_buf[2] == 0xdeu);
+
+    /* Explicit 'S' + 0x84 sticks as 16-01 */
+    s = make_base_state();
+    s.fram[0] = SM_FRAM_MAGIC;
+    s.fram[1] = 0x55u;
+    s.fram[2] = 0x84u;
+    sm_ensure_loaded(&s);
+    assert(s.fram_write_calls == 0u);
+    assert(s.ram_buf[0] == SM_FRAM_MAGIC && s.ram_buf[2] == 0x84u);
+
+    /* Exhaustive 6x10 resolution matrix */
+    s = make_base_state();
+    for (uint8_t band = 0u; band < 6u; ++band) {
+        for (uint8_t mode = 0u; mode < 10u; ++mode) {
+            uint8_t expected = (band < 4u ? 0x84u : 0x87u) +
+                               (mode < 2u ? 0u : (mode == 4u ? 1u : 2u));
+            s.synth_tx_pwr_band_group = band;
+            s.synth_tx_mode_id = mode;
+            s.active_key_code = SM_KEY_F;
+            s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+            s.key_event_flags = 0u;
+            sm_multi_knob_turn(&s);
+            assert(s.last_menu_edit_idx == expected);
+            assert(s.toast_entry == expected);
+        }
+    }
+    assert(s.fram_write_calls == 0u);
 }
 
 static void test_inactive_adjuster_and_tx_passthrough(void) {
@@ -200,6 +265,7 @@ int main(void) {
     test_shifted_menu_dial_and_toast();
     test_on_radio_binding_menu_and_flist();
     test_f_preview_renders_menu_and_flist();
-    puts("shift-multi host C tests: 6/6 passed");
+    test_migration_and_dynamic_power_buckets();
+    puts("shift-multi host C tests: 7/7 passed");
     return 0;
 }

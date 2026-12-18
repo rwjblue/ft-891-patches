@@ -328,7 +328,7 @@ static inline uint8_t skp_fk_read(const SoftkeyPagesState *s, unsigned int slot)
     }
     uint8_t entry = skp_slot_override(s, slot);
     if (entry != 0xffu) {
-        return (entry == 0x9fu || entry > 0xa4u) ? 0xffu : entry;
+        return (entry == 0x9fu || entry > 0xa5u) ? 0xffu : entry;
     }
     unsigned int active_base = skp_active_bank_base(s);
     uint8_t id = (slot >= active_base && slot < active_base + 3u)

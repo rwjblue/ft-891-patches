@@ -2,6 +2,12 @@
 
 Use this checklist when testing `patches/menu-favorites` on a physical FT-891 running stock MAIN `01-10` (decoded `AH065_M_V0110.bin`, SHA-256 `ce63d753f453a4de60cde100afaa1da607779b22af7dbd037187277e506272a3`).
 
+## 1.10 · Dynamic TX power (`TOOL:PWR`, `0xa5`) & `16-01` → `HSP` — future receive-only qualification, not performed
+
+- [ ] Confirm default Shift preview on `[F]` hold shows `KEY`, `HSP`, `BFO` (for `16-01`).
+- [ ] Over CAT `FK` v1, verify `FK01A,FAV,B,000;` returns `TOOL:PWR,Y,001;` and `001` returns `END;`. Write `TOOL:PWR` to `FAV,B` (or bind from `MODS -> PWR` via `[F]+[B]`), verify Shift preview shows `PWR`, and confirm `[F]+[B]` opens `HF SSB PWR` on 20m USB, `HF PWR` on 20m CW, `50M PWR` on 6m CW, and `50M AM PWR` on 6m AM.
+- [ ] Verify binding `TOOL:PWR` persists across power cycle and leaves fixed `16-01`–`16-06` slots working normally.
+
 ## 1.9 · Hybrid per-mode P1 + universal P2 — future receive-only qualification, not performed
 
 - [ ] With Soft-key pages 2.0, check `FK01C` reports `FAV,007`, `MODEKEYS,FFF`,

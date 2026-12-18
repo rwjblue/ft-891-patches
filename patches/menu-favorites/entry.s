@@ -23,7 +23,9 @@
 	.global _fav_long_hold
 	.global _fav_multi_press
 	.global _fav_f_chord
+	.global _fav_resolve_tx_pwr
 	.global _fav_f_preview
+	.global _fav_bind_mods
 	.global fav_read_slot, save_slot, fav_function_allowed
 
 ; ---------------------------------------------------------------------------
@@ -53,11 +55,13 @@ key_to_slot:
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
 ;   Input:  r0l = slot byte
-;   Output: r0l = 1 if valid (0x00..0x9e or 0xc0..0xea), else 0.
+;   Output: r0l = 1 if valid (0x00..0x9e, 0xa5 TOOL:PWR, or 0xc0..0xea), else 0.
 ; ---------------------------------------------------------------------------
 entry_is_valid:
 	cmp.b	#0x9e, r0l
 	bls	.Leiv_ok:8
+	cmp.b	#0xa5, r0l		; TOOL:PWR (dynamic TX power)
+	beq	.Leiv_ok:8
 	cmp.b	#0xc0, r0l
 	blo	.Leiv_bad:8
 	cmp.b	#0xea, r0l
@@ -185,6 +189,23 @@ save_slot:
 	rts
 
 ; ---------------------------------------------------------------------------
+; FBM1 ABI (0x43ff8): _fav_bind_mods
+;   Input:  r1l = slot (0..2), r1h = durable MODS code
+;   Output: r0l = 1 (Z clear) if saved, 0 (Z set) if denied. Preserves er4..er6.
+; ---------------------------------------------------------------------------
+_fav_bind_mods:
+	cmp.b	#2, r1l
+	bhi	.Lbm_deny:8
+	cmp.b	#0xa5, r1h		; only TOOL:PWR is valid on FAV
+	bne	.Lbm_deny:8
+	jsr	@save_slot:24
+	mov.b	#1, r0l
+	rts
+.Lbm_deny:
+	sub.b	r0l, r0l
+	rts
+
+; ---------------------------------------------------------------------------
 ; key-bus press[2,3,5]: _fav_key_press
 ; ---------------------------------------------------------------------------
 _fav_key_press:
@@ -284,7 +305,10 @@ fav_chord_body:
 	jsr	@fav_read_slot:24
 	cmp.b	#0xc0, r0l
 	bhs	.Lfc_recall_flist:8
-
+	cmp.b	#0xa5, r0l
+	bne	.Lfc_recall_menu:8
+	jsr	@_fav_resolve_tx_pwr:24
+.Lfc_recall_menu:
 	jsr	@_fav_recall_menu:24
 	bra	.Llh_finish:16		; share release suppression and confirmation
 
@@ -411,6 +435,8 @@ _fav_f_preview:
 	mov.b	@er4+, r0l		; entry byte
 	cmp.b	#0x9e, r0l
 	bls	.Lfp_menu:16
+	cmp.b	#0xa5, r0l
+	beq	.Lfp_pwr:8
 	cmp.b	#0xc0, r0l
 	blo	.Lfp_skip:16
 	cmp.b	#0xea, r0l
@@ -457,6 +483,15 @@ _fav_f_preview:
 	mov.b	r1l, @er2+
 	bra	.Lfp_next:8
 
+.Lfp_pwr:
+	mov.l	#0x83505752, er0	; inverted "PWR"
+	mov.l	er0, @er2
+	adds	#4, er2
+	mov.w	#0x2020, r0
+	mov.w	r0, @er2
+	adds	#2, er2
+	bra	.Lfp_next:8
+
 .Lfp_skip:
 	add.l	#6, er2
 
@@ -465,4 +500,23 @@ _fav_f_preview:
 	bne	.Lfp_slot_loop:16
 
 	mov.l	@er7+, er4
+	rts
+
+; Resolve active TX VFO's stock power menu index (0x84..0x89) from MAIN's
+; cached TX synthesizer bytes (0xff23af + 0xff23ab). Preserves er1..er6.
+_fav_resolve_tx_pwr:
+	mov.b	#0x84, r0l		; HF base (16-01)
+	mov.b	@synth_tx_pwr_band_group:24, r0h
+	cmp.b	#4, r0h
+	blo	.Lrtp_mode:8
+	add.b	#3, r0l			; 50 MHz base (16-04)
+.Lrtp_mode:
+	mov.b	@synth_tx_mode_id:24, r0h
+	cmp.b	#2, r0h			; 0/1 (LSB/USB) -> +0
+	blo	.Lrtp_done:8
+	inc.b	r0l			; +1 = AM
+	cmp.b	#4, r0h			; 4 (AM) -> +1
+	beq	.Lrtp_done:8
+	inc.b	r0l			; +2 = CW/FM/RTTY/DATA
+.Lrtp_done:
 	rts

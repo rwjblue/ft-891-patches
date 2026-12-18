@@ -17,23 +17,31 @@ The grid itself needs no PANEL changes. No hardware qualification.
 
 ## Assign MODS or a tool to a plain key
 
-Use Function Pages 0.6 with [Soft-key pages 2.0](../softkey-pages/README.md)
+Use Function Pages 0.7 with [Soft-key pages 2.1](../softkey-pages/README.md)
 (or 1.x) and at least one grid tool. No computer or CAT command is needed. **QTUNE
 and SWEEP can transmit.** These versions are simulator-only.
 
 1. In receive, choose the desired mode bank on **P1** (SSB, CW, DATA, FM) or **P2**
    with **F + CLAR**. Tap **F** through F-LIST until **MODS** appears. Stay on
    the grid, not a tool's own screen.
-2. **For a tool**, highlight **QTUNE** or **SWEEP** with MULTI. Don't push
+2. **For a tool**, highlight **QTUNE**, **SWEEP**, or **PWR** with MULTI. Don't push
    MULTI: that runs the tool. **For the grid itself**, tap **CLAR** on the
    grid and check for `BIND MODS: A B C`. Tap CLAR or F again to cancel.
    A short letter tap, MULTI push or turn also cancels the prompt.
-3. Hold **A**, **B** or **C** alone for about a second. With Soft-key pages 2.0
+3. **Plain soft key (`P1` / `P2`):** Hold **A**, **B** or **C** alone for about a second. With Soft-key pages 2.0+
    (`SKA2`), `MODS SSB A SAVED` or `MODS P2  B SAVED` confirms the new shortcut
    (`DENY` leaves the previous assignment alone). With 1.x (`SKA1`), banners show
    `MODS P1 A SAVED` / `DENIED`. **PROFL** and **PLOT** are grid-only. Hold F to exit.
-4. Check the label before using the key. **MODS** opens the grid without
-   selecting anything. On idle RX a fresh **QTUNE** press immediately requests
+4. **Shift favorite (`FAV`) or Shift MULTI (`F + MULTI`):** While highlighting an
+   eligible tool such as **PWR** (`TOOL:PWR`), press **`F + A`**, **`F + B`**,
+   or **`F + C`** (with [Menu Favorites 1.10+](../menu-favorites/README.md)) to
+   save it to that Shift favorite, or **`F + MULTI`** (with [Shift MULTI 0.5+](../shift-multi/README.md))
+   to bind Shift MULTI. A confirmation beep and MODS closing confirm the bind.
+   Tools that cannot run as Shift shortcuts (**QTUNE**, **SWEEP**, **PROFL**,
+   **PLOT**) ignore Shift chords on the grid.
+5. Check the label before using the key. **MODS** opens the grid without
+   selecting anything. **PWR** opens live RX power editing for the active TX
+   band and mode without transmitting. On idle RX a fresh **QTUNE** press immediately requests
    [Quick Tune](../quick-tune/README.md). Tap **SWEEP** for [one automatic
    pass](../swr-sweep/README.md); a long hold cancels instead of repeating.
    A new press stops an active tool. Assignment and restart never start one.
@@ -85,7 +93,8 @@ Use ER0–3 and flags for scratch; preserve ER4–6 and SP. Return normally.
 - R0L = 7: RUN_RX. After SELECT returns RX, Function Pages closes the grid
   and calls the same tool synchronously, before release. The tool must check
   its own RX and safety conditions. Older providers never send RUN_RX.
-  Quick Tune occupies slot 1 (0x49004); Profiles uses slot 3 (0x4900c).
+  Quick Tune occupies slot 1 (0x49004); Profiles uses slot 3 (0x4900c);
+  Dynamic TX Power (`TOOL:PWR`, code `0xa5`) occupies slot 5 (0x49014).
 - R0L = 8: SHORTCUT, only on the initial press of a bound plain letter.
   Recheck the actual held matrix and all normal tool guards. No synthetic
   MULTI press, SELECT, release callback or retry. The resolved visible
@@ -114,10 +123,11 @@ Each owner declares `[[actions]]` in `patch.toml`. The public fields
 `type`, `id`, `label` and `assignable` feed the [v1 configuration registry](https://github.com/rwjblue/ft-891-firmware-study/blob/d717bd47dcb6a9653d79e6df6863d2bed7d732c2/docs/configuration-presets.md#where-the-registry-comes-from).
 Use the selected manifests, not the example registry. For `pages` (`PAGES`)
 the destinations are `P1A P1B P1C P2A P2B P2C`. `PAGE:MODS` requires a
-nonempty grid; `TOOL:QTUNE` and `TOOL:SWEEP` are assignable if installed;
-`TOOL:PROFL` and `TOOL:PLOT` are not. [Soft-key pages 1.3 and Menu Favorites
-1.7](../softkey-pages/README.md#assign-mods-and-tools-over-cat) expose those
-same destinations and choices over FK v1. No new gesture or tool command.
+nonempty grid; `TOOL:QTUNE`, `TOOL:SWEEP`, and `TOOL:PWR` are assignable if installed;
+`TOOL:PROFL` and `TOOL:PLOT` are not. [Soft-key pages 2.1 and Menu Favorites
+1.10](../softkey-pages/README.md#assign-mods-and-tools-over-cat) expose those
+same destinations and choices over FK v1 (with `TOOL:PWR` also exposed natively
+on `FAV` and `MULTI,SHIFT`). No new gesture or tool command.
 
 `code` is a permanent internal byte for the typed ID. Never recycle or
 renumber one when moving a registration, changing a label or dropping a
@@ -146,6 +156,12 @@ a nonzero match with `fp_count`. A visible `N` row doesn't authorize a bind.
 `Y` also requires FPA1 read-only lookup to return that exact row's label.
 No callback runs during this check. Like the panel, this trusts a correctly
 linked build: descriptors and pointers are not authenticated.
+
+The grid also supports on-panel Shift chords (`F + A/B/C` and `F + MULTI`) for
+eligible assignable tools: `F + A/B/C` checks `FBM1` at `0x43FF4` and calls
+`0x43FF8` in Menu Favorites (`r1l = slot 0..2`, `r1h = code`); `F + MULTI`
+checks `FKM2` at `0x469FC`, validates `0xa0 <= code < 0xc0` via `fk_multi_valid`
+(`0x46A00`), and calls `fk_multi_bind` (`0x46A08`) in Shift MULTI 0.5+.
 
 The local allocations in [patch.toml](patch.toml) are provisional. Check
 upstream ledgers again before distributing this or the expanded key bus.

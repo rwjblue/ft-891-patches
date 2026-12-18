@@ -6,7 +6,7 @@ Combines **per-mode Page 1 soft keys** (separate `[A]`/`[B]`/`[C]` banks for **S
 
 *Original 0.1 mockup. The red highlights are for illustration. Version 0.2+ shows the current page (`P1`/`P2`) on the left, and version 2.0 switches Page 1 automatically by operating mode class.*
 
-> **Simulator-tested (`cpu`).** Version 2.0 (hybrid per-mode Page 1 + universal Page 2, issue [#133](https://github.com/rwjblue/ft-891-patches/issues/133)) is verified in H8SX unit/CPU simulation and full dual-MCU RadioSim only. Earlier partial radio checks on [2026-12-12](../../docs/bench-2026-12-12.md) covered 0.1–0.3 single-page toggling only and do not qualify 2.0. See the [open bench checks](bench-card.md).
+> **Simulator-tested (`cpu`).** Version 2.1 (hybrid per-mode Page 1 + universal Page 2 from [#133](https://github.com/rwjblue/ft-891-patches/issues/133), plus `TOOL:PWR` `0xa5` registration and `16-01` → `HSP` mnemonic from [#183](https://github.com/rwjblue/ft-891-patches/issues/183)) is verified in H8SX unit/CPU simulation and full dual-MCU RadioSim only. Earlier partial radio checks on [2026-12-12](../../docs/bench-2026-12-12.md) covered 0.1–0.3 single-page toggling only and do not qualify 2.x. See the [open bench checks](bench-card.md).
 
 ## How to use it
 

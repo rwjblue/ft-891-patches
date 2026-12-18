@@ -59,17 +59,24 @@ multi_turn: .space 4
 fk_multi_marker: .space 4
 multi_turn_call: .space 4
 key_bus_f_multi: .space 4
+multi_allow_pwr: .space 1
 
 	.section .rodata
 fk_pairs:
 	.asciz "FK01C,00;", "FK01C,00,FAV,007,01;"
 	.asciz "FK01C,01;", "FK01C,01,END;"
-	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,END;"
+	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,TOOL:PWR,Y,001;"
 	.asciz "FK01Q,FAV,B,MENU:1603;", "FK01Q,FAV,B,MENU:1603,Y;"
 	.asciz "FK01R,FAV,B;", "FK01V,FAV,B,MENU:1601;"
 	.asciz "FK01W,FAV,B,MENU:1603;", "FK01V,FAV,B,MENU:1603;"
 	.asciz "FK01R,FAV,B;", "FK01V,FAV,B,MENU:1603;"
 	.asciz "FK01W,FAV,B,MENU:1603;", "FK01V,FAV,B,MENU:1603;"
+	.asciz "FK01A,FAV,A,001;", "FK01A,FAV,A,001,END;"
+	.asciz "FK01A,FAV,A,002;", "FK01E,CURSOR;"
+	.asciz "FK01Q,FAV,B,TOOL:PWR;", "FK01Q,FAV,B,TOOL:PWR,Y;"
+	.asciz "FK01Q,FAV,B,PAGE:PWR;", "FK01Q,FAV,B,PAGE:PWR,N;"
+	.asciz "FK01Q,FAV,B,TOOL:PW;", "FK01Q,FAV,B,TOOL:PW,N;"
+	.asciz "FK01Q,FAV,B,TOOL:PWR1;", "FK01Q,FAV,B,TOOL:PWR1,N;"
 	.asciz "FK01W,FAV,A,FUNC:10;", "FK01V,FAV,A,FUNC:10;"
 	.asciz "FK01W,FAV,C,FUNC:36;", "FK01V,FAV,C,FUNC:36;"
 	.asciz "FK01W,FAV,B,FUNC:41;", "FK01E,VALUE;"
@@ -162,7 +169,7 @@ fk_dynamic:
 	.asciz "FK01A,PAGES,P2C,999;", "FK01E,CURSOR;"
 	.asciz "FK01A,PAGES,P2C,-01;", "FK01E,FORMAT;"
 	.asciz "FK01A,PAGES,P2X,999;", "FK01E,SLOT;"
-	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,END;"
+	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,TOOL:PWR,Y,001;"
 	.asciz "FK01Q,PAGES,P1A,PAGE:MODS;", "FK01Q,PAGES,P1A,PAGE:MODS,Y;"
 	.asciz "FK01Q,PAGES,P1B,TOOL:PROFL;", "FK01Q,PAGES,P1B,TOOL:PROFL,N;"
 	.asciz "FK01Q,PAGES,P1B,TOOL:QTUN;", "FK01Q,PAGES,P1B,TOOL:QTUN,N;"
@@ -208,7 +215,10 @@ fk_multi:
 	.asciz "FK01C,03;", "FK01C,03,END;"
 	.asciz "FK01C,04;", "FK01E,CURSOR;"
 	.asciz "FK01A,MULTI,NORMAL,000;", "FK01E,SLOT;"
+	.asciz "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,END;"
 	.asciz "FK01A,MULTI,SHIFT,001;", "FK01E,CURSOR;"
+	.asciz "FK01Q,MULTI,SHIFT,TOOL:PWR;", "FK01Q,MULTI,SHIFT,TOOL:PWR,N;"
+	.asciz "FK01W,MULTI,SHIFT,TOOL:PWR;", "FK01E,VALUE;"
 	.asciz "FK01Q,MULTI,SHIFT,TOOL:ABCDEFGHIJKLMNOPQR;", "FK01Q,MULTI,SHIFT,TOOL:ABCDEFGHIJKLMNOPQR,N;"
 	.asciz "FK01Q,MULTI,SHIFT,FUNC:10;", "FK01Q,MULTI,SHIFT,FUNC:10,Y;"
 	.asciz "FK01W,MULTI,SHIFT,FUNC:04;", "FK01E,VALUE;"
@@ -226,6 +236,16 @@ fk_multi_only:
 	.asciz "FK01C,01;", "FK01C,01,MULTI,002,02;"
 	.asciz "FK01C,02;", "FK01C,02,END;"
 	.asciz "FK01C,03;", "FK01E,CURSOR;"
+	.byte 0
+fk_multi_pwr:
+	.asciz "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,TOOL:PWR,Y,001;"
+	.asciz "FK01A,MULTI,SHIFT,001;", "FK01A,MULTI,SHIFT,001,END;"
+	.asciz "FK01A,MULTI,SHIFT,002;", "FK01E,CURSOR;"
+	.asciz "FK01Q,MULTI,SHIFT,TOOL:PWR;", "FK01Q,MULTI,SHIFT,TOOL:PWR,Y;"
+	.asciz "FK01W,MULTI,SHIFT,TOOL:PWR;", "FK01V,MULTI,SHIFT,TOOL:PWR;"
+	.asciz "FK01W,FAV,B,TOOL:PWR;", "FK01V,FAV,B,TOOL:PWR;"
+	.asciz "FK01R,FAV,B;", "FK01V,FAV,B,TOOL:PWR;"
+	.asciz "FK01W,FAV,B,MENU:1603;", "FK01V,FAV,B,MENU:1603;"
 	.byte 0
 fk_plain_invalid:
 	.asciz "FK01R,KEYS,A;", "FK01E,SAVE;"
@@ -401,6 +421,11 @@ fk_multi_valid:
 	beq .Lvalid_dial
 	cmp.b #0xca, r0l
 	beq .Lvalid_dial
+	cmp.b #0xa5, r0l
+	bne .Ldeny_dial
+	mov.b @multi_allow_pwr:24, r0l
+	bne .Lvalid_dial
+.Ldeny_dial:
 	sub.b r0l, r0l
 	rts
 .Lvalid_dial:
@@ -412,6 +437,9 @@ fk_multi_owner:
 	beq .Lreturn_dial
 	mov.b #0x84, r0l
 	cmp.w #0x8421, r1
+	beq .Lreturn_dial
+	mov.b #0xa5, r0l
+	cmp.w #0xa521, r1
 	beq .Lreturn_dial
 	mov.b #0xfe, r0l
 	cmp.w #0xca21, r1
@@ -732,6 +760,9 @@ test_fk:
 	mismatch key_bus_f_multi
 	mismatch multi_turn_call
 	run_cases fk_multi
+	bset #0, @multi_allow_pwr:24
+	run_cases fk_multi_pwr
+	bclr #0, @multi_allow_pwr:24
 	bclr #0, @key_bus_f_clar:24
 	run_cases fk_multi_only
 	; Hybrid FKH1: MODEKEYS (0..11) + PAGES P2 (12..14), with and without MULTI.

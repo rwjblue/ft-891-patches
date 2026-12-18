@@ -134,6 +134,9 @@ io_phdr: .space 1
 tuner_active_flags: .space 1
 	.global vfo_temp_and_tx_flags
 vfo_temp_and_tx_flags: .space 1
+	.global synth_tx_pwr_band_group, synth_tx_mode_id
+synth_tx_pwr_band_group: .space 1
+synth_tx_mode_id: .space 1
 	.section .text
 	.align 2
 	.global menu_edit_step, menu_save_if_dirty, menu_item_format_value
@@ -736,7 +739,7 @@ _main:
 	bne	.Lfail_15:16
 
 	; === Test 7: Corrupt FRAM gap byte forces re-seed on cold boot ===
-	mov.l	#0x460ca562, er0
+	mov.l	#0x460ca462, er0
 	mov.l	er0, @sim_fram:24
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
@@ -752,7 +755,7 @@ _main:
 	bne	.Lfail_16:16
 
 	; === Test 7: _fav_f_preview renders inverted mnemonics & F-LIST labels ===
-	; Currently fav_ram_slots holds defaults: 04-01 (KEY), 16-01 (PWR), 11-07 (BFO)
+	; Currently fav_ram_slots holds defaults: 04-01 (KEY), 16-01 (HSP), 11-07 (BFO)
 	mov.l	#sim_payload, er2
 	jsr	@_fav_f_preview
 	mov.b	@sim_payload+100:24, r0l
@@ -768,6 +771,43 @@ _main:
 	cmp.b	#0x59, r0l		; 'Y'
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+107:24, r0l
+	cmp.b	#0x48, r0l		; 'H' (HSP)
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+108:24, r0l
+	cmp.b	#0x53, r0l		; 'S'
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+109:24, r0l
+	cmp.b	#0x50, r0l		; 'P'
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+113:24, r0l
+	cmp.b	#0x42, r0l		; 'B' (BFO)
+	bne	.Lfail_17:16
+
+	; === Test 8: FBM1 bind TOOL:PWR (0xa5), preview "PWR", dynamic TX-VFO recall ===
+	jsr	@reset_state
+	mov.w	#0xa101, r1		; QTUNE -> denied
+	jsr	@_fav_bind_mods
+	cmp.b	#0, r0l
+	bne	.Lfail_17:16
+	mov.w	#0xa503, r1		; invalid slot -> denied
+	jsr	@_fav_bind_mods
+	cmp.b	#0, r0l
+	bne	.Lfail_17:16
+	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_17:16
+	mov.w	#0xa501, r1		; slot 1 (B) = TOOL:PWR (0xa5)
+	jsr	@_fav_bind_mods
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0xa5, r0l
+	bne	.Lfail_17:16
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.b	@sim_payload+106:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+107:24, r0l
 	cmp.b	#0x50, r0l		; 'P' (PWR)
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+108:24, r0l
@@ -776,8 +816,31 @@ _main:
 	mov.b	@sim_payload+109:24, r0l
 	cmp.b	#0x52, r0l		; 'R'
 	bne	.Lfail_17:16
-	mov.b	@sim_payload+113:24, r0l
-	cmp.b	#0x42, r0l		; 'B' (BFO)
+	; Cold reload 0xa5 and recall on 50 MHz CW (band=4, mode=2 -> 0x89)
+	sub.w	r0, r0
+	mov.w	r0, @fav_ram_magic:24
+	jsr	@reset_state
+	mov.b	#4, r0l
+	mov.b	r0l, @synth_tx_pwr_band_group:24
+	mov.b	#2, r0l
+	mov.b	r0l, @synth_tx_mode_id:24
+	mov.b	#3, r0l			; [F]+[B]
+	checked_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x5089, r0
+	bne	.Lfail_17:16
+	; HF AM (band=2, mode=4 -> 0x85)
+	jsr	@reset_state
+	mov.b	#2, r0l
+	mov.b	r0l, @synth_tx_pwr_band_group:24
+	mov.b	#4, r0l
+	mov.b	r0l, @synth_tx_mode_id:24
+	mov.b	#3, r0l
+	checked_chord
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x5085, r0
 	bne	.Lfail_17:16
 
 	; Put F-LIST WDH (0xca) in slot B and 18-03 (0x9e = VLC) in slot C

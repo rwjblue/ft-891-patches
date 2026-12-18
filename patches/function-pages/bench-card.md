@@ -15,11 +15,13 @@ Simulator only. Do not install the synthetic subscribers on a radio.
   all stock popups. Recheck against community builds and physical allocation
   ledgers. No hardware or RF procedure is part of this prototype.
 
-## 0.5 · panel assignments (RadioSim only)
+## 0.7 · panel assignments including Shift favorites & Shift MULTI (RadioSim only)
 
 Use [the operator steps](README.md#assign-mods-or-a-tool-to-a-plain-key).
 Run `mise -E h8 run test-acceptance function-pages -k InertShortcut` first,
-then `mise -E h8 run test-acceptance function-pages softkey-pages quick-tune swr-sweep`.
+then `mise -E h8 run test-acceptance dynamic-power function-pages softkey-pages menu-favorites shift-multi quick-tune swr-sweep`.
+
+- Check `MODS -> PWR` binds to plain P1/P2 keys (long-hold A/B/C), Shift favorites (`F + A/B/C`), and Shift MULTI (`F + MULTI`), while non-eligible tools (`QTUNE`, `SWEEP`, `PROFL`, `PLOT`) ignore Shift chords on the grid and `BIND MODS: A B C` cancels cleanly on `F + A/B/C`.
 
 - Check the inert last-slot probe, a hole, an unregistered or revoked code,
   a shifted registration and a renamed label. With no binding owner, verify

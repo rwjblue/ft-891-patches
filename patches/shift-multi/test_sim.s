@@ -3,13 +3,18 @@
 
 	.section .data
 	.align 4
-	; Minimal fake menu_labels table covering index 0x84 (132 * 35 = 4620 B)
+	; Minimal fake menu_labels table covering indices 0x84..0x89 (16-01..16-06)
 	; Real stock layout: 5-char ID + 10-char group + 20-char item title
 	.global menu_labels
 menu_labels:
 	.space 132 * 35, 0x20
 	.ascii "16-01TX GNRL   HF SSB PWR          "
-	.space 27 * 35, 0x20
+	.ascii "16-02TX GNRL   HF AM PWR           "
+	.ascii "16-03TX GNRL   HF PWR              "
+	.ascii "16-04TX GNRL   50M SSB PWR         "
+	.ascii "16-05TX GNRL   50M AM PWR          "
+	.ascii "16-06TX GNRL   50M PWR             "
+	.space 22 * 35, 0x20
 
 	.align 4
 	.global function_labels
@@ -58,6 +63,11 @@ soft_key_assignments:
 	.space 3
 	.global menu_selected_index
 menu_selected_index:
+	.space 1
+	.global synth_tx_pwr_band_group, synth_tx_mode_id
+synth_tx_pwr_band_group:
+	.space 1
+synth_tx_mode_id:
 	.space 1
 	.global softkey_temp_func_id
 softkey_temp_func_id:
@@ -302,6 +312,8 @@ reset_io:
 	mov.b	r0l, @tuner_active_flags:24
 	mov.b	r0l, @softkey_and_scope_flags:24
 	mov.b	r0l, @menu_selected_index:24
+	mov.b	r0l, @synth_tx_pwr_band_group:24
+	mov.b	r0l, @synth_tx_mode_id:24
 	mov.b	r0l, @softkey_temp_func_id:24
 	mov.b	r0l, @fram_read_calls:24
 	mov.b	r0l, @fram_write_calls:24
@@ -435,7 +447,7 @@ _main:
 	mov.w	r0, @sm_ram_magic:24
 	mov.l	#0xffffffff, er0
 	mov.l	er0, @sim_fram:24
-	; === Test 3: Shift MULTI ([F] + turn MULTI) runs 16-01 & renders live toast ===
+	; === Test 3: Shift MULTI default TOOL:PWR resolves active TX VFO with 0 FRAM writes ===
 	jsr	@reset_io
 	mov.b	#0x80, r0l		; Quick Dial active (Shift MULTI still fires!)
 	mov.b	r0l, @softkey_and_scope_flags:24
@@ -448,6 +460,13 @@ _main:
 	mov.l	#0x12345678, er4
 	jsr	@_sm_multi_knob
 	cmp.l	#0x12345678, er4
+	bne	.Lfail_3:16
+	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_3:16		; lazy seed: zero FRAM writes on default turn
+	mov.b	@sm_ram_buf:24, r0l
+	bne	.Lfail_3:16		; unpersisted default discriminator 0x00
+	mov.b	@sm_ram_shift:24, r0l
+	cmp.b	#0xa5, r0l
 	bne	.Lfail_3:16
 
 	mov.b	@key_event_flags:24, r0l
@@ -494,6 +513,11 @@ _main:
 	cmp.b	#0x35, r0l		; '5' of "50W"
 	bne	.Lfail_4:16
 
+	; 50 MHz CW (band=4, mode=2) resolves TOOL:PWR to 16-06 (0x89)
+	mov.b	#4, r0l
+	mov.b	r0l, @synth_tx_pwr_band_group:24
+	mov.b	#2, r0l
+	mov.b	r0l, @synth_tx_mode_id:24
 	; A paused F hold still owns Shift MULTI even after the toast expires.
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
@@ -501,6 +525,12 @@ _main:
 	jsr	@_sm_multi_knob
 	mov.b	@menu_edit_calls:24, r0l
 	cmp.b	#2, r0l
+	bne	.Lfail_4:16
+	mov.b	@last_menu_edit_idx:24, r0l
+	cmp.b	#0x89, r0l
+	bne	.Lfail_4:16
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	#0x89, r0l
 	bne	.Lfail_4:16
 
 	; Releasing [F] & turning plain MULTI in Quick Dial clears toast -> stock
@@ -574,6 +604,9 @@ _main:
 	jsr	@_sm_f_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_8:16
+	mov.b	@sim_fram:24, r0l
+	cmp.b	#0x53, r0l		; explicit bind writes 'S'
+	bne	.Lfail_8:16
 	mov.b	@sim_fram+2:24, r0l
 	cmp.b	#0x86, r0l
 	bne	.Lfail_8:16
@@ -602,6 +635,9 @@ _main:
 	sub.b	r0l, r0l
 	jsr	@_sm_f_chord
 	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_fram:24, r0l
+	cmp.b	#0x53, r0l		; explicit bind writes 'S'
 	bne	.Lfail_10:16
 	mov.b	@sim_fram+2:24, r0l
 	cmp.b	#0xde, r0l		; 0xc0 + 30 (SPD)
@@ -632,6 +668,44 @@ _main:
 	bne	.Lfail_10:16
 	mov.b	@sim_payload+52:24, r0l
 	cmp.b	#0x50, r0l		; 'P'
+	bne	.Lfail_10:16
+
+	; TOOL:PWR preview resolves active TX VFO (50 MHz AM -> "MLT:50M AM PWR ")
+	mov.b	#0xa5, r0l
+	mov.b	r0l, @sm_ram_shift:24
+	mov.b	#5, r0l
+	mov.b	r0l, @synth_tx_pwr_band_group:24
+	mov.b	#4, r0l
+	mov.b	r0l, @synth_tx_mode_id:24
+	mov.l	#sim_payload, er2
+	jsr	@_sm_f_preview
+	mov.b	@sim_payload+45:24, r0l
+	cmp.b	#'5', r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+49:24, r0l
+	cmp.b	#'A', r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+52:24, r0l
+	cmp.b	#'P', r0l
+	bne	.Lfail_10:16
+
+	; Verify fk_multi_bind: accepts 0xa5 (writes 'S'), rejects 0xa1 (0 writes)
+	jsr	@reset_io
+	mov.w	#0xa100, r1
+	jsr	@fk_multi_bind
+	cmp.b	#0, r0l
+	bne	.Lfail_10:16
+	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_10:16
+	mov.w	#0xa500, r1
+	jsr	@fk_multi_bind
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_fram:24, r0l
+	cmp.b	#0x53, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0xa5, r0l
 	bne	.Lfail_10:16
 
 	jmp @test_fk_multi
@@ -714,10 +788,10 @@ test_fk_multi:
 	mov.l #0x11223344, er0
 	mov.l er0, @sm_ram_buf:24
 	mov.l er0, @stage_guard:24
-	mov.l #0x4dc3c4aa, er0        ; corrupt SHIFT (use default)
+	mov.l #0x4dc3c4aa, er0        ; corrupt SHIFT (use default 0xa5)
 	mov.l er0, @sim_fram:24
-	binding 0xff01, 0x84
-	binding 0x8401, 0x84
+	binding 0xff01, 0xa5
+	binding 0xa501, 0xa5
 	fault 0, 0xc901, 0xfe
 	mov.l @sm_ram_buf:24, er0
 	cmp.l #0x11223344, er0
@@ -726,12 +800,56 @@ test_fk_multi:
 	bne .Lfail_fk:16
 	fault 1, 0x8601, 0xff         ; short initial reads cannot seed over a reserved byte
 	writes 0
+	; Cold migration: legacy 'M' + 0x84 reads as 0xa5; no-op W 0xa5 = 0 writes; W 0x84 upgrades to 'S'
+	mov.l #0x4d7784aa, er0
+	mov.l er0, @sim_fram:24
+	binding 0xff01, 0xa5
+	binding 0xa501, 0xa5
+	writes 0
+	; Warm migrated 'M' + 0x84: ensure_loaded sets RAM ['M', 0x77, 0xa5] with 0 FRAM writes
+	mov.l #sim_payload, er2
+	jsr @_sm_f_preview
+	writes 0
+	binding 0xff01, 0xa5
+	binding 0xa501, 0xa5          ; warm preflight checks FRAM == ['M', 0x77, 0x84] -> 0 writes!
+	writes 0
+	bset #0, @sim_fram+2:24       ; diverge FRAM behind warm migrated cache -> SAVE
+	binding 0xa501, 0xff
+	binding 0x8401, 0xff
+	bclr #0, @sim_fram+2:24
+	binding 0x8401, 0x84          ; explicit 16-01 upgrades FRAM + RAM to ['S', 0x77, 0x84]
+	writes 1
+	mov.l @sim_fram:24, er0
+	cmp.l #0x537784aa, er0
+	bne .Lfail_fk:16
+	; Warm unpersisted default (0x00): 0 writes on preview & no-op W 0xa5, catches surprise FRAM
+	cold
+	mov.l #0xffffffaa, er0
+	mov.l er0, @sim_fram:24
+	mov.l #sim_payload, er2
+	jsr @_sm_f_preview
+	writes 1
+	binding 0xff01, 0xa5
+	binding 0xa501, 0xa5
+	writes 1
+	mov.l #0x53cac3aa, er0        ; surprise valid record in FRAM -> preflight rejects!
+	mov.l er0, @sim_fram:24
+	binding 0xa501, 0xff
+	binding 0x8601, 0xff
+	mov.l #0xffffffaa, er0
+	mov.l er0, @sim_fram:24
+	; Preserve toast_entry byte (+3) across cold write priming
+	cold
+	mov.l #0x11223344, er0
+	mov.l er0, @sm_ram_buf:24
+	mov.l #0x4dc3c4aa, er0
+	mov.l er0, @sim_fram:24
 	binding 0xc901, 0xc9
 	binding 0xc901, 0xc9
 	binding 0xff01, 0xc9
-	writes 1
+	writes 2
 	mov.l @sim_fram:24, er0
-	cmp.l #0x4dcac9aa, er0
+	cmp.l #0x53cac9aa, er0
 	bne .Lfail_fk:16
 	bset #0, @sim_fram+1:24       ; live and saved now disagree
 	binding 0xff01, 0xc9
@@ -746,7 +864,7 @@ test_fk_multi:
 	bclr #0, @sm_ram_buf+1:24
 	fault 0, 0x8601, 0xfe
 	fault 1, 0x8601, 0xff
-	writes 1
+	writes 2
 	fault 2, 0x8601, 0xff         ; dropped write, no phantom binding
 	binding 0xff01, 0xc9
 	fault 3, 0x8601, 0xff         ; short write drops target
@@ -758,9 +876,9 @@ test_fk_multi:
 	binding 0xff01, 0xc8
 	fault 6, 0x8401, 0xff         ; corrupt live reserved byte, persisted result correct
 	binding 0xff01, 0x84
-	writes 6
+	writes 7
 	mov.l @sim_fram:24, er0
-	cmp.l #0x4dca84aa, er0
+	cmp.l #0x53ca84aa, er0
 	bne .Lfail_fk:16
 	mov.l @stage_guard:24, er0
 	cmp.l #0x11223344, er0

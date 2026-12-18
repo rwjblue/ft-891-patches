@@ -331,4 +331,6 @@ fk_identities:
 	.asciz ",TOOL:PROFL;"
 	.byte 0xa4
 	.asciz ",TOOL:PLOT;"
+	.byte 0xa5
+	.asciz ",TOOL:PWR;"
 	.byte 0

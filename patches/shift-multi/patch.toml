@@ -1,6 +1,6 @@
 name = "FT-891 Shift MULTI"
-version = "0.4.0"
-note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting. Bind it with F + push MULTI on an adjustable F-LIST function or editable Menu row. Plain MULTI stays stock. Menu Favorites 1.8 adds CAT configuration."
+version = "0.5.0"
+note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row, or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.10 adds CAT TOOL:PWR configuration."
 aliases = ["idle-multi"]
 requires = ["key-bus"]
 
@@ -11,7 +11,7 @@ status = "cpu"
 [[allocations.main_ram]]
 start = 0xff9006
 end = 0xff900c
-note = "2 B RAM cache magic (0x1D1E) + 3 B FRAM mirror ('M' + reserved + shift) + 1 B sentinel toast entry"
+note = "2 B RAM cache magic (0x1D1E) + 3 B FRAM mirror ('S'/'M'/0x00 + reserved + shift) + 1 B sentinel toast entry"
 
 [[allocations.main_ram]]
 start = 0xff9017
@@ -21,7 +21,7 @@ note = "Current F press: stock, shifted turn, or deferred Menu exit"
 [[allocations.fram]]
 start = 0x5804
 end = 0x5807
-note = "Magic byte 'M' (0x4D) + reserved byte + Shift MULTI ([F] + turn MULTI)"
+note = "Magic byte 'S' (0x53, or legacy 'M' 0x4D) + reserved byte + Shift MULTI ([F] + turn MULTI)"
 
 [target.main]
 release = "01-10"
@@ -30,7 +30,7 @@ release = "01-10"
 address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1420
+size = 1496
 
 # FKM2: verify the F chord and rotation hook, not a MULTI long hold.
 [[target.main.ptr]]
@@ -52,7 +52,7 @@ expect = "ffffffff"
 address = 0x46a00
 sources = ["fk-multi.s"]
 over = "erased"
-size = 340
+size = 472
 
 # F + push MULTI
 [[target.main.ptr]]
@@ -122,6 +122,8 @@ softkey_temp_func_id = 0xff2426
 softkey_focus_timer = 0xff247a
 status_overlay_flags = 0xff249b
 menu_selected_index = 0xff8cd6
+synth_tx_pwr_band_group = 0xff23af
+synth_tx_mode_id = 0xff23ab
 sm_ram_magic = 0xff9006
 sm_ram_buf = 0xff9008
 sm_ram_shift = 0xff900a

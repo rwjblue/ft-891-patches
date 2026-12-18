@@ -73,12 +73,12 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         # Holding [F] activates menu-favorites + softkey-pages + shift-multi previews at once!
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "PWR", "BFO", "PG2", inverted=(True, True, True, True)
+                "KEY", "HSP", "BFO", "PG2", inverted=(True, True, True, True)
             )
             self.assert_sub_line("MLT:HF SSB PWR")
             self.assert_softkeys(
                 "KEY",
-                "PWR",
+                "HSP",
                 "BFO",
                 "PG2",
                 inverted=(True, True, True, True),

@@ -16,7 +16,8 @@ class DialFeedback:
         previous = self.lcd()
         with self.hold("F", hold_ms=550):
             self.assert_sub_line("MLT:HF SSB PWR", board="panel")
-            self.assert_fram(FRAM_SM_BASE, b"M\xca\x84")
+            # Lazy seed: preview and turning the default leave FRAM untouched.
+            self.assert_fram(FRAM_SM_BASE, b"\xff" * 3)
             for step, watts in ((-1, 49), (-1, 48), (1, 49)):
                 self.turn_multi(step)
                 self.assertIsNone(self.sub_line(board="panel"))
@@ -32,7 +33,7 @@ class DialFeedback:
         self.assert_cat("PC;", "PC049;")
         self.power_cycle()
         self.assert_cat("PC;", "PC049;")
-        self.assert_fram(FRAM_SM_BASE, b"M\xca\x84")
+        self.assert_fram(FRAM_SM_BASE, b"\xff" * 3)
 
     def test_turn_before_preview_or_late_in_shift_window(self):
         for delay in (150, 1650):
@@ -63,7 +64,7 @@ class DialFeedback:
         self.assert_in_flist()
         self.chord("F", "MULTI", pre_ms=150)
         self.assert_on_operating_screen()
-        self.assert_fram(FRAM_SM_BASE, b"M\xca\xde")
+        self.assert_fram(FRAM_SM_BASE, b"S\xca\xde")
         with self.hold("F"):
             self.assert_sub_line("MLT:SPD", board="panel")
             for speed in (21, 22):
@@ -160,13 +161,13 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
                 self.sim.restore(menu)
                 self.tap("F", hold_ms=ms)
                 self.assert_on_operating_screen()
-                self.assert_fram(FRAM_SM_BASE, b"M\xca\x84")
+                self.assert_fram(FRAM_SM_BASE, b"\xff" * 3)
         self.sim.restore(menu)
         self.chord("F", "MULTI", pre_ms=150)
         self.assert_in_menu("02-01", editing=False)
         self.tap("F")
         self.assert_on_operating_screen()
-        self.assert_fram(FRAM_SM_BASE, bytes([0x4D, 0xCA, target]))
+        self.assert_fram(FRAM_SM_BASE, bytes([0x53, 0xCA, target]))
         self.power_cycle()
         with self.hold("F"):
             self.assert_sub_line("MLT:LCD CONTRAS", board="panel")
@@ -193,7 +194,56 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
         self.tap("F")
         self.turn_multi(3)
         self.chord("F", "MULTI", pre_ms=150)
-        self.assert_fram(FRAM_SM_BASE, b"M\xff\xc3")
+        self.assert_fram(FRAM_SM_BASE, b"S\xff\xc3")
+
+    def test_dynamic_default_and_legacy_migration(self):
+        # Erased FRAM defaults to TOOL:PWR and tracks band/mode with zero FRAM writes.
+        for freq, mode, sub, title, addr, cat_check in (
+            ("FA014200000;", "MD02;", "MLT:HF SSB PWR", "HF SSB PWR", 0xFF8DCC, "PC;"),
+            ("FA014060000;", "MD03;", "MLT:HF PWR", "HF PWR", 0xFF8DCE, "PC;"),
+            ("FA050125000;", "MD03;", "MLT:50M PWR", "50M PWR", 0xFF8DD1, "PC;"),
+            ("FA050400000;", "MD05;", "MLT:50M AM PWR", "50M AM PWR", 0xFF8DD0, None),
+        ):
+            self.cat(freq)
+            self.cat(mode)
+            before = self.ram(addr)[0]
+            with self.hold("F"):
+                self.assert_sub_line(sub, board="panel")
+                self.turn_multi(-1)
+                self.assert_toast(title, board="panel")
+                self.assert_ram(addr, bytes([before - 1]))
+            self.tap("F")  # dismiss the active toast before the next preview
+            self.assert_fram(FRAM_SM_BASE, b"\xff" * 3)
+            if cat_check:
+                self.assert_cat(cat_check, f"PC{before - 1:03};")
+
+        # Legacy v0.4 ('M', 0xca, 0x84) migrates seamlessly to dynamic TOOL:PWR without writing FRAM.
+        self.idle_screen(0xCA, 0x84)
+        self.cat("FA050125000;")
+        self.cat("MD03;")
+        with self.hold("F"):
+            self.assert_sub_line("MLT:50M PWR", board="panel")
+            self.turn_multi(-1)
+            self.assert_toast("50M PWR", board="panel")
+        self.tap("F")
+        self.assert_fram(FRAM_SM_BASE, b"M\xca\x84")
+
+        # Explicit v0.5 ('S', 0xca, 0x84) stays fixed to 16-01 even on 6m CW across reboot.
+        image = bytearray(self.sim.fram_bytes())
+        image[FRAM_SM_BASE : FRAM_SM_BASE + 3] = b"S\xca\x84"
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+        self.cat("FA050125000;")
+        self.cat("MD03;")
+        hf_ssb_before = self.ram(HF_SSB_PWR)[0]
+        sixm_cw_before = self.ram(0xFF8DD1)[0]
+        with self.hold("F"):
+            self.assert_sub_line("MLT:HF SSB PWR", board="panel")
+            self.turn_multi(-1)
+            self.assert_toast("HF SSB PWR", board="panel")
+        self.assert_ram(HF_SSB_PWR, bytes([hf_ssb_before - 1]))
+        self.assert_ram(0xFF8DD1, bytes([sixm_cw_before]))
+        self.assert_fram(FRAM_SM_BASE, b"S\xca\x84")
 
     def test_rebind_shift_in_flist_persists_across_power_cycle(self) -> None:
         # Open F-LIST, scroll to MON (func ID 3, adjustable), and bind Shift MULTI via [F]+MULTI.
@@ -204,7 +254,7 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
 
         # Binding from F-LIST closes F-LIST automatically and stores 0xC0 + 3 (MON) in Shift MULTI.
         self.assert_on_operating_screen()
-        self.assert_fram(FRAM_SM_BASE, bytes([0x4D, 0xCA, 0xC3]))
+        self.assert_fram(FRAM_SM_BASE, bytes([0x53, 0xCA, 0xC3]))
 
         # Power cycle and confirm Shift preview updates to "MLT:MON".
         self.power_cycle()

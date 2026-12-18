@@ -1,0 +1,57 @@
+name = "FT-891 Dynamic TX Power Shortcut (TOOL:PWR)"
+version = "0.1.0"
+note = "Band- and mode-aware TX power shortcut (MODS -> PWR, TOOL:PWR, code 0xa5). Resolves the active TX VFO's stock power register (16-01..16-06) at runtime and opens live RX power editing via Menu Favorites (FPW1) or stock Menu browse fallback. Requires Function Pages."
+requires = ["function-pages"]
+
+[[actions]]
+type = "tool"
+id = "PWR"
+label = "PWR"
+assignable = true
+code = 0xa5
+callback = "_pwr_tool"
+
+[testing]
+status = "cpu"
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x4ed00
+sources = ["entry.s"]
+over = "erased"
+size = 248
+
+# MODS slot 5
+[[target.main.ptr]]
+address = 0x49014
+symbol = "_pwr_tool"
+over = "erased"
+
+[target.main.symbols]
+synth_tx_pwr_band_group = 0xff23af
+synth_tx_mode_id = 0xff23ab
+fav_api_marker = 0x043ffc
+fav_api_recall = 0x044000
+panel_popup_aux_close = 0x004024
+beep_long_hold_confirm = 0x01e83a
+menu_selected_index = 0xff8cd6
+menu_cursor_row = 0xff8cd7
+radio_mode_flags = 0xff2023
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+cw_edit_and_list_flags = 0xff2024
+wait_display_flags = 0xff2011
+tx_rx_seq_state = 0xff23fc
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+cat_control_flags = 0xff2034
+io_phdr = 0xfffba4
+tuner_active_flags = 0xff202b
+vfo_temp_and_tx_flags = 0xff201a

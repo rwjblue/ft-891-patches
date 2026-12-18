@@ -60,8 +60,8 @@ static void test_first_boot_uses_ram_defaults_and_recalls_all_three(void) {
 }
 
 static void test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly(void) {
-    /* Invalid gap values (0x9f..0xbf or > 0xea) force re-seed */
-    const uint8_t bad_vals[] = {0x9fu, 0xa5u, 0xbfu, 0xebu, 0xffu};
+    /* Invalid gap values (0x9f..0xa4, 0xa6..0xbf, or > 0xea) force re-seed */
+    const uint8_t bad_vals[] = {0x9fu, 0xa4u, 0xa6u, 0xbfu, 0xebu, 0xffu};
     for (size_t i = 0; i < sizeof(bad_vals); i++) {
         MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_C);
         s.fram[0] = FAV_FRAM_MAGIC;
@@ -291,18 +291,45 @@ static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
     uint8_t payload[128];
     memset(payload, 0, sizeof(payload));
 
-    /* First-boot defaults: 04-01 (KEY), 16-01 (PWR), 11-07 (BFO) */
+    /* First-boot defaults: 04-01 (KEY), 16-01 (HSP), 11-07 (BFO) */
     fav_f_preview(&s, payload, flist_labels);
     assert(payload[100] == 0x83u && memcmp(&payload[101], "KEY  ", 5) == 0);
-    assert(payload[106] == 0x83u && memcmp(&payload[107], "PWR  ", 5) == 0);
+    assert(payload[106] == 0x83u && memcmp(&payload[107], "HSP  ", 5) == 0);
     assert(payload[112] == 0x83u && memcmp(&payload[113], "BFO  ", 5) == 0);
 
-    /* Mixed menu + F-LIST slot: slot B = F-LIST WDH (0xca), slot C = 18-03 (VLC) */
+    /* Mixed menu + F-LIST + TOOL:PWR: slot A = TOOL:PWR (0xa5), B = WDH, C = 18-03 (VLC) */
+    s.fav_ram_buf[1] = TOOL_PWR_CODE;
     s.fav_ram_buf[2] = FLIST_TAG_BASE + 10u;
     s.fav_ram_buf[3] = MENU_MAX_INDEX;
     fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "PWR  ", 5) == 0);
     assert(payload[106] == 0x83u && memcmp(&payload[107], "WDH  ", 5) == 0);
     assert(payload[112] == 0x83u && memcmp(&payload[113], "VLC  ", 5) == 0);
+}
+
+static void test_tool_pwr_bind_and_dynamic_resolution(void) {
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_B);
+    /* Only TOOL:PWR (0xa5) on valid slots 0..2 can bind via FBM1 */
+    assert(!fav_bind_mods(&s, 0, 0xa1u));
+    assert(!fav_bind_mods(&s, 3, TOOL_PWR_CODE));
+    assert(s.fram_write_calls == 0u);
+    assert(fav_bind_mods(&s, 1, TOOL_PWR_CODE));
+    assert(s.fram_write_calls == 1u && s.fram[2] == TOOL_PWR_CODE);
+
+    /* Cold boot preserves 0xa5 and resolves all 6 band/mode buckets */
+    for (uint8_t band = 0u; band < 6u; ++band) {
+        for (uint8_t mode = 0u; mode < 10u; ++mode) {
+            uint8_t expected = (band < 4u ? 0x84u : 0x87u) +
+                               (mode < 2u ? 0u : (mode == 4u ? 1u : 2u));
+            s.fav_ram_magic = 0u;
+            s.live_menu = 0u;
+            s.radio_mode_flags = 0u;
+            s.synth_tx_pwr_band_group = band;
+            s.synth_tx_mode_id = mode;
+            assert(fav_multi_press_step(&s));
+            assert(s.live_menu == expected);
+        }
+    }
 }
 
 static void test_reject_hold_actions_and_honor_tx_and_aux_focus(void) {
@@ -412,6 +439,7 @@ int main(void) {
     test_flist_bind_and_recall_toggle_and_adjustable();
     test_clar_and_guards_always_pass_through();
     test_f_preview_renders_menu_mnemonics_and_flist_labels();
-    puts("menu-favorites host C tests: 9/9 passed");
+    test_tool_pwr_bind_and_dynamic_resolution();
+    puts("menu-favorites host C tests: 10/10 passed");
     return 0;
 }

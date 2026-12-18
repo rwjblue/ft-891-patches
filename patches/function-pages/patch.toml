@@ -1,6 +1,6 @@
 name = "FT-891 F-LIST Function Pages"
-version = "0.6.0"
-note = "Optional MAIN-only MODS grid at F-LIST wrap with selectable tool subpages. Hidden without subscribers. Optional plain MODS and tool bindings with Soft-key pages 1.1+ (SKA1) and 2.0+ (SKA2 per-mode/P2 banners). Requires key-bus 1.1."
+version = "0.7.0"
+note = "Optional MAIN-only MODS grid at F-LIST wrap with selectable tool subpages. Hidden without subscribers. Optional plain MODS and tool bindings with Soft-key pages 1.1+ (SKA1) and 2.0+ (SKA2 per-mode/P2 banners), plus on-panel F+A/B/C (Menu Favorites 1.10 FBM1) and F+MULTI (Shift MULTI 0.5 FKM2) binding for eligible tools. Requires key-bus 1.1."
 requires = ["key-bus", "lifecycle-bus"]
 
 [[actions]]
@@ -50,7 +50,7 @@ expect = "ffffffff"
 address = 0x49020
 sources = ["entry.s"]
 over = "erased"
-size = 1826
+size = 1994
 
 [[target.main.hook]]
 address = 0x004ee4
@@ -90,10 +90,16 @@ fp_slot = 0xff8f92
 fp_notice = 0xff8f93
 skp_marker = 0x45dfc
 skp_bind = 0x45e00
+fav_bind_marker = 0x43ff4
+fav_bind_mods = 0x43ff8
+fk_multi_marker = 0x469fc
+fk_multi_valid = 0x46a00
+fk_multi_bind = 0x46a08
 key_bus_api = 0x41dfc
 stock_page = 0xff8cf1
 stock_page_save = 0x004eea
 beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
 stock_build_grid = 0x024690
 grid = 0xff2601
 popup = 0xff2031

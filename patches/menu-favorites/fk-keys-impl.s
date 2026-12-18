@@ -131,14 +131,60 @@ fk_pages_slot:
 .Lreturn_slot:
 	rts
 
-; Only a validated FKP1/FKH1 slot reaches this extension. An older page owner
-; keeps its empty A list, negative probes and VALUE errors. Never pass a
-; dynamic code as a Menu index or a tagged stock ID to its binding entry.
+; Handle dynamic actions on FKP1/FKH1 (via FKA1), FAV (native TOOL:PWR),
+; and MULTI,SHIFT (TOOL:PWR gated on fk_multi_valid(0xa5) so shift-multi 0.4
+; stays consistent).
 fk_actions:
 	mov.b r4h, r0l
 	and.b #0xf0, r0l
 	cmp.b #0x40, r0l
-	bne .Lskip
+	beq .Lpages_ext:16
+	cmp.b #0x00, r0l              ; FAV (0..2)
+	beq .Lpwr_check
+	cmp.b #0x20, r0l              ; MULTI,SHIFT (0x21)
+	bne .Lskip:16
+	mov.b #0xa5, r0l
+	jsr @fk_multi_valid:24        ; clobbers er0, er1; 0 on shift-multi 0.4
+	beq .Lskip_restore
+.Lpwr_check:
+	cmp.b #'A', r4l
+	beq .Lpwr_list
+	cmp.b #'R', r4l
+	beq .Lskip_restore
+	cmp.b #0xff, r2l              ; already parsed as eligible MENU/FUNC
+	bne .Lskip_restore
+	mov.l er5, er1
+	sub.l #9, er1
+	mov.l #.Lpwr_match, er6
+	mov.b #9, r0h
+.Lpwr_cmp:
+	mov.b @er6+, r0l
+	mov.b @er1+, r3l
+	cmp.b r3l, r0l
+	bne .Lskip_restore
+	dec.b r0h
+	bne .Lpwr_cmp
+	mov.b #0xa5, r2l
+	bra .Lskip_restore
+.Lpwr_list:
+	mov.b r2l, r2l
+	bne .Lpwr_after
+	mov.l er5, er1
+	mov.l #.Lpwr_row, er6
+.Lpwr_copy:
+	mov.b @er6+, r0l
+	beq .Lpwr_sent
+	mov.b r0l, @er1+
+	bra .Lpwr_copy
+.Lpwr_sent:
+	mov.b #1, r0l                 ; Z clear: send completed A row
+	rts
+.Lpwr_after:
+	dec.b r2l                     ; 1 -> 0 (END), 2..255 -> nonzero (CURSOR)
+.Lskip_restore:
+	mov.l er5, er1
+	bra .Lskip
+.Lpages_ext:
 	cmp.b #'A', r4l
 	beq .Lextension
 	cmp.b #'R', r4l
@@ -233,3 +279,5 @@ fk_keys_binding:
 	.section .rodata
 .Lkeys_row:  .asciz ",KEYS,007,02;"
 .Lpages_row: .asciz ",PAGES,03F,02;"
+.Lpwr_match: .ascii ",TOOL:PWR"
+.Lpwr_row:   .asciz ",TOOL:PWR,Y,001;"

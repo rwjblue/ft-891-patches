@@ -627,7 +627,11 @@ class StackedAssignments(Assignments, RadioTestCase):
         state = self.ram(STATE, 4)
         writes = self.sim.status().fram_write_count
         for destination in ("MULTI,SHIFT", "FAV,A"):
-            self.exchange(f"FK01A,{destination},000;", f"FK01A,{destination},000,END;")
+            self.exchange(
+                f"FK01A,{destination},000;",
+                f"FK01A,{destination},000,TOOL:PWR,Y,001;",
+            )
+            self.exchange(f"FK01A,{destination},001;", f"FK01A,{destination},001,END;")
             self.exchange(
                 f"FK01Q,{destination},TOOL:QTUNE;", f"FK01Q,{destination},TOOL:QTUNE,N;"
             )

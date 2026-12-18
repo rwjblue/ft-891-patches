@@ -279,13 +279,14 @@ _fp_key:
 	mov.b @fp_feedback:24, r1l
 	cmp.b #1, r1l
 	bne .Lclear_notice
-	; Do not let a MULTI press cancelling BIND MODS select a live tool.
+	; Do not let a MULTI press cancelling BIND MODS select a live tool,
+	; nor let an F+chord bind a tool while inside BIND MODS.
 	cmp.b #1, r0l
 	bne cancel_bind:16
-	cmp.b #1, r0h
-	beq cancel_bind:16
 	cmp.b #0, r0h
 	beq .Lhandled:16
+	cmp.b #2, r0h
+	bne cancel_bind:16
 .Lclear_notice:
 	sub.w r1, r1
 	mov.w r1, @fp_press:24
@@ -308,7 +309,7 @@ _fp_key:
 	beq .Lforget:16          ; forward long F to close F-LIST
 	cmp.b #0, r0h
 	beq .Lhandled:16
-	bra .Ldisarm:16
+	bra mods_chord_or_disarm:16
 .Lbutton:
 	cmp.b #0, r0l
 	bne .Ldisarm:16
@@ -626,6 +627,65 @@ _fp_frame:
 .Ldrawn:
 	ldm.l @er7+, er4-er6
 .Lreturn:
+	rts
+
+; On-panel MODS root F+A/B/C -> FAV (via FBM1) and F+MULTI -> shift-multi
+; (via FKM2 fk_multi_valid + fk_multi_bind). Placed after _fp_frame so
+; existing hot paths keep their exact layout and alignment.
+mods_chord_or_disarm:
+	cmp.b #3, r0h
+	bne .Ldisarm:16
+	mov.b @fp_active:24, r1l
+	cmp.b #1, r1l
+	bne .Ldisarm:16
+	bsr mods_chord_bind:8
+	beq .Ldisarm:16
+	bsr .Lclose:16
+	jsr @beep_long_hold_confirm:24
+	bra .Ldrop:16
+
+mods_chord_bind:
+	bsr selected_tool:16
+	beq .Lmcb_no
+	bsr descriptor:16
+	mov.b @(1,er1), r0h
+	cmp.b #1, r0h
+	bne .Lmcb_no
+	mov.b @er1, r1h
+	cmp.b #0xa0, r1h
+	blo .Lmcb_no
+	cmp.b #0xc0, r1h
+	bhs .Lmcb_no
+	mov.l @held_keys:24, er0
+	cmp.l #0x03000000, er0      ; F + MULTI
+	beq .Lmcb_multi
+	sub.b r1l, r1l
+	cmp.l #0x06000000, er0      ; F + A -> slot 0
+	beq .Lmcb_fav
+	inc.b r1l
+	cmp.l #0x0a000000, er0      ; F + B -> slot 1
+	beq .Lmcb_fav
+	inc.b r1l
+	cmp.l #0x22000000, er0      ; F + C -> slot 2
+	bne .Lmcb_no
+.Lmcb_fav:
+	mov.l @fav_bind_marker:24, er0
+	cmp.l #0x46424d31, er0      ; FBM1
+	bne .Lmcb_no
+	jmp @fav_bind_mods:24
+.Lmcb_multi:
+	mov.l @fk_multi_marker:24, er0
+	cmp.l #0x464b4d32, er0      ; FKM2
+	bne .Lmcb_no
+	mov.w r1, @-er7
+	mov.b r1h, r0l
+	jsr @fk_multi_valid:24
+	mov.w @er7+, r1
+	mov.b r0l, r0l
+	beq .Lmcb_no
+	jmp @fk_multi_bind:24
+.Lmcb_no:
+	sub.b r0l, r0l
 	rts
 
 	.section .rodata
