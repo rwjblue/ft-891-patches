@@ -8,29 +8,22 @@ watchdog timing guards, and coexist cleanly on the same booted virtual FT-891.
 
 from __future__ import annotations
 
-from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase
+from tools.acceptance import (
+    RECOMMENDED_LOCAL_PATCHES,
+    UPSTREAM_RECOMMENDED,
+    RadioTestCase,
+    RecommendedDistStack,
+)
 from tools.patchbuild import ROOT
 
 
-class RecommendedPackAcceptanceTests(RadioTestCase):
-    patches = (
-        "key-bus",
-        "display-bus",
-        "menu-favorites",
-        "mode-select",
-        "softkey-pages",
-        "shift-multi",
-        "dual-tx-meter",
-        "band-filters",
-        "data-wide-default",
-        "lifecycle-bus",
-        "function-pages",
-        "profiles",
-        "tx-bus",
-        "quick-tune",
-        "atas-tune",
-    )
-    upstream_patches = UPSTREAM_RECOMMENDED
+class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
+    """Exact 20-patch Distribution 6 Recommended stack (MAIN + PANEL)."""
+
+    def test_build_version_cat_identity(self) -> None:
+        self.assert_on_operating_screen()
+        self.assert_cat("VS;", self.vs_reply)
+        self.assert_wdt_healthy()
 
     def test_mode_picker_and_global_bfo_favorite(self):
         self.long_hold("BAND")
@@ -59,10 +52,10 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.cold_boot_erased_fram()
         self.assert_on_operating_screen()
         self.assert_wdt_healthy()
-        self.assert_ram(0xFF9038, bytes([0]))  # Default ATAS preset
-        self.assert_fram(0x5B60, b"\xff\xff")
+        self.assert_cat("VS;", self.vs_reply)
         with self.hold("F"):
-            self.assert_softkey(3, "PG2", inverted=True)
+            self.assert_softkey(3, "PG2", inverted=True, board="panel")
+            self.assert_sub_line("MLT:HF SSB PWR", board="panel")
 
     def test_all_shift_preview_plugins_render_simultaneously(self) -> None:
         self.assert_on_operating_screen()
@@ -193,20 +186,32 @@ class RecommendedPackAcceptanceTests(RadioTestCase):
         self.assertEqual(self.cat("PC;"), "PC050;")
         self.assertEqual(self.cat("MD0;"), "MD02;")
 
-        # 10. Cycle atas-tune SWR target via [F]+[V/M] and verify live banner
+        # 10. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
+        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
+
+
+class RecommendedWithAtasTests(RadioTestCase):
+    """Recommended local + upstream stack plus optional Smart ATAS Tune."""
+
+    patches = (*RECOMMENDED_LOCAL_PATCHES, "atas-tune")
+    upstream_patches = UPSTREAM_RECOMMENDED
+
+    def test_atas_preset_cycle_coexists_with_recommended_stack(self) -> None:
+        self.cold_boot_erased_fram()
+        self.assert_on_operating_screen()
+        self.assert_ram(0xFF9038, bytes([0]))
+        self.assert_fram(0x5B60, b"\xff\xff")
         self.cat("EX16152;")
         self.chord("F", "VM", settle_ms=100)
-        self.assert_sub_line("ATAS SWR<=1.8", contains=True)
+        self.assert_sub_line("ATAS SWR<=1.8", contains=True, board="panel")
         self.assertEqual(self.fram(0x5B60, 2), bytes([0xA7, 1]))
-
-        # 11. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
-        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
+        self.assert_wdt_healthy()
 
 
 class RecommendedWithBadges(RadioTestCase):
     # The two consumers can land independently. Exercise whichever are
     # present together, without adding either to the Recommended Pack.
-    baseline = RecommendedPackAcceptanceTests.patches
+    baseline = RECOMMENDED_LOCAL_PATCHES
     patches = (*baseline, "badge-bus")
     if (ROOT / "patches/swr-hold/patch.toml").is_file():
         patches += ("swr-meter", "swr-hold")

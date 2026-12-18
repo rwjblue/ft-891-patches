@@ -34,6 +34,8 @@ from tools.acceptance import (
     AcceptanceSession,
     EmbeddedMainStack,
     RadioTestCase,
+    RecommendedDistStack,
+    RecommendedModeKeysStack,
     _apply_region_checked,
     _build_work_items,
     _order_modules_for_parallel,
@@ -227,6 +229,18 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
         self.assertEqual(out[0x4309F], 0)
         self.assertEqual(out[0x430A0:], image[0x430A0:])
         self.assertIn("build-version", EmbeddedMainStack.patches)
+        for stack in (RecommendedDistStack, RecommendedModeKeysStack):
+            out = stack.fill_slots(bytes(image))
+            self.assertEqual(len(out), len(image))
+            self.assertEqual(len(stack.patches) + len(stack.upstream_patches), 20)
+            self.assertIn("dynamic-power", stack.patches)
+            self.assertIn("build-version", stack.patches)
+            self.assertIn("panel-relay", stack.patches)
+            self.assertNotIn("atas-tune", stack.patches)
+            self.assertFalse(stack.stock_panel)
+        self.assertIn("softkey-pages", RecommendedDistStack.patches)
+        self.assertNotIn("softkey-pages", RecommendedModeKeysStack.patches)
+        self.assertIn("ft891_modekeys", RecommendedModeKeysStack.upstream_patches)
 
     def test_watchdog_budget(self):
         args = {"stock_main": b"", "stock_panel": b"", "radiosim_mod": None}

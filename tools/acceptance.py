@@ -31,7 +31,7 @@ import time
 import tomllib
 import unittest
 import zipfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -776,7 +776,7 @@ class AcceptanceSession:
         self._bindir: Path | None = None
         self._compiled_patches: dict[str, dict[str, list[Region]]] = {}
         self._boot_snapshots: dict[
-            tuple[tuple[str, ...], tuple[str, ...], bool], tuple[bytes, bytes]
+            tuple[tuple[str, ...], tuple[str, ...], bool, str], tuple[bytes, bytes]
         ] = {}
         self._sim: Any | None = None
         self.menu_id_to_index, self.menu_index_to_id = load_menu_id_tables()
@@ -865,14 +865,18 @@ class AcceptanceSession:
         upstream_patches: Sequence[str] = (),
         *,
         stock_panel: bool = False,
+        main_transform: Callable[[bytes], bytes] | None = None,
+        cache_tag: str = "",
     ) -> tuple[bytes, bytes]:
         """Return ``(snapshot_bytes, booted_lcd_bytes)`` for a patch stack (cached)."""
-        key = (tuple(patches), tuple(upstream_patches), stock_panel)
+        key = (tuple(patches), tuple(upstream_patches), stock_panel, cache_tag)
         cached = self._boot_snapshots.get(key)
         if cached is not None:
             return cached
 
         main_img, panel_img = self.build_stack(patches, upstream_patches)
+        if main_transform is not None:
+            main_img = main_transform(main_img)
         if stock_panel:
             panel_img = self.stock_panel
         result = self.snapshot_images(main_img, panel_img)
@@ -932,6 +936,107 @@ def get_active_session() -> AcceptanceSession:
     return session
 
 
+def fill_build_version_slots(
+    main: bytes,
+    *,
+    menu_code: bytes,
+    ver_code: bytes,
+    vs_reply: str,
+) -> bytes:
+    """Splice Distribution build-code templates inside a linked build-version image."""
+    image = bytearray(main)
+    for addr, template, value in (
+        (0x43000, b"000-000000", menu_code),
+        (0x4300C, b"MAIN:000-000000+0000", ver_code),
+        (
+            0x43020,
+            b"VS000-000000,0000,stock;".ljust(128, b"\0"),
+            vs_reply.encode().ljust(128, b"\0"),
+        ),
+    ):
+        slot = slice(addr, addr + len(template))
+        if image[slot] != template or len(value) != len(template):
+            raise ValueError(f"unexpected build-version slot at {addr:#x}")
+        image[slot] = value
+    return bytes(image)
+
+
+RECOMMENDED_LOCAL_PATCHES: tuple[str, ...] = (
+    "key-bus",
+    "display-bus",
+    "menu-favorites",
+    "mode-select",
+    "softkey-pages",
+    "shift-multi",
+    "dual-tx-meter",
+    "band-filters",
+    "data-wide-default",
+    "lifecycle-bus",
+    "function-pages",
+    "profiles",
+    "tx-bus",
+    "quick-tune",
+    "dynamic-power",
+)
+
+
+class RecommendedDistStack:
+    """Exact 20-patch Distribution 6 Recommended stack (MAIN + PANEL).
+
+    Mirrors ``ft-891-firmware-study`` ``presets.recommended``:
+    11 local catalog mods + 4 shared providers + 2 automatic MAIN patches
+    (``build-version``, ``panel-relay``) + 3 pinned upstream ``rwjblue/891flash`` mods.
+    """
+
+    patches: tuple[str, ...] = (
+        *RECOMMENDED_LOCAL_PATCHES,
+        "build-version",
+        "panel-relay",
+    )
+    upstream_patches: tuple[str, ...] = UPSTREAM_RECOMMENDED
+    stock_panel = False
+    menu_code = b"006GG00000"
+    ver_code = b"MAIN:006GG00000     "
+    vs_reply = (
+        "VS2026-12-18,dist006,006GG00000,voltmeter,bandupdown,quickdial_fine,"
+        "key-bus,menu-favorites,shift-multi,dual-tx-meter,...;"
+    )
+
+    @classmethod
+    def fill_slots(cls, main: bytes) -> bytes:
+        return fill_build_version_slots(
+            main,
+            menu_code=cls.menu_code,
+            ver_code=cls.ver_code,
+            vs_reply=cls.vs_reply,
+        )
+
+    @classmethod
+    def stack_snapshot(cls, session: AcceptanceSession) -> bytes:
+        return session.boot_snapshot(
+            cls.patches,
+            cls.upstream_patches,
+            stock_panel=cls.stock_panel,
+            main_transform=cls.fill_slots,
+            cache_tag=cls.vs_reply,
+        )[0]
+
+
+class RecommendedModeKeysStack(RecommendedDistStack):
+    """Exact 20-patch Distribution 6 Recommended (Per-Mode Soft Keys) stack."""
+
+    patches: tuple[str, ...] = tuple(
+        p for p in RecommendedDistStack.patches if p != "softkey-pages"
+    )
+    upstream_patches: tuple[str, ...] = (*UPSTREAM_RECOMMENDED, "ft891_modekeys")
+    menu_code = b"006GM00000"
+    ver_code = b"MAIN:006GM00000     "
+    vs_reply = (
+        "VS2026-12-18,dist006,006GM00000,voltmeter,bandupdown,quickdial_fine,"
+        "modekeys,key-bus,menu-favorites,shift-multi,...;"
+    )
+
+
 class ReportedMainStack:
     """Mixin for the nine MAIN patches with neither meter's PANEL regions."""
 
@@ -963,26 +1068,22 @@ class EmbeddedMainStack(ReportedMainStack):
 
     @classmethod
     def fill_slots(cls, main: bytes) -> bytes:
-        image = bytearray(main)
-        for addr, template, value in (
-            (0x43000, b"000-000000", b"0CC-000QW3"),
-            (0x4300C, b"MAIN:000-000000+0000", b"MAIN:0CC-000QW3+81CF"),
-            (
-                0x43020,
-                b"VS000-000000,0000,stock;".ljust(128, b"\0"),
-                cls.vs_reply.encode().ljust(128, b"\0"),
-            ),
-        ):
-            slot = slice(addr, addr + len(template))
-            if image[slot] != template or len(value) != len(template):
-                raise ValueError(f"unexpected build-version slot at {addr:#x}")
-            image[slot] = value
-        return bytes(image)
+        return fill_build_version_slots(
+            main,
+            menu_code=b"0CC-000QW3",
+            ver_code=b"MAIN:0CC-000QW3+81CF",
+            vs_reply=cls.vs_reply,
+        )
 
     @classmethod
     def stack_snapshot(cls, session: AcceptanceSession) -> bytes:
-        main, _ = session.build_stack(cls.patches, cls.upstream_patches)
-        return session.snapshot_images(cls.fill_slots(main), session.stock_panel)[0]
+        return session.boot_snapshot(
+            cls.patches,
+            cls.upstream_patches,
+            stock_panel=True,
+            main_transform=cls.fill_slots,
+            cache_tag=cls.vs_reply,
+        )[0]
 
 
 class RadioTestCase(unittest.TestCase):
@@ -1120,6 +1221,60 @@ class RadioTestCase(unittest.TestCase):
             self.sim.step_ms(key_ms)
             self.sim.key_up(key)
             self.sim.step_ms(80)
+
+    def chord_rolloff(
+        self,
+        modifier: str | int,
+        key: str | int,
+        *,
+        pre_ms: int = 400,
+        overlap_ms: int = 120,
+        release_gap_ms: int = 80,
+        settle_ms: int = 260,
+    ) -> None:
+        """Hold ``modifier``, press ``key``, then release ``modifier`` BEFORE ``key``."""
+        self.sim.key_down(modifier)
+        self.sim.step_ms(pre_ms)
+        self.sim.key_down(key)
+        self.sim.step_ms(overlap_ms)
+        self.sim.key_up(modifier)
+        self.sim.step_ms(release_gap_ms)
+        self.sim.key_up(key)
+        if settle_ms > 0:
+            self.sim.step_ms(settle_ms)
+
+    def fast_chord(
+        self,
+        modifier: str | int,
+        key: str | int,
+        *,
+        pre_ms: int = 120,
+        key_ms: int = 80,
+        settle_ms: int = 260,
+    ) -> None:
+        """Press a quick human chord before the ~250 ms Shift preview threshold."""
+        self.chord(modifier, key, pre_ms=pre_ms, key_ms=key_ms, settle_ms=settle_ms)
+
+    def mods_selected_label(self) -> str:
+        """Decode the currently highlighted 5-char cell inside the MODS grid on PANEL."""
+        cursor = self.panel_ram(0xFF2A19)[0]
+        slots = (0, 1, 2, 5, 6, 7)
+        if cursor >= len(slots):
+            return ""
+        raw = self.panel_ram(0xFF2A19 + 20 + 6 * slots[cursor], 5)
+        return raw.decode("ascii", errors="replace").strip("\x00 ")
+
+    def flist_selected_label(self) -> str:
+        """Decode the 16-byte F-LIST / popup title header currently shown on PANEL."""
+        raw = self.panel_ram(0xFF2A1C, 16)
+        return raw.decode("ascii", errors="replace").strip("\x00 ")
+
+    def focused_softkey(self, *, board: str = "panel") -> tuple[int, SoftKey] | None:
+        """Return ``(slot, SoftKey)`` for the inverted plain soft key (0..2), if any."""
+        for idx, sk in enumerate(self.softkeys(board=board)[:3]):
+            if sk.inverted:
+                return (idx, sk)
+        return None
 
     def highlight_mod(self, label: bytes) -> None:
         """Navigate by the highlighted PANEL cell, including a remembered cursor."""
@@ -1442,12 +1597,114 @@ class RadioTestCase(unittest.TestCase):
             f"{self.format_screen_debug()}",
         )
 
-    def assert_no_toast(self) -> None:
-        actual = self.toast()
+    def assert_no_toast(self, *, board: str = "main") -> None:
+        actual = self.toast(board=board)
         self.assertIsNone(
             actual,
-            f"expected no toast overlay, got {actual!r}\n{self.format_screen_debug()}",
+            f"expected no toast overlay on {board}, got {actual!r}\n{self.format_screen_debug()}",
         )
+
+    def assert_multi_focus_lifecycle(
+        self,
+        *,
+        read_target: Callable[[], Any],
+        steps: Sequence[int] = (1, 1, 1, -1),
+        guard: Callable[[], Any] | None = None,
+        toast_substr: str | None = None,
+        dismiss: str | Callable[[], None] | None = "multi",
+        after_dismiss_check: Callable[[], None] | None = None,
+        hold_modifier: str | int | None = None,
+        step_ms: int = 50,
+        settle_ms: int = 180,
+        expect_temp_focus_clear: bool = True,
+    ) -> list[Any]:
+        """Verify multi-detent MULTI adjustment, PANEL toast stability, guard invariance,
+        clean dismissal, and handback to the underlying plain control.
+
+        Prevents #658-class regressions where click 1 works and click 2 falls back
+        to the focused plain soft key.
+        """
+        guard_before = guard() if guard is not None else None
+        values = [read_target()]
+
+        def run_turns() -> None:
+            for idx, delta in enumerate(steps):
+                prev = values[-1]
+                self.turn_multi(delta, step_ms=step_ms, settle_ms=settle_ms)
+                cur = read_target()
+                if isinstance(prev, (int, float)) and isinstance(cur, (int, float)):
+                    if delta > 0:
+                        self.assertGreater(
+                            cur,
+                            prev,
+                            f"turn {idx + 1} (delta={delta:+d}): target did not increase "
+                            f"({prev!r} -> {cur!r})\n{self.format_screen_debug()}",
+                        )
+                    elif delta < 0:
+                        self.assertLess(
+                            cur,
+                            prev,
+                            f"turn {idx + 1} (delta={delta:+d}): target did not decrease "
+                            f"({prev!r} -> {cur!r})\n{self.format_screen_debug()}",
+                        )
+                else:
+                    self.assertNotEqual(
+                        cur,
+                        prev,
+                        f"turn {idx + 1} (delta={delta:+d}): target unchanged ({cur!r})\n"
+                        f"{self.format_screen_debug()}",
+                    )
+                values.append(cur)
+                if toast_substr is not None:
+                    self.assert_toast(toast_substr, board="panel")
+                if guard is not None:
+                    self.assertEqual(
+                        guard(),
+                        guard_before,
+                        f"turn {idx + 1} (delta={delta:+d}): guarded plain control drifted "
+                        f"from {guard_before!r}\n{self.format_screen_debug()}",
+                    )
+
+        if hold_modifier is not None:
+            with self.hold(hold_modifier):
+                run_turns()
+        else:
+            run_turns()
+
+        if dismiss == "multi":
+            self.tap("MULTI")
+        elif dismiss == "f":
+            self.tap("F")
+        elif dismiss == "timeout":
+            self.wait_until(
+                lambda: (
+                    self.toast(board="panel") is None
+                    and (self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & 0x08) == 0
+                    and int.from_bytes(self.ram(0xFF247E, 2), "big") == 0
+                ),
+                timeout_ms=6500,
+                poll_ms=100,
+                description="toast/DSP-bar overlay timeout",
+            )
+        elif callable(dismiss):
+            dismiss()
+        elif dismiss is not None:
+            raise ValueError(f"unknown dismiss mode {dismiss!r}")
+
+        if dismiss is not None:
+            self.assert_no_toast(board="panel")
+            if expect_temp_focus_clear:
+                self.assertEqual(
+                    self.ram(MAIN_CW_EDIT_LIST_FLAGS)[0] & 0x02,
+                    0,
+                    f"temp-focus bit remained set after dismiss={dismiss!r}\n"
+                    f"{self.format_screen_debug()}",
+                )
+        if guard is not None:
+            self.assertEqual(guard(), guard_before)
+        if after_dismiss_check is not None:
+            after_dismiss_check()
+        return values
 
     def assert_in_menu(
         self, menu_id: str | int | None = None, *, editing: bool | None = None
@@ -1745,6 +2002,9 @@ _PER_TEST_WEIGHT_OVERRIDES: dict[str, int] = {
     "patches/atas-tune/test_acceptance.py": 3,
     "patches/softkey-pages/test_acceptance.py": 2,
     "patches/shift-multi/test_acceptance.py": 2,
+    "tests/acceptance/test_operator_controls.py": 3,
+    "tests/acceptance/test_pota_and_digital.py": 3,
+    "tests/acceptance/test_tx_and_display_coexistence.py": 3,
 }
 
 
