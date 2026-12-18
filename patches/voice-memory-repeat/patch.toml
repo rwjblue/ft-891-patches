@@ -6,7 +6,7 @@ requires = ["key-bus", "lifecycle-bus", "badge-bus"]
 [testing]
 status = "cpu"
 tested_version = "0.1"
-note = "Draft simulator-only prototype; requires RadioSim DVS 0xC7 mock support and physical bench qualification before on-air use."
+note = "Simulator-verified end-to-end (including multi-cycle DVS 0xC7 EOF/empty-slot RadioSim acceptance); requires physical dummy-load bench qualification before on-air use."
 
 [lifecycle]
 abi = 1

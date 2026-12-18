@@ -1,6 +1,6 @@
 # Bench Card — SSB Voice-Memory CQ Repeat (`voice-memory-repeat`)
 
-> **Status:** Draft / simulator-only prototype (`cpu`). Do **not** transmit on air until bench-verified into a 50 Ω dummy load and RadioSim DSP `0xC7` multi-cycle acceptance is complete.
+> **Status:** Simulator-verified (`cpu`, including multi-cycle RadioSim DVS `0xC7` EOF/empty-slot acceptance). Do **not** transmit on air until bench-verified into a 50 Ω dummy load.
 
 ## Pre-bench checks (50 Ω dummy load, low SSB power)
 

@@ -1,13 +1,11 @@
 """Real-firmware dual-MCU acceptance tests for patches/voice-memory-repeat.
 
-Note on RadioSim DVS mock scope:
-RadioSim's current dsp_mock.c ACKs DSP opcode 0x47 (DVS playback control)
-and logs the 16-bit argument, but does not yet emit asynchronous 0xC7
-end-of-playback / empty-slot notifications back to MAIN. Multi-cycle EOF,
-interval countdown, empty-slot abort, and stale-0xC7 handling are covered in
-test_host.c and test_sim.s; these acceptance tests verify real-firmware
-F-LIST integration, one-shot vs long-hold arming, DSP 0x47 wire commands,
-TX keying, Badge Bus readout, safety cancellation, and full-stack safety.
+Verifies real-firmware F-LIST stock pass-through, Elecraft-style soft-key
+[A]/[B]/[C] short=one-shot vs long=repeat, DSP 0x47 wire commands, async
+0xC7 normal EOF and empty-slot replies through stock MAIN 0x0203DE/0x02046C,
+full RX teardown before the 04-04 listen countdown, Badge Bus TX/countdown
+readout, 5-repeat auto-disarm, safety cancellation, and full-stack safety
+with softkey-pages P1/P2 and menu-favorites.
 """
 
 from __future__ import annotations
@@ -299,6 +297,121 @@ class VoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         self.assertEqual(self._u8(TX_RX_SEQ), 3)
         self.ptt(False, settle_ms=250)
         self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assert_wdt_healthy()
+
+    def test_e2e_multicycle_eof_listen_countdown_and_5_repeat_auto_disarm(
+        self,
+    ) -> None:
+        self._setup_usb_simplex(interval_s=2)
+        self._assign_ch_to_softkey(b"CH1", "A")
+        self.sim.set_dvs_playback(duration_ms=600)
+
+        cursor = self.sim.dsp_summary().cmd_count
+        self._arm_softkey_repeat("A", expected_ch=0)
+        self.assertEqual(self._u8(VMR_REPEATS_REM), 5)
+        play_count = sum(1 for c in self._dvs_cmds_since(cursor) if c == 0x2064)
+        cursor = self.sim.dsp_summary().cmd_count
+
+        # Play 1 (initial) + 5 repeats = 6 plays total.
+        for expected_rem in (5, 4, 3, 2, 1):
+            self.assertEqual(self._u8(VMR_REPEATS_REM), expected_rem)
+            # Wait for DSP 0xC7 normal EOF -> WAIT_RX -> LISTEN (RX restored).
+            self.wait_until(
+                lambda: self._u8(VMR_STATE) == VMR_STATE_LISTEN,
+                timeout_ms=1500,
+                poll_ms=20,
+                description=f"entered LISTEN after play (rem={expected_rem})",
+            )
+            self.assertEqual(self._u8(TX_RX_SEQ), 0)
+            self.assertFalse(self._u8(MOX_FLAGS) & 0x10)
+            if expected_rem == 5:
+                # Verify Badge Bus shows RP1 + countdown (02s or 01s) during listen gap.
+                self.advance(250)
+                badges = self.operating_payload(board="panel")[56:100]
+                self.assertIn(b"\xc0RP1", badges)
+                self.assertTrue(
+                    b"\xc002s" in badges or b"\xc001s" in badges,
+                    f"expected listen countdown badge, got {badges!r}",
+                )
+
+            # Wait for 2 s listen gap to expire and re-trigger next play.
+            self.wait_until(
+                lambda: (
+                    self._u8(VMR_STATE) == VMR_STATE_PLAYING
+                    and self._u8(VMR_REPEATS_REM) == expected_rem - 1
+                ),
+                timeout_ms=3200,
+                poll_ms=20,
+                description=f"re-triggered repeat (rem={expected_rem - 1})",
+            )
+            self.assertEqual(self._u8(TX_RX_SEQ), 3)
+            play_count += sum(1 for c in self._dvs_cmds_since(cursor) if c == 0x2064)
+            cursor = self.sim.dsp_summary().cmd_count
+
+        # Final (6th) play finishes -> RX recovers -> auto-disarms cleanly to IDLE.
+        self.assertEqual(self._u8(VMR_REPEATS_REM), 0)
+        self.wait_until(
+            lambda: self._u8(VMR_STATE) == VMR_STATE_IDLE,
+            timeout_ms=1500,
+            poll_ms=20,
+            description="auto-disarmed to IDLE after 5th repeat",
+        )
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assertFalse(self._u8(MOX_FLAGS) & 0x10)
+        self.advance(250)
+        self.assertNotIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+
+        # Confirm exactly 6 CH1 starts (1 initial + 5 repeats) and zero extra TX afterward.
+        before_quiet = self.sim.dsp_summary().cmd_count
+        self.advance(3000)
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assertEqual(self._dvs_cmds_since(before_quiet), [])
+        self.assertEqual(play_count, 6, f"expected 6 plays, got {play_count}")
+        self.assert_wdt_healthy()
+
+    def test_e2e_cancel_during_listen_and_empty_slot_abort(self) -> None:
+        self._setup_usb_simplex(interval_s=5)
+        self._assign_ch_to_softkey(b"CH1", "A")
+        self._assign_ch_to_softkey(b"CH2", "B")
+        # CH1 recorded (600 ms); CH2 empty (bit 1 -> DSP sends [0xC7, 0x41]).
+        self.sim.set_dvs_playback(duration_ms=600, empty_mask=0x02)
+
+        # 1. Cancel cleanly during the 5 s LISTEN countdown by tapping A.
+        self._arm_softkey_repeat("A", expected_ch=0)
+        self.wait_until(
+            lambda: self._u8(VMR_STATE) == VMR_STATE_LISTEN,
+            timeout_ms=1500,
+            poll_ms=20,
+            description="CH1 entered LISTEN",
+        )
+        self.advance(250)
+        badges = self.operating_payload(board="panel")[56:100]
+        self.assertIn(b"\xc0RP1", badges)
+        before_cancel = self.sim.dsp_summary().cmd_count
+        self.tap("A", hold_ms=120, settle_ms=300)
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assertEqual(self._dvs_cmds_since(before_cancel), [])
+        self.assertNotIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        self.advance(5500)
+        self.assertEqual(self._dvs_cmds_since(before_cancel), [])
+
+        # 2. Empty slot CH2 on B -> DSP [0xC7, 0x41] aborts immediately with zero retry.
+        before_empty = self.sim.dsp_summary().cmd_count
+        self.long_hold("B", hold_ms=1150, settle_ms=400)
+        self.wait_until(
+            lambda: self._u8(VMR_STATE) == VMR_STATE_IDLE and self._u8(TX_RX_SEQ) == 0,
+            timeout_ms=1500,
+            poll_ms=20,
+            description="empty slot CH2 aborted to IDLE",
+        )
+        self.advance(5500)
+        empty_cmds = [c for c in self._dvs_cmds_since(before_empty) if c == 0x2164]
+        self.assertEqual(
+            len(empty_cmds), 1, f"empty slot must not retry, got {empty_cmds!r}"
+        )
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
         self.assert_wdt_healthy()
 
 
