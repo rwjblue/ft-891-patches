@@ -2,9 +2,28 @@
 ; Do not edit by hand — run `mise run gen-menu-labels`.
 ;
 ; 159 x 3-char original Shift-preview mnemonics for FT-891 menus 01-01..18-03
-; (477 bytes + 1 pad byte = 478 bytes even-aligned in .rodata).
+; (477 bytes + 1 pad byte = 478 bytes even-aligned in .rodata), plus a shared
+; 6-byte soft-key label formatter macro.
 
-	.h8300sx
+; Write [hdr, c0, c1, c2, ' ', ' '] to @er2 for menu index r0l (0..158).
+; Clobbers: er0, r1h. Preserves: r1l, er2..er6, sp.
+.macro MENU_ABBR_WRITE_SOFTKEY hdr
+	mov.b	#3, r0h
+	mulxu.b	r0h, r0
+	extu.l	er0
+	add.l	#fav_menu_abbr_table, er0
+	mov.b	#\hdr, r1h
+	mov.b	r1h, @er2
+	mov.b	@er0+, r1h
+	mov.b	r1h, @(1:16, er2)
+	mov.b	@er0+, r1h
+	mov.b	r1h, @(2:16, er2)
+	mov.b	@er0, r1h
+	mov.b	r1h, @(3:16, er2)
+	mov.w	#0x2020, r0
+	mov.w	r0, @(4:16, er2)
+.endm
+
 	.section .rodata
 	.align 2
 
@@ -55,3 +74,4 @@ fav_menu_abbr_table:
 	; 18-01..18-03 (3)
 	.ascii "VMNVDPVLC"
 	.byte 0x00			; pad to even length (478 B)
+	.text

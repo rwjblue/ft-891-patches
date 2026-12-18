@@ -11,6 +11,8 @@
 ;   Preserves er4..er6 and sp; clobbers only er0..er3.
 	.h8300sx
 	.include "include/dynamic_power.inc"
+	.include "include/menu_recall.inc"
+	.include "include/rx_guards.inc"
 	.text
 	.align 2
 	.global _pwr_tool
@@ -55,19 +57,7 @@ _pwr_tool:
 	jsr	@fav_auto_recall:24
 	bra	.Lconfirm:8
 .Ltry_fpw1:
-	mov.l	@fav_api_marker:24, er1
-	cmp.l	#0x46505731, er1	; FPW1 (older Menu Favorites fallback)
-	bne	.Lfallback:8
-	jsr	@fav_api_recall:24
-	bra	.Lconfirm:8
-.Lfallback:
-	mov.b	r0l, @menu_selected_index:24
-	sub.b	r0l, r0l
-	mov.b	r0l, @menu_cursor_row:24
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfb, r0l
-	or.b	#0x08, r0l
-	mov.b	r0l, @radio_mode_flags:24
+	bsr	dp_recall_fpw1_or_browse:8
 .Lconfirm:
 	jsr	@beep_long_hold_confirm:24
 	ldm.l	@er7+, er4-er6
@@ -78,40 +68,20 @@ _pwr_tool:
 ; Z clear only on clean RX (allows aux popup bit 3, closed before recall).
 rx_ok:
 	mov.l	#rx_guards, er2
-.Lrx_loop:
-	mov.b	@er2, r0l
-	beq	.Lrx_ok:8
-	mov.l	@er2+, er3
-	and.l	#0x00ffffff, er3
-	mov.b	@er3, r0h
-	and.b	r0l, r0h
-	beq	.Lrx_loop:8
-	sub.b	r0l, r0l
-	rts
-.Lrx_ok:
-	mov.b	#1, r0l
-	rts
+	RX_GUARD_DEFINE_WALKER dp_rx_guard_walk
 
 ; Output: r0l = resolved Menu index (0x84..0x89) for the active TX VFO.
 	DP_DEFINE_RESOLVE_TX_PWR resolve_tx_pwr
+	MENU_RECALL_DEFINE_FPW1_OR_BROWSE dp_recall_fpw1_or_browse, 0
 
 	.section .rodata
 	.align 2
 rx_guards:
-	.long	wait_display_flags + 0x80000000
-	.long	tx_rx_seq_state + 0xff000000
-	.long	mox_flags + 0xf8000000
-	.long	cw_spot_flags + 0x02000000
-	.long	cat_control_flags + 0x80000000
-	.long	io_phdr + 0x04000000
-	.long	tuner_active_flags + 0x02000000
-	.long	vfo_temp_and_tx_flags + 0x40000000
-	.long	radio_mode_flags + 0x8f000000
-	.long	panel_popup_screen_flags + 0xf0000000
-	.long	panel_list_screen_flags + 0x90000000
-	.long	panel_special_mode_flags + 0x82000000
-	.long	cw_edit_and_list_flags + 0x80000000
-	.byte	0
+	RX_GUARDS_TX_IDLE
+	RX_GUARDS_SCREEN_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x8f
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
+	RX_GUARD_END
 label:
 	.byte	3
 	.ascii	"PWR  "

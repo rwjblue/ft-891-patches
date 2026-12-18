@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+INCLUDE_DIR = ROOT / "include"
 MENU_FAV_DIR = ROOT / "patches" / "menu-favorites"
 SPEC_PATH = MENU_FAV_DIR / "shift-labels.toml"
 
@@ -142,9 +143,28 @@ def render_asm(parsed):
         "; Do not edit by hand — run `mise run gen-menu-labels`.",
         ";",
         "; 159 x 3-char original Shift-preview mnemonics for FT-891 menus 01-01..18-03",
-        "; (477 bytes + 1 pad byte = 478 bytes even-aligned in .rodata).",
+        "; (477 bytes + 1 pad byte = 478 bytes even-aligned in .rodata), plus a shared",
+        "; 6-byte soft-key label formatter macro.",
         "",
-        "\t.h8300sx",
+        "; Write [hdr, c0, c1, c2, ' ', ' '] to @er2 for menu index r0l (0..158).",
+        "; Clobbers: er0, r1h. Preserves: r1l, er2..er6, sp.",
+        ".macro MENU_ABBR_WRITE_SOFTKEY hdr",
+        "\tmov.b\t#3, r0h",
+        "\tmulxu.b\tr0h, r0",
+        "\textu.l\ter0",
+        "\tadd.l\t#fav_menu_abbr_table, er0",
+        "\tmov.b\t#\\hdr, r1h",
+        "\tmov.b\tr1h, @er2",
+        "\tmov.b\t@er0+, r1h",
+        "\tmov.b\tr1h, @(1:16, er2)",
+        "\tmov.b\t@er0+, r1h",
+        "\tmov.b\tr1h, @(2:16, er2)",
+        "\tmov.b\t@er0, r1h",
+        "\tmov.b\tr1h, @(3:16, er2)",
+        "\tmov.w\t#0x2020, r0",
+        "\tmov.w\tr0, @(4:16, er2)",
+        ".endm",
+        "",
         "\t.section .rodata",
         "\t.align 2",
         "",
@@ -160,6 +180,7 @@ def render_asm(parsed):
             chunk = "".join(item["abbr"] for item in items[start : start + 10])
             lines.append(f'\t.ascii "{chunk}"')
     lines.append("\t.byte 0x00\t\t\t; pad to even length (478 B)")
+    lines.append("\t.text")
     return "\n".join(lines) + "\n"
 
 
@@ -199,7 +220,7 @@ def render_markdown(parsed):
         "",
         "When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` activates the live Shift-layer preview and `menu-favorites` displays an inverted **3-character** label inside each of the three bottom soft-key boxes (`[A]`, `[B]`, `[C]`).",
         "",
-        "- **Numbered Menu favorites (`01-01`–`18-03`):** rendered from the 159-entry mnemonic table below (`menu_abbr_table.s`, 478 B in `.rodata`, generated from [`shift-labels.toml`](shift-labels.toml)). Every menu code is globally unique and guaranteed not to collide with any `F-LIST` label or reserved soft-key label (`"
+        "- **Numbered Menu favorites (`01-01`–`18-03`):** rendered from the 159-entry mnemonic table below (`include/menu_abbr_table.inc`, 478 B in `.rodata`, generated from [`shift-labels.toml`](shift-labels.toml)). Every menu code is globally unique and guaranteed not to collide with any `F-LIST` label or reserved soft-key label (`"
         + "`, `".join(parsed["reserved"])
         + "`).",
         "- **`F-LIST` favorites (`0`–`42`):** rendered directly from stock MAIN `function_labels` (`0x005b38`) with the box inverted — never copied into our table. Listed below for one-stop reference.",
@@ -240,17 +261,14 @@ def render_markdown(parsed):
 
 def outputs_for(parsed, out_dir=MENU_FAV_DIR):
     out_dir = Path(out_dir)
-    files = {
-        out_dir / "menu_abbr_table.s": render_asm(parsed),
-        out_dir / "menu_abbr_table.h": render_c_header(parsed),
+    include_dir = (
+        INCLUDE_DIR if out_dir.resolve() == MENU_FAV_DIR.resolve() else out_dir
+    )
+    return {
+        include_dir / "menu_abbr_table.inc": render_asm(parsed),
+        include_dir / "menu_abbr_table.h": render_c_header(parsed),
         out_dir / "menu-abbreviations.md": render_markdown(parsed),
     }
-    # Each patch must build from its own directory, including without the other.
-    if out_dir.resolve() == MENU_FAV_DIR.resolve():
-        files[out_dir.parent / "softkey-pages" / "menu_abbr_table.s"] = render_asm(
-            parsed
-        )
-    return files
 
 
 def main():
@@ -297,6 +315,7 @@ def main():
         return 0
 
     for path, content in expected.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         print(f"wrote {path.relative_to(ROOT).as_posix()}")
     return 0

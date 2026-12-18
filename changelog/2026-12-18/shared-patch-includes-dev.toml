@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Changed"
+summary = "Consolidate cross-patch H8SX assembly (.inc) and host C99 (.h) helpers into top-level include/ (rx_guards, menu_abbr_table, menu_live, tx_bus_probe, swr_math, menu_recall, mode_class, meter_observer, sub_text_line, scratch_lease) with zero new runtime cross-patch requires, updating tools/gen_menu_labels.py to emit a single shared table and reclaiming flash cave headroom across tight MAIN caves."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/189"]

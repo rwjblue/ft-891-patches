@@ -4,6 +4,7 @@
 ; Status, cancel and Quick Tune feedback clobber R0 and CCR only. Start has stock band-check
 ; clobbers. Never defer a denied request or cancel a stock TX source.
 	.h8300sx
+	.include "include/rx_guards.inc"
 	.text
 	.align 2
 	.global tx_call, _txb_seq_poll, _txb_power_cap
@@ -302,75 +303,9 @@ _txb_power_cap:
 	and.b #0x90, r0l
 	cmp.b #0x80, r0l
 	bne .Lno:16
-	btst #3, @panel_test_mode_flags:24
-	bne .Lno:16
-	btst #7, @panel_tx_trigger_flags:24
-	bne .Lno:16
-	btst #2, @io_phdr:24
-	bne .Lno:16
-	mov.b @swr_display_flags:24, r0l
-	and.b #0x50, r0l
-	bne .Lno:16
-	; Require idle RX sequencer state (0) and normal operating screen.
-	mov.b	@tx_rx_seq_state:24, r0l
-	cmp.b	#0, r0l
-	bne	.Lno:16
-
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lno:16
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lno:16
-
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lno:16
-
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lno:16
-
-	mov.b	@wait_display_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
-
-	mov.b	@atas_active_and_tx_flags:24, r0l
-	and.b	#0xb0, r0l
-	bne	.Lno:16
-
-	mov.b	@wait_tuner_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
-
-	mov.b	@scan_status_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
-
-	mov.b	@quick_dial_rounding_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
-
-	mov.b	@vfo_temp_and_tx_flags:24, r0l
-	and.b	#0x41, r0l
-	bne	.Lno:16
-
-	mov.b	@mox_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lno:16
-
-	mov.b	@cw_spot_flags:24, r0l
-	and.b	#0x02, r0l
-	bne	.Lno:16
-
-	mov.b	@cat_control_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lno:16
+	mov.l #txb_start_guards, er2
+	bsr txb_rx_guard_walk:16
+	beq .Lno:16
 
 	; Enforce stock TX band limits before starting carrier.
 	mov.w r1, @-er7
@@ -405,3 +340,22 @@ _txb_power_cap:
 .Lno:
 	sub.w r0, r0
 	rts
+
+	RX_GUARD_DEFINE_WALKER txb_rx_guard_walk
+
+	.section .rodata
+	.align 2
+txb_start_guards:
+	RX_GUARDS_TX_IDLE
+	RX_GUARDS_CHORD_BASE
+	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
+	RX_GUARD_ENTRY panel_tx_trigger_flags, 0x80
+	RX_GUARD_ENTRY swr_display_flags, 0x50
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
+	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
+	RX_GUARD_ENTRY wait_tuner_flags, 0x80
+	RX_GUARD_ENTRY scan_status_flags, 0x80
+	RX_GUARD_ENTRY quick_dial_rounding_flags, 0x80
+	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x41
+	RX_GUARD_END

@@ -548,7 +548,8 @@ class DynamicPowerFallbackTests(RadioTestCase):
     )
 
     def test_mods_and_plain_key_fallback_to_menu_browse_without_favorites(self):
-        self.cat("FA050090000;MD03;", wait_ms=200)
+        self.assertEqual(self.cat("FA050090000;", wait_ms=150), "")
+        self.assertEqual(self.cat("MD03;", wait_ms=150), "")
         # Bind PWR to plain CW A (slot 3) from MODS
         self.highlight_mod(b"PWR  ")
         self.sim.key_down("A")
@@ -565,7 +566,8 @@ class DynamicPowerFallbackTests(RadioTestCase):
         self.assert_on_operating_screen()
 
         # Selecting MODS -> PWR on HF AM opens stock Menu browse on 16-02
-        self.cat("FA007150000;MD05;", wait_ms=200)
+        self.assertEqual(self.cat("FA007150000;", wait_ms=150), "")
+        self.assertEqual(self.cat("MD05;", wait_ms=150), "")
         self.highlight_mod(b"PWR  ")
         self.tap("MULTI")
         self.assert_in_menu("16-02", editing=False)

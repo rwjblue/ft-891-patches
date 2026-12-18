@@ -474,7 +474,23 @@ _main:
 	mov.b	@stub_save_freq_cnt:24, r0l
 	cmp.b	#3, r0l
 	bne	.Lfail9:16
+
+	; 10. Version Info (panel_special_mode_flags bit 1 = 0x02) blocks _at_f_chord.
+	mov.b	#2, r0l
+	mov.b	r0l, @menu_tuner_select:24
 	sub.b	r0l, r0l
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	r0l, @cw_edit_and_list_flags:24
+	mov.b	r0l, @panel_list_screen_flags:24
+	mov.b	r0l, @panel_popup_screen_flags:24
+	mov.b	#0x02, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
+	jsr	@_at_f_chord:24
+	cmp.b	#0, r0l
+	bne	.Lfail9:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
 	rts
 
 .Lfail9: mov.b #9, r0l

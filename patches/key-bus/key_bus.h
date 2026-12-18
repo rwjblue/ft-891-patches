@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "include/rx_guards.h"
+
 #define KEY_BUS_NUM_KEYS 32u
 #define KEY_BUS_NUM_PREVIEW 8u
 #define KEY_BUS_NUM_MODAL 8u
@@ -66,32 +68,19 @@ typedef struct {
 } KeyBusState;
 
 static inline bool key_bus_allows_shift(const KeyBusState *s) {
-    return !(s->panel_special_mode_flags & 0x82u) &&
-           !(s->vfo_temp_and_tx_flags & 0x40u) &&
-           !(s->panel_test_mode_flags & 0x08u) &&
-           !(s->panel_tx_trigger_flags & 0x80u);
+    return !(s->panel_special_mode_flags & FT891_GUARD_SPECIAL) &&
+           !(s->vfo_temp_and_tx_flags & FT891_GUARD_VFO_MEM_TEMP) &&
+           !(s->panel_test_mode_flags & FT891_GUARD_PANEL_TEST) &&
+           !(s->panel_tx_trigger_flags & FT891_GUARD_PANEL_TX_TRIGGER);
 }
 
 static inline bool key_bus_is_normal_screen(const KeyBusState *s) {
-    if (!key_bus_allows_shift(s)) {
-        return false;
-    }
-    if ((s->radio_mode_flags & 0x89u) != 0u) {
-        return false;
-    }
-    if ((s->cw_edit_and_list_flags & 0x80u) != 0u) {
-        return false;
-    }
-    if ((s->panel_list_screen_flags & 0x90u) != 0u) {
-        return false;
-    }
-    if ((s->panel_popup_screen_flags & 0xf0u) != 0u) {
-        return false;
-    }
-    if ((s->wait_display_flags & 0x80u) != 0u) {
-        return false;
-    }
-    return true;
+    return key_bus_allows_shift(s) &&
+           ((s->radio_mode_flags & FT891_GUARD_RADIO_NORMAL) == 0u) &&
+           ((s->cw_edit_and_list_flags & FT891_GUARD_CW_EDIT) == 0u) &&
+           ((s->panel_list_screen_flags & FT891_GUARD_LIST) == 0u) &&
+           ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_HIGH) == 0u) &&
+           ((s->wait_display_flags & FT891_GUARD_WAIT_TX) == 0u);
 }
 
 static inline bool key_bus_f_past_preview(const KeyBusState *s) {

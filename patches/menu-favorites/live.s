@@ -2,6 +2,9 @@
 ; The stock menu stepper uses the encoder's direction and magnitude. It
 ; selects the saved slot by menu index, not by the current band or mode.
 	.h8300sx
+	.include "include/menu_live.inc"
+	.include "include/menu_recall.inc"
+	.include "include/rx_guards.inc"
 	.section .text
 	.align 2
 	.global _fav_recall_menu
@@ -18,13 +21,7 @@ _fav_recall_menu:
 	jsr	@live_supported:24
 	beq	.Lopen_direct:8
 	; All other entries are browse-only, including reset and versions.
-	mov.b	r0l, @menu_selected_index:24
-	sub.b	r0l, r0l
-	mov.b	r0l, @menu_cursor_row:24
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfb, r0l
-	or.b	#0x08, r0l
-	mov.b	r0l, @radio_mode_flags:24
+	MENU_RECALL_OPEN_BROWSE
 	rts
 .Lopen_direct:
 	mov.b	#0x50, r1h		; direct live Menu tag
@@ -54,46 +51,9 @@ _fav_recall_auto_pwr:
 
 ; Return zero (Z set) off the normal RX screen. Recheck before each edit,
 ; not just at recall, and drop ownership at the start of a TX transition.
+; Preserves er1..er6 (required by _fav_live_tick and fk_idle).
 live_rx:
-	mov.b	@wait_display_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lunsafe:16
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lunsafe:16
-	mov.b	@mox_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lunsafe:8
-	mov.b	@cw_spot_flags:24, r0l
-	btst	#1, r0l
-	bne	.Lunsafe:8
-	mov.b	@cat_control_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lunsafe:8
-	mov.b	@io_phdr:24, r0l
-	btst	#2, r0l
-	bne	.Lunsafe:8
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x8f, r0l		; never adopt a pending Menu edit
-	bne	.Lunsafe:8
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lunsafe:8
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lunsafe:8
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lunsafe:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lunsafe:8
-	mov.b	@tuner_active_flags:24, r0l
-	btst	#1, r0l
-	bne	.Lunsafe:8
-	mov.b	@vfo_temp_and_tx_flags:24, r0l
-	btst	#6, r0l
-	bne	.Lunsafe:8
-	mov.b	#1, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 live_rx_guards, live_rx_guard_walk
 	rts
 .Lunsafe:
 	sub.b	r0l, r0l
@@ -200,18 +160,8 @@ _fav_live_turn:
 	beq	.Lstock:8
 	jsr	@live_rx:24
 	beq	.Lcancel:8
-	stm.l	er4-er6, @-er7
-	mov.b	@menu_selected_index:24, r0l
-	mov.w	r0, @-er7
 	mov.b	@live_focus+1:24, r0l
-	mov.b	r0l, @menu_selected_index:24
-	jsr	@menu_edit_step:24
-	; The saved settings block includes the numbered Menu cursor.
-	mov.w	@er7+, r0
-	mov.b	r0l, @menu_selected_index:24
-	jsr	@menu_save_if_dirty:24
-	bclr	#1, @radio_mode_flags:24
-	ldm.l	@er7+, er4-er6
+	bsr	fav_menu_edit_and_save:16
 	jsr	@.Lrefresh:24
 	bra	.Lconsumed:8
 .Lcancel:
@@ -268,3 +218,15 @@ _fav_live_frame:
 	jmp	@_fav_format_menu_toast:24
 .Lframe_done:
 	rts
+
+	MENU_LIVE_DEFINE_EDIT_AND_SAVE fav_menu_edit_and_save
+	RX_GUARD_DEFINE_WALKER live_rx_guard_walk
+
+	.section .rodata
+	.align 2
+live_rx_guards:
+	RX_GUARDS_TX_IDLE
+	RX_GUARDS_SCREEN_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x8f
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
+	RX_GUARD_END

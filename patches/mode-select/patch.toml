@@ -1,5 +1,5 @@
 name = "FT-891 Mode & Sideband Select"
-version = "0.2.0"
+version = "0.2.1"
 note = "Use the VFO dial or MULTI in MODE and BAND SELECT. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
 requires = ["key-bus"]
 
@@ -21,7 +21,7 @@ release = "01-10"
 address = 0x43180
 sources = ["entry.s"]
 over = "erased"
-size = 754
+size = 756
 
 # Replace the first compare/branch pair of get_effective_rx_mode_id.
 [[target.main.hook]]

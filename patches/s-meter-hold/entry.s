@@ -1,24 +1,11 @@
 	.h8300sx
+	.include "include/meter_observer.inc"
 	.text
 	.global _meter, _observe, _badge
-; Call the displaced routine once. Observe its result without changing
-; stock return registers or CCR. Both callers are foreground only.
-	.macro wrap target, observer
-	jsr @\target:24
-	stm.l er0-er3, @-er7
-	stc ccr, r0l
-	mov.w r0, @-er7
-	mov.l #state, er3
-	bsr \observer:16
-	mov.w @er7+, r0
-	ldc r0l, ccr
-	ldm.l @er7+, er0-er3
-	rts
-	.endm
 _meter:
-	wrap stock_meter, .Lsample
+	OBS_WRAP stock_meter, state, .Lsample
 _observe:
-	wrap stock_task, .Ltick
+	OBS_WRAP stock_task, state, .Ltick
 
 ; 0 idle, 1 RX settling, 2 listening, 3 keyed (including expired).
 	.equ INDEX, 1
@@ -82,17 +69,7 @@ _observe:
 	bne .Lreset
 	mov.b @er3, r2l
 	beq .Lstart
-	mov.l @rx_hz:24, er0
-	mov.l @(HZ,er3), er1
-	cmp.l er1, er0
-	bne .Lreset
-	mov.b @rx_mode:24, r0l
-	mov.b @(MODE,er3), r1l
-	cmp.b r1l, r0l
-	bne .Lreset
-	mov.b @vfo:24, r0l
-	mov.b @(VFO_ID,er3), r1l
-	cmp.b r1l, r0l
+	bsr smeter_rx_id_matches:16
 	beq .Lvalid
 .Lreset:
 	sub.l er0, er0
@@ -121,12 +98,7 @@ _observe:
 	bne .Lreset
 	mov.l #0x01000000+RECOVER_MS, er0
 	mov.l er0, @er3
-	mov.l @rx_hz:24, er0
-	mov.l er0, @(HZ,er3)
-	mov.b @rx_mode:24, r0l
-	mov.b r0l, @(MODE,er3)
-	mov.b @vfo:24, r0l
-	mov.b r0l, @(VFO_ID,er3)
+	RX_ID_SNAPSHOT HZ, MODE, VFO_ID
 	sub.l er0, er0
 	mov.w r0, @(FROZEN,er3)
 	mov.l #state+RING, er1
@@ -145,9 +117,7 @@ _observe:
 	rts
 .Lage:
 	mov.w @(TIME,er3), r0
-	mov.b @elapsed_ms:24, r1l
-	extu.w r1
-	sub.w r1, r0
+	TIMER_AGE_MS_SUB
 	rts
 
 ; Carry lateness to the next bucket. The 8-bit delta can cross at most
@@ -192,7 +162,7 @@ _observe:
 	mov.w #HOLD_MS, r0
 	bra .Lsave
 .Lheld:
-	bsr .Lage
+	bsr .Lage:16
 	bhi .Lsave
 	sub.w r0, r0
 	mov.b r0l, @(FROZEN,er3)
@@ -237,3 +207,5 @@ _badge:
 .Loff:
 	sub.l er0, er0
 	rts
+
+	RX_ID_DEFINE_MATCHES smeter_rx_id_matches, HZ, MODE, VFO_ID

@@ -30,6 +30,7 @@
 ;     Scratch er0..er3 saved/restored by key-bus; preserve er4..er6.
 
 	.h8300sx
+	.include "include/rx_guards.inc"
 	.section .text
 	.align 2
 
@@ -82,50 +83,17 @@ kb_extended:
 	bra kb_modal_tail:16
 
 ; ---------------------------------------------------------------------------
-; Internal helper: kb_is_normal_screen
-;   Returns r0l = 1 when on the normal RX operating screen (no menu, align,
-;   reset, CW edit, memory/QMB list, F-LIST/band/mode/meter popup, or TX).
-;   Otherwise returns r0l = 0.
+; Internal helpers: kb_is_normal_screen / kb_allows_shift
+;   Returns r0l = 1 when safe, else 0. Preserves er1..er6 (er2 holds the
+;   operating payload pointer in _kb_softkey_preview).
 ; ---------------------------------------------------------------------------
 kb_is_normal_screen:
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lns_no:16
-
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lns_no:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lns_no:16
-
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf0, r0l
-	bne	.Lns_no:16
-
-	mov.b	@wait_display_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lns_no:16
+	RX_GUARD_CALL_PRESERVE_ER23 kb_normal_guards, kb_rx_guard_walk
+	rts
 
 ; Chords can also bind in Menu or F-LIST, but never on secondary screens.
 kb_allows_shift:
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l		; special mode or Version Info
-	bne	.Lns_no:16
-	mov.b	@vfo_temp_and_tx_flags:24, r0l
-	btst	#6, r0l			; Memory Temp list
-	bne	.Lns_no:16
-	mov.b	@panel_test_mode_flags:24, r0l
-	btst	#3, r0l
-	bne	.Lns_no:16
-	mov.b	@panel_tx_trigger_flags:24, r0l
-	btst	#7, r0l			; startup message
-	bne	.Lns_no:16
-	mov.b	#1, r0l
-	rts
-.Lns_no:
-	sub.b	r0l, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 kb_shift_guards, kb_rx_guard_walk
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -521,3 +489,20 @@ _kb_softkey_preview:
 	mov.l	@er7+, er1
 	mov.l	@er7+, er0
 	rts
+
+	RX_GUARD_DEFINE_WALKER kb_rx_guard_walk
+
+	.section .rodata
+	.align 2
+kb_normal_guards:
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY cw_edit_and_list_flags, 0x80
+	RX_GUARD_ENTRY panel_list_screen_flags, 0x90
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
+	RX_GUARD_ENTRY wait_display_flags, 0x80
+kb_shift_guards:
+	RX_GUARD_ENTRY panel_special_mode_flags, 0x82
+	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x40
+	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
+	RX_GUARD_ENTRY panel_tx_trigger_flags, 0x80
+	RX_GUARD_END

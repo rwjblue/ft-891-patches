@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Fix cross-patch guard and save-order drift: Shift MULTI now restores the operator's Menu cursor before saving live Menu edits to FRAM; Operating Profiles blocks opening and actions on Scope, Memory Temp list, and pending Menu edit screens; Soft-key pages clears Menu edit bit 2 on FPW1-absent Menu recall fallback; [F]-chord handlers in ATAS Tune, Menu Favorites, Shift MULTI, and Soft-key pages block on Version Info; and Voice-Memory CQ Repeat restores SPLIT RX after an out-of-band reject. Simulator tested."
+mods = ["atas-tune", "menu-favorites", "profiles", "shift-multi", "softkey-pages", "voice-memory-repeat"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/189"]

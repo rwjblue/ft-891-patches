@@ -1,6 +1,6 @@
 /* Boundary oracle for the exact-frequency mapping and detector policy. */
 #include <assert.h>
-#include "../swr-meter/swr_meter.h"
+#include "include/swr_math.h"
 
 static int slot(uint32_t hz, uint16_t base_khz) {
     uint32_t start = (uint32_t)base_khz * 1000;

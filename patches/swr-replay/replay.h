@@ -4,7 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "../swr-meter/swr_meter.h"
+#include "include/swr_math.h"
 
 enum { POINTS = 41, NO_CURSOR = 255 };
 enum path { UNKNOWN, BYPASS, IN_LINE };

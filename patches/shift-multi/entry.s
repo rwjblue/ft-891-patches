@@ -3,6 +3,9 @@
 ; our own temporary display focus before handing an unshifted turn back.
 	.h8300sx
 	.include "include/dynamic_power.inc"
+	.include "include/menu_live.inc"
+	.include "include/rx_guards.inc"
+	.include "include/sub_text_line.inc"
 	.section .text
 	.align 2
 
@@ -189,7 +192,7 @@ save_dial:
 ; ---------------------------------------------------------------------------
 in_menu_browse:
 	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
+	and.b	#0x82, r0l
 	bne	.Limb_no:8
 	mov.b	@radio_mode_flags:24, r0l
 	and.b	#0x8d, r0l
@@ -210,23 +213,8 @@ in_menu_browse:
 ;           CW text edit, or memory/QMB list; else 0 (Z set).
 ; ---------------------------------------------------------------------------
 on_base_rx_screen:
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lobrs_no:8
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lobrs_no:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lobrs_no:8
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lobrs_no:8
-	mov.b	#1, r0l
-	rts
-.Lobrs_no:
-	sub.b	r0l, r0l
-	rts
+	mov.l	#sm_base_rx_guards, er2
+	bra	sm_rx_guard_walk:16
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: bindable_flist_cursor
@@ -435,17 +423,11 @@ dispatch_binding:
 .Ldb_menu:
 	mov.b	r1h, r0h		; direct menu toast entry (0x00..0x9a)
 .Ldb_menu_tagged:
-	; Keep the toast tag in r1h and the saved Menu cursor in r1l.
-	mov.b	@menu_selected_index:24, r1l
-	mov.b	r1h, @menu_selected_index:24
-	mov.b	r0h, r1h
+	mov.b	r1h, r0l		; menu_idx to step
+	mov.b	r0h, r1h		; preserve toast tag in r1h across stock calls
 	mov.w	r1, @-er7
-	bclr	#1, @radio_mode_flags:24
-	jsr	@menu_edit_step:24
-	jsr	@menu_save_if_dirty:24
-	bclr	#1, @radio_mode_flags:24
+	bsr	sm_menu_edit_and_save:16
 	mov.w	@er7+, r1
-	mov.b	r1l, @menu_selected_index:24
 	mov.w	#200, r0
 	mov.w	r0, @softkey_focus_timer:24
 
@@ -552,9 +534,9 @@ _sm_multi_knob:
 	cmp.b	#1, r0l
 	bne	.Lmk_stock:16
 .Lmk_screen:
-	; Never fire Shift MULTI in write/LED test mode
+	; Never fire Shift MULTI in write/LED test or Version Info mode
 	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
+	and.b	#0x82, r0l
 	bne	.Lmk_stock:16
 
 	; Shift MULTI: [F] held alone on clean operating screen
@@ -677,6 +659,17 @@ _sm_toast_overlay:
 	mov.l	@er7+, er0
 	jmp	@panel_build_toast_overlay:24
 
+	MENU_LIVE_DEFINE_EDIT_AND_SAVE sm_menu_edit_and_save
+	RX_GUARD_DEFINE_WALKER sm_rx_guard_walk
+	SUB_TEXT_LINE_DEFINE_INIT sm_sub_text_line_init
+
+	.section .rodata
+	.align 2
+sm_base_rx_guards:
+	RX_GUARDS_CHORD_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_END
+	.text
 ; ---------------------------------------------------------------------------
 ; key-bus f_preview[2] ([F] held >= 250 ms): _sm_f_preview
 ;   Input: er2 = operating payload base (0xff2494).
@@ -688,20 +681,7 @@ _sm_f_preview:
 	jsr	@ensure_loaded:24
 	mov.l	@er7+, er2
 
-	; Enable op_sub_text_line (op_sub_freq_flags bit 0)
-	mov.b	@(36:16, er2), r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @(36:16, er2)
-
-	; Space-fill all 15 bytes of op_sub_text_line (@(41..55, er2))
-	mov.l	er2, er3
-	add.l	#41, er3
-	mov.b	#15, r1l
-	mov.b	#0x20, r0h
-.Lfp_fill:
-	mov.b	r0h, @er3+
-	dec.b	r1l
-	bne	.Lfp_fill:16
+	bsr	sm_sub_text_line_init:16
 
 	; Prefix "MLT:" at @(41..44, er2)
 	mov.b	#0x4d, r0l		; 'M'

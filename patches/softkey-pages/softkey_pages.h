@@ -18,6 +18,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "include/mode_class.h"
+#include "include/rx_guards.h"
+
 #define SKP_KEY_CLAR 4u
 #define SKP_FLIST_MAX_ID 0x2au /* 42 */
 #define SKP_SLOTS 15u
@@ -38,12 +41,12 @@
 #define SKP_FALLBACK_P1_B 1u /* VOX */
 #define SKP_FALLBACK_P1_C 4u /* SPL */
 
-#define SKP_SPECIAL_GUARD 0x80u
-#define SKP_RADIO_NORMAL_GUARD 0x89u
-#define SKP_POPUP_GUARD 0xf0u
-#define SKP_CW_EDIT_GUARD 0x80u
+#define SKP_SPECIAL_GUARD FT891_GUARD_SPECIAL
+#define SKP_RADIO_NORMAL_GUARD FT891_GUARD_RADIO_NORMAL
+#define SKP_POPUP_GUARD FT891_GUARD_POPUP_HIGH
+#define SKP_CW_EDIT_GUARD FT891_GUARD_CW_EDIT
 #define SKP_CW_TEMP_FUNC_BIT 0x02u
-#define SKP_LIST_GUARD 0x90u
+#define SKP_LIST_GUARD FT891_GUARD_LIST
 #define SKP_KEY_SUPPRESS_BIT 0x01u
 
 typedef struct {
@@ -89,9 +92,7 @@ typedef struct {
 } SoftkeyPagesState;
 
 static inline uint8_t skp_mode_class(uint8_t operating_mode) {
-    static const uint8_t table[10] = {0u, 0u, 1u, 1u, 3u, 3u, 2u, 2u, 2u, 2u};
-    uint8_t nibble = (uint8_t)(operating_mode & 0x0fu);
-    return nibble < 10u ? table[nibble] : 0u;
+    return ft891_mode_class(operating_mode);
 }
 
 static inline bool skp_buf_is_valid(const uint8_t buf[20]) {

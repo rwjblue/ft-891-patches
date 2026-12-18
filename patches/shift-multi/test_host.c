@@ -237,11 +237,14 @@ static void test_migration_and_dynamic_power_buckets(void) {
                                (mode < 2u ? 0u : (mode == 4u ? 1u : 2u));
             s.synth_tx_pwr_band_group = band;
             s.synth_tx_mode_id = mode;
+            s.menu_selected_index = 0x11u;
             s.active_key_code = SM_KEY_F;
             s.debounced_key_matrix = SM_MATRIX_F_ONLY;
             s.key_event_flags = 0u;
             sm_multi_knob_turn(&s);
             assert(s.last_menu_edit_idx == expected);
+            assert(s.last_menu_save_cursor == 0x11u);
+            assert(s.menu_selected_index == 0x11u);
             assert(s.toast_entry == (uint8_t)(SM_AUTO_TOAST_BASE + (expected - 0x84u)));
             assert(sm_toast_overlay_with_labels(&s, val50, stock_title));
             assert(s.last_menu_format_idx == expected);

@@ -1,5 +1,6 @@
 ; MAIN 01-10. The stock page and its cursor stay valid underneath MODS.
 	.h8300sx
+	.include "include/rx_guards.inc"
 	.text
 	.global _fp_event, _fp_cycle, _fp_turn, _fp_key, _fp_frame
 
@@ -175,27 +176,18 @@ _fp_event:
 
 ; Z clear only while the RX function grid has focus. Recheck at input,
 ; rather than relying on the timing of the slow lifecycle notification.
+; Preserves r0, er4..er6; clobbers er2..er3; returns result in r1l (Z set/clear).
 grid_rx:
 	mov.b @popup:24, r1l
 	and.b #0xf8, r1l
 	cmp.b #0x80, r1l
 	bne .Lno
-	mov.b @radio_mode:24, r1l
-	and.b #0x89, r1l
-	bne .Lno
-	mov.b @panel_list:24, r1l
-	and.b #0x90, r1l
-	bne .Lno
-	mov.b @special_mode:24, r1l
-	and.b #0x82, r1l
-	bne .Lno
-	btst #7, @cw_edit:24
-	bne .Lno
-	btst #7, @wait_flags:24
-	bne .Lno
-	mov.b @tx_seq:24, r1l
-	bne .Lno
-	mov.b #1, r1l
+	mov.w r0, @-er7
+	mov.l #fp_grid_guards, er2
+	bsr fp_rx_guard_walk:16
+	mov.b r0l, r1l
+	mov.w @er7+, r0
+	mov.b r1l, r1l
 	rts
 .Lno:
 	sub.b r1l, r1l
@@ -688,7 +680,18 @@ mods_chord_bind:
 	sub.b r0l, r0l
 	rts
 
+	RX_GUARD_DEFINE_WALKER fp_rx_guard_walk
+
 	.section .rodata
+	.align 2
+fp_grid_guards:
+	RX_GUARD_ENTRY radio_mode, 0x89
+	RX_GUARD_ENTRY panel_list, 0x90
+	RX_GUARD_ENTRY special_mode, 0x82
+	RX_GUARD_ENTRY cw_edit, 0x80
+	RX_GUARD_ENTRY wait_flags, 0x80
+	RX_GUARD_ENTRY tx_seq, 0xff
+	RX_GUARD_END
 layouts: .byte 5, 5, 5, 10, 3, 3, 2
 heading: .ascii "MODS            "
 hint:   .ascii "MODS  CLAR:BIND "

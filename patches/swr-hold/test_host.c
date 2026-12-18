@@ -1,6 +1,6 @@
 /* Hold policy on top of the shared wide-ratio oracle. */
 #include <assert.h>
-#include "../swr-meter/swr_meter.h"
+#include "include/swr_math.h"
 
 static unsigned peak(unsigned old, uint8_t f, uint8_t r, uint8_t scale) {
     if ((unsigned)r * scale >= 256u * 128u) return old;

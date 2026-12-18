@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "include/dynamic_power.h"
+#include "include/rx_guards.h"
 
 #define DP_ACTION_CODE DP_SHARED_ACTION_CODE
 #define DP_CLOSE_RET 0x5258u /* "RX": close MODS grid and invoke RUN_RX */
@@ -69,22 +70,23 @@ static inline uint8_t dp_resolve_tx_pwr(uint8_t band_group, uint8_t tx_mode) {
 }
 
 static inline bool dp_rx_ok(const DynamicPowerState *s) {
-    if ((s->wait_display_flags & 0x80u) != 0u ||
-        s->tx_rx_seq_state != 0u ||
-        (s->mox_flags & 0xf8u) != 0u ||
-        (s->cw_spot_flags & 0x02u) != 0u ||
-        (s->cat_control_flags & 0x80u) != 0u ||
-        (s->io_phdr & 0x04u) != 0u ||
-        (s->tuner_active_flags & 0x02u) != 0u ||
-        (s->vfo_temp_and_tx_flags & 0x40u) != 0u ||
-        (s->radio_mode_flags & 0x8fu) != 0u ||
-        (s->panel_popup_screen_flags & 0xf0u) != 0u ||
-        (s->panel_list_screen_flags & 0x90u) != 0u ||
-        (s->panel_special_mode_flags & 0x82u) != 0u ||
-        (s->cw_edit_and_list_flags & 0x80u) != 0u) {
-        return false;
-    }
-    return true;
+    return ft891_tx_idle_ok(
+               s->wait_display_flags,
+               s->tx_rx_seq_state,
+               s->mox_flags,
+               s->cw_spot_flags,
+               s->cat_control_flags,
+               s->io_phdr
+           ) &&
+           ft891_screen_base_ok(
+               s->panel_special_mode_flags,
+               s->panel_list_screen_flags,
+               s->cw_edit_and_list_flags,
+               s->tuner_active_flags,
+               s->vfo_temp_and_tx_flags
+           ) &&
+           ((s->radio_mode_flags & FT891_GUARD_RADIO_STRICT) == 0u) &&
+           ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_HIGH) == 0u);
 }
 
 static inline uint16_t dp_tool_call(DynamicPowerState *s, uint8_t op, uint8_t cell[6]) {

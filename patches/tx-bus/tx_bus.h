@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include "include/rx_guards.h"
+
 #define TXB_REQUEST        1u
 #define TXB_POWER_LOCK     2u
 #define TXB_MAGIC          0x5154u /* 'QT' */
@@ -74,23 +76,29 @@ static inline uint8_t txb_can_start(const txb_state_t *s, uint8_t owner, int sho
     } else if (s->held_keys != (owner == TXB_QUICK_TUNE ? 1u : 0u)) return 0u;
     if (s->active ||
         (s->panel_link & 0x90u) != 0x80u) return 0u;
-    if ((s->panel_test_mode_flags & 8u) || (s->panel_tx_trigger_flags & 0x80u)) return 0u;
-    if ((s->io_phdr & 4u) || (s->swr_display_flags & 0x50u)) return 0u;
-    if (s->tx_rx_seq_state != 0u) return 0u;
-    if ((s->panel_special_mode_flags & 0x82u) != 0u) return 0u;
-    if ((s->radio_mode_flags & 0x89u) != 0u) return 0u;
-    if ((s->cw_edit_and_list_flags & 0x80u) != 0u) return 0u;
-    if ((s->panel_list_screen_flags & 0x90u) != 0u) return 0u;
-    if ((s->panel_popup_screen_flags & 0xf8u) != 0u) return 0u;
-    if ((s->wait_display_flags & 0x80u) != 0u) return 0u;
-    if ((s->atas_active_and_tx_flags & 0xb0u) != 0u) return 0u;
+    if ((s->panel_test_mode_flags & FT891_GUARD_PANEL_TEST) ||
+        (s->panel_tx_trigger_flags & FT891_GUARD_PANEL_TX_TRIGGER)) return 0u;
+    if ((s->swr_display_flags & 0x50u) != 0u) return 0u;
+    if (!ft891_tx_idle_ok(
+            s->wait_display_flags,
+            s->tx_rx_seq_state,
+            s->mox_flags,
+            s->cw_spot_flags,
+            s->cat_control_flags,
+            s->io_phdr
+        )) return 0u;
+    if (!ft891_chord_screen_base_ok(
+            s->panel_special_mode_flags,
+            s->panel_list_screen_flags,
+            s->cw_edit_and_list_flags
+        )) return 0u;
+    if ((s->radio_mode_flags & FT891_GUARD_RADIO_NORMAL) != 0u) return 0u;
+    if ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_ALL) != 0u) return 0u;
+    if ((s->atas_active_and_tx_flags & FT891_GUARD_ATAS) != 0u) return 0u;
     if ((s->wait_tuner_flags & 0x80u) != 0u) return 0u;
-    if ((s->scan_status_flags & 0x80u) != 0u) return 0u;
+    if ((s->scan_status_flags & FT891_GUARD_SCAN) != 0u) return 0u;
     if ((s->quick_dial_rounding_flags & 0x80u) != 0u) return 0u;
     if ((s->vfo_temp_and_tx_flags & 0x41u) != 0u) return 0u;
-    if ((s->mox_flags & 0xf8u) != 0u) return 0u;
-    if ((s->cw_spot_flags & 0x02u) != 0u) return 0u;
-    if ((s->cat_control_flags & 0x80u) != 0u) return 0u;
     return 1u;
 }
 

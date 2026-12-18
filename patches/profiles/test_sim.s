@@ -70,11 +70,14 @@ pr_pop_mask:			.space 1
 	.global pr_tag_buf
 pr_tag_buf: .space 1
 	.global tx_rx_seq_state, mox_flags, cw_spot_flags, cat_control_flags, io_phdr
+	.global tuner_active_flags, vfo_temp_and_tx_flags
 tx_rx_seq_state: .space 1
 mox_flags: .space 1
 cw_spot_flags: .space 1
 cat_control_flags: .space 1
 io_phdr: .space 1
+tuner_active_flags: .space 1
+vfo_temp_and_tx_flags: .space 1
 
 	.align 4
 sim_payload:			.space 176
@@ -523,6 +526,42 @@ _main:
 	cmp.w	#0, r0
 	bne	.Lfail10:16
 	sub.b	r0l, r0l
+	mov.b	r0l, @tx_rx_seq_state:24
+
+	; Regression checks for added pr_rx_ready guards: scope, Mem Temp list, pending Menu edit
+	mov.b	#0x02, r0l
+	mov.b	r0l, @tuner_active_flags:24
+	mov.b	#1, r0l
+	jsr	@_pr_tool:24
+	cmp.w	#0, r0
+	bne	.Lfail10:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @tuner_active_flags:24
+
+	mov.b	#0x40, r0l
+	mov.b	r0l, @vfo_temp_and_tx_flags:24
+	mov.b	#1, r0l
+	jsr	@_pr_tool:24
+	cmp.w	#0, r0
+	bne	.Lfail10:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @vfo_temp_and_tx_flags:24
+
+	mov.b	#0x02, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	#1, r0l
+	jsr	@_pr_tool:24
+	cmp.w	#0, r0
+	bne	.Lfail10:16
+
+	mov.b	#0x04, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	#1, r0l
+	jsr	@_pr_tool:24
+	cmp.w	#0, r0
+	bne	.Lfail10:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @radio_mode_flags:24
 	rts
 
 .Lfail2:

@@ -1,6 +1,7 @@
 ; 891flash modekeys 1.0 (320 B) and 1.1 (436 B, shadow RAM 0xFF8F10..12).
 ; No page service, new hook, or stock word save.
 	.h8300sx
+	.include "include/mode_class.inc"
 	.text
 	.align 2
 	.global fk_modekeys_slot, fk_modekeys_layout, fk_modekeys_binding
@@ -133,14 +134,7 @@ fk_modekeys_layout:
 	mov.w @modekeys_magic:24, r0
 	cmp.w #0xa55a, r0
 	bne .Ldone
-	mov.b @operating_mode:24, r0l
-	and.b #15, r0l
-	cmp.b #10, r0l
-	bhs .Linvalid
-	extu.w r0
-	extu.l er0
-	add.l #.Lmodes, er0
-	mov.b @er0, r0l
+	MODE_CLASS_LOOKUP_INLINE .Linvalid
 	mov.b @modekeys_current:24, r0h
 	cmp.b r0h, r0l
 	bne .Ldone
@@ -299,7 +293,6 @@ fk_modekeys_binding:
 	rts
 
 	.section .rodata
-.Lmodes: .byte 0,0,1,1,3,3,2,2,2,2
 .Lclasses:
 	.byte 0xc0,4
 	.asciz "SSB"

@@ -1,5 +1,5 @@
 name = "FT-891 SSB Voice-Memory CQ Repeat"
-version = "0.1.0"
+version = "0.1.1"
 note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, and Menu 04-04 BEACON INTERVAL. Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats up to 5 times with Badge Bus readout; F-LIST stays 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot. Simulator tested only."
 requires = ["key-bus", "lifecycle-bus", "badge-bus"]
 
@@ -25,7 +25,7 @@ release = "01-10"
 address = 0x4e400
 sources = ["entry.s"]
 over = "erased"
-size = 2072
+size = 2032
 
 # Lifecycle Bus slot 1 (0x48200 + 1 * 4)
 [[target.main.ptr]]

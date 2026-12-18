@@ -1,5 +1,5 @@
 name = "FT-891 S-Meter Hold"
-version = "0.1.0"
+version = "0.1.1"
 note = "When you transmit, see the peak S-meter reading from the last five seconds of receive for up to five seconds. Simulator tested only."
 requires = ["badge-bus"]
 
@@ -18,7 +18,7 @@ release = "01-10"
 address = 0x4d500
 sources = ["entry.s"]
 over = "erased"
-size = 608
+size = 616
 
 [[target.main.hook]]
 address = 0x2b3da

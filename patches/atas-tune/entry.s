@@ -29,6 +29,9 @@
 ;   0xFF903F            at_flat_cnt    (uint8_t: consecutive equal-SWR samples)
 
 	.h8300sx
+	.include "include/rx_guards.inc"
+	.include "include/sub_text_line.inc"
+	.include "include/swr_math.inc"
 	.section .text
 	.align 2
 
@@ -98,44 +101,21 @@ at_ensure_loaded:
 
 ; ---------------------------------------------------------------------------
 ; Helper: at_calc_swr10
-;   Computes swr10 = clamp(10 * (fwd + rev) / (fwd - rev), 10, 99) using
-;   32/16-bit unsigned division (divxu.w) so zero overflow is possible.
-;   Output: r0l = swr10 (10..99), or 0xff below the forward-power floor. Clobbers: er0, er1.
+;   Computes swr10 = clamp(10 * (fwd + rev) / (fwd - rev), 10, 99) via shared
+;   include/swr_math.inc.
+;   Output: r0l = floor (10..99), r0h = ceiling (10..99), or 0xff/0xff below
+;           the forward-power floor. Clobbers: er0, er1 (preserves er2..er6).
 ; ---------------------------------------------------------------------------
 at_calc_swr10:
-	sub.l	er0, er0
-	sub.l	er1, er1
+	mov.l	er2, @-er7
 	mov.b	@adc_fwd_power_raw:24, r0l
 	mov.b	@tx_rev_power_cal:24, r1l
-	cmp.b	#10, r0l
-	bhs	.Lswr_valid:8
-	mov.b	#0xff, r0l
+	bsr	at_swr_corrected:16
+	mov.l	@er7+, er2
 	rts
-.Lswr_valid:
-	cmp.b	r0l, r1l		; rev >= fwd?
-	bhs	.Lswr_max:8
 
-	; r1 = den = fwd - rev (1..255); r0 = fwd + rev (1..509)
-	mov.w	r0, e1			; save fwd in e1
-	add.w	r1, r0			; r0 = fwd + rev
-	sub.w	r1, e1			; e1 = fwd - rev
-	mov.w	e1, r1			; r1 = den
-
-	mov.w	#10, e1
-	mulxu.w	e1, er0			; er0 = 10 * (fwd + rev) (<= 5090)
-	divxu.w	r1, er0			; r0 = quotient, e0 = remainder
-
-	cmp.w	#10, r0
-	blo	.Lswr_min:8
-	cmp.w	#99, r0
-	bhi	.Lswr_max:8
-	rts				; r0l holds 10..99
-.Lswr_min:
-	mov.b	#10, r0l
-	rts
-.Lswr_max:
-	mov.b	#99, r0l
-	rts
+	SWR_DEFINE_CORRECTED at_swr_corrected, at_swr_ratio_10
+	SWR_DEFINE_RATIO_10 at_swr_ratio_10
 
 ; ---------------------------------------------------------------------------
 ; key-bus f_chord[9] (0x40224): _at_f_chord ([F] + [V/M])
@@ -150,29 +130,8 @@ _at_f_chord:
 	bne	.Lfc_pass:16
 
 	; Only act on normal RX operating screen (idle RX, no popups/menus/TX).
-	mov.b	@wait_display_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lfc_pass:16
-
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lfc_pass:16
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lfc_pass:16
-
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lfc_pass:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lfc_pass:16
-
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf0, r0l
-	bne	.Lfc_pass:16
+	RX_GUARD_CALL_PRESERVE_ER23 at_f_chord_guards, at_rx_guard_walk
+	beq	.Lfc_pass:16
 
 	mov.l	er2, @-er7
 	mov.l	er3, @-er7
@@ -235,9 +194,7 @@ _at_toast_overlay:
 
 	; er2 = payload base (current er2 - 112)
 	sub.l	#112, er2
-	mov.b	@(36:16, er2), r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @(36:16, er2)
+	bsr	at_sub_text_line_init:16	; enables bit 0, returns er3 = er2 + 41
 
 	; er1 = &at_banner_table[target_idx * 15]
 	sub.l	er0, er0
@@ -251,8 +208,6 @@ _at_toast_overlay:
 	mov.l	#at_banner_table, er1
 	add.l	er0, er1
 
-	mov.l	er2, er3
-	add.l	#41, er3
 	mov.b	#15, r0h
 .Lto_copy:
 	mov.b	@er1+, r0l
@@ -586,17 +541,11 @@ _at_seq_step:
 	rts
 
 ; ---------------------------------------------------------------------------
-; Return the current SWR (r0l) and selected limit (r1l, 0 = MIN).
-; Round UP for fine decisions: e0 holds the division remainder. A truncated
-; 1.51 must not satisfy a 1.5 target. Preserve 99 and the invalid sentinel.
+; Return the current SWR ceiling (r0l) and selected limit (r1l, 0 = MIN).
+; at_calc_swr10 returns ceiling in r0h (preserving 99 and 0xff invalid).
 at_settled_sample:
 	jsr	@at_calc_swr10:24
-	cmp.b	#99, r0l
-	bhs	.Lsample_target:8
-	mov.w	e0, r1
-	beq	.Lsample_target:8
-	inc.b	r0l
-.Lsample_target:
+	mov.b	r0h, r0l
 	sub.l	er1, er1
 	mov.b	@at_target_idx:24, r1l
 	cmp.b	#5, r1l
@@ -609,10 +558,20 @@ at_settled_sample:
 	mov.b	@er1, r1l
 	rts
 
+	SUB_TEXT_LINE_DEFINE_INIT at_sub_text_line_init
+	RX_GUARD_DEFINE_WALKER at_rx_guard_walk
+
 ; ---------------------------------------------------------------------------
 ; Read-only preset tables (.rodata so verify-patches skips disassembling data)
 ; ---------------------------------------------------------------------------
 	.section .rodata
+	.align 2
+at_f_chord_guards:
+	RX_GUARD_ENTRY wait_display_flags, 0x80
+	RX_GUARDS_CHORD_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
+	RX_GUARD_END
 	.align 2
 at_target_table:
 	.byte	15, 18, 20, 0, 13

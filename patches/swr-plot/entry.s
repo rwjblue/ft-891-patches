@@ -2,6 +2,8 @@
 ; Scratch: 44-byte plot record, lower kHz word, previous index+1,
 ; consecutive ticks, previous ceiling, consecutive matches, two pad bytes.
 	.h8300sx
+	.include "include/scratch_lease.inc"
+	.include "include/swr_math.inc"
 	.text
 	.global _plot_event, _plot_tool
 _plot_tool:
@@ -118,24 +120,10 @@ _plot_tool:
 	rts
 
 .Lfinish:
-	mov.l @lease:24, er0
-	beq .Lno:16
-	sub.b r1l, r1l
-	jsr @finish:24
-	mov.l @lease:24, er0
-	jsr @inspect:24
-	cmp.l #3, er0
-	bne .Lforget
+	bsr plot_lease_close:16
+	bra .Lforget:8
 .Ldiscard:
-	sub.l er0, er0
-	mov.b #13, r2l
-.Lwipe:
-	mov.l er0, @er1
-	adds #4, er1
-	dec.b r2l
-	bne .Lwipe
-	mov.l @lease:24, er0
-	jsr @confirm:24
+	bsr plot_lease_discard:16
 .Lforget:
 	sub.l er0, er0
 	mov.l er0, @lease:24
@@ -145,9 +133,9 @@ _plot_event:
 	cmp.b #0, r0l
 	beq .Lforget
 	cmp.b #2, r0l
-	beq .Lreturn                ; wait for CLEANUP
+	beq .Lreturn:16             ; wait for CLEANUP
 	mov.l @lease:24, er0
-	beq .Lreturn
+	beq .Lreturn:16
 	jsr @inspect:24
 	cmp.l #3, er0
 	beq .Ldiscard
@@ -214,18 +202,8 @@ _plot_event:
 	bne .Lgap:16
 	btst #7, @mode_flags:24
 	bne .Lgap:16
-	mov.b @power_group:24, r0l
-	beq .Llow
-	cmp.b #4, r0l
-	bhi .Lgap:16
-	beq .Lhigh
-	mov.b @scale_mid:24, r2l
-	bra .Lratio
-.Llow:
-	mov.b @scale_low:24, r2l
-	bra .Lratio
-.Lhigh:
-	mov.b @scale_high:24, r2l
+	bsr plot_lookup_scale:16
+	beq .Lgap:16
 .Lratio:
 	mov.b @reflected:24, r0l
 	beq .Lgap                   ; indistinguishable from detector floor
@@ -268,6 +246,9 @@ _plot_event:
 	sub.b r0l, r0l
 	mov.b r0l, @er3
 	rts
+
+	SCRATCH_LEASE_DEFINE_CLOSE plot_lease_close, plot_lease_discard, lease, 13
+	SWR_DEFINE_LOOKUP_SCALE plot_lookup_scale
 	.section .rodata
 label:
 	.byte 4

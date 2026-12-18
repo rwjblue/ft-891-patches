@@ -1,5 +1,5 @@
 name = "FT-891 SWR Hold"
-version = "0.1.1"
+version = "0.1.2"
 note = "See the highest valid indicated SWR for ten seconds after returning to receive, regardless of the selected meter. Simulator tested only."
 requires = ["badge-bus", "swr-meter"]
 
@@ -18,7 +18,7 @@ release = "01-10"
 address = 0x4d200
 sources = ["entry.s"]
 over = "erased"
-size = 520
+size = 540
 
 [[target.main.hook]]
 address = 0x2b3f6

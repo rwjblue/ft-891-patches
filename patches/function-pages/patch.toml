@@ -1,5 +1,5 @@
 name = "FT-891 F-LIST Function Pages"
-version = "0.7.0"
+version = "0.7.1"
 note = "Optional MAIN-only MODS grid at F-LIST wrap with selectable tool subpages. Hidden without subscribers. Optional plain MODS and tool bindings with Soft-key pages 1.1+ (SKA1) and 2.0+ (SKA2 per-mode/P2 banners), plus on-panel F+A/B/C (Menu Favorites 1.10 FBM1) and F+MULTI (Shift MULTI 0.5 FKM2) binding for eligible tools. Requires key-bus 1.1."
 requires = ["key-bus", "lifecycle-bus"]
 
@@ -50,7 +50,7 @@ expect = "ffffffff"
 address = 0x49020
 sources = ["entry.s"]
 over = "erased"
-size = 1994
+size = 2008
 
 [[target.main.hook]]
 address = 0x004ee4

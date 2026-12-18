@@ -62,6 +62,7 @@ vfo_temp_and_tx_flags:   .space 1
 soft_key_assignments:    .space 3
 
 stub_band_ok:            .space 1
+stub_vfo_load_rx_calls:  .space 1
 stub_func_id:            .space 1
 stub_tx_bus_busy:        .space 1
 stub_reply_bits:         .space 1
@@ -127,6 +128,9 @@ tx_band_check_update:
 	rts
 
 vfo_load_rx:
+	mov.b	@stub_vfo_load_rx_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stub_vfo_load_rx_calls:24
 	rts
 
 memory_keyer_or_dvs_play_action:
@@ -510,6 +514,23 @@ _main:
 	bne	.Lfail:16
 	mov.b	@stub_stop_calls:24, r0l
 	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; 5e. Out-of-band reject still restores SPLIT RX via vfo_load_rx
+	jsr	@setup_idle:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @stub_band_ok:24
+	mov.b	r0l, @stub_vfo_load_rx_calls:24
+	mov.b	#25, r0l
+	mov.b	r0l, @soft_key_assignments:24
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+2:24), r0l	; must stay IDLE
+	bne	.Lfail:16
+	mov.b	@stub_vfo_load_rx_calls:24, r0l
+	cmp.b	#1, r0l			; restored RX VFO even on OOB reject
 	bne	.Lfail:16
 
 	; 6. Check ER4/ER5/SP preservation

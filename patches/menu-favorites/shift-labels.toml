@@ -1,8 +1,8 @@
 # Single source of truth for FT-891 [F]-Shift preview labels (patches/menu-favorites).
 #
 # Edit this file and run `mise run gen-menu-labels` to regenerate:
-#   - patches/menu-favorites/menu_abbr_table.s   (linked .rodata table for entry.s)
-#   - patches/menu-favorites/menu_abbr_table.h   (C99 table for host tests)
+#   - include/menu_abbr_table.inc                (shared .rodata table & helper)
+#   - include/menu_abbr_table.h                  (C99 table for host tests)
 #   - patches/menu-favorites/menu-abbreviations.md (human-readable lookup guide)
 #
 # Invariants enforced by tools/gen_menu_labels.py and CI:

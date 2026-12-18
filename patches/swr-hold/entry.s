@@ -1,24 +1,12 @@
 	.h8300sx
+	.include "include/meter_observer.inc"
+	.include "include/swr_math.inc"
 	.text
 	.global _meter, _observe, _badge
-; Call the displaced routine once. Observe its result without changing
-; stock return registers or CCR. Both callers are foreground only.
-	.macro wrap target, observer
-	jsr @\target:24
-	stm.l er0-er3, @-er7
-	stc ccr, r0l
-	mov.w r0, @-er7
-	mov.l #state, er3
-	bsr \observer:16
-	mov.w @er7+, r0
-	ldc r0l, ccr
-	ldm.l @er7+, er0-er3
-	rts
-	.endm
 _meter:
-	wrap stock_meter, .Lsample
+	OBS_WRAP stock_meter, state, .Lsample
 _observe:
-	wrap stock_task, .Ltick
+	OBS_WRAP stock_task, state, .Ltick
 
 ; Phase: 0 idle, 1 collecting, 2 excluded until RX, 3 displaying.
 	.equ PEAK, 1                  ; zero = missing, 10..99 = valid
@@ -39,18 +27,8 @@ _observe:
 	bne .Lreturn
 	btst #2, @phdr:24
 	beq .Lreturn
-	mov.b @power_group:24, r0l
-	beq .Llow
-	cmp.b #4, r0l
-	bhi .Lreturn
-	beq .Lhigh
-	mov.b @scale_mid:24, r2l
-	bra .Lqualify
-.Llow:
-	mov.b @scale_low:24, r2l
-	bra .Lqualify
-.Lhigh:
-	mov.b @scale_high:24, r2l
+	bsr swr_hold_lookup_scale:16
+	beq .Lreturn
 .Lqualify:
 	; Reject corrected readings that overflow the stock byte, even if
 	; the helper would report a saturated ratio rather than an error.
@@ -87,12 +65,7 @@ _observe:
 	beq .Lcheck
 	mov.l #0x01000000+SETTLE_MS, er0
 	mov.l er0, @er3
-	mov.l @rx_hz:24, er0
-	mov.l er0, @(HZ,er3)
-	mov.b @rx_mode:24, r0l
-	mov.b r0l, @(MODE,er3)
-	mov.b @vfo:24, r0l
-	mov.b r0l, @(VFO_ID,er3)
+	RX_ID_SNAPSHOT HZ, MODE, VFO_ID
 .Lcheck:
 	bsr .Lunsafe:16
 	bne .Lexclude
@@ -144,9 +117,7 @@ _observe:
 .Ldone:
 	rts
 .Lage:
-	mov.b @elapsed_ms:24, r1l
-	extu.w r1
-	sub.w r1, r0
+	TIMER_AGE_MS_SUB
 	rts
 .Lunsafe:
 	mov.b @swr_flags:24, r0l
@@ -162,21 +133,13 @@ _observe:
 	mov.b @seq:24, r0l
 	cmp.b #10, r0l
 	bhs .Lfault
-	mov.l @rx_hz:24, er0
-	mov.l @(HZ,er3), er1
-	cmp.l er1, er0
-	bne .Ldone
-	mov.b @rx_mode:24, r0l
-	mov.b @(MODE,er3), r1l
-	cmp.b r1l, r0l
-	bne .Ldone
-	mov.b @vfo:24, r0l
-	mov.b @(VFO_ID,er3), r1l
-	cmp.b r1l, r0l
-	rts
+	bra swr_hold_rx_id_matches:8
 .Lfault:
 	mov.b #1, r0l
 	rts
+
+	RX_ID_DEFINE_MATCHES swr_hold_rx_id_matches, HZ, MODE, VFO_ID
+	SWR_DEFINE_LOOKUP_SCALE swr_hold_lookup_scale
 
 _badge:
 	mov.b r0l, r0l

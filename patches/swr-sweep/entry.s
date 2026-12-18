@@ -3,6 +3,8 @@
 ; 48 original Hz, 52 expected VFO Hz, 56 mode, 57 MODS cursor, 58 deadline.
 ; 60 repeat flag, 61 active VFO selector, 62 opening key mask.
 	.h8300sx
+	.include "include/rx_guards.inc"
+	.include "include/scratch_lease.inc"
 	.text
 	.global _scan_tool, _scan_key, _scan_turn, _scan_event
 	.equ RELEASE, 1
@@ -362,66 +364,10 @@ _scan_turn:
 	cmp.b #3, r0l
 	blo .Lunsafe:16
 .Llink_ok:
-	btst #3, @panel_test:24
-	bne .Lunsafe:16
-	btst #7, @trigger:24
-	bne .Lunsafe:16
-	mov.b @mode_flags:24, r0l
-	and.b #0x89, r0l
-	bne .Lunsafe:16
-	mov.b @swr_flags:24, r0l
-	and.b #0x58, r0l
-	bne .Lunsafe:16
-	mov.b @atas:24, r0l
-	and.b #0xb0, r0l
-	bne .Lunsafe:16
-	btst #7, @tuner:24
-	bne .Lunsafe:16
-	mov.b @scope_state:24, r0l
-	bne .Lunsafe:16
-	btst #7, @scan_flags:24
-	bne .Lunsafe:16
-	btst #7, @quick:24
-	bne .Lunsafe:16
-	btst #6, @temp:24
-	bne .Lunsafe:16
-	btst #7, @cw_edit:24
-	bne .Lunsafe:16
-	mov.b @special:24, r0l
-	and.b #0x82, r0l
-	bne .Lunsafe:16
-	mov.b @lists:24, r0l
-	and.b #0x90, r0l
-	bne .Lunsafe:16
-	mov.b @popup:24, r0l
-	and.b #0xf8, r0l
-	bne .Lunsafe:16
-	mov.b @mox:24, r0l
-	and.b #0xf8, r0l
-	bne .Lunsafe:16
-	btst #7, @cat_flags:24
-	bne .Lunsafe:16
-	mov.b #1, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 sweep_common_guards, sweep_rx_guard_walk
 	rts
 .Lrx:
-	mov.b @txb_active:24, r0l
-	bne .Lunsafe
-	mov.b @seq:24, r0l
-	bne .Lunsafe
-	btst #2, @phdr:24
-	bne .Lunsafe
-	btst #7, @wait_flags:24
-	bne .Lunsafe
-	btst #0, @temp:24          ; stock TX-active shadow
-	bne .Lunsafe
-	btst #1, @spot:24
-	bne .Lunsafe
-	mov.b @mox:24, r0l
-	and.b #0xf8, r0l
-	bne .Lunsafe
-	btst #7, @cat_flags:24
-	bne .Lunsafe
-	mov.b #1, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 sweep_rx_guards, sweep_rx_guard_walk
 	rts
 .Lunsafe:
 	sub.b r0l, r0l
@@ -910,27 +856,7 @@ _scan_event:
 .Ldiscard:
 	bsr .Lclose_lease:16
 	bra .Lreset
-.Lclose_lease:
-	mov.l @lease:24, er0
-	beq .Lclose_failed
-	sub.b r1l, r1l
-	jsr @finish:24
-	mov.l @lease:24, er0
-	jsr @inspect:24
-	cmp.l #3, er0
-	bne .Lclose_failed
-	sub.l er0, er0
-	mov.b #LEASE_BYTES/4, r2l
-.Lwipe:
-	mov.l er0, @er1
-	adds #4, er1
-	dec.b r2l
-	bne .Lwipe
-	mov.l @lease:24, er0
-	jmp @confirm:24
-.Lclose_failed:
-	sub.l er0, er0
-	rts
+	SCRATCH_LEASE_DEFINE_CLOSE .Lclose_lease, .Lclose_discard, lease, LEASE_BYTES/4
 .Lreset:
 	sub.l er0, er0
 	mov.l er0, @lease:24
@@ -968,7 +894,39 @@ _scan_frame:
 .Lstock:
 	jmp @build_frame:24
 
+	RX_GUARD_DEFINE_WALKER sweep_rx_guard_walk
+
 	.section .rodata
+	.align 2
+sweep_common_guards:
+	RX_GUARD_ENTRY panel_test, 0x08
+	RX_GUARD_ENTRY trigger, 0x80
+	RX_GUARD_ENTRY mode_flags, 0x89
+	RX_GUARD_ENTRY swr_flags, 0x58
+	RX_GUARD_ENTRY atas, 0xb0
+	RX_GUARD_ENTRY tuner, 0x80
+	RX_GUARD_ENTRY scope_state, 0xff
+	RX_GUARD_ENTRY scan_flags, 0x80
+	RX_GUARD_ENTRY quick, 0x80
+	RX_GUARD_ENTRY temp, 0x40
+	RX_GUARD_ENTRY cw_edit, 0x80
+	RX_GUARD_ENTRY special, 0x82
+	RX_GUARD_ENTRY lists, 0x90
+	RX_GUARD_ENTRY popup, 0xf8
+	RX_GUARD_ENTRY mox, 0xf8
+	RX_GUARD_ENTRY cat_flags, 0x80
+	RX_GUARD_END
+	.align 2
+sweep_rx_guards:
+	RX_GUARD_ENTRY txb_active, 0xff
+	RX_GUARD_ENTRY seq, 0xff
+	RX_GUARD_ENTRY phdr, 0x04
+	RX_GUARD_ENTRY wait_flags, 0x80
+	RX_GUARD_ENTRY temp, 0x01
+	RX_GUARD_ENTRY spot, 0x02
+	RX_GUARD_ENTRY mox, 0xf8
+	RX_GUARD_ENTRY cat_flags, 0x80
+	RX_GUARD_END
 .Lname:
 	.byte 5
 	.ascii "SWEEP"

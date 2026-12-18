@@ -5,7 +5,7 @@
 
 When you hold **`[F]`** for ~250 ms on the normal operating screen, `key-bus` activates the live Shift-layer preview and `menu-favorites` displays an inverted **3-character** label inside each of the three bottom soft-key boxes (`[A]`, `[B]`, `[C]`).
 
-- **Numbered Menu favorites (`01-01`–`18-03`):** rendered from the 159-entry mnemonic table below (`menu_abbr_table.s`, 478 B in `.rodata`, generated from [`shift-labels.toml`](shift-labels.toml)). Every menu code is globally unique and guaranteed not to collide with any `F-LIST` label or reserved soft-key label (`PG1`, `PG2`, `PWR`).
+- **Numbered Menu favorites (`01-01`–`18-03`):** rendered from the 159-entry mnemonic table below (`include/menu_abbr_table.inc`, 478 B in `.rodata`, generated from [`shift-labels.toml`](shift-labels.toml)). Every menu code is globally unique and guaranteed not to collide with any `F-LIST` label or reserved soft-key label (`PG1`, `PG2`, `PWR`).
 - **`F-LIST` favorites (`0`–`42`):** rendered directly from stock MAIN `function_labels` (`0x005b38`) with the box inverted — never copied into our table. Listed below for one-stop reference.
 
 ## Numbered Menu Abbreviations (`01-01`–`18-03`)

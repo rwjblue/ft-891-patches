@@ -1024,6 +1024,17 @@ _main:
 	and.b	#0x02, r0l
 	beq	.Lfail_19:16
 
+	; Version Info (panel_special_mode_flags bit 1 = 0x02) blocks _fav_f_chord.
+	jsr	@reset_state
+	mov.b	#0x02, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
+	mov.b	#2, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#0, r0l
+	bne	.Lfail_19:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
+
 	sub.b	r0l, r0l
 	rts
 

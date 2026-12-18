@@ -7,6 +7,8 @@
 #include <stdint.h>
 
 #include "include/dynamic_power.h"
+#include "include/menu_live.h"
+#include "include/rx_guards.h"
 
 #define SM_KEY_MULTI 0u
 #define SM_KEY_F 1u
@@ -33,18 +35,18 @@
 #define SM_ADJ_MASK_LO 0x4002df0cu
 #define SM_ADJ_MASK_HI 0x10f3u
 
-#define SM_SPECIAL_GUARD 0x80u
-#define SM_RADIO_NORMAL_GUARD 0x89u
-#define SM_RADIO_BROWSE_MASK 0x8du
-#define SM_RADIO_BROWSE_VAL 0x08u
+#define SM_SPECIAL_GUARD FT891_GUARD_SPECIAL
+#define SM_RADIO_NORMAL_GUARD FT891_GUARD_RADIO_NORMAL
+#define SM_RADIO_BROWSE_MASK FT891_GUARD_RADIO_BROWSE_MASK
+#define SM_RADIO_BROWSE_VAL FT891_GUARD_RADIO_BROWSE_VAL
 #define SM_RADIO_DIRTY_BIT 0x02u
-#define SM_POPUP_ALL_MASK 0xf8u
-#define SM_POPUP_HIGH_MASK 0xf0u
-#define SM_POPUP_FLIST_ONLY 0x80u
-#define SM_CW_EDIT_GUARD 0x80u
+#define SM_POPUP_ALL_MASK FT891_GUARD_POPUP_ALL
+#define SM_POPUP_HIGH_MASK FT891_GUARD_POPUP_HIGH
+#define SM_POPUP_FLIST_ONLY FT891_GUARD_POPUP_FLIST_ONLY
+#define SM_CW_EDIT_GUARD FT891_GUARD_CW_EDIT
 #define SM_CW_TEMP_FUNC_BIT 0x02u
-#define SM_LIST_GUARD 0x90u
-#define SM_TUNER_ACTIVE_BIT 0x02u
+#define SM_LIST_GUARD FT891_GUARD_LIST
+#define SM_TUNER_ACTIVE_BIT FT891_GUARD_TUNER_SCOPE
 #define SM_KEY_SUPPRESS_BIT 0x01u
 
 typedef struct {
@@ -96,6 +98,7 @@ typedef struct {
     unsigned int menu_edit_step_calls;
     uint8_t last_menu_edit_idx;
     unsigned int menu_save_calls;
+    uint8_t last_menu_save_cursor;
     unsigned int stock_toast_calls;
     uint8_t last_stock_toast_temp_id;
     unsigned int menu_format_calls;
@@ -255,6 +258,18 @@ static inline void sm_close_aux_popup(ShiftMultiState *s) {
     s->popup_aux_close_calls++;
 }
 
+static inline void sm_menu_step_cb(void *ctx, uint8_t menu_idx) {
+    ShiftMultiState *s = (ShiftMultiState *)ctx;
+    s->menu_edit_step_calls++;
+    s->last_menu_edit_idx = menu_idx;
+    s->radio_mode_flags = (uint8_t)(s->radio_mode_flags | SM_RADIO_DIRTY_BIT);
+}
+
+static inline void sm_menu_save_cb(void *ctx, uint8_t cursor_at_save) {
+    ShiftMultiState *s = (ShiftMultiState *)ctx;
+    s->menu_save_calls++;
+    s->last_menu_save_cursor = cursor_at_save;
+}
 static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
     if ((s->panel_popup_screen_flags & 0x08u) != 0u) {
         sm_close_aux_popup(s);
@@ -310,17 +325,14 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
     }
 
     /* Scrollable Menu item (0x00..0x9a) */
-    uint8_t saved_idx = s->menu_selected_index;
-    s->menu_selected_index = entry;
-    s->radio_mode_flags =
-        (uint8_t)(s->radio_mode_flags & (uint8_t)~SM_RADIO_DIRTY_BIT);
-    s->menu_edit_step_calls++;
-    s->last_menu_edit_idx = s->menu_selected_index;
-    s->radio_mode_flags = (uint8_t)(s->radio_mode_flags | SM_RADIO_DIRTY_BIT);
-    s->menu_save_calls++;
-    s->radio_mode_flags =
-        (uint8_t)(s->radio_mode_flags & (uint8_t)~SM_RADIO_DIRTY_BIT);
-    s->menu_selected_index = saved_idx;
+    menu_live_edit_and_save(
+        &s->menu_selected_index,
+        &s->radio_mode_flags,
+        entry,
+        sm_menu_step_cb,
+        sm_menu_save_cb,
+        s
+    );
 
     s->toast_entry = toast_tag;
     s->softkey_temp_func_id = SM_TOAST_SENTINEL;

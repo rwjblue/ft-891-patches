@@ -255,6 +255,11 @@ beep_long_hold_confirm:
 panel_popup_aux_close:
 	sub.b r0l, r0l
 	mov.b r0l, @panel_popup_screen_flags:24
+	mov.b @faults:24, r0l
+	btst #2, r0l
+	beq .Laux_done:8
+	bset #2, @radio_mode_flags:24	; simulate stale Menu edit bit 2 before fallback
+.Laux_done:
 	rts
 
 reset_flags:
@@ -403,6 +408,38 @@ _main:
 	mov.l @sim_fram+32:24, er0  ; slot 3 = 20 + 4*3 = 32
 	cmp.l #0x4b038679, er0
 	bne .Lfail_4:16
+
+	; Regression: FPW1-absent Menu recall clears radio_mode_flags bit 2 and sets bit 3.
+	jsr @reset_flags
+	mov.l #0xffffffff, er0
+	mov.l er0, @fav_api_marker:24
+	mov.b #3, r0l
+	mov.b r0l, @menu_cursor_row:24
+	bset #2, @faults:24
+	mov.w #0x0002, r0           ; press A on CW P1 (Menu 0x86 bound)
+	jsr @_skp_key
+	bclr #2, @faults:24
+	cmp.b #1, r0l
+	bne .Lfail_4:16
+	mov.b @menu_selected_index:24, r0l
+	cmp.b #0x86, r0l
+	bne .Lfail_4:16
+	mov.b @menu_cursor_row:24, r0l
+	bne .Lfail_4:16
+	mov.b @radio_mode_flags:24, r0l
+	cmp.b #0x08, r0l            ; bit 3 set, bit 2 cleared!
+	bne .Lfail_4:16
+
+	; Regression: Version Info (panel_special_mode_flags bit 1 = 0x02) blocks _skp_f_chord.
+	jsr @reset_flags
+	mov.b #0x02, r0l
+	mov.b r0l, @panel_special_mode_flags:24
+	mov.b #4, r0l
+	jsr @_skp_f_chord
+	cmp.b #0, r0l
+	bne .Lfail_4:16
+	sub.b r0l, r0l
+	mov.b r0l, @panel_special_mode_flags:24
 
 	; === Test 5: SKA2 bind in CW returns slot 3 (CW A) ===
 	jsr @reset_flags

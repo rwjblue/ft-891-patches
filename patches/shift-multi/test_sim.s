@@ -145,6 +145,8 @@ last_menu_edit_idx:
 	.space 1
 menu_save_calls:
 	.space 1
+last_menu_save_cursor:
+	.space 1
 stock_toast_calls:
 	.space 1
 last_stock_toast_id:
@@ -341,6 +343,8 @@ menu_save_if_dirty:
 	mov.b	@menu_save_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @menu_save_calls:24
+	mov.b	@menu_selected_index:24, r0l
+	mov.b	r0l, @last_menu_save_cursor:24
 .Lmsd_ret:
 	rts
 
@@ -576,9 +580,37 @@ _main:
 	mov.b	@menu_save_calls:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail_3:16
+	mov.b	@last_menu_save_cursor:24, r0l
+	cmp.b	#0x11, r0l		; restored BEFORE menu_save_if_dirty!
+	bne	.Lfail_3:16
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x11, r0l		; restored
 	bne	.Lfail_3:16
+
+	; Version Info (panel_special_mode_flags bit 1 = 0x02) blocks Shift MULTI turn & F-LIST bind.
+	mov.b	#0x02, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
+	mov.b	#0x00, r0l
+	mov.b	r0l, @key_event_flags:24
+	jsr	@_sm_multi_knob
+	mov.b	@stock_adjust_calls:24, r0l
+	cmp.b	#1, r0l			; passed through to stock
+	bne	.Lfail_3:16
+	mov.b	#0x80, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
+	sub.w	r0, r0
+	mov.w	r0, @softkey_focus_timer:24
+	sub.b	r0l, r0l
+	jsr	@_sm_f_chord
+	cmp.b	#0, r0l			; blocked by Version Info
+	bne	.Lfail_3:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_special_mode_flags:24
+	mov.b	r0l, @panel_popup_screen_flags:24
+	mov.b	r0l, @stock_adjust_calls:24
+	mov.w	#200, r0
+	mov.w	r0, @softkey_focus_timer:24
+	bset	#1, @cw_edit_and_list_flags:24
 	mov.b	@softkey_temp_func_id:24, r0l
 	cmp.b	#0xfe, r0l
 	bne	.Lfail_3:16

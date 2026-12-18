@@ -16,6 +16,8 @@
 
 	.h8300sx
 	.include "include/dynamic_power.inc"
+	.include "include/menu_abbr_table.inc"
+	.include "include/rx_guards.inc"
 	.section .text
 	.align 2
 
@@ -279,21 +281,9 @@ fav_chord_body:
 	beq	.Lret_pass:16
 	mov.b	r0l, r1l		; slot 0..2
 
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lret_pass:16
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lret_pass:16
-
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lret_pass:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lret_pass:16
+	mov.l	#fav_chord_guards, er2
+	bsr	fav_rx_guard_walk:16
+	beq	.Lret_pass:16
 
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
@@ -469,22 +459,8 @@ _fav_f_preview:
 
 .Lfp_menu:
 	; Menu item 0..158: copy 3-char mnemonic from fav_menu_abbr_table, inverted
-	mov.b	#3, r0h
-	mulxu.b	r0h, r0			; r0 = idx * 3 (0..474)
-	extu.l	er0
-	add.l	#fav_menu_abbr_table, er0
-	mov.b	#0x83, r1l		; 3 chars, inverted
-	mov.b	r1l, @er2+
-	mov.b	@er0+, r1l
-	mov.b	r1l, @er2+
-	mov.b	@er0+, r1l
-	mov.b	r1l, @er2+
-	mov.b	@er0+, r1l
-	mov.b	r1l, @er2+
-	mov.b	#0x20, r1l
-	mov.b	r1l, @er2+
-	mov.b	r1l, @er2+
-	bra	.Lfp_next:8
+	MENU_ABBR_WRITE_SOFTKEY 0x83
+	bra	.Lfp_skip:8
 
 .Lfp_pwr:
 	mov.l	#0x83505752, er0	; inverted "PWR"
@@ -508,3 +484,11 @@ _fav_f_preview:
 ; Resolve active TX VFO's stock power menu index (0x84..0x89) from MAIN's
 ; cached TX synthesizer bytes (0xff23af + 0xff23ab). Preserves er1..er6.
 	DP_DEFINE_RESOLVE_TX_PWR _fav_resolve_tx_pwr
+	RX_GUARD_DEFINE_WALKER fav_rx_guard_walk
+
+	.section .rodata
+	.align 2
+fav_chord_guards:
+	RX_GUARDS_CHORD_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_END

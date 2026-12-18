@@ -13,6 +13,8 @@
 ;     with non-destructive read-only migration from 1.x ('P') or modekeys ('M').
 
 	.h8300sx
+	.include "include/mode_class.inc"
+	.include "include/rx_guards.inc"
 	.section .text
 	.align 2
 
@@ -25,18 +27,7 @@
 ; ---------------------------------------------------------------------------
 ; skp_mode_class: return operating mode class (0..3) in r0l. Preserves er1..er6.
 ; ---------------------------------------------------------------------------
-skp_mode_class:
-	mov.b	@operating_mode:24, r0l
-	and.b	#0x0f, r0l
-	cmp.b	#10, r0l
-	blo	.Lmc_tbl:8
-	sub.b	r0l, r0l
-	rts
-.Lmc_tbl:
-	extu.w	r0
-	extu.l	er0
-	mov.b	@(.Lmode_table:32, er0), r0l
-	rts
+	MODE_CLASS_DEFINE_LOOKUP skp_mode_class
 
 ; ---------------------------------------------------------------------------
 ; skp_active_base: return current active bank slot base (0,3,6,9 or 12) in r0l.
@@ -385,23 +376,9 @@ _skp_mode_poll:
 	jsr	@task_mode_change:24
 	stm.l	er0-er3, @-er7
 	; Never swap classes during TX, CW-in-SSB temp TX, alignment or test mode.
-	mov.b	@wait_display_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lmp_done:16
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lmp_done:16
-	mov.b	@vfo_temp_and_tx_flags:24, r0l
-	btst	#5, r0l
-	bne	.Lmp_done:16
-	mov.b	@radio_mode_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lmp_done:16
-	mov.b	@panel_special_mode_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lmp_done:16
-	mov.b	@panel_test_mode_flags:24, r0l
-	btst	#3, r0l
-	bne	.Lmp_done:16
+	mov.l	#skp_mode_poll_guards, er2
+	bsr	skp_entry_guard_walk:16
+	beq	.Lmp_done:16
 
 	mov.w	@skp_ram_magic:24, r0
 	cmp.w	#0x4832, r0
@@ -508,29 +485,9 @@ _skp_f_chord:
 	cmp.b	#4, r0l
 	bne	.Lpass:16
 
-	mov.b	@wait_display_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lpass:16
-
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lpass:16
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lpass:16
-
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lpass:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lpass:16
-
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf0, r0l
-	bne	.Lpass:16
+	mov.l	#skp_f_chord_guards, er2
+	bsr	skp_entry_guard_walk:16
+	beq	.Lpass:16
 
 	bsr	ensure_loaded:16
 
@@ -636,6 +593,22 @@ _skp_current_page:
 	ldm.l	@er7+, er0-er3
 	rts
 
+	RX_GUARD_DEFINE_WALKER skp_entry_guard_walk
+
 	.section .rodata
-.Lmode_table:
-	.byte 0, 0, 1, 1, 3, 3, 2, 2, 2, 2
+	.align 2
+skp_mode_poll_guards:
+	RX_GUARD_ENTRY wait_display_flags, 0x80
+	RX_GUARD_ENTRY tx_rx_seq_state, 0xff
+	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x20
+	RX_GUARD_ENTRY radio_mode_flags, 0x80
+	RX_GUARD_ENTRY panel_special_mode_flags, 0x80
+	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
+	RX_GUARD_END
+	.align 2
+skp_f_chord_guards:
+	RX_GUARD_ENTRY wait_display_flags, 0x80
+	RX_GUARDS_CHORD_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
+	RX_GUARD_END

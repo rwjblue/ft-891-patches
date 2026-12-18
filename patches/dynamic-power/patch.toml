@@ -1,5 +1,5 @@
 name = "FT-891 Dynamic TX Power Shortcut (TOOL:PWR)"
-version = "0.2.0"
+version = "0.2.1"
 note = "Band- and mode-aware TX power shortcut (MODS -> PWR, TOOL:PWR, code 0xa5). Resolves the active TX VFO's stock power register (16-01..16-06) at runtime and opens live RX power editing via Menu Favorites (FDP1 AUTO:... overlay, or FPW1 fallback) or stock Menu browse fallback. Requires Function Pages."
 requires = ["function-pages"]
 
@@ -25,7 +25,7 @@ release = "01-10"
 address = 0x4ed00
 sources = ["entry.s"]
 over = "erased"
-size = 272
+size = 276
 
 # MODS slot 5
 [[target.main.ptr]]

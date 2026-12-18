@@ -1,6 +1,9 @@
 ; Hybrid per-mode P1 + universal P2 overrides (15 slots: 0..11 mode P1, 12..14 P2).
 ; Keep stock function IDs in live RAM and skp_ram_buf; only independent records name Menus or MODS.
 	.h8300sx
+	.include "include/menu_abbr_table.inc"
+	.include "include/menu_recall.inc"
+	.include "include/rx_guards.inc"
 	.section .text
 	.align 2
 	.global _skp_clear_ui
@@ -207,20 +210,7 @@ _skp_labels:
 	ldm.l	@er7+, er1-er2
 	bra	.Lnext:8
 .Lmenu_label:
-	mov.b	#3, r0h
-	mulxu.b	r0h, r0
-	extu.l	er0
-	add.l	#fav_menu_abbr_table, er0
-	mov.b	#3, r1h
-	mov.b	r1h, @er2
-	mov.b	@er0+, r1h
-	mov.b	r1h, @(1:16, er2)
-	mov.b	@er0+, r1h
-	mov.b	r1h, @(2:16, er2)
-	mov.b	@er0, r1h
-	mov.b	r1h, @(3:16, er2)
-	mov.w	#0x2020, r0
-	mov.w	r0, @(4:16, er2)
+	MENU_ABBR_WRITE_SOFTKEY 0x03
 .Lnext:
 	add.l	#6, er2
 	inc.b	r1l
@@ -233,53 +223,12 @@ _skp_labels:
 	jmp	@panel_operating_continue:24
 
 ; Z clear only on RX, outside special and secondary screens.
+; Preserves er1..er6 (required by _skp_tick, which only saves er0-er1).
 rx_ok:
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf0, r0l
-	bne	.Lblocked:16
-rx_common:
-	mov.b	@wait_display_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lblocked:16
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lblocked:16
-	mov.b	@mox_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lblocked:16
-	mov.b	@cw_spot_flags:24, r0l
-	btst	#1, r0l
-	bne	.Lblocked:8
-	mov.b	@cat_control_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lblocked:8
-	mov.b	@io_phdr:24, r0l
-	btst	#2, r0l
-	bne	.Lblocked:8
-	mov.b	@tuner_active_flags:24, r0l
-	btst	#1, r0l
-	bne	.Lblocked:8
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lblocked:8
-	mov.b	@panel_test_mode_flags:24, r0l
-	btst	#3, r0l
-	bne	.Lblocked:8
-	mov.b	@panel_tx_trigger_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lblocked:8
-	mov.b	@vfo_temp_and_tx_flags:24, r0l
-	btst	#6, r0l
-	bne	.Lblocked:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lblocked:8
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lblocked:8
-	mov.b	#1, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 skp_rx_ok_guards, skp_rx_guard_walk
 	rts
-.Lblocked:
-	sub.b	r0l, r0l
+rx_common:
+	RX_GUARD_CALL_PRESERVE_ER23 skp_rx_common_guards, skp_rx_guard_walk
 	rts
 
 ; Modal slot 3: r0h = key-bus phase, r0l = key code.
@@ -332,18 +281,8 @@ handle_key:
 	jsr	@mods_press:24
 	bra	.Lconsume:16
 .Lrecall_menu:
-	jsr	@panel_popup_aux_close:24
-	mov.l	@fav_api_marker:24, er0
-	cmp.l	#0x46505731, er0	; FPW1, menu-favorites >= 0.3
-	bne	.Lhighlight:8
 	mov.b	r6l, r0l
-	jsr	@fav_api_recall:24
-	bra	.Lconfirm:16
-.Lhighlight:
-	mov.b	r6l, @menu_selected_index:24
-	sub.b	r0l, r0l
-	mov.b	r0l, @menu_cursor_row:24
-	bset	#3, @radio_mode_flags:24
+	bsr	skp_recall_fpw1_or_browse:16
 	bra	.Lconfirm:16
 
 .Lbrowse:
@@ -573,7 +512,19 @@ group_address:
 	ldm.l	@er7+, er0-er3
 	rts
 
+	MENU_RECALL_DEFINE_FPW1_OR_BROWSE skp_recall_fpw1_or_browse, 1
+	RX_GUARD_DEFINE_WALKER skp_rx_guard_walk
+
 	.section .rodata
+	.align 2
+skp_rx_ok_guards:
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
+skp_rx_common_guards:
+	RX_GUARDS_TX_IDLE
+	RX_GUARDS_SCREEN_BASE
+	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
+	RX_GUARD_ENTRY panel_tx_trigger_flags, 0x80
+	RX_GUARD_END
 .Lhints:
 	.ascii	"SSB: A B C"
 	.ascii	"CW:  A B C"

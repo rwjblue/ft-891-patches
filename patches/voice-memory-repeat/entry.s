@@ -35,6 +35,8 @@
 ;   +21 uint8_t  pad               (0)
 
 	.h8300sx
+	.include "include/rx_guards.inc"
+	.include "include/tx_bus_probe.inc"
 	.section .text
 	.align 2
 
@@ -146,82 +148,20 @@ vmr_common_guards_ok:
 	btst	#7, @dsp_link_flags:24
 	beq	.Lcg_no:16
 
-	btst	#3, @panel_test_mode_flags:24
-	bne	.Lcg_no:16
-
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lcg_no:16
-
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lcg_no:16
-
-	btst	#7, @cw_edit_and_list_flags:24
-	bne	.Lcg_no:16
-
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lcg_no:16
-
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lcg_no:16
-
 	mov.b	@io_port2:24, r0l
 	and.b	#0xdc, r0l
 	cmp.b	#0xdc, r0l
 	bne	.Lcg_no:16
 
-	btst	#7, @cat_control_flags:24
-	bne	.Lcg_no:16
-
-	mov.b	@cw_spot_flags:24, r0l
-	and.b	#0x06, r0l
-	bne	.Lcg_no:16
-
-	mov.b	@cw_mem_play_rec_flags:24, r0l
-	and.b	#0x60, r0l
-	bne	.Lcg_no:16
-
-	mov.b	@dvs_status_flags:24, r0l
-	and.b	#0xc0, r0l
-	bne	.Lcg_no:16
-
-	; Bit 6 is Menu 16-15 = ATAS selected (idle); bits 7/5/4 are queued/active/TX.
-	mov.b	@atas_active_and_tx_flags:24, r0l
-	and.b	#0xb0, r0l
-	bne	.Lcg_no:16
-
-	mov.b	@wait_tuner_flags:24, r0l
-	and.b	#0xc0, r0l
-	bne	.Lcg_no:16
-
-	btst	#7, @scan_status_flags:24
-	bne	.Lcg_no:16
-
-	mov.b	@swr_display_flags:24, r0l
-	and.b	#0x50, r0l
-	bne	.Lcg_no:16
+	RX_GUARD_CALL_PRESERVE_ER23 vmr_common_guards, vmr_rx_guard_walk
+	beq	.Lcg_no:16
 
 	mov.b	@tx_rx_seq_state:24, r0l
 	cmp.b	#10, r0l
 	bhs	.Lcg_no:16
 
 	; Optional TX Bus check (Quick Tune / SWR Sweep).
-	mov.w	@tx_abi:24, r0
-	cmp.w	#0x5401, r0
-	bne	.Lcg_ok:8
-	mov.w	#0x0100, r0
-	jsr	@tx_call:24
-	mov.b	r0l, r0l
-	bne	.Lcg_no:8
-	mov.w	@tx_abi+2:24, r0
-	cmp.w	#0x5301, r0
-	bne	.Lcg_ok:8
-	mov.w	#0x0200, r0
-	jsr	@tx_call:24
-	mov.b	r0l, r0l
+	bsr	vmr_tx_bus_is_busy:8
 	bne	.Lcg_no:8
 
 .Lcg_ok:
@@ -230,6 +170,8 @@ vmr_common_guards_ok:
 .Lcg_no:
 	sub.b	r0l, r0l
 	rts
+
+	TX_BUS_DEFINE_IS_BUSY vmr_tx_bus_is_busy
 
 ; ---------------------------------------------------------------------------
 ; Helper: vmr_can_start
@@ -240,24 +182,16 @@ vmr_can_start:
 	mov.b	r0l, r0l
 	beq	.Lcs_no:8
 
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lcs_no:8
-	btst	#7, @wait_display_flags:24
-	bne	.Lcs_no:8
-	btst	#2, @io_phdr:24
-	bne	.Lcs_no:8
-	mov.b	@mox_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lcs_no:8
-	mov.b	@dvs_dsp_ack_flags:24, r0l
-	and.b	#0xe0, r0l
-	bne	.Lcs_no:8
+	RX_GUARD_CALL_PRESERVE_ER23 vmr_start_guards, vmr_rx_guard_walk
+	beq	.Lcs_no:8
 
 	jsr	@tx_band_check_update:24
-	bcc	.Lcs_no:8
+	bcc	.Lcs_oob:8
 	jsr	@vfo_load_rx:24
 	mov.b	#1, r0l
 	rts
+.Lcs_oob:
+	jsr	@vfo_load_rx:24		; restore SPLIT RX even on OOB reject
 .Lcs_no:
 	sub.b	r0l, r0l
 	rts
@@ -839,3 +773,25 @@ _vmr_badge:
 	sub.l	er1, er1
 	sub.l	er2, er2
 	rts
+
+	RX_GUARD_DEFINE_WALKER vmr_rx_guard_walk
+
+	.section .rodata
+	.align 2
+vmr_common_guards:
+	RX_GUARDS_CHORD_BASE
+	RX_GUARDS_BG_BUSY
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
+	RX_GUARD_ENTRY cat_control_flags, 0x80
+	RX_GUARD_ENTRY cw_spot_flags, 0x02
+	RX_GUARD_ENTRY swr_display_flags, 0x50
+	RX_GUARD_END
+	.align 2
+vmr_start_guards:
+	RX_GUARD_ENTRY tx_rx_seq_state, 0xff
+	RX_GUARD_ENTRY wait_display_flags, 0x80
+	RX_GUARD_ENTRY io_phdr, 0x04
+	RX_GUARD_ENTRY mox_flags, 0xf8
+	RX_GUARD_ENTRY dvs_dsp_ack_flags, 0xe0
+	RX_GUARD_END

@@ -2,6 +2,7 @@
 ; r0l forward, r1l reflected. Clobber er0-er2, CCR. Return floor in
 ; r0l and ceiling in r0h (tenths); both bytes agree on errors.
 	.h8300sx
+	.include "include/swr_math.inc"
 	.text
 	.align 2
 	.global _swr_sample
@@ -37,30 +38,7 @@ _swr_corrected:
 	mulxu.b r2l, r1
 	mov.b #128, r2l
 	mulxu.b r2l, r0
-.Lratio:
-	; Keep the fractional correction. For R < F <= 32512 the sum
-	; fits a word. Reject values above 9.9 before a possible divide
-	; overflow (the difference can be as small as one Q7 unit).
-	cmp.w r0, r1
-	bhs .Lhigh:8
-	mov.w r0, r2
-	sub.w r1, r2
-	add.w r1, r0
-	mov.w #10, r1
-	mulxu.w r1, er0
-	mov.w #99, r1
-	mulxu.w r2, er1
-	cmp.l er1, er0
-	bhi .Lhigh:8
-	divxu.w r2, er0
-	mov.b r0l, r0h
-	mov.w e0, r1
-	beq .Ldone:8
-	inc.b r0h
-	rts
-.Lhigh:
-	mov.w #0xfefe, r0
-	rts
+	SWR_DEFINE_RATIO_10 .Lratio
 .Linvalid:
 	mov.w #0xffff, r0
 	rts

@@ -4,6 +4,7 @@
 	.equ SELECTED, 0xfe
 	.equ PENDING_AUTO, 3       ; show AUTO, but don't accept on timeout
 	.h8300sx
+	.include "include/rx_guards.inc"
 	.text
 	.align 2
 	.global _select_open, _select_key, _select_turn, _select_dial
@@ -159,22 +160,8 @@ _select_tick:
 	mov.b @popup:24, r0l
 	and.b #0x60, r0l
 	beq .Lreturn:16
-	mov.b @radio_mode:24, r0l
-	and.b #0x8f, r0l
-	bne .Labort:16
-	mov.b @tx_state:24, r0l
-	bne .Labort:16
-	mov.b @mox:24, r0l
-	and.b #0xf8, r0l
-	bne .Labort:16
-	btst #7, @wait_flags:24
-	bne .Labort:16
-	btst #1, @spot:24
-	bne .Labort:16
-	btst #7, @cat_control:24
-	bne .Labort:16
-	btst #2, @phdr:24
-	bne .Labort:16
+	RX_GUARD_CALL_PRESERVE_ER23 ms_rx_guards, ms_rx_guard_walk
+	beq .Labort:16
 	mov.b @port2:24, r0l
 	and.b #0x90, r0l
 	cmp.b #0x90, r0l
@@ -282,7 +269,19 @@ _select_frame:
 	bne .Lclear
 	rts
 
+	RX_GUARD_DEFINE_WALKER ms_rx_guard_walk
+
 	.section .rodata
+	.align 2
+ms_rx_guards:
+	RX_GUARD_ENTRY radio_mode, 0x8f
+	RX_GUARD_ENTRY tx_state, 0xff
+	RX_GUARD_ENTRY mox, 0xf8
+	RX_GUARD_ENTRY wait_flags, 0x80
+	RX_GUARD_ENTRY spot, 0x02
+	RX_GUARD_ENTRY cat_control, 0x80
+	RX_GUARD_ENTRY phdr, 0x04
+	RX_GUARD_END
 labels:
 	.ascii "SSB SIDEBAND    "
 	.byte 3

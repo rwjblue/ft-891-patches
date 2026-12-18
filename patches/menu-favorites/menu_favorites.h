@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "include/dynamic_power.h"
+#include "include/rx_guards.h"
 
 #define KEY_CODE_F 1u
 #define KEY_CODE_A 2u
@@ -37,15 +38,15 @@
 #define FAV_RAM_MAGIC 0xfa55u
 #define FAV_FRAM_MAGIC 0x46u /* 'F' */
 
-#define SPECIAL_MODE_GUARD_MASK 0x80u /* bit 7: write / LED test mode */
-#define RADIO_MODE_NORMAL_GUARD 0x89u /* bit 7: align, bit 3: menu, bit 0: reset */
-#define RADIO_MODE_BROWSE_MASK 0x8du  /* bits 7, 3, 2, 0 */
-#define RADIO_MODE_BROWSE_VAL 0x08u   /* menu active, not edit, not align/reset */
-#define POPUP_SCREEN_GUARD_MASK 0xf0u /* bits 7..4: F-LIST, Band, Mode, Meter/AGC */
-#define POPUP_FLIST_ONLY_VAL 0x80u    /* F-LIST open, no other popup */
-#define CW_EDIT_GUARD_MASK 0x80u      /* bit 7: CW text editor active */
-#define CW_TEMP_FUNC_BIT 0x02u        /* bit 1: temporary focused function active */
-#define LIST_SCREEN_GUARD_MASK 0x90u  /* bit 7: Memory list, bit 4: QMB list */
+#define SPECIAL_MODE_GUARD_MASK FT891_GUARD_SPECIAL /* bit 7: write/LED test, bit 1: Version Info */
+#define RADIO_MODE_NORMAL_GUARD FT891_GUARD_RADIO_NORMAL
+#define RADIO_MODE_BROWSE_MASK FT891_GUARD_RADIO_BROWSE_MASK
+#define RADIO_MODE_BROWSE_VAL FT891_GUARD_RADIO_BROWSE_VAL
+#define POPUP_SCREEN_GUARD_MASK FT891_GUARD_POPUP_HIGH
+#define POPUP_FLIST_ONLY_VAL FT891_GUARD_POPUP_FLIST_ONLY
+#define CW_EDIT_GUARD_MASK FT891_GUARD_CW_EDIT
+#define CW_TEMP_FUNC_BIT 0x02u /* bit 1: temporary focused function active */
+#define LIST_SCREEN_GUARD_MASK FT891_GUARD_LIST
 
 #define RADIO_MODE_MENU_EDIT_BIT 0x04u
 #define RADIO_MODE_MENU_ACTIVE_BIT 0x08u
@@ -385,7 +386,7 @@ static inline void fav_stock_turn_step(
     }
 }
 
-#include "menu_abbr_table.h"
+#include "include/menu_abbr_table.h"
 
 static inline void fav_f_preview(
     MenuFavState *s,

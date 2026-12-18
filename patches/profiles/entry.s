@@ -15,6 +15,8 @@
 ; +210..211 CRC-16 over all preceding bytes. Stage on stack only during action.
 
 	.h8300sx
+	.include "include/rx_guards.inc"
+	.include "include/sub_text_line.inc"
 	.section .text
 	.align 2
 
@@ -40,47 +42,15 @@ pr_ensure_init:
 	rts
 
 ; ---------------------------------------------------------------------------
-; Internal helper: pr_is_normal_screen
-;   Returns r0l = 1 when on normal RX operating screen, else 0.
+; Internal helpers: pr_is_normal_screen / pr_rx_ready
+;   Returns r0l = 1 (Z clear) when on normal RX operating screen, else 0 (Z set).
+;   Preserves er1..er6 (er2 holds the operating payload pointer in _pr_overlay).
 ; ---------------------------------------------------------------------------
 pr_is_normal_screen:
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lns_no:8
-pr_rx_ready:
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lns_no:8
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lns_no:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lns_no:8
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lns_no:8
-	mov.b	@wait_display_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lns_no:8
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lns_no:8
-	mov.b	@mox_flags:24, r0l
-	and.b	#0xf8, r0l
-	bne	.Lns_no:8
-	mov.b	@cw_spot_flags:24, r0l
-	btst	#1, r0l
-	bne	.Lns_no:8
-	mov.b	@cat_control_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lns_no:8
-	mov.b	@io_phdr:24, r0l
-	btst	#2, r0l
-	bne	.Lns_no:8
-	mov.b	#1, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 pr_normal_guards, pr_rx_guard_walk
 	rts
-.Lns_no:
-	sub.b	r0l, r0l
+pr_rx_ready:
+	RX_GUARD_CALL_PRESERVE_ER23 pr_rx_ready_guards, pr_rx_guard_walk
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -511,21 +481,8 @@ _pr_overlay:
 
 	; er2 = payload base (er2_at_0x22f80 - 152)
 	sub.l	#152, er2
-
-	; Enable op_sub_text_line (op_sub_freq_flags bit 0)
-	mov.b	@(36:16, er2), r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @(36:16, er2)
-
-	; Space-fill all 15 bytes of op_sub_text_line (@(41..55, er2))
-	add.l	#41, er2		; er2 = dst base (15 chars)
-	mov.l	er2, er3
-	mov.b	#15, r1l
-	mov.b	#0x20, r0h
-.Lov_fill:
-	mov.b	r0h, @er3+
-	dec.b	r1l
-	bne	.Lov_fill:8
+	bsr	pr_sub_text_line_init:16
+	mov.l	er3, er2		; er2 = dst base (15 chars)
 
 	; Compute er1 = &slot_names[pr_cursor * 6]
 	mov.b	@pr_cursor:24, r0l
@@ -587,7 +544,18 @@ _pr_overlay:
 	mov.l	@er7+, er0
 	rts
 
+	SUB_TEXT_LINE_DEFINE_INIT pr_sub_text_line_init
+	RX_GUARD_DEFINE_WALKER pr_rx_guard_walk
+
 	.section .rodata
+	.align 2
+pr_normal_guards:
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
+pr_rx_ready_guards:
+	RX_GUARDS_SCREEN_BASE
+	RX_GUARD_ENTRY radio_mode_flags, 0x8f
+	RX_GUARDS_TX_IDLE
+	RX_GUARD_END
 	.align 2
 
 ; 14 offsets inside the 200-byte menu block (0xff8d66..0xff8e2d) preserved

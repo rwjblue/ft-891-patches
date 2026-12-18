@@ -1,5 +1,5 @@
 name = "FT-891 Shift MULTI"
-version = "0.6.1"
+version = "0.6.2"
 note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row, or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.10 adds CAT TOOL:PWR configuration."
 aliases = ["idle-multi"]
 requires = ["key-bus"]
@@ -30,7 +30,7 @@ release = "01-10"
 address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1708
+size = 1748
 
 [[target.main.place]]
 address = 0x4ef00

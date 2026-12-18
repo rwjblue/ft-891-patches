@@ -4,6 +4,8 @@
 ; 21 MULTI SHIFT, 40..45 PAGES, 80..82 KEYS, c0..cb MODEKEYS) or pending
 ; destination error. R2L = cursor or proposed entry (ff means ineligible).
 	.h8300sx
+	.include "include/rx_guards.inc"
+	.include "include/tx_bus_probe.inc"
 	.text
 	.align 2
 	.global _fav_fk, fk_idle
@@ -521,40 +523,9 @@ fk_idle:
 	mov.w @softkey_focus_timer:24, r0
 	bne .Lnot_idle:16
 	; The TX sequencer may be idle during keyer gaps, DVS arming or Spot.
-	mov.b @cw_mem_play_rec_flags:24, r0l
-	and.b #0x60, r0l
-	bne .Lnot_idle:16
-	mov.b @dvs_status_flags:24, r0l
-	and.b #0xc0, r0l
-	bne .Lnot_idle:16
-	btst #2, @cw_spot_flags:24
-	bne .Lnot_idle:16
-	btst #3, @panel_test_mode_flags:24
-	bne .Lnot_idle
-	btst #7, @scan_status_flags:24
-	bne .Lnot_idle
-	mov.b @wait_tuner_flags:24, r0l
-	and.b #0xc0, r0l
-	bne .Lnot_idle
-	; Bit 6 is Menu 16-15 = ATAS selected; bits 7/5/4 are queued/active/TX.
-	mov.b @atas_active_and_tx_flags:24, r0l
-	and.b #0xb0, r0l
-	bne .Lnot_idle
-	btst #0, @vfo_temp_and_tx_flags:24
-	bne .Lnot_idle
-	mov.w @tx_abi:24, r0          ; optional TX Bus, including request before poll
-	cmp.w #0x5401, r0
-	bne .Lready
-	mov.w #0x0100, r0             ; status only: Quick Tune
-	jsr @tx_call:24
-	mov.b r0l, r0l
-	bne .Lnot_idle
-	mov.w @tx_abi+2:24, r0
-	cmp.w #0x5301, r0
-	bne .Lready
-	mov.w #0x0200, r0             ; status only: Sweep extension
-	jsr @tx_call:24
-	mov.b r0l, r0l
+	RX_GUARD_CALL_PRESERVE_ER23 fk_bg_guards, fk_rx_guard_walk
+	beq .Lnot_idle
+	bsr fk_tx_bus_is_busy:8
 	bne .Lnot_idle
 .Lready:
 	mov.b #1, r0l
@@ -563,7 +534,15 @@ fk_idle:
 	sub.b r0l, r0l
 	rts
 
+	RX_GUARD_DEFINE_WALKER fk_rx_guard_walk
+	TX_BUS_DEFINE_IS_BUSY fk_tx_bus_is_busy
+
 	.section .rodata
+	.align 2
+fk_bg_guards:
+	RX_GUARDS_BG_BUSY
+	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x01
+	RX_GUARD_END
 ; Section sizes in the pinned v1 registry. Both directions use this order.
 .Lcounts:
 	.byte 3,7,2,11,20,7,13,12,6,11,9,4,2,7,18,23,1,3

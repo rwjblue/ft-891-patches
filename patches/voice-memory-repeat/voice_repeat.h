@@ -10,6 +10,9 @@
 
 #include <stdint.h>
 
+#include "include/rx_guards.h"
+#include "include/tx_bus_probe.h"
+
 #define VMR_MAGIC                 0x5652u /* 'VR' cold-boot guard */
 
 #define VMR_STATE_IDLE            0u
@@ -151,32 +154,34 @@ static inline int vmr_common_guards_ok(const vmr_state_t *s) {
     if ((s->proc_eq_and_split_flags & 0x10u) != 0u) return 0; /* simplex only */
     if ((s->panel_link_flags & 0x80u) == 0u) return 0; /* one frame retry (bit 4) isn't a disconnect */
     if ((s->dsp_link_flags & 0x80u) == 0u) return 0;
-    if ((s->panel_test_mode_flags & 0x08u) != 0u) return 0;
-    if ((s->panel_special_mode_flags & 0x82u) != 0u) return 0;
-    if ((s->radio_mode_flags & 0x89u) != 0u) return 0;
-    if ((s->cw_edit_and_list_flags & 0x80u) != 0u) return 0;
-    if ((s->panel_list_screen_flags & 0x90u) != 0u) return 0;
-    if ((s->panel_popup_screen_flags & 0xf8u) != 0u) return 0;
+    if ((s->panel_test_mode_flags & FT891_GUARD_PANEL_TEST) != 0u) return 0;
+    if (!ft891_chord_screen_base_ok(
+            s->panel_special_mode_flags,
+            s->panel_list_screen_flags,
+            s->cw_edit_and_list_flags
+        )) return 0;
+    if ((s->radio_mode_flags & FT891_GUARD_RADIO_NORMAL) != 0u) return 0;
+    if ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_ALL) != 0u) return 0;
     if ((s->io_port2 & 0xdcu) != 0xdcu) return 0; /* Mic/DATA PTT, TX-REQ, CW key/paddle */
-    if ((s->cat_control_flags & 0x80u) != 0u) return 0;
-    if ((s->cw_spot_flags & 0x06u) != 0u) return 0;
-    if ((s->cw_mem_play_rec_flags & 0x60u) != 0u) return 0;
-    if ((s->dvs_status_flags & 0xc0u) != 0u) return 0;
-    if ((s->atas_active_and_tx_flags & 0xb0u) != 0u) return 0;
-    if ((s->wait_tuner_flags & 0xc0u) != 0u) return 0;
-    if ((s->scan_status_flags & 0x80u) != 0u) return 0;
+    if ((s->cat_control_flags & FT891_GUARD_CAT_TX) != 0u) return 0;
+    if ((s->cw_spot_flags & (FT891_GUARD_CW_SPOT_TX | FT891_GUARD_CW_SPOT_AUD)) != 0u) return 0;
+    if ((s->cw_mem_play_rec_flags & FT891_GUARD_CW_MEM) != 0u) return 0;
+    if ((s->dvs_status_flags & FT891_GUARD_DVS) != 0u) return 0;
+    if ((s->atas_active_and_tx_flags & FT891_GUARD_ATAS) != 0u) return 0;
+    if ((s->wait_tuner_flags & FT891_GUARD_WAIT_TUNER) != 0u) return 0;
+    if ((s->scan_status_flags & FT891_GUARD_SCAN) != 0u) return 0;
     if ((s->swr_display_flags & 0x50u) != 0u) return 0;
     if (s->tx_rx_seq_state >= 10u) return 0;
-    if (s->tx_bus_active != 0u) return 0;
+    if (tx_bus_probe_is_busy(TXB_ABI_QT, s->tx_bus_active, 0u, 0u)) return 0;
     return 1;
 }
 
 static inline int vmr_can_start(const vmr_state_t *s) {
     if (!vmr_common_guards_ok(s)) return 0;
     if (s->tx_rx_seq_state != 0u) return 0;
-    if ((s->wait_display_flags & 0x80u) != 0u) return 0;
-    if ((s->io_phdr & 0x04u) != 0u) return 0;
-    if ((s->mox_flags & 0xf8u) != 0u) return 0;
+    if ((s->wait_display_flags & FT891_GUARD_WAIT_TX) != 0u) return 0;
+    if ((s->io_phdr & FT891_GUARD_PHDR_TX) != 0u) return 0;
+    if ((s->mox_flags & FT891_GUARD_MOX) != 0u) return 0;
     if ((s->dvs_dsp_ack_flags & 0xe0u) != 0u) return 0;
     if (!s->tx_band_allowed) return 0;
     return 1;

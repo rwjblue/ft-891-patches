@@ -6,7 +6,7 @@
 #define FT891_ATAS_TUNE_H
 
 #include <stdint.h>
-#include "../swr-meter/swr_meter.h"
+#include "include/swr_math.h"
 
 #define AT_FRAM_MAGIC 0xA7u
 #define AT_PRESET_COUNT 5u
