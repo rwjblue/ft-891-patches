@@ -219,22 +219,36 @@ in_menu_browse:
 	rts
 
 ; ---------------------------------------------------------------------------
+; Internal helper: on_base_rx_screen
+;   Output: r0l = 1 (Z clear) when not in special mode, menu/align/reset,
+;           CW text edit, or memory/QMB list; else 0 (Z set).
+; ---------------------------------------------------------------------------
+on_base_rx_screen:
+	mov.b	@panel_special_mode_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lobrs_no:8
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0x89, r0l
+	bne	.Lobrs_no:8
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	and.b	#0x80, r0l
+	bne	.Lobrs_no:8
+	mov.b	@panel_list_screen_flags:24, r0l
+	and.b	#0x90, r0l
+	bne	.Lobrs_no:8
+	mov.b	#1, r0l
+	rts
+.Lobrs_no:
+	sub.b	r0l, r0l
+	rts
+
+; ---------------------------------------------------------------------------
 ; Internal helper: bindable_flist_cursor
 ;   Output: r0l = func_id (0..42) if in F-LIST on an adjustable item, else 0xff.
 ; ---------------------------------------------------------------------------
 bindable_flist_cursor:
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lbfc_none:8
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lbfc_none:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lbfc_none:8
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0x90, r0l
-	bne	.Lbfc_none:8
+	bsr	on_base_rx_screen:16
+	beq	.Lbfc_none:8
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
 	cmp.b	#0x80, r0l
@@ -264,9 +278,49 @@ bindable_flist_cursor:
 ; editable browse rows until release or the normal long-hold deadline.
 ; Each new F press resets the state even if the last release was consumed.
 _sm_f_press:
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#4, r0l
+	bne	.Lfp_browse:8
+	mov.w	@sm_ram_magic:24, r0
+	cmp.w	#0x1d1e, r0
+	bne	.Lfp_browse:8
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	#0xcc, r0l		; MTR
+	beq	.Lfp_clr_magc:8
+	cmp.b	#0xce, r0l		; AGC
+	bne	.Lfp_browse:8
+.Lfp_clr_magc:
+	mov.b	#0xff, r0l
+	mov.b	r0l, @sm_ram_toast_entry:24
+.Lfp_browse:
 	jsr	@in_menu_browse:24
 	shll.b	r0l			; 0 = pass, 2 = pending Menu exit
+	bne	.Lfp_store:8
+	; On normal RX, stock [F] down dismisses an active DSP bar or toast and
+	; sets key_event_flags bit 0. Mark sm_f_state = 1 so holding [F] and
+	; turning MULTI right away still fires Shift MULTI (while quick tap [F]
+	; still dismisses without opening F-LIST).
+	bsr	on_base_rx_screen:16
+	beq	.Lfp_store:8
+	mov.b	@panel_popup_screen_flags:24, r0l
+	and.b	#0xf0, r0l
+	bne	.Lfp_zero:8
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#3, r0l
+	bne	.Lfp_allow:8
+	mov.w	@softkey_focus_timer:24, r0
+	bne	.Lfp_allow:8
+.Lfp_zero:
+	sub.b	r0l, r0l
+	bra	.Lfp_store:8
+.Lfp_allow:
+	mov.b	#1, r0l
+.Lfp_store:
 	mov.b	r0l, @sm_f_state:24
+	cmp.b	#2, r0l			; return nonzero (consume) only for Menu browse
+	beq	.Lfp_consume:8
+	sub.b	r0l, r0l
+.Lfp_consume:
 	rts
 
 _sm_menu_exit:
@@ -304,22 +358,27 @@ _sm_f_chord:
 	mov.b	r0l, r1h
 	jsr	@save_dial:24
 
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0x7f, r0l		; close F-LIST cleanly
-	mov.b	r0l, @panel_popup_screen_flags:24
+	bclr	#7, @panel_popup_screen_flags:24	; close F-LIST cleanly
 
 .Lbind_finish:
 	sub.b	r0l, r0l
 	mov.b	r0l, @sm_f_state:24
-	mov.b	@key_event_flags:24, r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @key_event_flags:24
+	bset	#0, @key_event_flags:24
 	jsr	@beep_long_hold_confirm:24
 	mov.b	#1, r0l
 	rts
 
 .Lkb_pass:
 	sub.b	r0l, r0l
+	rts
+
+; Internal helper: close_aux_popup (clobbers er0..er3; preserves er4..er6)
+close_aux_popup:
+	stm.l	er4-er6, @-er7
+	jsr	@panel_popup_aux_close:24
+	ldm.l	@er7+, er4-er6
+	sub.w	r0, r0
+	mov.w	r0, @panel_aux_popup_timer:24
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -332,6 +391,16 @@ _sm_f_chord:
 ; ---------------------------------------------------------------------------
 dispatch_binding:
 	stm.l	er4-er6, @-er7
+	; Dismiss any active stock/favorite DSP bar before dispatching Shift MULTI
+	; so stock bit-3 priority cannot override our temporary focus or clash
+	; with a Menu toast.
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#3, r0l
+	beq	.Ldb_no_aux:8
+	mov.w	r1, @-er7
+	bsr	close_aux_popup:8
+	mov.w	@er7+, r1
+.Ldb_no_aux:
 	cmp.b	#0xa5, r1h		; TOOL:PWR -> resolve active TX VFO bucket
 	bne	.Ldb_kind:8
 	bsr	resolve_tx_pwr:16
@@ -346,9 +415,7 @@ dispatch_binding:
 	mov.b	r1h, r0l
 	add.b	#0x40, r0l		; func_id = entry - 0xc0
 	mov.b	r0l, @softkey_temp_func_id:24
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	or.b	#0x02, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
+	bset	#1, @cw_edit_and_list_flags:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
 	jsr	@multi_knob_adjust_dispatch:24
@@ -358,12 +425,18 @@ dispatch_binding:
 	bne	.Ldb_toast:8
 .Ldb_flist_clear:
 	; No toast means no timer tick to drop the temporary routing bit.
-	; WDH and AGC use stock popups, which own routing themselves.
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0xfd, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
+	; Stamp DSP-bar popups (bit 3) with sentinel 0x534d in panel_aux_popup_timer
+	; and keep sm_ram_toast_entry for Meter/AGC popups (bit 4) so the next
+	; unshifted turn closes our own popup and hands back to plain MULTI.
+	bclr	#1, @cw_edit_and_list_flags:24
 	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0x18, r0l
+	btst	#3, r0l
+	beq	.Ldb_chk_magc:8
+	mov.w	#0x534d, r0
+	mov.w	r0, @panel_aux_popup_timer:24
+	bra	.Ldb_popup:8
+.Ldb_chk_magc:
+	btst	#4, r0l
 	bne	.Ldb_popup:8
 	mov.b	#0xff, r1h
 .Ldb_popup:
@@ -376,14 +449,10 @@ dispatch_binding:
 	mov.b	@menu_selected_index:24, r1l
 	mov.w	r1, @-er7
 	mov.b	r1h, @menu_selected_index:24
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfd, r0l
-	mov.b	r0l, @radio_mode_flags:24
+	bclr	#1, @radio_mode_flags:24
 	jsr	@menu_edit_step:24
 	jsr	@menu_save_if_dirty:24
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0xfd, r0l
-	mov.b	r0l, @radio_mode_flags:24
+	bclr	#1, @radio_mode_flags:24
 	mov.w	@er7+, r1
 	mov.b	r1l, @menu_selected_index:24
 	mov.w	#200, r0
@@ -393,9 +462,7 @@ dispatch_binding:
 	mov.b	r1h, @sm_ram_toast_entry:24
 	mov.b	#0xfe, r0l
 	mov.b	r0l, @softkey_temp_func_id:24
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	or.b	#0x02, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
+	bset	#1, @cw_edit_and_list_flags:24
 	ldm.l	@er7+, er4-er6
 	rts
 
@@ -413,19 +480,57 @@ _sm_multi_knob:
 	; toast. The sentinel only owns display focus, not the held key.
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	btst	#1, r0l
-	beq	.Lmk_guard:8
+	beq	.Lmk_chk_aux:8
 	mov.b	@softkey_temp_func_id:24, r0l
 	cmp.b	#0xfe, r0l
-	bne	.Lmk_guard:8
-	mov.b	@cw_edit_and_list_flags:24, r0l
-	and.b	#0xfd, r0l
-	mov.b	r0l, @cw_edit_and_list_flags:24
+	bne	.Lmk_chk_aux:8
+	bclr	#1, @cw_edit_and_list_flags:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
 
+.Lmk_chk_aux:
+	; Close our own DSP-bar popup (bit 3 + 0x534d timer sentinel) before
+	; routing so an unshifted turn hands back to plain MULTI immediately
+	; while stock/favorite DSP bars (timer 200) stay untouched.
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#3, r0l
+	beq	.Lmk_chk_magc:8
+	mov.w	@panel_aux_popup_timer:24, r0
+	cmp.w	#0x534d, r0
+	bne	.Lmk_chk_magc:8
+	bsr	close_aux_popup:16
+	mov.b	#0xff, r0l
+	mov.b	r0l, @sm_ram_toast_entry:24
+	bra	.Lmk_guard:8
+
+.Lmk_chk_magc:
+	; Close our own Meter/AGC popup (bit 4 + matching sm_ram_toast_entry)
+	; so repeated shifted turns stay owned and plain turns hand back.
+	mov.b	@panel_popup_screen_flags:24, r0l
+	btst	#4, r0l
+	beq	.Lmk_guard:8
+	mov.w	@sm_ram_magic:24, r0
+	cmp.w	#0x1d1e, r0
+	bne	.Lmk_guard:8
+	mov.b	@panel_meter_agc_popup_type:24, r1l
+	cmp.b	#2, r1l
+	bhs	.Lmk_guard:8
+	shll.b	r1l			; 0 -> 0, 1 -> 2
+	add.b	#0xcc, r1l		; 0xcc (MTR) or 0xce (AGC)
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	r1l, r0l
+	bne	.Lmk_guard:8
+	stm.l	er4-er6, @-er7
+	jsr	@panel_popup_meter_agc_close:24
+	ldm.l	@er7+, er4-er6
+	sub.w	r0, r0
+	mov.w	r0, @panel_meter_agc_popup_timer:24
+	mov.b	#0xff, r0l
+	mov.b	r0l, @sm_ram_toast_entry:24
+
 .Lmk_guard:
 	; Never run an editor during TX. A consumed key also belongs to stock,
-	; except for more turns during our own F hold (even without a toast).
+	; except for turns during our own single-key F hold (not after a chord).
 	mov.b	@wait_display_flags:24, r0l
 	btst	#7, r0l
 	bne	.Lmk_stock:16
@@ -440,6 +545,9 @@ _sm_multi_knob:
 	mov.b	@active_key_code:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lmk_stock:16
+	mov.b	@key_dispatch_state:24, r0l
+	cmp.b	#2, r0l
+	beq	.Lmk_stock:16
 	mov.b	@sm_f_state:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lmk_stock:16
@@ -457,7 +565,7 @@ _sm_multi_knob:
 	cmp.l	#0x02000000, er0
 	bne	.Lmk_stock:16
 	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l
+	and.b	#0xf0, r0l		; allow aux DSP bar (bit 3); block F-LIST/Band/Mode/foreign Meter-AGC
 	bne	.Lmk_stock:16
 	mov.b	@tuner_active_flags:24, r0l
 	and.b	#0x02, r0l

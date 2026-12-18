@@ -1,5 +1,5 @@
 name = "FT-891 Shift MULTI"
-version = "0.5.0"
+version = "0.5.1"
 note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row, or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.10 adds CAT TOOL:PWR configuration."
 aliases = ["idle-multi"]
 requires = ["key-bus"]
@@ -30,7 +30,7 @@ release = "01-10"
 address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1496
+size = 1732
 
 # FKM2: verify the F chord and rotation hook, not a MULTI long hold.
 [[target.main.ptr]]
@@ -98,6 +98,8 @@ fk_idle = 0x46000
 cat_cmd_buffer = 0xff81c8
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
+panel_popup_meter_agc_close = 0x003fa0
+panel_popup_aux_close = 0x004024
 function_grid_cursor_to_func_id = 0x0042e0
 menu_save_if_dirty = 0x004e38
 function_labels = 0x005b38
@@ -116,11 +118,15 @@ tuner_active_flags = 0xff202b
 panel_popup_screen_flags = 0xff2031
 panel_list_screen_flags = 0xff2032
 panel_special_mode_flags = 0xff2045
+key_dispatch_state = 0xff2408
 active_key_code = 0xff2409
 debounced_key_matrix = 0xff2410
 softkey_temp_func_id = 0xff2426
 softkey_focus_timer = 0xff247a
+panel_meter_agc_popup_timer = 0xff247c
+panel_aux_popup_timer = 0xff247e
 status_overlay_flags = 0xff249b
+panel_meter_agc_popup_type = 0xff2c2c
 menu_selected_index = 0xff8cd6
 synth_tx_pwr_band_group = 0xff23af
 synth_tx_mode_id = 0xff23ab

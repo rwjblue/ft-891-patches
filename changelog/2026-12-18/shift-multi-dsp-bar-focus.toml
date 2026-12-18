@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Fixed"
+summary = "Shift MULTI 0.5.1 hands plain MULTI back cleanly after adjusting DSP-bar or AGC shortcuts (WDH, SFT, NCH, DNR, CNT, APF, AGC) instead of leaving the popup active on plain turns, and lets [F] + turn MULTI fire directly while a plain DSP bar or value box is open. Simulator tested."
+mods = ["shift-multi"]

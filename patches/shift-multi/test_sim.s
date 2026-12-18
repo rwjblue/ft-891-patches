@@ -31,6 +31,9 @@ sim_payload:
 	.global debounced_key_matrix
 debounced_key_matrix:
 	.space 4
+	.global key_dispatch_state
+key_dispatch_state:
+	.space 1
 	.global active_key_code
 active_key_code:
 	.space 1
@@ -76,9 +79,20 @@ softkey_temp_func_id:
 	.global wait_display_flags
 wait_display_flags: .space 1
 adjust_inactive: .space 1
+adjust_popup: .space 1
+	.align 2
 	.global softkey_focus_timer
 softkey_focus_timer:
 	.space 2
+	.global panel_meter_agc_popup_timer
+panel_meter_agc_popup_timer:
+	.space 2
+	.global panel_aux_popup_timer
+panel_aux_popup_timer:
+	.space 2
+	.global panel_meter_agc_popup_type
+panel_meter_agc_popup_type:
+	.space 1
 
 	; Scratch RAM (0xFF9006..0xFF900b)
 	.align 2
@@ -118,6 +132,12 @@ stock_adjust_calls:
 last_adjust_temp_id:
 	.space 1
 last_adjust_cw_flags:
+	.space 1
+last_adjust_popup_flags:
+	.space 1
+aux_close_calls:
+	.space 1
+magc_close_calls:
 	.space 1
 menu_edit_calls:
 	.space 1
@@ -227,6 +247,28 @@ key_press_dispatch:
 	bclr #3, @radio_mode_flags:24
 	rts
 
+	.global panel_popup_aux_close
+panel_popup_aux_close:
+	mov.w	#0xabcd, r4
+	bclr	#3, @panel_popup_screen_flags:24
+	sub.w	r0, r0
+	mov.w	r0, @panel_aux_popup_timer:24
+	mov.b	@aux_close_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @aux_close_calls:24
+	rts
+
+	.global panel_popup_meter_agc_close
+panel_popup_meter_agc_close:
+	mov.w	#0xabcd, r4
+	bclr	#4, @panel_popup_screen_flags:24
+	sub.w	r0, r0
+	mov.w	r0, @panel_meter_agc_popup_timer:24
+	mov.b	@magc_close_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @magc_close_calls:24
+	rts
+
 	.global multi_knob_adjust_dispatch
 multi_knob_adjust_dispatch:
 	mov.w	#0xabcd, r4
@@ -239,7 +281,35 @@ multi_knob_adjust_dispatch:
 	mov.b	r0l, @last_adjust_temp_id:24
 	mov.b	@cw_edit_and_list_flags:24, r0l
 	mov.b	r0l, @last_adjust_cw_flags:24
+	mov.b	@panel_popup_screen_flags:24, r0l
+	mov.b	r0l, @last_adjust_popup_flags:24
+	; Simulate stock DSP-bar / Meter-AGC popup open when adjust_popup != 0
+	mov.b	@adjust_popup:24, r0l
+	beq	.Lmad_toast:8
+	or.b	r0l, @panel_popup_screen_flags:24
+	btst	#3, r0l
+	beq	.Lmad_pop4:8
+	mov.w	#200, r0
+	mov.w	r0, @panel_aux_popup_timer:24
+	bra	.Lmad_ret:16
+.Lmad_pop4:
+	btst	#4, r0l
+	beq	.Lmad_ret:16
+	mov.w	#200, r0
+	mov.w	r0, @panel_meter_agc_popup_timer:24
+	mov.b	@softkey_temp_func_id:24, r0l
+	cmp.b	#14, r0l
+	beq	.Lmad_agc:8
+	sub.b	r0l, r0l
+	bra	.Lmad_type:8
+.Lmad_agc:
+	mov.b	#1, r0l
+.Lmad_type:
+	mov.b	r0l, @panel_meter_agc_popup_type:24
+	bra	.Lmad_ret:16
+.Lmad_toast:
 	; Simulate stock softkey_clear_temp_and_arm when temp bit was set
+	mov.b	@cw_edit_and_list_flags:24, r0l
 	btst	#1, r0l
 	beq	.Lmad_ret:16
 	and.b	#0xfd, r0l
@@ -302,6 +372,7 @@ menu_item_format_value:
 
 reset_io:
 	sub.b	r0l, r0l
+	mov.b	r0l, @key_dispatch_state:24
 	mov.b	r0l, @active_key_code:24
 	mov.b	r0l, @panel_special_mode_flags:24
 	mov.b	r0l, @radio_mode_flags:24
@@ -315,16 +386,22 @@ reset_io:
 	mov.b	r0l, @synth_tx_pwr_band_group:24
 	mov.b	r0l, @synth_tx_mode_id:24
 	mov.b	r0l, @softkey_temp_func_id:24
+	mov.b	r0l, @panel_meter_agc_popup_type:24
+	mov.b	r0l, @adjust_popup:24
 	mov.b	r0l, @fram_read_calls:24
 	mov.b	r0l, @fram_write_calls:24
 	mov.b	r0l, @beep_confirm_calls:24
 	mov.b	r0l, @stock_adjust_calls:24
+	mov.b	r0l, @aux_close_calls:24
+	mov.b	r0l, @magc_close_calls:24
 	mov.b	r0l, @menu_edit_calls:24
 	mov.b	r0l, @menu_save_calls:24
 	mov.b	r0l, @stock_toast_calls:24
 	mov.b	r0l, @menu_format_calls:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
+	mov.w	r0, @panel_meter_agc_popup_timer:24
+	mov.w	r0, @panel_aux_popup_timer:24
 	sub.l	er0, er0
 	mov.l	er0, @debounced_key_matrix:24
 	mov.b	#4, r0l			; A = SPL (toggle)
@@ -708,6 +785,137 @@ _main:
 	cmp.b	#0xa5, r0l
 	bne	.Lfail_10:16
 
+	; === Test 7: DSP-bar (bit 3) and AGC (bit 4) popup ownership & handback ===
+	jsr	@reset_io
+	mov.b	#0xca, r0l		; Shift MULTI = WDH (10)
+	mov.b	r0l, @sm_ram_shift:24
+	mov.b	#0x08, r0l
+	mov.b	r0l, @adjust_popup:24
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @key_dispatch_state:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	mov.l	#0x2468ace0, er4
+	jsr	@_sm_multi_knob		; click 1 -> opens 0x08 + stamps 0x534d
+	cmp.l	#0x2468ace0, er4
+	bne	.Lfail_11:16
+	mov.w	@panel_aux_popup_timer:24, r0
+	cmp.w	#0x534d, r0
+	bne	.Lfail_11:16
+	mov.b	@cw_edit_and_list_flags:24, r0l
+	btst	#1, r0l
+	bne	.Lfail_11:16
+	jsr	@_sm_multi_knob		; click 2 -> closes & redispatches WDH
+	mov.b	@aux_close_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_temp_id:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_popup_flags:24, r0l
+	bne	.Lfail_11:16
+	; Release [F] and turn plain MULTI -> closes our 0x534d popup before stock
+	sub.b	r0l, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @key_dispatch_state:24
+	mov.b	r0l, @adjust_popup:24
+	sub.l	er0, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob
+	mov.b	@aux_close_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_popup_flags:24, r0l
+	bne	.Lfail_11:16
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail_11:16
+
+	; Stock DSP bar (timer=200) stays open on plain turn; [F] press marks
+	; sm_f_state=1 so immediate [F]+turn closes plain bar & fires Shift MULTI.
+	mov.b	#0x08, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
+	mov.w	#200, r0
+	mov.w	r0, @panel_aux_popup_timer:24
+	jsr	@_sm_multi_knob
+	mov.b	@aux_close_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_11:16
+	jsr	@_sm_f_press
+	cmp.b	#0, r0l
+	bne	.Lfail_11:16
+	mov.b	@sm_f_state:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_11:16
+	mov.b	#1, r0l
+	mov.b	r0l, @key_event_flags:24
+	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @key_dispatch_state:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	mov.b	#0x08, r0l
+	mov.b	r0l, @adjust_popup:24
+	jsr	@_sm_multi_knob
+	mov.b	@aux_close_calls:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_temp_id:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lfail_11:16
+
+	; Meter/AGC (bit 4, AGC=14): owned across clicks, closed on plain handback,
+	; foreign MTR (type=0) untouched, stale 0xce cleared by _sm_f_press.
+	jsr	@reset_io
+	mov.b	#0xce, r0l		; Shift MULTI = AGC (14)
+	mov.b	r0l, @sm_ram_shift:24
+	mov.b	#0x10, r0l
+	mov.b	r0l, @adjust_popup:24
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @key_dispatch_state:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob		; click 1 -> opens 0x10, type=1, toast=0xce
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	#0xce, r0l
+	bne	.Lfail_11:16
+	jsr	@_sm_multi_knob		; click 2 -> closes & redispatches AGC
+	mov.b	@magc_close_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_temp_id:24, r0l
+	cmp.b	#14, r0l
+	bne	.Lfail_11:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.b	r0l, @adjust_popup:24
+	sub.l	er0, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob		; plain handback closes 0x10
+	mov.b	@magc_close_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_11:16
+	mov.b	@last_adjust_popup_flags:24, r0l
+	bne	.Lfail_11:16
+	; Foreign MTR (type=0) must stay open even if toast_entry were 0xce
+	mov.b	#0xce, r0l
+	mov.b	r0l, @sm_ram_toast_entry:24
+	mov.b	#0x10, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_meter_agc_popup_type:24
+	jsr	@_sm_multi_knob
+	mov.b	@magc_close_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_11:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
+	jsr	@_sm_f_press		; clears stale 0xce once bit 4 is gone
+	mov.b	@sm_ram_toast_entry:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail_11:16
+
 	jmp @test_fk_multi
 
 .Lfail_1:
@@ -733,6 +941,9 @@ _main:
 	rts
 .Lfail_10:
 	mov.b	#10, r0l
+	rts
+.Lfail_11:
+	mov.b	#11, r0l
 	rts
 
 	.section .bss

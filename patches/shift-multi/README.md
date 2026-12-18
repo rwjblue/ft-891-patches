@@ -6,7 +6,7 @@ for CW speed. Release F and the next plain turn goes back to the radio.
 There is no need to deselect DNR. Plain turns, pushes and long holds don't
 assign or invoke this shortcut.
 
-**0.5.0 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
+**0.5.1 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
 The earlier on-radio SPEED check in [#70](https://github.com/rwjblue/ft-891-patches/issues/70)
 doesn't qualify this version. See the [bench card](bench-card.md).
 
@@ -32,10 +32,12 @@ doesn't qualify this version. See the [bench card](bench-card.md).
   editable row (01-01 through 16-23) without entering edit mode. Hold F and
   promptly push MULTI. After the beep, tap F to leave Menu. Reset and
   firmware version rows cannot be bound.
-- **Adjust:** On the normal RX screen, hold F and turn MULTI. Keep holding
-  F for more steps, even if the value box times out. Release F to finish
-  without opening F-LIST. An unshifted turn always goes to the original
-  handler, even when it would do nothing. During TX both turns defer to stock.
+- **Adjust:** On the normal RX screen (including while a DSP bar or value box
+  is open), hold F and turn MULTI. Keep holding F for more steps, even if the
+  value box times out. Release F to finish without opening F-LIST. The next
+  unshifted turn closes any toast, DSP bar, or Meter/AGC popup opened by Shift
+  MULTI and hands back to the original handler, even when it would do nothing.
+  During TX both turns defer to stock.
 
 Upgrading from 0.4 keeps any custom **shifted** assignment (such as `SPD`, `MON`,
 or `16-03`) unchanged, and seamlessly upgrades the old uncustomized default
@@ -80,7 +82,10 @@ Key Bus slots: F press, short release and long hold (key 1), F chord
 On editable browse rows only, defer that exit to F release or the hold
 threshold so the chord can arrive. No bare MULTI button slots are installed.
 The rotation hook at `0x00B98C` clears only our own temporary display focus
-before stock handoff. The overlay hook at `0x022F6C` renders a Menu title
+(sentinel `0xFE` toasts, `0x534D`-tagged DSP bars, and Shift MULTI-opened
+Meter/AGC popups) before stock handoff, and allows shifted turns directly from
+an open DSP bar or toast while keeping external popups untouched on plain turns.
+The overlay hook at `0x022F6C` renders a Menu title
 and value or delegates a function adjustment to the stock renderer.
 
 ### Optional FK owner

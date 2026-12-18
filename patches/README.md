@@ -162,7 +162,7 @@ conflict is declared, not that every combination has been tested.
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.3.0` | Simulator tested | MAIN: 466 | 0 | 0 | key-bus, function-pages, tx-bus, display-bus | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 608 | 64 | 0 | badge-bus | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
-| [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1968 | 7 | 3 | key-bus | — |
+| [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.5.1` | Simulator tested | MAIN: 2204 | 7 | 3 | key-bus | — |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.1.0` | Simulator tested | MAIN: 5081 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 520 | 10 | 0 | badge-bus, swr-meter | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |

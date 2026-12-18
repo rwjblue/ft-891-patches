@@ -21,6 +21,7 @@
 #define SM_FRAM_MAGIC_LEGACY 0x4du /* 'M' (v0.4 legacy record) */
 #define SM_FRAM_MAGIC 0x53u        /* 'S' (v0.5+ explicit record) */
 #define SM_TOAST_SENTINEL 0xfeu
+#define SM_AUX_TIMER_SENTINEL 0x534du /* "SM" in panel_aux_popup_timer */
 
 /* Bitmasks of stock multi_knob_adjust_dispatch (0x00bd20) adjustable func IDs:
  *   0..31:  2, 3, 8, 9, 10, 11, 12, 14, 15, 17, 30 -> 0x4002df0c
@@ -43,6 +44,7 @@
 #define SM_KEY_SUPPRESS_BIT 0x01u
 
 typedef struct {
+    uint8_t key_dispatch_state;
     uint8_t active_key_code;
     uint32_t debounced_key_matrix;
     uint8_t panel_special_mode_flags;
@@ -60,6 +62,9 @@ typedef struct {
     uint8_t synth_tx_mode_id;        /* 0xff23ab: 0/1 SSB, 4 AM, else other */
     uint8_t softkey_temp_func_id;
     uint16_t softkey_focus_timer;
+    uint16_t panel_meter_agc_popup_timer;
+    uint16_t panel_aux_popup_timer;
+    uint8_t panel_meter_agc_popup_type;
 
     /* Simulated radio hooks & state */
     uint8_t flist_cursor_func_id;
@@ -81,6 +86,9 @@ typedef struct {
     unsigned int stock_adjust_calls;
     uint8_t last_stock_adjust_temp_id;
     uint8_t last_stock_adjust_cw_flags;
+    uint8_t last_stock_adjust_popup_flags;
+    unsigned int popup_aux_close_calls;
+    unsigned int popup_meter_agc_close_calls;
     unsigned int menu_edit_step_calls;
     uint8_t last_menu_edit_idx;
     unsigned int menu_save_calls;
@@ -170,11 +178,15 @@ static inline bool sm_in_menu_browse(const ShiftMultiState *s) {
            (s->menu_selected_index <= SM_MENU_MAX_EDITABLE);
 }
 
+static inline bool sm_on_base_rx_screen(const ShiftMultiState *s) {
+    return (s->panel_special_mode_flags & SM_SPECIAL_GUARD) == 0u &&
+           (s->radio_mode_flags & SM_RADIO_NORMAL_GUARD) == 0u &&
+           (s->cw_edit_and_list_flags & SM_CW_EDIT_GUARD) == 0u &&
+           (s->panel_list_screen_flags & SM_LIST_GUARD) == 0u;
+}
+
 static inline bool sm_in_bindable_flist(const ShiftMultiState *s, uint8_t *out_func_id) {
-    if ((s->panel_special_mode_flags & SM_SPECIAL_GUARD) != 0u ||
-        (s->radio_mode_flags & SM_RADIO_NORMAL_GUARD) != 0u ||
-        (s->cw_edit_and_list_flags & SM_CW_EDIT_GUARD) != 0u ||
-        (s->panel_list_screen_flags & SM_LIST_GUARD) != 0u ||
+    if (!sm_on_base_rx_screen(s) ||
         (s->panel_popup_screen_flags & SM_POPUP_HIGH_MASK) != SM_POPUP_FLIST_ONLY ||
         s->softkey_focus_timer != 0u) {
         return false;
@@ -189,8 +201,23 @@ static inline bool sm_in_bindable_flist(const ShiftMultiState *s, uint8_t *out_f
 }
 
 static inline bool sm_f_press(ShiftMultiState *s) {
-    s->f_state = sm_in_menu_browse(s) ? SM_EXIT_PENDING : SM_PASS;
-    return s->f_state == SM_EXIT_PENDING;
+    if ((s->panel_popup_screen_flags & 0x10u) == 0u &&
+        s->ram_magic == SM_RAM_MAGIC &&
+        (s->toast_entry == 0xccu || s->toast_entry == 0xceu)) {
+        s->toast_entry = 0xffu;
+    }
+    if (sm_in_menu_browse(s)) {
+        s->f_state = SM_EXIT_PENDING;
+        return true;
+    }
+    if (sm_on_base_rx_screen(s) &&
+        (s->panel_popup_screen_flags & SM_POPUP_HIGH_MASK) == 0u &&
+        ((s->panel_popup_screen_flags & 0x08u) != 0u || s->softkey_focus_timer != 0u)) {
+        s->f_state = SM_TURN;
+    } else {
+        s->f_state = SM_PASS;
+    }
+    return false;
 }
 
 static inline bool sm_menu_exit(ShiftMultiState *s) {
@@ -225,7 +252,16 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
     return false;
 }
 
+static inline void sm_close_aux_popup(ShiftMultiState *s) {
+    s->panel_popup_screen_flags &= (uint8_t)~0x08u;
+    s->panel_aux_popup_timer = 0u;
+    s->popup_aux_close_calls++;
+}
+
 static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
+    if ((s->panel_popup_screen_flags & 0x08u) != 0u) {
+        sm_close_aux_popup(s);
+    }
     if (entry == SM_TOOL_PWR_CODE) {
         entry = sm_resolve_tx_pwr(s);
     }
@@ -238,7 +274,15 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
         s->stock_adjust_calls++;
         s->last_stock_adjust_temp_id = s->softkey_temp_func_id;
         s->last_stock_adjust_cw_flags = s->cw_edit_and_list_flags;
+        s->last_stock_adjust_popup_flags = s->panel_popup_screen_flags;
         s->panel_popup_screen_flags |= s->stock_adjust_popup;
+        if (s->stock_adjust_popup & 0x08u) {
+            s->panel_aux_popup_timer = 200u;
+        }
+        if (s->stock_adjust_popup & 0x10u) {
+            s->panel_meter_agc_popup_timer = 200u;
+            s->panel_meter_agc_popup_type = (func_id == 14u) ? 1u : 0u;
+        }
         s->softkey_focus_timer = (s->stock_adjust_inactive || s->stock_adjust_popup) ? 0u : 200u;
         if (s->stock_adjust_clears_temp_bit) {
             s->cw_edit_and_list_flags =
@@ -254,7 +298,14 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
                 (uint8_t)(s->cw_edit_and_list_flags | SM_CW_TEMP_FUNC_BIT);
         } else {
             s->cw_edit_and_list_flags &= (uint8_t)~SM_CW_TEMP_FUNC_BIT;
-            s->toast_entry = (s->panel_popup_screen_flags & 0x18u) ? entry : 0xffu;
+            if ((s->panel_popup_screen_flags & 0x08u) != 0u) {
+                s->panel_aux_popup_timer = SM_AUX_TIMER_SENTINEL;
+                s->toast_entry = entry;
+            } else if ((s->panel_popup_screen_flags & 0x10u) != 0u) {
+                s->toast_entry = entry;
+            } else {
+                s->toast_entry = 0xffu;
+            }
         }
         return;
     }
@@ -282,25 +333,38 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
 static inline void sm_multi_knob_turn(ShiftMultiState *s) {
     bool continuing = s->active_key_code == SM_KEY_F &&
                       s->debounced_key_matrix == SM_MATRIX_F_ONLY &&
+                      s->key_dispatch_state != 2u &&
                       s->f_state == SM_TURN;
-    /* Before any handoff to stock, only clear temporary focus if it still carries our
-     * private sentinel (0xfe). Any external temp focus (even for the same
-     * func_id via menu-favorites) has softkey_temp_func_id != 0xfe and is
-     * left completely intact for stock multi_knob_adjust_dispatch. */
+    /* Before any handoff to stock, clear only our own temporary display focus
+     * (0xfe toast sentinel, 0x534d DSP-bar timer sentinel, or owned Meter/AGC
+     * popup). External/stock/favorite popups stay untouched. */
     if ((s->cw_edit_and_list_flags & SM_CW_TEMP_FUNC_BIT) != 0u &&
         s->softkey_temp_func_id == SM_TOAST_SENTINEL) {
         s->cw_edit_and_list_flags =
             (uint8_t)(s->cw_edit_and_list_flags & (uint8_t)~SM_CW_TEMP_FUNC_BIT);
         s->softkey_focus_timer = 0u;
     }
+    if ((s->panel_popup_screen_flags & 0x08u) != 0u &&
+        s->panel_aux_popup_timer == SM_AUX_TIMER_SENTINEL) {
+        sm_close_aux_popup(s);
+        s->toast_entry = 0xffu;
+    } else if ((s->panel_popup_screen_flags & 0x10u) != 0u &&
+               s->ram_magic == SM_RAM_MAGIC &&
+               s->panel_meter_agc_popup_type < 2u &&
+               s->toast_entry == (uint8_t)(0xccu + (s->panel_meter_agc_popup_type << 1u))) {
+        s->panel_popup_screen_flags &= (uint8_t)~0x10u;
+        s->panel_meter_agc_popup_timer = 0u;
+        s->popup_meter_agc_close_calls++;
+        s->toast_entry = 0xffu;
+    }
     if ((s->wait_display_flags & 0x80u) ||
         (s->debounced_key_matrix && (s->key_event_flags & SM_KEY_SUPPRESS_BIT) && !continuing)) goto stock;
 
-    /* Shift MULTI: [F] held alone on clean operating screen */
+    /* Shift MULTI: [F] held alone on clean operating screen (aux DSP bar allowed) */
     if ((s->panel_special_mode_flags & SM_SPECIAL_GUARD) == 0u &&
         s->active_key_code == SM_KEY_F &&
         s->debounced_key_matrix == SM_MATRIX_F_ONLY &&
-        (s->panel_popup_screen_flags & SM_POPUP_ALL_MASK) == 0u &&
+        (s->panel_popup_screen_flags & SM_POPUP_HIGH_MASK) == 0u &&
         (s->tuner_active_flags & SM_TUNER_ACTIVE_BIT) == 0u) {
         sm_ensure_loaded(s);
         s->key_event_flags = (uint8_t)(s->key_event_flags | SM_KEY_SUPPRESS_BIT);
@@ -314,6 +378,7 @@ stock:
     s->stock_adjust_calls++;
     s->last_stock_adjust_temp_id = s->softkey_temp_func_id;
     s->last_stock_adjust_cw_flags = s->cw_edit_and_list_flags;
+    s->last_stock_adjust_popup_flags = s->panel_popup_screen_flags;
 }
 
 static inline bool sm_toast_overlay(ShiftMultiState *s) {

@@ -246,7 +246,9 @@ static void test_inactive_adjuster_and_tx_passthrough(void) {
     s.stock_adjust_popup = 8u;
     sm_multi_knob_turn(&s);
     assert(s.toast_entry == 0xcau && !(s.cw_edit_and_list_flags & 2u));
+    assert(s.panel_aux_popup_timer == SM_AUX_TIMER_SENTINEL);
     s.panel_popup_screen_flags = 0u;
+    s.panel_aux_popup_timer = 0u;
     s.active_key_code = SM_KEY_F;
     s.debounced_key_matrix = SM_MATRIX_F_ONLY;
     s.softkey_temp_func_id = SM_TOAST_SENTINEL;
@@ -258,14 +260,121 @@ static void test_inactive_adjuster_and_tx_passthrough(void) {
     assert(!s.menu_edit_step_calls && !s.menu_save_calls);
 }
 
+static void test_dsp_bar_and_agc_popup_ownership_and_handback(void) {
+    /* 1. DSP-bar binding (WDH=10): multi-turn stays owned; plain turn closes
+     *    our 0x534d popup and hands back to stock; stock 200-tick popup stays intact. */
+    ShiftMultiState s = make_base_state();
+    sm_save_dial(&s, SM_FLIST_TAG_BASE + 10u);
+    s.stock_adjust_popup = 0x08u;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_dispatch_state = 1u;
+
+    /* Click 1 & Click 2 while holding [F] */
+    sm_multi_knob_turn(&s);
+    assert(s.stock_adjust_calls == 1u && s.last_stock_adjust_temp_id == 10u);
+    assert((s.panel_popup_screen_flags & 0x08u) != 0u);
+    assert(s.panel_aux_popup_timer == SM_AUX_TIMER_SENTINEL);
+    assert((s.cw_edit_and_list_flags & SM_CW_TEMP_FUNC_BIT) == 0u);
+
+    sm_multi_knob_turn(&s);
+    assert(s.stock_adjust_calls == 2u && s.last_stock_adjust_temp_id == 10u);
+    assert(s.last_stock_adjust_popup_flags == 0u); /* closed before dispatch */
+    assert(s.popup_aux_close_calls == 1u);
+    assert(s.panel_aux_popup_timer == SM_AUX_TIMER_SENTINEL);
+
+    /* Release [F] and turn plain MULTI -> closes our DSP bar immediately */
+    s.active_key_code = 0u;
+    s.debounced_key_matrix = 0u;
+    s.key_dispatch_state = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.popup_aux_close_calls == 2u);
+    assert((s.last_stock_adjust_popup_flags & 0x08u) == 0u);
+    assert(s.panel_aux_popup_timer == 0u);
+    assert(s.toast_entry == 0xffu);
+
+    /* Stock/favorite DSP bar (timer=200 != 0x534d) is untouched on plain turn */
+    s.panel_popup_screen_flags = 0x08u;
+    s.panel_aux_popup_timer = 200u;
+    sm_multi_knob_turn(&s);
+    assert(s.popup_aux_close_calls == 2u);
+    assert((s.last_stock_adjust_popup_flags & 0x08u) != 0u);
+
+    /* Direct transition: active plain DSP bar (timer=200) -> [F] press dismisses
+     * (setting key_event_flags bit 0) -> sm_f_press marks SM_TURN so immediate
+     * [F]+turn MULTI fires Shift MULTI; a chord (key_dispatch_state==2) blocks it. */
+    assert(!sm_f_press(&s));
+    assert(s.f_state == SM_TURN);
+    s.panel_popup_screen_flags = 0x08u; /* even if bar were still open, dispatch closes it */
+    s.panel_aux_popup_timer = 200u;
+    s.key_event_flags = SM_KEY_SUPPRESS_BIT;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_dispatch_state = 1u;
+    sm_multi_knob_turn(&s);
+    assert(s.popup_aux_close_calls == 3u);
+    assert(s.last_stock_adjust_temp_id == 10u);
+    assert((s.last_stock_adjust_popup_flags & 0x08u) == 0u);
+    assert(s.panel_aux_popup_timer == SM_AUX_TIMER_SENTINEL);
+
+    /* Multi-key chord (key_dispatch_state==2) must not continue as Shift MULTI */
+    s.key_dispatch_state = 2u;
+    unsigned int prev_calls = s.stock_adjust_calls;
+    sm_multi_knob_turn(&s);
+    assert(s.stock_adjust_calls == prev_calls + 1u);
+    assert((s.last_stock_adjust_cw_flags & SM_CW_TEMP_FUNC_BIT) == 0u);
+
+    /* 2. Meter/AGC binding (AGC=14): bit 4 stays owned across clicks, closes on
+     *    plain handback, leaves foreign MTR (type=0) alone, and _sm_f_press clears
+     *    stale 0xce once bit 4 expires. */
+    s = make_base_state();
+    sm_save_dial(&s, SM_FLIST_TAG_BASE + 14u);
+    s.stock_adjust_popup = 0x10u;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_dispatch_state = 1u;
+    sm_multi_knob_turn(&s);
+    assert((s.panel_popup_screen_flags & 0x10u) != 0u);
+    assert(s.toast_entry == 0xceu && s.panel_meter_agc_popup_type == 1u);
+
+    /* Click 2 while still holding [F] */
+    sm_multi_knob_turn(&s);
+    assert(s.popup_meter_agc_close_calls == 1u);
+    assert(s.last_stock_adjust_temp_id == 14u);
+    assert((s.panel_popup_screen_flags & 0x10u) != 0u);
+
+    /* Immediate plain MULTI closes AGC popup and hands back to stock */
+    s.active_key_code = 0u;
+    s.debounced_key_matrix = 0u;
+    s.key_dispatch_state = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.popup_meter_agc_close_calls == 2u);
+    assert((s.last_stock_adjust_popup_flags & 0x10u) == 0u);
+    assert(s.toast_entry == 0xffu);
+
+    /* Foreign MTR popup (type 0 != AGC) is not closed by Shift MULTI */
+    s.toast_entry = 0xceu;
+    s.panel_popup_screen_flags = 0x10u;
+    s.panel_meter_agc_popup_type = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.popup_meter_agc_close_calls == 2u);
+    assert((s.last_stock_adjust_popup_flags & 0x10u) != 0u);
+
+    /* Stale 0xce cleared on next [F] press once bit 4 is gone */
+    s.panel_popup_screen_flags = 0u;
+    assert(!sm_f_press(&s));
+    assert(s.toast_entry == 0xffu);
+}
+
 int main(void) {
     test_inactive_adjuster_and_tx_passthrough();
+    test_dsp_bar_and_agc_popup_ownership_and_handback();
     test_adjustable_bitmask_and_validity();
     test_stock_turn_and_same_id_favorite_isolation();
     test_shifted_menu_dial_and_toast();
     test_on_radio_binding_menu_and_flist();
     test_f_preview_renders_menu_and_flist();
     test_migration_and_dynamic_power_buckets();
-    puts("shift-multi host C tests: 7/7 passed");
+    puts("shift-multi host C tests: 8/8 passed");
     return 0;
 }

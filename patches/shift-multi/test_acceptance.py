@@ -369,3 +369,237 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
                 self.ptt(False)
                 if shifted:
                     self.release("F")
+
+    def _bind_shift_multi_fram(self, entry: int, softkey_a: int = 9) -> None:
+        """Set plain softkey A and Shift MULTI FRAM binding, then reboot."""
+        image = bytearray(self.sim.fram_bytes())
+        image[0x16E] = softkey_a  # plain [A] (focused on boot; FRAM_KEYS = 0x16E)
+        image[FRAM_SM_BASE : FRAM_SM_BASE + 3] = bytes([0x53, 0xCA, entry])
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
+    def test_shifted_dsp_bar_multi_turn_and_handback(self) -> None:
+        # Verify all DSP-bar and AGC F-LIST bindings (WDH=10, DNR=15, SFT=9,
+        # NCH=11, AGC=14, CNT=17, APF=32) across repeated detents (+1, +1, +1, -1)
+        # while a *different* adjustable plain soft key is focused, plus immediate
+        # plain MULTI handback after releasing [F] without needing a timeout.
+        cases = (
+            # (fid, mode_cmd, setup_cmds, query, plain_a_fid, plain_setup, plain_query)
+            (
+                10,
+                "MD02;",
+                ("SH0112;",),
+                "SH0;",
+                9,
+                ("IS01+0000;",),
+                "IS0;",
+            ),  # WDH vs SFT
+            (
+                15,
+                "MD02;",
+                ("NR01;", "RL005;"),
+                "RL0;",
+                9,
+                ("IS01+0000;",),
+                "IS0;",
+            ),  # DNR vs SFT
+            (
+                9,
+                "MD02;",
+                ("IS01+0000;",),
+                "IS0;",
+                10,
+                ("SH0112;",),
+                "SH0;",
+            ),  # SFT vs WDH
+            (
+                11,
+                "MD02;",
+                ("BP00001;", "BP01100;"),
+                "BP01;",
+                9,
+                ("IS01+0000;",),
+                "IS0;",
+            ),  # NCH vs SFT
+            (14, "MD02;", ("GT02;",), "GT0;", 9, ("IS01+0000;",), "IS0;"),  # AGC vs SFT
+            (
+                17,
+                "MD02;",
+                ("CO000001;", "CO010500;"),
+                "CO01;",
+                9,
+                ("IS01+0000;",),
+                "IS0;",
+            ),  # CNT vs SFT
+            (
+                32,
+                "MD03;",
+                ("CO020001;", "CO030000;"),
+                "CO03;",
+                9,
+                ("IS01+0000;",),
+                "IS0;",
+            ),  # APF vs SFT
+        )
+        for (
+            fid,
+            mode_cmd,
+            setup_cmds,
+            query,
+            plain_a_fid,
+            plain_setup,
+            plain_query,
+        ) in cases:
+            with self.subTest(fid=fid):
+                self.sim.restore(self._boot_snapshot)
+                self._bind_shift_multi_fram(0xC0 + fid, softkey_a=plain_a_fid)
+                self.cat(mode_cmd)
+                for cmd in (*setup_cmds, *plain_setup):
+                    self.cat(cmd)
+
+                plain_initial = self.cat(plain_query)
+                v0 = self.cat(query)
+                with self.hold("F"):
+                    self.turn_multi(1)
+                    v1 = self.cat(query)
+                    self.assertNotEqual(
+                        v1,
+                        v0,
+                        f"fid={fid}: click 1 did not change target (popup={self.ram(0xFF2031)[0]:#x})",
+                    )
+                    self.assertEqual(
+                        self.cat(plain_query),
+                        plain_initial,
+                        f"fid={fid}: click 1 mutated plain soft key",
+                    )
+
+                    self.turn_multi(1)
+                    v2 = self.cat(query)
+                    self.assertNotEqual(
+                        v2,
+                        v1,
+                        f"fid={fid}: click 2 did not change target (popup={self.ram(0xFF2031)[0]:#x}, plain={self.cat(plain_query)})",
+                    )
+                    self.assertEqual(
+                        self.cat(plain_query),
+                        plain_initial,
+                        f"fid={fid}: click 2 mutated plain soft key",
+                    )
+
+                    self.turn_multi(1)
+                    v3 = self.cat(query)
+                    self.assertNotEqual(
+                        v3, v2, f"fid={fid}: click 3 did not change target"
+                    )
+                    self.assertEqual(
+                        self.cat(plain_query),
+                        plain_initial,
+                        f"fid={fid}: click 3 mutated plain soft key",
+                    )
+
+                    self.turn_multi(-1)
+                    v4 = self.cat(query)
+                    self.assertEqual(
+                        v4, v2, f"fid={fid}: reversal (-1) did not return to v2"
+                    )
+                    self.assertEqual(
+                        self.cat(plain_query),
+                        plain_initial,
+                        f"fid={fid}: reversal mutated plain soft key",
+                    )
+
+                # Immediately after releasing [F] (even while the Shift MULTI
+                # DSP-bar or Meter/AGC popup is still visible), plain MULTI
+                # must close our popup and adjust the focused plain soft key.
+                self.turn_multi(1)
+                self.assert_on_operating_screen()
+                self.assertNotEqual(
+                    self.cat(plain_query),
+                    plain_initial,
+                    f"fid={fid}: immediate plain MULTI did not adjust plain soft key",
+                )
+                self.assertEqual(
+                    self.cat(query),
+                    v4,
+                    f"fid={fid}: immediate plain MULTI mutated Shift target",
+                )
+
+    def test_shifted_dsp_bar_from_active_plain_popup_and_toast(self) -> None:
+        # 1. Active plain SFT DSP bar (bit 3, timer 200) -> [F]+turn MULTI
+        #    works for DSP-bar (WDH), default TOOL:PWR, and toast (MON) targets,
+        #    never mutating SFT and handing plain MULTI cleanly back to SFT.
+        for binding, mode_cmd, setup_cmds, step, query in (
+            (0xC0 + 10, "MD02;", ("SH0112;",), 1, "SH0;"),  # WDH (DSP bar)
+            (0xA5, "MD02;", ("PC050;",), -1, "PC;"),  # TOOL:PWR (Menu)
+            (0xC0 + 3, "MD02;", ("ML0001;", "ML1020;"), 1, "ML1;"),  # MON (toast)
+        ):
+            with self.subTest(binding=hex(binding)):
+                self.sim.restore(self._boot_snapshot)
+                self._bind_shift_multi_fram(binding, softkey_a=9)  # A=SFT
+                self.cat(mode_cmd)
+                self.cat("IS01+0000;")
+                for cmd in setup_cmds:
+                    self.cat(cmd)
+
+                # Open plain SFT DSP bar with a plain MULTI turn.
+                self.turn_multi(1)
+                sft_after_plain = self.cat("IS0;")
+                self.assertNotEqual(sft_after_plain, "IS01+0000;")
+                self.assertTrue(self.ram(0xFF2031)[0] & 0x08)
+
+                # While SFT bar is open, hold [F] and turn MULTI twice.
+                target0 = self.cat(query)
+                with self.hold("F"):
+                    self.turn_multi(step)
+                    target1 = self.cat(query)
+                    self.assertNotEqual(target1, target0)
+                    self.assertEqual(self.cat("IS0;"), sft_after_plain)
+
+                    self.turn_multi(step)
+                    target2 = self.cat(query)
+                    self.assertNotEqual(target2, target1)
+                    self.assertEqual(self.cat("IS0;"), sft_after_plain)
+
+                # Immediate plain MULTI returns to SFT, not the Shift target.
+                self.turn_multi(1)
+                self.assertNotEqual(self.cat("IS0;"), sft_after_plain)
+                self.assertEqual(self.cat(query), target2)
+
+        # 2. Active plain toast (MON on [C]) -> [F]+turn MULTI (WDH) -> plain MULTI
+        #    returns cleanly to MON without touching WDH.
+        self.sim.restore(self._boot_snapshot)
+        image = bytearray(self.sim.fram_bytes())
+        image[0x16E:0x171] = bytes([9, 15, 3])  # A=SFT, B=DNR, C=MON (FRAM_KEYS=0x16E)
+        image[FRAM_SM_BASE : FRAM_SM_BASE + 3] = bytes(
+            [0x53, 0xCA, 0xC0 + 10]
+        )  # Shift=WDH
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+        self.cat("MD02;SH0112;ML0000;ML1020;")
+        self.tap("C")  # focus C and turn MON ON, opening its toast
+        self.turn_multi(1)
+        self.assert_cat("ML1;", "ML1021;")
+        self.assertNotEqual(self.toast_timer(), 0)
+        with self.hold("F"):
+            self.turn_multi(1)
+            w1 = self.cat("SH0;")
+            self.assertNotEqual(w1, "SH0112;")
+            self.turn_multi(1)
+            w2 = self.cat("SH0;")
+            self.assertNotEqual(w2, w1)
+            self.assert_cat("ML1;", "ML1021;")
+        self.turn_multi(1)
+        self.assert_cat("ML1;", "ML1022;")
+        self.assert_cat("SH0;", w2)
+
+        # 3. Tapping plain [B] (DNR) after a Shift MULTI WDH turn takes over the
+        #    DSP bar (timer 200 != 0x534d) so plain MULTI adjusts DNR, not WDH.
+        self.cat("NR00;RL005;IS01+0000;")
+        with self.hold("F"):
+            self.turn_multi(1)
+        w3 = self.cat("SH0;")
+        self.assertEqual(self.ram(0xFF247E, 2), b"SM")
+        self.tap("B")  # focuses DNR and turns it ON (timer = 200)
+        self.turn_multi(1)
+        self.assertEqual(self.cat("SH0;"), w3)
+        self.assertNotEqual(self.cat("RL0;"), "RL005;")
