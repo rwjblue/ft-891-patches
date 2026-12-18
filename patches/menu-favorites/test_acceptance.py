@@ -640,6 +640,226 @@ class MenuFavoritesAcceptanceTests(LiveFavorites, RadioTestCase):
         self.assertEqual(self.cat("SH0;"), w2)
         self.assertEqual(self.ram(0xFF247E, 2), bytes(2))
 
+    def test_recall_toggle_and_short_release_flist_favorites(self):
+        # Recall toggle and short-release F-LIST favorites (SPL, NAR, IPO, ATT, BKI):
+        # each toggles ON and OFF cleanly without disturbing plain [A]/[B]/[C] or
+        # stealing MULTI focus from the focused plain soft key (SFT).
+        cases = (
+            ("SPL", 4, "MD02;", "ST;", "ST0;", "ST1;"),
+            ("NAR", 7, "MD02;", "NA0;", "NA00;", "NA01;"),
+            ("IPO", 5, "MD02;", "PA0;", "PA01;", "PA00;"),
+            ("ATT", 6, "MD02;", "RA0;", "RA00;", "RA01;"),
+            ("BKI", 35, "MD03;", "BI;", "BI0;", "BI1;"),
+        )
+        for name, fid, mode_cmd, query, off_val, on_val in cases:
+            with self.subTest(favorite=name, fid=fid):
+                self.sim.restore(self._boot_snapshot)
+                self.cat(mode_cmd)
+                plain_before = self.ram(MAIN_SOFT_KEY_ASSIGNMENTS, 3)
+                labels_before = tuple(k.label for k in self.softkeys()[:3])
+                self.assertEqual(labels_before[0], "SFT")
+
+                # Focus plain [A] (SFT) and dismiss its bar so MULTI belongs to SFT.
+                self.tap("A")
+                self.tap("F")
+                shift_start = self.cat("IS0;")
+                self.assertEqual(shift_start, "IS01+0000;")
+
+                # Bind SPL via on-panel F-LIST [F]+[A] and the rest via CAT FK.
+                if fid == 4:
+                    self.tap("F")
+                    self.turn_multi(fid)
+                    self.chord("F", "A", pre_ms=150)
+                    self.assert_on_operating_screen()
+                else:
+                    self.assert_cat(
+                        f"FK01W,FAV,A,FUNC:{fid:02d};",
+                        f"FK01V,FAV,A,FUNC:{fid:02d};",
+                    )
+
+                self.assertEqual(self.cat(query), off_val)
+
+                # First recall: toggles ON without touching plain keys or MULTI focus.
+                self.chord("F", "A")
+                self.assert_on_operating_screen()
+                self.assertEqual(self.cat(query), on_val)
+                self.assert_ram(MAIN_SOFT_KEY_ASSIGNMENTS, plain_before)
+                self.assert_softkeys(*labels_before)
+                self.assertFalse(self.ram(0xFF2024)[0] & 2)
+
+                # Plain MULTI still drives focused plain [A] (SFT), not the toggled item.
+                self.turn_multi(1)
+                shift_mid = self.cat("IS0;")
+                self.assertNotEqual(shift_mid, shift_start)
+                self.assertEqual(self.cat(query), on_val)
+                self.tap("F")  # dismiss SFT bar
+
+                # Second recall: toggles OFF cleanly, plain keys & MULTI focus undisturbed.
+                self.chord("F", "A")
+                self.assert_on_operating_screen()
+                self.assertEqual(self.cat(query), off_val)
+                self.assert_ram(MAIN_SOFT_KEY_ASSIGNMENTS, plain_before)
+                self.assert_softkeys(*labels_before)
+                self.assertFalse(self.ram(0xFF2024)[0] & 2)
+                self.turn_multi(-1)
+                self.assertEqual(self.cat("IS0;"), shift_start)
+                self.assertEqual(self.cat(query), off_val)
+        self.assert_wdt_healthy()
+
+    def test_live_favorite_3s_timeout_hands_back_to_focused_plain_key(self):
+        # After 3-second timeout expiry of live Menu favorites (16-01 PWR, 04-01 KEY,
+        # 11-07 BFO), turning plain MULTI hands back cleanly to focused plain [A] (SFT).
+        for key, title, step in (
+            ("B", "HF SSB PWR", -1),
+            ("A", "KEYER TYPE", 1),
+            ("C", "SSB BFO", -1),
+        ):
+            with self.subTest(title=title):
+                self.sim.restore(self._boot_snapshot)
+                self.tap("A")
+                self.tap("F")
+                shift_before = self.cat("IS0;")
+                self.assertEqual(shift_before, "IS01+0000;")
+
+                self.chord("F", key)
+                self.assert_toast(title, board="panel")
+                self.turn_multi(step)
+                self.assertEqual(self.cat("IS0;"), shift_before)
+                pwr_after = self.ram(0xFF8DCC, 6)
+                choices_after = self.ram(0xFF8D6C, 2)
+
+                # Wait past the 3-second live-overlay timeout.
+                self.advance(3300)
+                self.assert_ram(0xFF9060, bytes(4))
+                self.assertIsNone(self.toast(board="panel"))
+
+                # Plain MULTI now adjusts previously focused plain [A] (SFT) cleanly.
+                self.turn_multi(1)
+                self.assertNotEqual(self.cat("IS0;"), shift_before)
+                self.assert_ram(0xFF8DCC, pwr_after)
+                self.assert_ram(0xFF8D6C, choices_after)
+        self.assert_wdt_healthy()
+
+    def test_recalled_flist_favorites_hand_back_to_sft_on_dismissal_and_survive_pause(
+        self,
+    ):
+        # Stock MAIN 01-10 F-LIST toasts (0xFF247A) and DSP bars (0xFF247E) stay open
+        # until explicitly dismissed (MULTI or F). Verify recalled SPD, MON, WDH, and
+        # DNR keep editing cleanly across a 3.3s pause and then hand MULTI back to the
+        # previously focused plain soft key (SFT) once dismissed.
+        cases = (
+            ("SPD", 30, "MD03;", ("KS012;",), "KS;", 0xFF247A, True),
+            ("MON", 3, "MD02;", ("ML1010;",), "ML1;", 0xFF247A, True),
+            ("WDH", 10, "MD02;", (), "SH0;", 0xFF247E, False),
+            ("DNR", 15, "MD02;", (), "RL0;", 0xFF247E, False),
+        )
+        for name, fid, mode_cmd, setup_cmds, query, timer_addr, is_toast in cases:
+            for dismiss_key in ("MULTI", "F"):
+                with self.subTest(favorite=name, dismiss=dismiss_key):
+                    self.sim.restore(self._boot_snapshot)
+                    self.cat(mode_cmd)
+                    for cmd in setup_cmds:
+                        self.cat(cmd)
+                    self.assertEqual(self.softkeys()[0].label, "SFT")
+                    # Focus plain [A] (SFT), then dismiss its bar so focus rests on SFT.
+                    self.tap("A")
+                    self.tap("F")
+                    shift_before = self.cat("IS0;")
+                    self.assertEqual(shift_before, "IS01+0000;")
+
+                    self.assert_cat(
+                        f"FK01W,FAV,A,FUNC:{fid:02d};",
+                        f"FK01V,FAV,A,FUNC:{fid:02d};",
+                    )
+                    self.chord("F", "A")
+                    self.assert_ram(0xFF2426, bytes([fid]))
+                    self.assertTrue(self.ram(0xFF2024)[0] & 2)
+
+                    # Multi-detent turns edit the favorite while leaving SFT untouched.
+                    v0 = self.cat(query)
+                    self.turn_multi(1)
+                    v1 = self.cat(query)
+                    self.assertNotEqual(v1, v0)
+                    self.turn_multi(1)
+                    v2 = self.cat(query)
+                    self.assertNotEqual(v2, v1)
+                    self.turn_multi(-1)
+                    v3 = self.cat(query)
+                    self.assertEqual(v3, v1)
+                    self.assertEqual(self.cat("IS0;"), shift_before)
+
+                    # After a 3.3s pause, stock overlay remains active until dismissed.
+                    self.advance(3300)
+                    self.assertNotEqual(self.ram(timer_addr, 2), bytes(2))
+                    if is_toast:
+                        self.assertTrue(self.ram(0xFF2024)[0] & 2)
+                    else:
+                        self.assertTrue(self.ram(0xFF2031)[0] & 8)
+
+                    # Dismiss cleanly and verify plain MULTI hands back to SFT.
+                    self.tap(dismiss_key)
+                    self.assertEqual(self.ram(timer_addr, 2), bytes(2))
+                    self.assertFalse(self.ram(0xFF2024)[0] & 2)
+                    self.assertFalse(self.ram(0xFF2031)[0] & 8)
+
+                    self.turn_multi(1)
+                    self.assertEqual(self.cat(query), v3)
+                    self.assertNotEqual(self.cat("IS0;"), shift_before)
+        self.assert_wdt_healthy()
+
+    def test_dsp_bar_flist_favorites_multi_detent_and_dismissal(self):
+        # Exercise SFT, DNR, NCH, and APF recalled from OFF via FAV across multi-detent
+        # turns and dismissal while plain [A] is bound to non-adjustable TNR (FUNC:00).
+        cases = (
+            ("SFT", 9, "MD02;", "IS0;", (1, 1, -1)),
+            ("DNR", 15, "MD02;", "RL0;", (1, 1, -1)),
+            ("NCH", 11, "MD02;", "BP01;", (1, 1, -1)),
+            ("APF", 32, "MD03;", "CO03;", (-1, -1, 1)),
+        )
+        for name, fid, mode_cmd, query, steps in cases:
+            with self.subTest(favorite=name, fid=fid):
+                self.sim.restore(self._boot_snapshot)
+                self.cat(mode_cmd)
+                self.assert_cat("FK01W,KEYS,A,FUNC:00;", "FK01V,KEYS,A,FUNC:00;")  # TNR
+                self.assert_cat(
+                    f"FK01W,FAV,A,FUNC:{fid:02d};",
+                    f"FK01V,FAV,A,FUNC:{fid:02d};",
+                )
+
+                self.chord("F", "A")
+                self.assert_ram(0xFF2426, bytes([fid]))
+                self.assertTrue(self.ram(0xFF2024)[0] & 2)
+                self.assertTrue(self.ram(0xFF2031)[0] & 8)
+                self.assertNotEqual(self.ram(0xFF247E, 2), bytes(2))
+
+                v0 = self.cat(query)
+                self.turn_multi(steps[0])
+                v1 = self.cat(query)
+                self.assertNotEqual(v1, v0)
+                self.assertTrue(self.ram(0xFF2031)[0] & 8)
+                self.assertNotEqual(self.ram(0xFF247E, 2), bytes(2))
+
+                self.turn_multi(steps[1])
+                v2 = self.cat(query)
+                self.assertNotEqual(v2, v1)
+                self.assertTrue(self.ram(0xFF2031)[0] & 8)
+                self.assertNotEqual(self.ram(0xFF247E, 2), bytes(2))
+
+                self.turn_multi(steps[2])
+                v3 = self.cat(query)
+                self.assertEqual(v3, v1)
+                self.assertTrue(self.ram(0xFF2031)[0] & 8)
+
+                # Dismiss cleanly via MULTI tap; next MULTI turn must not edit the favorite.
+                self.tap("MULTI")
+                self.assertEqual(self.ram(0xFF247E, 2), bytes(2))
+                self.assertFalse(self.ram(0xFF2031)[0] & 8)
+                self.assertFalse(self.ram(0xFF2024)[0] & 2)
+                self.turn_multi(steps[0])
+                self.assertEqual(self.cat(query), v3)
+                self.assertEqual(self.ram(0xFF247E, 2), bytes(2))
+        self.assert_wdt_healthy()
+
     def test_momentary_bind_rejected(self):
         for fid in (18, 19):
             with self.subTest(fid=fid):

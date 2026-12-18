@@ -47,6 +47,61 @@ class DynamicPowerFullStackTests(RadioTestCase):
             payload[pos : pos + 28], f"{title:14}{str(watts) + 'W':14}".encode()
         )
 
+    def _assert_shift_multi_power(self, title: str, watts: int) -> None:
+        self.assert_on_operating_screen()
+        self.assert_toast(title, board="panel")
+        pos = OP_OFF_TOAST_CENTER
+        payload = self.operating_payload(board="panel")
+        self.assertEqual(payload[pos : pos + 14].strip(), title.encode())
+        self.assertEqual(payload[pos + 14 : pos + 28].strip(), str(watts).encode())
+
+    def _set_split_rx_tx(
+        self, rx_freq: str, rx_mode: str, tx_freq: str, tx_mode: str
+    ) -> None:
+        self._set_band_mode(rx_freq, rx_mode)
+        self.assertEqual(self.cat(tx_freq, wait_ms=150), "", tx_freq)
+        self.assertEqual(self.cat("ST1;", wait_ms=150), "")
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+        self.assertEqual(self.cat(tx_mode, wait_ms=150), "", tx_mode)
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+        self.assertEqual(self.cat("ST;"), "ST1;")
+        self.assertEqual(self.cat("MD0;"), rx_mode)
+
+    def _step_and_assert_live_power(
+        self,
+        title: str,
+        slot: int,
+        expected: bytearray,
+        steps: tuple[int, ...] = (-1, -1, 1),
+        cursor: bytes | None = None,
+    ) -> None:
+        self._assert_live_power(title, expected[slot])
+        for step in steps:
+            self.turn_multi(step)
+            expected[slot] += step
+            self._assert_live_power(title, expected[slot])
+            self.assert_ram(POWER_REGS, bytes(expected))
+            if cursor is not None:
+                self.assert_ram(0xFF8CD6, cursor)
+
+    def _step_and_assert_shift_multi_power(
+        self,
+        title: str,
+        slot: int,
+        expected: bytearray,
+        steps: tuple[int, ...] = (-1, -1, 1),
+    ) -> None:
+        with self.hold("F"):
+            self.assert_sub_line(f"MLT:{title}", board="panel")
+            for step in steps:
+                self.turn_multi(step)
+                expected[slot] += step
+                self._assert_shift_multi_power(title, expected[slot])
+                self.assert_ram(POWER_REGS, bytes(expected))
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assertIsNone(self.toast(board="panel"))
+
     def test_mods_pwr_plain_key_and_fav_resolve_all_six_buckets_and_split(self):
         # 1. Open MODS -> PWR and bind to plain SSB A (hold A), FAV B (F+B), and Shift MULTI (F+MULTI).
         self.highlight_mod(b"PWR  ")
@@ -145,11 +200,306 @@ class DynamicPowerFullStackTests(RadioTestCase):
         self.assert_on_operating_screen()
         self.assert_wdt_healthy()
 
+    def test_plain_key_tool_pwr_multi_detent_across_buckets_and_split(self):
+        # Bind TOOL:PWR to plain P1 [A] in SSB via MODS long-hold, and to CW/DATA/FM P1 [A]
+        # via CAT FK so tapping plain [A] is exercised across every band/mode bucket and Split.
+        self.highlight_mod(b"PWR  ")
+        self.hold_key_in_mods("A")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+        self.assert_softkey(0, "PWR", board="panel")
+        for slot in ("CWA", "DATAA", "FMA"):
+            self.assert_cat(
+                f"FK01W,MODEKEYS,{slot},TOOL:PWR;",
+                f"FK01V,MODEKEYS,{slot},TOOL:PWR;",
+            )
+
+        # Confirm unrelated plain key [C] (NB) and Menu cursor stay untouched throughout.
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.assertEqual(self.cat("NL0003;", wait_ms=150), "")
+        nb_before = self.cat("NL0;")
+        cursor = self.ram(0xFF8CD6, 2)
+        expected = bytearray(self.ram(POWER_REGS, 6))
+
+        for freq_cmd, mode_cmd, _, title, slot in BUCKETS:
+            with self.subTest(title=title, mode=mode_cmd):
+                self._set_band_mode(freq_cmd, mode_cmd)
+                self.assert_softkey(0, "PWR", board="panel")
+                self.tap("A")
+                self._step_and_assert_live_power(
+                    title, slot, expected, steps=(-1, -1, 1), cursor=cursor
+                )
+                self.tap("MULTI")
+                self.assert_on_operating_screen()
+                self.assertIsNone(self.toast(board="panel"))
+                # Turning MULTI after dismissal must not modify any power register.
+                self.turn_multi(1)
+                self.assert_ram(POWER_REGS, bytes(expected))
+
+        # Cross-band / cross-mode Split: 40m CW RX / 6m USB TX -> plain [A] edits 50M SSB PWR (16-04).
+        self._set_split_rx_tx("FA007030000;", "MD03;", "FB050125000;", "MD02;")
+        self.assert_softkey(0, "PWR", board="panel")
+        self.tap("A")
+        self._step_and_assert_live_power(
+            "50M SSB PWR", 3, expected, steps=(-1, -1, 1), cursor=cursor
+        )
+        self.tap("MULTI")
+        self.assertIsNone(self.toast(board="panel"))
+        self.turn_multi(1)
+        self.assert_ram(POWER_REGS, bytes(expected))
+        self.assertEqual(self.cat("ST0;", wait_ms=150), "")
+
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.assertEqual(self.cat("NL0;"), nb_before)
+        self.assert_ram(0xFF8CD6, cursor)
+        self.assert_wdt_healthy()
+
+    def test_shift_multi_tool_pwr_across_buckets_vfo_swap_and_split(self):
+        # Bind MODS -> PWR explicitly to Shift MULTI via [F]+MULTI.
+        self.highlight_mod(b"PWR  ")
+        self.chord("F", "MULTI", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, 0xA5]))
+
+        expected = bytearray(self.ram(POWER_REGS, 6))
+        for freq_cmd, mode_cmd, _, title, slot in (
+            ("FA014200000;", "MD02;", "16-01", "HF SSB PWR", 0),
+            ("FA007150000;", "MD05;", "16-02", "HF AM PWR", 1),
+            ("FA014060000;", "MD03;", "16-03", "HF PWR", 2),
+            ("FA050125000;", "MD02;", "16-04", "50M SSB PWR", 3),
+            ("FA050400000;", "MD05;", "16-05", "50M AM PWR", 4),
+            ("FA050090000;", "MD03;", "16-06", "50M PWR", 5),
+        ):
+            with self.subTest(title=title):
+                self._set_band_mode(freq_cmd, mode_cmd)
+                self._step_and_assert_shift_multi_power(
+                    title, slot, expected, steps=(-1, -1, 1)
+                )
+
+        # Simplex VFO swap (SV;): VFO-A 20m USB <-> VFO-B 6m CW.
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.assertEqual(self.cat("ST0;", wait_ms=150), "")
+        self.assertEqual(self.cat("FB050090000;", wait_ms=150), "")
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+        self.assertEqual(self.cat("MD03;", wait_ms=150), "")
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+
+        self._step_and_assert_shift_multi_power(
+            "HF SSB PWR", 0, expected, steps=(-1, -1, 1)
+        )
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+        self._step_and_assert_shift_multi_power(
+            "50M PWR", 5, expected, steps=(-1, -1, 1)
+        )
+        self.assertEqual(self.cat("SV;", wait_ms=150), "")
+        self._step_and_assert_shift_multi_power("HF SSB PWR", 0, expected, steps=(1,))
+
+        # Cross-band / cross-mode Split: 40m CW RX / 6m USB TX -> edits 16-04 (50M SSB PWR).
+        self._set_split_rx_tx("FA007030000;", "MD03;", "FB050125000;", "MD02;")
+        self._step_and_assert_shift_multi_power(
+            "50M SSB PWR", 3, expected, steps=(-1, -1, 1)
+        )
+        self.assertEqual(self.cat("ST0;", wait_ms=150), "")
+        self.assert_wdt_healthy()
+
+    def test_universal_p2_tool_pwr_across_mode_switches(self):
+        # Flip to universal Page 2, bind MODS -> PWR to P2 [A] on-panel, and verify
+        # plain [A] stays PWR and resolves the active mode bucket across SSB -> CW -> DATA-U.
+        self.chord("F", "CLAR")
+        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.highlight_mod(b"PWR  ")
+        self.hold_key_in_mods("A")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+        self.assert_softkeys("PWR", "DNR", "MON", board="panel")
+        self.assert_cat("FK01R,PAGES,P2A;", "FK01V,PAGES,P2A,TOOL:PWR;")
+
+        expected = bytearray(self.ram(POWER_REGS, 6))
+        for freq_cmd, mode_cmd, title, slot in (
+            ("FA014200000;", "MD02;", "HF SSB PWR", 0),
+            ("FA014060000;", "MD03;", "HF PWR", 2),
+            ("FA014074000;", "MD0C;", "HF PWR", 2),
+        ):
+            with self.subTest(mode=mode_cmd):
+                self._set_band_mode(freq_cmd, mode_cmd)
+                self.assert_softkeys("PWR", "DNR", "MON", board="panel")
+                self.tap("A")
+                self._step_and_assert_live_power(
+                    title, slot, expected, steps=(-1, -1, 1)
+                )
+                self.tap("MULTI")
+                self.assertIsNone(self.toast(board="panel"))
+        self.assert_wdt_healthy()
+
+    def test_ptt_aborts_live_pwr_and_blocks_plain_and_shift_multi_during_tx(self):
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.highlight_mod(b"PWR  ")
+        self.hold_key_in_mods("A")
+        self.chord("F", "MULTI", pre_ms=150)
+        self.assert_on_operating_screen()
+
+        expected = bytearray(self.ram(POWER_REGS, 6))
+        self.tap("A")
+        self._assert_live_power("HF SSB PWR", expected[0])
+
+        # Key PTT mid-overlay: aborts live PWR immediately and blocks turns/re-entry while TXing.
+        self.ptt(True)
+        self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
+        self.assert_ram(0xFF9060, bytes(4))
+        self.turn_multi(-1)
+        self.assert_ram(POWER_REGS, bytes(expected))
+
+        # Plain [A] bound to TOOL:PWR is blocked during TX.
+        self.tap("A")
+        self.assert_ram(0xFF9060, bytes(4))
+        self.turn_multi(-1)
+        self.assert_ram(POWER_REGS, bytes(expected))
+
+        # [F]+turn MULTI bound to TOOL:PWR is blocked during TX.
+        with self.hold("F"):
+            self.turn_multi(-1)
+        self.assert_ram(POWER_REGS, bytes(expected))
+
+        # Releasing PTT returns to RX without rearming live PWR.
+        self.ptt(False)
+        self.assert_ram(0xFF9060, bytes(4))
+        self.assertIsNone(self.toast(board="panel"))
+        self.turn_multi(-1)
+        self.assert_ram(POWER_REGS, bytes(expected))
+        self.assert_wdt_healthy()
+
+    def test_power_cycle_persists_mods_pwr_bindings_and_edited_watts(self):
+        # Bind TOOL:PWR to P1 SSB [A], FAV [B], Shift MULTI, and P2 [A].
+        self.highlight_mod(b"PWR  ")
+        self.hold_key_in_mods("A")
+        self.chord("F", "B", pre_ms=150)
+        self.highlight_mod(b"PWR  ")
+        self.chord("F", "MULTI", pre_ms=150)
+        self.chord("F", "CLAR")
+        self.highlight_mod(b"PWR  ")
+        self.hold_key_in_mods("A")
+        self.long_hold("F")
+        self.chord("F", "CLAR")  # back to P1
+
+        expected = bytearray(self.ram(POWER_REGS, 6))
+        # Edit HF SSB via plain P1 [A]
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.tap("A")
+        self._step_and_assert_live_power("HF SSB PWR", 0, expected, steps=(-2,))
+        self.tap("MULTI")
+
+        # Edit HF CW via universal P2 [A]
+        self.chord("F", "CLAR")
+        self._set_band_mode("FA014060000;", "MD03;")
+        self.tap("A")
+        self._step_and_assert_live_power("HF PWR", 2, expected, steps=(-3,))
+        self.tap("MULTI")
+        self.chord("F", "CLAR")
+
+        # Edit 6m SSB via FAV [F]+[B]
+        self._set_band_mode("FA050125000;", "MD02;")
+        self.chord("F", "B")
+        self._step_and_assert_live_power("50M SSB PWR", 3, expected, steps=(-4,))
+        self.tap("MULTI")
+
+        # Edit 6m CW via [F]+turn MULTI
+        self._set_band_mode("FA050090000;", "MD03;")
+        self._step_and_assert_shift_multi_power("50M PWR", 5, expected, steps=(-5,))
+
+        self.power_cycle()
+
+        self.assert_ram(POWER_REGS, bytes(expected))
+        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0x0C, 0xA5, 0x62]))
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, 0xA5]))
+        for dest in ("MODEKEYS,SSBA", "PAGES,P2A", "FAV,B", "MULTI,SHIFT"):
+            self.assert_cat(f"FK01R,{dest};", f"FK01V,{dest},TOOL:PWR;")
+
+        # Verify persisted FAV [B] and Shift MULTI preview on 6m CW.
+        with self.hold("F"):
+            self.assert_softkey(1, "PWR", inverted=True, board="panel")
+            self.assert_sub_line("MLT:50M PWR", board="panel")
+        self.chord("F", "B")
+        self._assert_live_power("50M PWR", expected[5])
+        self.tap("MULTI")
+
+        # Switch back to 20m USB and verify persisted plain P1 [A] opens at saved watts.
+        self._set_band_mode("FA014200000;", "MD02;")
+        self.assert_softkey(0, "PWR", board="panel")
+        self.tap("A")
+        self._assert_live_power("HF SSB PWR", expected[0])
+        self.tap("MULTI")
+        self.assert_wdt_healthy()
+
     def hold_key_in_mods(self, letter: str) -> None:
         self.sim.key_down(letter)
         self.advance(1400)
         self.sim.key_up(letter)
         self.advance(260)
+
+
+class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
+    """In multi-tool MODS, [F]+[A] and [F]+MULTI stay inert on non-eligible tools."""
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "display-bus",
+        "function-pages",
+        "menu-favorites",
+        "softkey-pages",
+        "shift-multi",
+        "dual-tx-meter",
+        "tx-bus",
+        "profiles",
+        "quick-tune",
+        "dynamic-power",
+    )
+
+    def test_non_eligible_mods_tools_ignore_fav_and_shift_multi_chords(self):
+        # Position the hidden stock F-LIST cursor on MON (fid 3, eligible for both FAV
+        # and Shift MULTI) so any chord leak into stock F-LIST would overwrite FRAM.
+        self.tap("F")
+        self.assert_in_flist()
+        self.turn_multi(3)
+        self.assert_ram(0xFF8CF2, bytes([3]))
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+
+        fav_before = self.fram(FRAM_FAV_BASE, 4)
+        sm_before = self.fram(FRAM_SM_BASE, 3)
+
+        for label in (b"PROFL", b"QTUNE"):
+            with self.subTest(tool=label):
+                self.highlight_mod(label)
+                self.chord("F", "A", pre_ms=150)
+                self.assert_fram(FRAM_FAV_BASE, fav_before)
+                self.assert_fram(FRAM_SM_BASE, sm_before)
+                self.assertFalse(self.dsp().tx_active)
+
+                if self.in_flist():
+                    self.long_hold("F")
+                    self.assert_on_operating_screen()
+                self.highlight_mod(label)
+                self.chord("F", "MULTI", pre_ms=150)
+                self.assert_fram(FRAM_FAV_BASE, fav_before)
+                self.assert_fram(FRAM_SM_BASE, sm_before)
+                self.assertFalse(self.dsp().tx_active)
+
+                if self.in_flist():
+                    self.long_hold("F")
+                    self.assert_on_operating_screen()
+
+        # Eligible MODS -> PWR still binds cleanly to both FAV [A] and Shift MULTI.
+        self.highlight_mod(b"PWR  ")
+        self.chord("F", "A", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xA5, 0x84, 0x62]))
+
+        self.highlight_mod(b"PWR  ")
+        self.chord("F", "MULTI", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, 0xA5]))
+        self.assert_wdt_healthy()
 
 
 class DynamicPowerRemovedTests(RadioTestCase):

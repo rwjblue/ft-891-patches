@@ -289,7 +289,21 @@ class VoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
         self.assertEqual(self._u8(TX_RX_SEQ), 0)
 
-        # 3. Mic PTT takes over cleanly (patch disarms & clears DVS bit 4 while Mic PTT keeps TX)
+        # 3. CAT MOX (MX1;) takes over cleanly during PLAYING; MX0; returns to RX.
+        self._arm_softkey_repeat("A", expected_ch=0)
+        self.advance(250)
+        self.assertIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        self.assertEqual(self.cat("MX1;", wait_ms=250), "")
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assertFalse(self._u8(MOX_FLAGS) & 0x10)
+        self.assertEqual(self._u8(TX_RX_SEQ), 3)
+        self.advance(250)
+        self.assertNotIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        self.assertEqual(self.cat("MX0;", wait_ms=250), "")
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assertFalse(self.dsp().tx_active)
+
+        # 4. Mic PTT takes over cleanly (patch disarms & clears DVS bit 4 while Mic PTT keeps TX)
         self._arm_softkey_repeat("A", expected_ch=0)
         self.ptt(True, settle_ms=250)
         self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
@@ -297,6 +311,86 @@ class VoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         self.assertEqual(self._u8(TX_RX_SEQ), 3)
         self.ptt(False, settle_ms=250)
         self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assert_wdt_healthy()
+
+    def test_cancel_on_cat_commands_during_playing_and_listen(self) -> None:
+        self._setup_usb_simplex(interval_s=5)
+        self._assign_ch_to_softkey(b"CH1", "A")
+        self.sim.set_dvs_playback(duration_ms=2000)
+        armed_ready = self.sim.snapshot()
+
+        # 1. During PLAYING: CAT commands accepted by stock firmware during DVS TX
+        #    (EX0404000; disables beacon interval, PB00; stops DVS, MX1; takes over MOX TX).
+        #    Stock CAT rejects/ignores FA/MD/ST/TX1 while DVS TX is already active.
+        for label, cmd, release_cmd, expect_stop_0000 in (
+            ("EX0404", "EX0404000;", None, True),
+            ("PB00", "PB00;", None, True),
+            ("MX1", "MX1;", "MX0;", True),
+        ):
+            with self.subTest(phase="PLAYING", cmd=label):
+                self.sim.restore(armed_ready)
+                self._arm_softkey_repeat("A", expected_ch=0)
+                self.advance(250)
+                self.assertIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+                before = self.sim.dsp_summary().cmd_count
+                reply = self.cat(cmd, wait_ms=250)
+                self.assertEqual(reply, "", f"{cmd} failed during PLAYING: {reply!r}")
+                self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+                self.assertFalse(self._u8(MOX_FLAGS) & 0x10)
+                if expect_stop_0000:
+                    self.assertIn(0x0000, self._dvs_cmds_since(before))
+                self.advance(250)
+                self.assertNotIn(
+                    b"\xc0RP1", self.operating_payload(board="panel")[56:100]
+                )
+                if release_cmd is not None:
+                    self.assertEqual(self._u8(TX_RX_SEQ), 3)
+                    self.assertEqual(self.cat(release_cmd, wait_ms=250), "")
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+                self.assertFalse(self.dsp().tx_active)
+
+        # 2. During LISTEN (RX gap): every CAT TX / freq / mode / split / interval command
+        #    cancels immediately, clears the badge, leaves zero stuck TX, and never re-triggers.
+        self.sim.restore(armed_ready)
+        self.sim.set_dvs_playback(duration_ms=600)
+        self._arm_softkey_repeat("A", expected_ch=0)
+        self.wait_until(
+            lambda: self._u8(VMR_STATE) == VMR_STATE_LISTEN,
+            timeout_ms=1500,
+            poll_ms=20,
+            description="entered LISTEN for CAT cancel matrix",
+        )
+        self.advance(250)
+        self.assertIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        listening_snap = self.sim.snapshot()
+
+        for label, cmd, release_cmd in (
+            ("TX1", "TX1;", "TX0;"),
+            ("MX1", "MX1;", "MX0;"),
+            ("FA", "FA014210000;", None),
+            ("MD", "MD03;", None),
+            ("ST", "ST1;", None),
+            ("EX0404", "EX0404000;", None),
+        ):
+            with self.subTest(phase="LISTEN", cmd=label):
+                self.sim.restore(listening_snap)
+                before = self.sim.dsp_summary().cmd_count
+                self.assertEqual(self.cat(cmd, wait_ms=250), "")
+                self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+                self.assertFalse(self._u8(MOX_FLAGS) & 0x10)
+                self.advance(250)
+                self.assertNotIn(
+                    b"\xc0RP1", self.operating_payload(board="panel")[56:100]
+                )
+                if release_cmd is not None:
+                    self.assertEqual(self._u8(TX_RX_SEQ), 3)
+                    self.assertEqual(self.cat(release_cmd, wait_ms=250), "")
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+                self.assertFalse(self.dsp().tx_active)
+                self.advance(5500)
+                self.assertEqual(self._dvs_cmds_since(before), [])
+                self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
         self.assert_wdt_healthy()
 
     def test_e2e_multicycle_eof_listen_countdown_and_5_repeat_auto_disarm(
@@ -415,6 +509,179 @@ class VoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         self.assert_wdt_healthy()
 
 
+class VoiceMemoryRepeatTxBusAcceptance(_VoiceRepeatHelpers, RadioTestCase):
+    """Exercise voice-memory-repeat's TX-Bus guard alongside tx-bus + quick-tune."""
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "display-bus",
+        "badge-bus",
+        "function-pages",
+        "menu-favorites",
+        "softkey-pages",
+        "tx-bus",
+        "quick-tune",
+        "voice-memory-repeat",
+    )
+
+    def test_tx_bus_idle_works_active_quick_tune_blocks_and_cancels_listen(
+        self,
+    ) -> None:
+        self._setup_usb_simplex(interval_s=5)
+        self._assign_ch_to_softkey(b"CH1", "A")
+        self.assert_cat(
+            "FK01W,MODEKEYS,SSBB,TOOL:QTUNE;",
+            "FK01V,MODEKEYS,SSBB,TOOL:QTUNE;",
+        )
+        self.advance(200)
+        self.assert_softkey(1, "QTUNE")
+
+        # 1. With tx-bus + quick-tune installed and idle, voice-memory-repeat arms & cancels cleanly.
+        cmds = self._arm_softkey_repeat("A", expected_ch=0)
+        self.assertIn(0x2064, cmds)
+        self.tap("A", hold_ms=120, settle_ms=300)
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+
+        # 2. While quick-tune owns TX Bus, long-holding [A] is refused (zero DVS commands).
+        self.tap("B", settle_ms=300)
+        self.assertTrue(self.dsp().tx_active)
+        self.assertEqual(self._u8(TX_RX_SEQ), 3)
+        before_blocked = self.sim.dsp_summary().cmd_count
+        self.long_hold("A", hold_ms=1150, settle_ms=250)
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assertEqual(self._dvs_cmds_since(before_blocked), [])
+        # Quick Tune aborted on key press or can be stopped cleanly to return to idle RX.
+        if self.dsp().tx_active:
+            self.tap("CLAR", settle_ms=300)
+        self.assertFalse(self.dsp().tx_active)
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+
+        # 3. During LISTEN, starting quick-tune cancels voice-memory-repeat immediately.
+        self.sim.set_dvs_playback(duration_ms=600)
+        self._arm_softkey_repeat("A", expected_ch=0)
+        self.wait_until(
+            lambda: self._u8(VMR_STATE) == VMR_STATE_LISTEN,
+            timeout_ms=1500,
+            poll_ms=20,
+            description="entered LISTEN before quick-tune",
+        )
+        self.advance(250)
+        self.assertIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        before_qt = self.sim.dsp_summary().cmd_count
+        self.tap("B", settle_ms=300)
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.advance(250)
+        self.assertNotIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+        if self.dsp().tx_active:
+            self.tap("CLAR", settle_ms=300)
+        self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assertFalse(self.dsp().tx_active)
+        # Advancing past the 5 s listen interval emits zero DVS starts.
+        self.advance(5500)
+        self.assertEqual(self._dvs_cmds_since(before_qt), [])
+        self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+        self.assert_wdt_healthy()
+
+
+class VoiceMemoryRepeatTxBusGuardTests(_VoiceRepeatHelpers, RadioTestCase):
+    """Isolate voice-memory-repeat's TX-Bus guard (tx_call 0x0100 & 0x0200).
+
+    Builds the real tx-bus + voice-memory-repeat stack (without quick-tune's
+    modal key handler) and restores the stock jsr at 0x02e670 so real tx_abi
+    (0x42500) and tx_call (0x42504) run unmodified while txb_active can be
+    held busy with zero stock TX/spot flags and zero front-panel key events.
+    """
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "display-bus",
+        "badge-bus",
+        "tx-bus",
+        "voice-memory-repeat",
+    )
+
+    @classmethod
+    def stack_snapshot(cls, session):
+        main, panel = session.build_stack(cls.patches)
+        assert main[0x42500:0x42504] == bytes.fromhex("54015301")
+        assert main[0x02E670] == 0x5E
+        image = bytearray(main)
+        image[0x02E670:0x02E674] = bytes.fromhex("5e02f0a6")
+        return session.snapshot_images(bytes(image), panel)[0]
+
+    def _set_main_ram(self, addr: int, data: bytes) -> None:
+        snapshot = bytearray(self.sim.snapshot())
+        base = 0xFF2000
+        block = self.ram(base, 0x600)
+        self.assertEqual(snapshot.count(block), 1)
+        pos = snapshot.index(block) + addr - base
+        snapshot[pos : pos + len(data)] = data
+        self.sim.restore(bytes(snapshot))
+        self.assert_ram(addr, data)
+
+    def _set_tx_bus_active(self, active_byte: int) -> None:
+        self._set_main_ram(0xFF9030, b"QT\x00\x00" + bytes([active_byte, 0]))
+
+    def test_tx_bus_guard_blocks_arming_and_cancels_listen_for_both_owners(
+        self,
+    ) -> None:
+        self._setup_usb_simplex(interval_s=5)
+        self._assign_ch_to_softkey(b"CH1", "A")
+        self.sim.set_dvs_playback(duration_ms=600)
+        ready = self.sim.snapshot()
+
+        # Owner 1 (Quick Tune: txb_active = 0x02 -> tx_call(0x0100) == 2)
+        # Owner 2 (SWR Sweep:  txb_active = 0x06 -> tx_call(0x0200) == 2)
+        for owner, active_byte in (("quick-tune", 0x02), ("swr-sweep", 0x06)):
+            with self.subTest(phase="arm-refused", owner=owner):
+                self.sim.restore(ready)
+                self._set_tx_bus_active(active_byte)
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+                self.assertEqual(self._u8(0xFF2019) & 0x06, 0)
+                before = self.sim.dsp_summary().cmd_count
+                self.long_hold("A", hold_ms=1150, settle_ms=250)
+                self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+                self.assertEqual(self._dvs_cmds_since(before), [])
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+
+            with self.subTest(phase="listen-cancelled", owner=owner):
+                self.sim.restore(ready)
+                self._set_tx_bus_active(0x00)
+                self._arm_softkey_repeat("A", expected_ch=0)
+                self.wait_until(
+                    lambda: self._u8(VMR_STATE) == VMR_STATE_LISTEN,
+                    timeout_ms=1500,
+                    poll_ms=20,
+                    description=f"entered LISTEN before {owner} TX-Bus claim",
+                )
+                self.advance(250)
+                self.assertIn(b"\xc0RP1", self.operating_payload(board="panel")[56:100])
+                before = self.sim.dsp_summary().cmd_count
+
+                # Assert TX-Bus ownership with zero front-panel keys and zero TX/spot flags.
+                self._set_tx_bus_active(active_byte)
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+                self.assertEqual(self._u8(0xFF2019) & 0x06, 0)
+                self.wait_until(
+                    lambda: self._u8(VMR_STATE) == VMR_STATE_IDLE,
+                    timeout_ms=200,
+                    poll_ms=10,
+                    description=f"LISTEN cancelled by {owner} TX-Bus guard",
+                )
+                self.advance(250)
+                self.assertNotIn(
+                    b"\xc0RP1", self.operating_payload(board="panel")[56:100]
+                )
+                self.advance(5500)
+                self.assertEqual(self._dvs_cmds_since(before), [])
+                self.assertEqual(self._u8(VMR_STATE), VMR_STATE_IDLE)
+                self.assertEqual(self._u8(TX_RX_SEQ), 0)
+        self.assert_wdt_healthy()
+
+
 class StackedVoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
     patches = (
         "key-bus",
@@ -425,6 +692,8 @@ class StackedVoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         "menu-favorites",
         "softkey-pages",
         "shift-multi",
+        "tx-bus",
+        "quick-tune",
         "swr-meter",
         "swr-hold",
         "s-meter-hold",
