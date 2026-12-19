@@ -20,6 +20,5 @@ class EmptyDisplayBusAcceptanceTests(RadioTestCase):
             yield self.sim.fram_bytes(), self.sim.status().fram_write_count
 
         patched = list(exercise())
-        self.sim.restore(self._session.boot_snapshot()[0])
-        self._session._arm_wdt(self.sim)
+        self.restore_baseline(self._session.boot_snapshot()[0])
         self.assertEqual(patched, list(exercise()))

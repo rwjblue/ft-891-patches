@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from tools.acceptance import RadioTestCase, _apply_region_checked
+from tools.acceptance_contracts import ContractOverlaySpec
 from tools.check_allocations import validate_allocations
 from tools.patchbuild import (
     ROOT,
@@ -78,6 +79,17 @@ class SessionStack(RadioTestCase):
         "function-pages",
         "swr-replay",
     )
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="swr-session:fixture",
+            code_ranges=((0x49A00, 0x49C40),),
+            ram_ranges=((0xFF9058, 0xFF905D),),
+            lifecycle_slot=3,
+            max_scratch_bytes=44,
+            scratch_owner_id=3,
+            symbols=((0x49A00, "_sweep"),),
+        ),
+    )
 
     @classmethod
     def targets(cls, spec):
@@ -123,6 +135,18 @@ class SessionStack(RadioTestCase):
 
 class BusyWorkspace(SessionStack):
     busy = True
+    contract_overlays = (
+        *SessionStack.contract_overlays,
+        ContractOverlaySpec(
+            name="scratch-bus:probe",
+            code_ranges=((0x48800, 0x48A00),),
+            ram_ranges=((0xFF90FC, 0xFF9100),),
+            lifecycle_slot=1,
+            lifecycle_entry=0x48800,
+            max_scratch_bytes=96,
+            symbols=((0x48800, "_probe"),),
+        ),
+    )
 
     def test_refuse_foreign_lease(self):
         self.open_page()
@@ -221,6 +245,17 @@ class ShortLease(RunningSession):
 
 class InjectedEvent(RunningSession):
     scenario: int
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="swr-session:fixture",
+            code_ranges=((0x49A00, 0x49C40), (0x49D00, 0x49E00)),
+            ram_ranges=((0xFF9058, 0xFF905D),),
+            lifecycle_slot=3,
+            max_scratch_bytes=44,
+            scratch_owner_id=3,
+            symbols=((0x49A00, "_sweep"), (0x49D00, "_interrupt")),
+        ),
+    )
 
     @classmethod
     def targets(cls, spec):
@@ -339,8 +374,7 @@ class ReplaySession(RunningSession):
             return block[:15], block[166:]
 
         actual = scope()
-        self.sim.restore(self._session.boot_snapshot(())[0])
-        self._session._arm_wdt(self.sim)
+        self.restore_baseline(self._session.boot_snapshot(())[0])
         self.assertEqual(actual, scope())
 
     def test_no_transient_requests(self):

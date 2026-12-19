@@ -251,8 +251,7 @@ class RecommendedWithBadges(RecommendedLayeredStack, RadioTestCase):
             for p in self.baseline_patches
             if p not in ("swr-meter", "swr-hold", "s-meter-hold")
         )
-        self.sim.restore(
+        self.restore_baseline(
             self._session.boot_snapshot(baseline, self.resolved_upstream_patches)[0]
         )
-        self._session._arm_wdt(self.sim)
         self.assertEqual(actual, list(exercise(baseline)))

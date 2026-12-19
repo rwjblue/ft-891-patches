@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Fixed"
+summary = "Make the full dual-MCU acceptance suite pass under --assert-contracts: wire in-session observed checkpoint restore and RAM-poke header sync, suppress tearDown cascade masking, tighten workspace tail-jump/stack/FRAM attribution, add probe contract overlays and compatibility byte-span ignores, and switch baseline checks to restore_baseline()."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/209"]

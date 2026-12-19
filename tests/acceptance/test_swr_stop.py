@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase, _apply_region_checked
+from tools.acceptance_contracts import ContractOverlaySpec
 from tools.check_allocations import validate_allocations
 from tools.patchbuild import ROOT, binutils_dir, link_target, read_spec
 
@@ -46,6 +47,23 @@ class StopProbe(RadioTestCase):
     )
     stall_ms = 0
     clear_gate = None  # No interrupt wrapper for baseline measurements.
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="swr-stop:probe",
+            code_ranges=((0x48A00, 0x48A60),),
+            ram_ranges=((0xFF905E, 0xFF905F),),
+            lifecycle_slot=4,
+            lifecycle_entry=0x48A00,
+            max_callback_fg_insns=2_500_000,
+            symbols=((0x48A00, "_observe"),),
+        ),
+        ContractOverlaySpec(
+            name="tx-interrupt:probe",
+            code_ranges=((0x48800, 0x48860),),
+            ram_ranges=((0xFF905F, 0xFF9060),),
+            symbols=((0x48800, "_tick"),),
+        ),
+    )
 
     @classmethod
     def stack_images(cls, session):

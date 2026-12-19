@@ -176,7 +176,7 @@ class InertShortcut(Assignments, RadioTestCase):
                 replace(PROBE_ACTION, assignable=False),
             ),
         ):
-            self.sim.restore(stack)
+            self.restore_baseline(stack)
             self.sim.load_fram(saved)
             self.power_cycle()
             self.assert_softkey(1, "N/A", board="panel")
@@ -186,7 +186,7 @@ class InertShortcut(Assignments, RadioTestCase):
             self.assert_ram(PROBE, bytes(2))
             self.assertFalse(self.ram(0xFF202B)[0] & 2)  # no stock scope
             self.assert_fram(RECORDS, saved[RECORDS : RECORDS + 60])
-        self.sim.restore(
+        self.restore_baseline(
             with_tools(
                 self._session,
                 self.patches,
@@ -725,7 +725,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
             "FK01Q,MODEKEYS,SSBB,PAGE:MODS;", "FK01Q,MODEKEYS,SSBB,PAGE:MODS,N;"
         )
         self.exchange("FK01W,MODEKEYS,SSBB,PAGE:MODS;", "FK01E,VALUE;")
-        self.sim.restore(with_tools(self._session, self.patches, [(5, "_qtune")]))
+        self.restore_baseline(with_tools(self._session, self.patches, [(5, "_qtune")]))
         self.assert_no_quick([("PAGE:MODS", "Y")])
         self.exchange(
             "FK01W,MODEKEYS,SSBB,PAGE:MODS;", "FK01V,MODEKEYS,SSBB,PAGE:MODS;"
@@ -738,7 +738,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
         quick = read_spec(root / "quick-tune/patch.toml").actions[0]
         action = replace(quick, callback="_qtune", label="NEW")
         slots = [(0, "_sweep"), (5, "_qtune")]
-        self.sim.restore(with_tools(self._session, self.patches, slots, action))
+        self.restore_baseline(with_tools(self._session, self.patches, slots, action))
         self.assert_actions("MODEKEYS,SSBB", [("PAGE:MODS", "Y"), ("TOOL:QTUNE", "Y")])
         self.exchange("FK01W,MODEKEYS,SSBB,TOOL:NEW;", "FK01E,VALUE;")
         self.exchange(
@@ -748,7 +748,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
         self.assert_softkey(1, "NEW", board="panel")
         self.assert_ram(PROBE, bytes(2))
         before = self.sim.fram_bytes()
-        self.sim.restore(
+        self.restore_baseline(
             with_tools(
                 self._session, self.patches, slots, replace(action, assignable=False)
             )
@@ -779,7 +779,9 @@ class DynamicCATTests(Assignments, RadioTestCase):
             with self.subTest(address=address):
                 image = bytearray(main)
                 image[address : address + len(change)] = change
-                self.sim.restore(self._session.snapshot_images(bytes(image), panel)[0])
+                self.restore_baseline(
+                    self._session.snapshot_images(bytes(image), panel)[0]
+                )
                 self.assert_no_quick(rows)
                 if ("PAGE:MODS", "Y") not in rows:
                     self.exchange("FK01W,PAGES,P2C,PAGE:MODS;", "FK01E,VALUE;")
@@ -787,7 +789,9 @@ class DynamicCATTests(Assignments, RadioTestCase):
                 self.assert_wdt_healthy()
 
     def test_fk_dynamic_busy_precedence_and_stale_record(self):
-        self.sim.restore(self._session.boot_snapshot((*self.patches, "profiles"))[0])
+        self.restore_baseline(
+            self._session.boot_snapshot((*self.patches, "profiles"))[0]
+        )
         self.tap("F")
         writes = self.sim.status().fram_write_count
         for request in (

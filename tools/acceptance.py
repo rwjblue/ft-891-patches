@@ -1031,6 +1031,10 @@ class AcceptanceSession:
         """Cache a derived snapshot across tests and worker processes for this run."""
         if not tag:
             raise ValueError("tag must be non-empty")
+        if self.assert_contracts:
+            # Observed contract sessions run from cold boot and require per-session
+            # checkpoint provenance; never reuse snapshots across tests or processes.
+            return producer()
         cached = self._named_snapshots.get(tag)
         if cached is not None:
             return cached
@@ -1522,6 +1526,7 @@ class RadioTestCase(unittest.TestCase):
     resolved_patches: tuple[str, ...] = ()
     resolved_upstream_patches: tuple[str, ...] = ()
     contract_overlays: tuple[ContractOverlaySpec, ...] = ()
+    contract_ignored_byte_spans: tuple[tuple[int, int], ...] = ()
     stock_panel = False
 
     _session: AcceptanceSession
@@ -1632,6 +1637,7 @@ class RadioTestCase(unittest.TestCase):
                 panel_image=panel_img,
                 compiled_by_patch=compiled,
                 overlays=self.contract_overlays,
+                ignored_byte_spans=self.contract_ignored_byte_spans,
             )
             if plan is not None:
                 monitor = AcceptanceContractMonitor(plan)

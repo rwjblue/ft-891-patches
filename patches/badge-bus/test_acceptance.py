@@ -9,6 +9,7 @@ from tools.acceptance import (
     _apply_region_checked,
     lcd_region_diff_count,
 )
+from tools.acceptance_contracts import ContractOverlaySpec
 from tools.patchbuild import ROOT, binutils_dir, link_target, read_spec
 
 BUS = ("display-bus", "badge-bus")
@@ -28,13 +29,21 @@ class EmptyBadgeBus(RadioTestCase):
             yield self.sim.fram_bytes(), self.sim.status().fram_write_count
 
         frames = list(exercise())
-        self.sim.restore(self._session.boot_snapshot()[0])
-        self._session._arm_wdt(self.sim)
+        self.restore_baseline(self._session.boot_snapshot()[0])
         self.assertEqual(frames, list(exercise()))
 
 
 class BadgeProbe(RadioTestCase):
     patches = (*BUS, "lifecycle-bus")
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="badge-bus:probe",
+            code_ranges=((0x4DF00, 0x4DF58),),
+            ram_ranges=((0xFF8FFC, 0xFF8FFD),),
+            lifecycle_slot=7,
+            symbols=((0x4DF00, "_clock"),),
+        ),
+    )
 
     @classmethod
     def stack_images(cls, session):

@@ -7,13 +7,16 @@ composed-image verification, named exceptions, and CLI fail-closed behavior.
 
 from __future__ import annotations
 
+import types
 import unittest
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 from tools.acceptance_contracts import (
     FP_KEY_FLAGS_ADDR,
     FP_POPUP_FLAGS_ADDR,
     KB_APO_TIMER_RESET,
+    KB_FRAM_WRITE_BLOCK,
     KB_HOOK_SPECS,
     KB_KBT1_MAGIC,
     KB_KBT1_START,
@@ -24,6 +27,7 @@ from tools.acceptance_contracts import (
     KB_MULTI_STEPS,
     KB_RAM_START,
     KB_SOFTKEY_FORMAT,
+    LC_PENDING_CANCEL,
     LC_RAM_START,
     MAIN_RAM_CLEAR_START,
     OBSERVER_ABI_VERSION,
@@ -4487,6 +4491,642 @@ class AcceptanceContractsTests(unittest.TestCase):
         with self.assertRaises(ContractFailure) as ctx:
             mon_bad.feed_all(bb.events)
         self.assertEqual(ctx.exception.rule, "exec.unexpected_call")
+
+    def test_failed_monitor_suppresses_teardown_finalize_cascade(self) -> None:
+        """Once a primary contract violation fires, finalize() must not cascade."""
+        plan = _make_plan()
+        mon = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        b.wrapper_enter_and_stock_sched(write_init=True)
+        b.call_sub(PROBE_ENTRY, lc_event=0)
+        b.emit(
+            "data_write",
+            pc=PROBE_ENTRY + 0x10,
+            addr=0xFF9150,
+            value=0x42,
+            width=1,
+            sp=INIT_SP - 42,
+        )
+        with self.assertRaises(ContractFailure) as ctx:
+            mon.feed_all(b.events)
+        self.assertEqual(ctx.exception.rule, "mem.undeclared_write")
+        self.assertTrue(mon.has_active_frames())
+        # tearDown() calling finalize() must return stats without masking the primary error
+        stats = mon.finalize()
+        self.assertEqual(stats.lifecycle_passes, 1)
+
+    def test_ws_client_tail_jump_pops_frame_and_stops_stock_fram_attribution(
+        self,
+    ) -> None:
+        """Workspace client tail-jumping to stock pops its frame and does not own stock FRAM."""
+        plan = _make_plan(include_fp=False, probe_max_scratch=32)
+        mon = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        # Foreground call from stock into workspace-capable probe, then tail-jump into stock
+        b.emit(
+            "call",
+            pc=0x022F90,
+            addr=PROBE_ENTRY,
+            value=0x022F94,
+            sp=INIT_SP - 4,
+        )
+        b.emit(
+            "jump",
+            pc=PROBE_ENTRY + 0x10,
+            addr=0x019000,  # stock helper (not FRAM primitive)
+            sp=INIT_SP - 4,
+        )
+        # Stock routine performs FRAM write; must NOT be blamed on probe, and
+        # no return event is emitted when stock returns to stock (outside W_CTRL)
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x015A,
+            value=0x12,
+            width=1,
+        )
+        mon.feed_all(b.events)
+        self.assertFalse(mon.has_active_frames())
+
+        # Negative: stock -> ws_client -> tail-jump directly to raw KB_FRAM_WRITE_BLOCK
+        # MUST retain probe attribution and fail fram.unauthorized on undeclared FRAM!
+        mon_bad = AcceptanceContractMonitor(plan)
+        bb = _StreamBuilder()
+        bb.emit(
+            "call",
+            pc=0x022F90,
+            addr=PROBE_ENTRY,
+            value=0x022F94,
+            sp=INIT_SP - 4,
+        )
+        bb.emit(
+            "jump",
+            pc=PROBE_ENTRY + 0x10,
+            addr=KB_FRAM_WRITE_BLOCK,
+            sp=INIT_SP - 4,
+        )
+        bb.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x6000,
+            value=0xAA,
+            width=1,
+        )
+        with self.assertRaises(ContractFailure) as ctx:
+            mon_bad.feed_all(bb.events)
+        self.assertEqual(ctx.exception.rule, "fram.unauthorized")
+
+        # Positive: tail-jump to KB_FRAM_WRITE_BLOCK targeting probe's declared FRAM
+        # passes and pops cleanly when fram_write_block returns to stock.
+        fram_probe = replace(plan.actors["probe"], fram_ranges=((0x5810, 0x5820),))
+        fram_plan = replace(plan, actors={**plan.actors, "probe": fram_probe})
+        mon_ok = AcceptanceContractMonitor(fram_plan)
+        bok = _StreamBuilder()
+        bok.emit(
+            "call",
+            pc=0x022F90,
+            addr=PROBE_ENTRY,
+            value=0x022F94,
+            sp=INIT_SP - 4,
+        )
+        bok.emit(
+            "jump",
+            pc=PROBE_ENTRY + 0x10,
+            addr=KB_FRAM_WRITE_BLOCK,
+            sp=INIT_SP - 4,
+        )
+        bok.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x5810,
+            value=0x55,
+            width=1,
+        )
+        bok.emit(
+            "return",
+            pc=KB_FRAM_WRITE_BLOCK + 0x40,
+            addr=0x022F94,
+            sp=INIT_SP,
+        )
+        mon_ok.feed_all(bok.events)
+        self.assertFalse(mon_ok.has_active_frames())
+
+    def test_sub_internal_stack_buffer_write_and_bounds(self) -> None:
+        """sub_internal helper may write caller's stack buffer in same actor, not above entry SP."""
+        plan = _make_plan(include_fp=False)
+        mon = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        b.wrapper_enter_and_stock_sched(write_init=True, pulse_val=0)
+        b.call_sub(SB_LC_ENTRY, lc_event=0)
+        b.ret_sub(SB_LC_ENTRY + 0x10)
+        b.call_sub(PROBE_ENTRY, lc_event=0)  # pre_call_sp = INIT_SP - 38
+        # Subscriber allocates 32 B stack buffer -> sp = INIT_SP - 74, calls internal helper
+        b.emit(
+            "call",
+            pc=PROBE_ENTRY + 0x10,
+            addr=PROBE_ENTRY + 0x80,
+            value=PROBE_ENTRY + 0x14,
+            sp=INIT_SP - 78,  # helper pre_call_sp = INIT_SP - 74
+        )
+        # Internal helper writes into caller's stack buffer at [INIT_SP - 74, INIT_SP - 70) -> allowed!
+        b.emit(
+            "data_write",
+            pc=PROBE_ENTRY + 0x84,
+            addr=INIT_SP - 74,
+            value=0x0F0F0F0F,
+            width=4,
+            sp=INIT_SP - 78,
+        )
+        b.emit(
+            "return",
+            pc=PROBE_ENTRY + 0x90,
+            addr=PROBE_ENTRY + 0x14,
+            sp=INIT_SP - 74,
+        )
+        b.ret_sub(PROBE_ENTRY + 0x20)
+        b.wrapper_exit()
+        mon.feed_all(b.events)
+        mon.finalize()
+
+        # Negative: writing above lc_subscriber's pre_call_sp MUST fail mem.undeclared_write
+        mon_bad = AcceptanceContractMonitor(plan)
+        bb = _StreamBuilder()
+        bb.wrapper_enter_and_stock_sched(write_init=True)
+        bb.call_sub(PROBE_ENTRY, lc_event=0)  # pre_call_sp = INIT_SP - 38
+        bb.emit(
+            "call",
+            pc=PROBE_ENTRY + 0x10,
+            addr=PROBE_ENTRY + 0x80,
+            value=PROBE_ENTRY + 0x14,
+            sp=INIT_SP - 78,
+        )
+        bb.emit(
+            "data_write",
+            pc=PROBE_ENTRY + 0x84,
+            addr=INIT_SP - 38,  # outside subscriber frame!
+            value=0x12345678,
+            width=4,
+            sp=INIT_SP - 78,
+        )
+        with self.assertRaises(ContractFailure) as ctx:
+            mon_bad.feed_all(bb.events)
+        self.assertEqual(ctx.exception.rule, "mem.undeclared_write")
+
+    def test_ext_service_insns_excluded_and_overlay_budget_override(self) -> None:
+        """Stock ext_service instructions are excluded from subscriber budget, and overlays can raise budget."""
+        ext_target = 0x02950C
+        exc = ContractException(
+            id="probe.ext_call",
+            actor="probe",
+            entry_or_phase="TICK",
+            access_kind="call",
+            lo=ext_target,
+            hi=ext_target + 2,
+            rationale="test stock call",
+            test_ref="tests/test_acceptance_contracts.py",
+        )
+        base_plan = _make_plan(include_fp=False)
+        plan = replace(
+            base_plan,
+            exceptions=(*base_plan.exceptions, exc),
+            require_lifecycle_hit=True,
+        )
+        mon = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        b.wrapper_enter_and_stock_sched(write_init=True, pulse_val=0)
+        b.call_sub(SB_LC_ENTRY, lc_event=0)
+        b.ret_sub(SB_LC_ENTRY + 0x10)
+        b.call_sub(PROBE_ENTRY, lc_event=0)
+        b.ret_sub(PROBE_ENTRY + 0x10)
+        b.wrapper_exit()
+        # TICK pass where probe calls approved stock helper that spends 2000 fg insns
+        b.wrapper_enter_and_stock_sched(write_init=False, pulse_val=1)
+        b.call_sub(SB_LC_ENTRY, lc_event=1)
+        b.ret_sub(SB_LC_ENTRY + 0x10)
+        b.call_sub(PROBE_ENTRY, lc_event=1)
+        b.emit(
+            "call",
+            pc=PROBE_ENTRY + 0x10,
+            addr=ext_target,
+            value=PROBE_ENTRY + 0x14,
+            sp=INIT_SP - 46,
+        )
+        b.fg_insn += 2000
+        b.insn += 2000
+        b.emit(
+            "return",
+            pc=ext_target + 0x20,
+            addr=PROBE_ENTRY + 0x14,
+            sp=INIT_SP - 42,
+        )
+        b.ret_sub(PROBE_ENTRY + 0x20)
+        b.wrapper_exit()
+        mon.feed_all(b.events)
+        stats = mon.finalize()
+        self.assertEqual(stats.lifecycle_passes, 2)
+
+        # Overlay max_callback_fg_insns override is honored in build_composed_contract_plan
+        main_img = bytearray(b"\xff" * 393216)
+        panel_img = bytes(b"\xff" * 393216)
+        lc_code = b"\x54\x70" * 128
+        main_img[LC_CODE_START : LC_CODE_START + len(lc_code)] = lc_code
+        main_img[LC_HANDLERS_BASE + 4 : LC_HANDLERS_BASE + 8] = PROBE_ENTRY.to_bytes(
+            4, "big"
+        )
+        compiled = {
+            "lifecycle-bus": {"main": [Region(LC_CODE_START, lc_code, erased=True)]},
+        }
+        ov = ContractOverlaySpec(
+            name="probe",
+            code_ranges=((PROBE_ENTRY, PROBE_END),),
+            ram_ranges=((PROBE_RAM_START, PROBE_RAM_END),),
+            lifecycle_slot=1,
+            lifecycle_entry=PROBE_ENTRY,
+            max_callback_fg_insns=900,
+        )
+        ov_plan = build_composed_contract_plan(
+            scenario="overlay_budget",
+            selected_contracts=("lifecycle-bus",),
+            patches=("lifecycle-bus",),
+            main_image=bytes(main_img),
+            panel_image=panel_img,
+            compiled_by_patch=compiled,
+            overlays=(ov,),
+        )
+        assert ov_plan is not None
+        self.assertEqual(ov_plan.actors["probe"].max_callback_fg_insns, 900)
+
+    def test_ignored_byte_spans_allow_intentional_compat_mutations(self) -> None:
+        """ignored_byte_spans permits intentional test mutations but still catches others."""
+        main_img = bytearray(b"\xff" * 393216)
+        panel_img = bytes(b"\xff" * 393216)
+        lc_code = bytearray(b"\x54\x70" * 128)
+        main_img[LC_CODE_START : LC_CODE_START + len(lc_code)] = lc_code
+        # Mutate 4 bytes inside lc_code
+        mut_addr = LC_CODE_START + 16
+        main_img[mut_addr : mut_addr + 4] = b"\x00\x00\x00\x00"
+        compiled = {
+            "lifecycle-bus": {
+                "main": [Region(LC_CODE_START, bytes(lc_code), erased=True)]
+            },
+        }
+        # Without ignored_byte_spans -> fails image.stale_or_mismatch
+        with self.assertRaises(ContractFailure) as ctx:
+            build_composed_contract_plan(
+                scenario="ignored_span_fail",
+                selected_contracts=("lifecycle-bus",),
+                patches=("lifecycle-bus",),
+                main_image=bytes(main_img),
+                panel_image=panel_img,
+                compiled_by_patch=compiled,
+            )
+        self.assertEqual(ctx.exception.rule, "image.stale_or_mismatch")
+
+        # With exact ignored_byte_spans covering mut_addr..mut_addr+4 -> passes
+        plan = build_composed_contract_plan(
+            scenario="ignored_span_ok",
+            selected_contracts=("lifecycle-bus",),
+            patches=("lifecycle-bus",),
+            main_image=bytes(main_img),
+            panel_image=panel_img,
+            compiled_by_patch=compiled,
+            ignored_byte_spans=((mut_addr, mut_addr + 4),),
+        )
+        self.assertIsNotNone(plan)
+
+    def test_auxiliary_patch_stock_call_fram_and_stack_isolation(self) -> None:
+        """Auxiliary patch inside kb_handler_ext separates stock FRAM/stack from direct FRAM."""
+        plan, entries = self._build_keybus_composed_image()
+        aux_start = 0x41E00
+        aux_end = 0x42400
+        aux_actor = ActorPlan(
+            name="profiles",
+            code_ranges=((aux_start, aux_end),),
+            ram_ranges=((0xFF9018, 0xFF901F),),
+            fram_ranges=((0x5810, 0x5B60),),
+        )
+        plan = replace(
+            plan,
+            auxiliary_actors={"profiles": aux_actor},
+            require_keybus_hit=True,
+        )
+        mon = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        er_save = (0x01, 0x02, 0x03, 0x04, 0x44, 0x55, 0x66)
+        b.emit("jump", pc=0x00CF28, addr=entries["press"], sp=INIT_SP - 4, er=er_save)
+        b.emit(
+            "call",
+            pc=entries["press"] + 8,
+            addr=entries["kb_modal_helper"],
+            value=entries["press"] + 12,
+            sp=INIT_SP - 24,
+            er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "call",
+            pc=entries["kb_modal_helper"] + 8,
+            addr=entries["fp_key"],
+            value=entries["kb_modal_helper"] + 12,
+            sp=INIT_SP - 28,
+            er=(0x01, 0, 0, 0x0402B4, 0x44, 0x55, 0x66),
+        )
+        # function-pages calls auxiliary profiles tool
+        b.emit(
+            "call",
+            pc=entries["fp_key"] + 8,
+            addr=aux_start,
+            value=entries["fp_key"] + 12,
+            sp=INIT_SP - 32,
+            er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        # profiles allocates a 220-byte stack buffer (must NOT trip function-pages 128 B limit!)
+        # and calls stock vfo_set_operating_mode (0x006c1c)
+        b.emit(
+            "call",
+            pc=aux_start + 0x40,
+            addr=0x006C1C,
+            value=aux_start + 0x44,
+            sp=INIT_SP - 256,
+        )
+        # Stock vfo_set_operating_mode writes stock FRAM 0x015a (allowed!)
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x015A,
+            value=0x33,
+            width=1,
+            sp=INIT_SP - 264,
+        )
+        b.emit("return", pc=0x006D00, addr=aux_start + 0x44, sp=INIT_SP - 252)
+        # profiles calls raw fram_write_block on its own slot 0x5810 (allowed!)
+        b.emit(
+            "call",
+            pc=aux_start + 0x50,
+            addr=KB_FRAM_WRITE_BLOCK,
+            value=aux_start + 0x54,
+            sp=INIT_SP - 256,
+        )
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x5810,
+            value=0xAA,
+            width=1,
+            sp=INIT_SP - 260,
+        )
+        b.emit(
+            "return",
+            pc=KB_FRAM_WRITE_BLOCK + 0x40,
+            addr=aux_start + 0x54,
+            sp=INIT_SP - 252,
+        )
+        # profiles tail-jumping directly to raw fram_write_block retains profiles attribution
+        b.emit(
+            "jump",
+            pc=aux_start + 0x70,
+            addr=KB_FRAM_WRITE_BLOCK,
+            sp=INIT_SP - 28,
+        )
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x5814,
+            value=0xCC,
+            width=1,
+            sp=INIT_SP - 32,
+        )
+        b.emit(
+            "return",
+            pc=KB_FRAM_WRITE_BLOCK + 0x40,
+            addr=entries["fp_key"] + 12,
+            sp=INIT_SP - 28,
+        )
+        b.emit(
+            "return",
+            pc=entries["fp_key"] + 20,
+            addr=entries["kb_modal_helper"] + 12,
+            sp=INIT_SP - 24,
+            er=(1, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "return",
+            pc=entries["kb_modal_helper"] + 20,
+            addr=entries["press"] + 12,
+            sp=INIT_SP - 20,
+            er=(1, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "return",
+            pc=entries["press"] + 28,
+            addr=0x00CF30,
+            sp=INIT_SP,
+            er=er_save,
+        )
+        mon.feed_all(b.events)
+        mon.finalize()
+
+        # Negative check: profiles calling raw fram_write_block on unauthorized FRAM STILL fails!
+        mon_bad = AcceptanceContractMonitor(plan)
+        bb = _StreamBuilder()
+        bb.emit("jump", pc=0x00CF28, addr=entries["press"], sp=INIT_SP - 4, er=er_save)
+        bb.emit(
+            "call",
+            pc=entries["press"] + 8,
+            addr=entries["kb_modal_helper"],
+            value=entries["press"] + 12,
+            sp=INIT_SP - 24,
+            er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        bb.emit(
+            "call",
+            pc=entries["kb_modal_helper"] + 8,
+            addr=entries["fp_key"],
+            value=entries["kb_modal_helper"] + 12,
+            sp=INIT_SP - 28,
+            er=(0x01, 0, 0, 0x0402B4, 0x44, 0x55, 0x66),
+        )
+        bb.emit(
+            "call",
+            pc=entries["fp_key"] + 8,
+            addr=aux_start,
+            value=entries["fp_key"] + 12,
+            sp=INIT_SP - 32,
+        )
+        # Internal helper tail-jumping to higher-level stock must NOT strip outer profiles ownership!
+        bb.emit(
+            "call",
+            pc=aux_start + 0x20,
+            addr=aux_start + 0x100,
+            value=aux_start + 0x24,
+            sp=INIT_SP - 36,
+        )
+        bb.emit(
+            "jump",
+            pc=aux_start + 0x104,
+            addr=0x006C1C,  # higher-level stock routine
+            sp=INIT_SP - 36,
+        )
+        bb.emit(
+            "return",
+            pc=0x006D00,
+            addr=aux_start + 0x24,
+            sp=INIT_SP - 32,
+        )
+        bb.emit(
+            "call",
+            pc=aux_start + 0x50,
+            addr=KB_FRAM_WRITE_BLOCK,
+            value=aux_start + 0x54,
+            sp=INIT_SP - 36,
+        )
+        bb.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x003946,
+            addr=0x6000,
+            value=0xBB,
+            width=1,
+            sp=INIT_SP - 40,
+        )
+        with self.assertRaises(ContractFailure) as ctx:
+            mon_bad.feed_all(bb.events)
+        self.assertEqual(ctx.exception.rule, "fram.unauthorized")
+
+    def test_observed_checkpoint_restore_and_cached_snapshot_bypass(self) -> None:
+        """Observed checkpoint restore restores monitor state; foreign restores fail; cached_snapshot bypasses."""
+
+        class _ObsErr(RuntimeError):
+            pass
+
+        class _FakeStatus:
+            def __init__(self, epoch: int) -> None:
+                self.epoch = epoch
+                self.dropped = 0
+                self.capacity = 1024
+                self.total_matched = 0
+
+        class _FakeRadioSim:
+            def __init__(self, main_img: bytes, panel_img: bytes) -> None:
+                self._epoch = 1
+                self._snap_seq = 0
+                self._known: set[bytes] = set()
+                self._ram: dict[int, int] = {}
+
+            def enable_observer(
+                self, rules: Any, *, max_events: int = 0, observe_fram: bool = True
+            ) -> None:
+                return None
+
+            def disable_observer(self) -> None:
+                return None
+
+            def drain_observer_events(self) -> list[Any]:
+                return []
+
+            def observer_status(self) -> _FakeStatus:
+                return _FakeStatus(self._epoch)
+
+            def read_main_ram(self, addr: int) -> int:
+                return self._ram.get(addr, 0)
+
+            def step_ms(self, ms: int) -> None:
+                return None
+
+            def snapshot(self) -> bytes:
+                self._snap_seq += 1
+                raw = f"snap-{self._snap_seq}".encode()
+                self._known.add(raw)
+                return raw
+
+            def restore(self, snapshot: bytes) -> None:
+                raise _ObsErr("plain restore rejected")
+
+            def restore_observed_checkpoint(self, snapshot: bytes) -> None:
+                if snapshot == b"poked-ram":
+                    self._ram[LC_PENDING_CANCEL] = 7
+                    for i, b_val in enumerate(
+                        (0xFFFFFF05).to_bytes(4, "big") + b"\x00\x01\x01\x00"
+                    ):
+                        self._ram[SB_HEADER_START + i] = b_val
+                    self._epoch += 1
+                    return
+                if snapshot not in self._known:
+                    raise _ObsErr("unknown checkpoint")
+                self._epoch += 1
+
+        fake_mod = types.SimpleNamespace(
+            RadioSim=_FakeRadioSim,
+            SimObserverError=_ObsErr,
+            ObsRule=lambda *a, **k: (a, k),
+            OBS_ABI_VERSION=OBSERVER_ABI_VERSION,
+            OBS_BOARD_MAIN=1,
+            OBS_BOARD_PANEL=2,
+            OBS_WATCH_READ=1,
+            OBS_WATCH_WRITE=2,
+            OBS_WATCH_CONTROL=16,
+            OBS_WATCH_ORIGIN=32,
+            OBS_WATCH_DEST=64,
+        )
+        plan = _make_plan()
+        mon = AcceptanceContractMonitor(plan)
+        sim = create_observed_sim(fake_mod, b"\xff" * 16, b"\xff" * 16, plan, mon)
+        mon._sb.phase = 2
+        mon._sb.token = 0x104
+        mon._lc_init_completed_in_epoch = False
+        ckpt_a = sim.snapshot()
+        mon._sb.phase = 1
+        mon._sb.token = 0
+        mon._lc_init_completed_in_epoch = True
+        _ckpt_b = sim.snapshot()
+        # Restore earlier checkpoint A -> monitor state matches A, and fallback baseline refreshes to A!
+        sim.restore(ckpt_a)
+        self.assertEqual(mon._sb.phase, 2)
+        self.assertEqual(mon._sb.token, 0x104)
+        self.assertFalse(mon._lc_init_completed_in_epoch)
+        self.assertEqual(mon._epoch, 2)
+        # Immediate in-place MAIN RAM poke after restoring A keeps A's non-header state (not B's!)
+        sim.restore(b"poked-ram")
+        self.assertFalse(mon._lc_init_completed_in_epoch)
+        self.assertEqual(mon._lc_pending_queued, 7)
+        self.assertEqual(mon._sb.generation, 0xFFFFFF)
+        self.assertEqual(mon._sb.phase, 1)
+        # Foreign snapshot MUST still be rejected!
+        with self.assertRaises(ContractFailure) as ctx:
+            sim.restore(b"foreign-snap")
+        self.assertEqual(ctx.exception.rule, "observer.restore_rejected")
+
+        # AcceptanceSession.cached_snapshot bypasses caching when assert_contracts is set
+        from tools.acceptance import AcceptanceSession
+
+        calls = 0
+
+        def _produce() -> bytes:
+            nonlocal calls
+            calls += 1
+            return f"fresh-{calls}".encode()
+
+        session = AcceptanceSession(
+            stock_main=b"\xff" * 16,
+            stock_panel=b"\xff" * 16,
+            radiosim_mod=fake_mod,
+            assert_contracts=("lifecycle-bus",),
+        )
+        self.assertEqual(session.cached_snapshot("prep", _produce), b"fresh-1")
+        self.assertEqual(session.cached_snapshot("prep", _produce), b"fresh-2")
+        self.assertEqual(calls, 2)
 
 
 if __name__ == "__main__":
