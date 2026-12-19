@@ -192,7 +192,7 @@ conflict is declared, not that every combination has been tested.
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.11.1` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |
-| [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
+| [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.2` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.3.0` | Simulator tested | MAIN: 466 | 0 | 0 | key-bus, function-pages, tx-bus, display-bus | — |

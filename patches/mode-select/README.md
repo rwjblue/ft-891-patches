@@ -1,26 +1,27 @@
 # Mode & Sideband Select (`mode-select`)
 
-**0.2.0 · MAIN 01-10 · Simulator tested only.** Requires [Key Bus](../key-bus/README.md)
+**0.3.0 · MAIN 01-10 · Simulator tested only.** Requires [Key Bus](../key-bus/README.md)
 1.1 or newer. Works with stock PANEL and DSP. No favorite or key assignment needed.
 
 ## Pick a mode
 
 Hold **BAND** until MODE SELECT appears, then release it. Turn the **main VFO
-dial or MULTI**. Click **MULTI** to choose the highlighted mode, or pause for
-half a second. You can change knobs mid-selection.
+dial or MULTI**. Click **MULTI** or press **BAND** to choose the highlighted mode.
+You can change knobs mid-selection. The VFO dial moves one cell per 16 counts (stock needs 64).
+Normal tuning is unchanged.
 
 In VFO mode, choosing **SSB** opens **SSB SIDEBAND** with **AUTO** highlighted.
 
 | To choose | From the center cell |
 | --- | --- |
-| LSB | Turn left one step. Click MULTI or pause half a second. |
+| LSB | Turn left one step. Click MULTI. |
 | AUTO | Click MULTI to use the standard sideband for this frequency. |
-| USB | Turn right one step. Click MULTI or pause half a second. |
+| USB | Turn right one step. Click MULTI. |
 
-Leave either screen untouched for three seconds to close it without applying a
-change. Press **F** to cancel. Unlike 0.1.0, waiting on the initial AUTO cell
-**does not** reset your sideband or switch you out of CW. If you turn back to
-AUTO, the half-second confirmation applies as usual.
+**Nothing times out.** Both screens, and BAND SELECT, stay open until you click
+MULTI, press BAND or cancel. To cancel without a change, press **F** or transmit.
+Stock and 0.2 also accept the highlighted cell after half a second. This version
+does not.
 
 ## What the radio remembers
 
@@ -42,14 +43,15 @@ settings.
 
 ## Pick a band
 
-When BAND SELECT is available, tap BAND and use either knob. Click MULTI or
-wait to accept. With Band Up/Down installed, tapping BAND still steps up and
+When BAND SELECT is available, tap BAND, turn either knob, then click MULTI or
+press BAND again to accept. With Band Up/Down installed, tapping BAND still steps up and
 FAST+BAND still steps down instead of opening that picker.
 
 ## Implementation and verification
 
-Key Bus modal slot 5 handles MULTI down; turn slot 2 shares the stock direction
-flag. Stock PANEL draws the grid. One byte at `0xff908f` holds the temporary
+Key Bus modal slot 5 handles MULTI and BAND down; turn slot 2 shares the stock
+direction flag. The stock popup timer no longer counts down. Four in-place edits
+make a VFO dial step 16 counts and drop the leftover count after each step. Stock PANEL draws the grid. One byte at `0xff908f` holds the temporary
 picker state. Stock mode handlers update the VFO record, not a new FRAM slot.
 Only a confirmed selection with a fixed override saves Menu 11-07.
 

@@ -51,8 +51,10 @@ beep:
 refresh:
 pitch_shift:
 	rts
-stock_tick:
-	bra .Lfail:16
+stock_tick:                        ; visible to checks: the list closes
+	sub.b r0l, r0l
+	mov.b r0l, @popup:24
+	rts
 close_mode:
 close_band:
 	bclr #5, @popup:24
@@ -195,7 +197,30 @@ _main:
 	bset #5, @popup:24
 	jsr @_select_open
 	click
-	bclr #7, @port2:24         ; interrupt well before expiry
+	; No click pending: the list stays open and nothing counts down.
+	jsr @_select_tick
+	jsr @_select_tick
+	check timer, 1
+	check timer+1, 44
+	check popup, 32
+	put key_flags, 0
+	put applied, 0xff
+	mov.w #11, r0              ; BAND accepts AUTO, just like MULTI
+	jsr @_select_key
+	cmp.b #1, r0l
+	bne .Lfail:16
+	check popup, 0
+	check key_flags, 1
+	check applied, 1
+	check saved, 2
+	mov.w #11, r0              ; no list: BAND stays stock
+	jsr @_select_key
+	mov.b r0l, r0l
+	bne .Lfail:16
+	bset #5, @popup:24
+	jsr @_select_open
+	click
+	bclr #7, @port2:24         ; interrupt an open list
 	jsr @_select_tick
 	check popup, 0
 	check phase, 0xff

@@ -1,8 +1,10 @@
-; MAIN 01-10. Keep stock's popup, cursor, 10 ms clock and mode validation.
+; MAIN 01-10. Keep stock's popup, cursor and mode validation. Lists wait for a
+; MULTI or BAND press: the stock timer word is only a click request, never a countdown.
 ; One byte: negative tags for MODE SELECT, otherwise a sideband cell or pending AUTO.
 	.equ UNTOUCHED, 0xff
 	.equ SELECTED, 0xfe
-	.equ PENDING_AUTO, 3       ; show AUTO, but don't accept on timeout
+	.equ BAND_KEY, 11
+	.equ PENDING_AUTO, 3       ; AUTO shown, cursor not touched yet
 	.h8300sx
 	.include "include/rx_guards.inc"
 	.text
@@ -79,11 +81,15 @@ sync_knobs:
 	mov.b r0l, @multi_prev:24
 	rts
 
-; Run the same expiry path synchronously on a MULTI down edge. Don't
-; leave a one-tick pending click that subsequent dial travel can re-arm.
+; Commit synchronously on a MULTI or BAND down edge: timer 1 requests it. Don't
+; leave a pending click that subsequent dial travel can re-arm.
+; BAND accepts too, as in stock, but through our sideband-aware path.
 _select_key:
 	mov.w r0, r0
+	beq .Lopen
+	cmp.w #BAND_KEY, r0
 	bne .Lpass
+.Lopen:
 	mov.b @popup:24, r0l
 	and.b #0x60, r0l
 	beq .Lpass
@@ -155,7 +161,7 @@ touch_side:
 .Ltouched:
 	rts
 
-; Check for interruption throughout the countdown, not just on acceptance.
+; Check for interruption while the list is open, not just on acceptance.
 _select_tick:
 	mov.b @popup:24, r0l
 	and.b #0x60, r0l
@@ -168,15 +174,11 @@ _select_tick:
 	bne .Labort:16
 	mov.w @timer:24, r0
 	cmp.w #1, r0
-	bne .Lstock
+	bne .Lreturn:16            ; no click: stay open, no countdown
 	btst #6, @popup:24
 	bne .Lfinish
 	mov.b @phase:24, r0l
-	cmp.b #PENDING_AUTO, r0l
-	beq .Labort
-	blo .Lapply
-	cmp.b #UNTOUCHED, r0l
-	beq .Labort
+	bpl .Lapply                ; _select_key already resolved PENDING_AUTO
 	mov.b @mode_cursor:24, r0l
 	bne .Lfinish
 	bsr selectable_vfo:16
@@ -184,12 +186,11 @@ _select_tick:
 	mov.b #PENDING_AUTO, r0l
 	mov.b r0l, @phase:24
 	mov.w #300, r0
-	mov.w r0, @timer:24
+	mov.w r0, @timer:24        ; anything but 1, or AUTO commits next tick
 	bset #2, @trigger:24
 	bra sync_knobs:16
 .Lfinish:
 	bsr sync_knobs:16
-.Lstock:
 	jmp @stock_tick:24
 .Labort:
 	bsr reset_phase:16

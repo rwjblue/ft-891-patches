@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+summary = "Mode & Sideband Select 0.3: BAND, MODE and SSB SIDEBAND lists stay open until you click MULTI or press BAND to choose. Press F to cancel. The VFO dial moves through lists four times faster. Waiting no longer accepts a choice. Simulator tested only."
+mods = ["mode-select"]

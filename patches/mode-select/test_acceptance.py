@@ -5,7 +5,6 @@ from tools.acceptance import RadioTestCase
 GRID = 0xFF2A19  # PANEL's received popup, not MAIN's outgoing buffer
 BFO = 0xFF8D6C
 MODE = 0xFF8CF8
-TIMER = 0xFF23D4
 
 
 class SelectTests(RadioTestCase):
@@ -171,9 +170,7 @@ class SelectTests(RadioTestCase):
         self.power_cycle()
         self.expect_ssb(1)
         self.mode()
-        self.advance(2200)
-        self.assertTrue(self.ram(0xFF2031)[0] & 0x20)
-        self.advance(650)
+        self.tap("F")
         self.expect_ssb(1)
         self.mode()
         self.tap("MULTI", hold_ms=80, settle_ms=100)
@@ -182,28 +179,26 @@ class SelectTests(RadioTestCase):
         self.tap("MULTI", hold_ms=80)
         self.expect_ssb(0)
 
-    def test_vfo_only_cw_to_ssb_timers_and_no_early_application(self):
+    def test_vfo_only_cw_to_ssb_and_no_early_application(self):
         self.mode()
-        self.turn_vfo(80, step_ms=10)
+        self.turn_vfo(20, step_ms=10)
         self.assert_ram(MODE, b"\x01")
-        self.advance(600)
+        self.tap("MULTI")
         self.assert_cat("MD0;", "MD03;")
         self.mode(1)
-        self.turn_vfo(-80, step_ms=10)
+        self.turn_vfo(-20, step_ms=10)
         self.assert_ram(MODE, b"\0")
-        self.assertIn(int.from_bytes(self.ram(TIMER, 2)), range(30, 45))
-        self.advance(620)
+        self.tap("MULTI")
         self.side()
-        self.assertIn(int.from_bytes(self.ram(TIMER, 2)), range(260, 290))
         self.assert_cat("MD0;", "MD03;")
-        self.turn_vfo(80, step_ms=10)
+        self.turn_vfo(20, step_ms=10)
         self.side(2)
         self.assert_ram(BFO, b"\x0e")
-        self.advance(600)
+        self.tap("MULTI")
         self.expect_ssb(1)
         self.assert_cat("FA;", "FA007000000;")
 
-    def test_mixed_knobs_held_click_and_untouched_sideband_timeout(self):
+    def test_mixed_knobs_held_click_and_untouched_sideband_cancel(self):
         self.mode()
         self.turn_multi(1)
         self.tap("MULTI")
@@ -212,7 +207,7 @@ class SelectTests(RadioTestCase):
         self.turn_multi(-1)
         self.long_hold("MULTI", hold_ms=1100, settle_ms=80)
         self.side()
-        self.turn_vfo(-80, step_ms=10)
+        self.turn_vfo(-20, step_ms=10)
         self.side(0)
         self.turn_multi(-1)
         self.side(2)
@@ -224,12 +219,129 @@ class SelectTests(RadioTestCase):
         self.mode()
         self.turn_multi(1)
         self.turn_multi(-1)
-        self.advance(800)
+        self.tap("MULTI")
         self.side()
         self.assert_ram(BFO, b"\x0c")
-        self.advance(3100)
+        self.tap("F")
         self.expect_ssb(1, setting=0)
         self.assert_cat("MD0;", "MD01;")
+
+    def assert_list_open(self, bit):
+        self.assertTrue(self.ram(0xFF2031)[0] & bit)
+
+    def test_lists_wait_for_click(self):
+        frequency = self.cat("FA;")
+        self.tap("BAND")
+        self.advance(10000)
+        self.assert_list_open(0x40)
+        self.turn_multi(1)
+        self.advance(10000)
+        self.assert_list_open(0x40)
+        self.assert_cat("FA;", frequency)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assertNotEqual(self.cat("FA;"), frequency)
+        self.cat("BS03;")
+        self.mode()
+        self.turn_multi(1)
+        self.advance(10000)
+        self.assert_list_open(0x20)
+        self.assert_cat("MD0;", "MD01;")
+        self.turn_multi(-1)
+        self.tap("MULTI")
+        self.side()
+        self.advance(10000)
+        self.side()
+        self.turn_multi(1)
+        self.advance(10000)
+        self.side(2)
+        self.assert_cat("MD0;", "MD01;")
+        self.tap("MULTI")
+        self.expect_ssb(1)
+
+    def test_cancel_changes_nothing(self):
+        frequency = self.cat("FA;")
+        for opener in (self.tap, self.long_hold):
+            for closer in ("F", "PTT"):
+                with self.subTest(opener=opener.__name__, closer=closer):
+                    opener("BAND")
+                    self.turn_multi(1)
+                    if closer == "PTT":
+                        self.ptt()
+                        self.ptt(False)
+                    else:
+                        self.tap(closer)
+                    self.assert_on_operating_screen()
+                    self.assert_cat("FA;", frequency)
+                    self.assert_cat("MD0;", "MD01;")
+
+    def test_band_press_accepts_like_multi(self):
+        # The list reopens on its last pick. A long press must not open MODE SELECT.
+        for hold_ms, frequency in ((100, "FA010100000;"), (1500, "FA014000000;")):
+            with self.subTest(hold_ms=hold_ms):
+                self.tap("BAND")
+                start = self.ram(MODE + 1)
+                self.turn_vfo(20, step_ms=10)
+                self.assertNotEqual(self.ram(MODE + 1), start)
+                self.tap("BAND", hold_ms=hold_ms)
+                self.assert_on_operating_screen()
+                self.assert_cat("FA;", frequency)
+        self.cat("BS03;")
+        self.mode()
+        self.turn_vfo(20, step_ms=10)
+        self.tap("BAND")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")
+        self.mode(1)
+        self.turn_vfo(-20, step_ms=10)
+        self.tap("BAND")
+        self.side()
+        self.assert_cat("MD0;", "MD03;")
+        self.turn_vfo(20, step_ms=10)
+        self.side(2)
+        self.tap("BAND")
+        self.expect_ssb(1)
+        self.assert_cat("FA;", "FA007000000;")
+
+    def test_dial_needs_sixteen_counts_both_ways(self):
+        for opener, cursor in ((self.tap, MODE + 1), (self.long_hold, MODE)):
+            with self.subTest(opener=opener.__name__):
+                self.turn_vfo(7, step_ms=10)  # leftovers from normal tuning
+                opener("BAND")
+                start = self.ram(cursor)
+                self.turn_multi(1)
+                right = self.ram(cursor)
+                self.assertNotEqual(right, start)
+                self.turn_multi(-1)
+                self.assert_ram(cursor, start)
+                self.turn_vfo(15, step_ms=10)
+                self.assert_ram(cursor, start)
+                self.turn_vfo(1)
+                self.assert_ram(cursor, right)
+                self.turn_vfo(-15, step_ms=10)
+                self.assert_ram(cursor, right)
+                self.turn_vfo(-1)
+                self.assert_ram(cursor, start)
+                self.turn_vfo(1)
+                self.assert_ram(cursor, start)
+                self.tap("F")
+
+    def test_fast_left_spin_has_no_rebound(self):
+        # One 17-count sample. Stock keeps a leftover of 15 the wrong way.
+        for opener, cursor in ((self.tap, MODE + 1), (self.long_hold, MODE)):
+            with self.subTest(opener=opener.__name__):
+                opener("BAND")
+                start = self.ram(cursor)
+                self.turn_multi(-1)
+                left = self.ram(cursor)
+                self.assertNotEqual(left, start)
+                self.turn_multi(1)
+                self.sim._lib.ft891_sim_turn_main_dial(self.sim._check_open(), -17)
+                self.advance(120)
+                self.assert_ram(cursor, left)
+                self.turn_vfo(1)
+                self.assert_ram(cursor, left)
+                self.tap("F")
 
     def test_interruptions_do_not_commit(self):
         for key in ("F", "PTT"):
@@ -255,7 +367,7 @@ class SelectTests(RadioTestCase):
         self.assertNotEqual(self.cat("FA;"), "FA007000000;")
         self.tap("BAND")
         self.turn_multi(-1)
-        self.advance(550)
+        self.tap("MULTI")
         self.assert_cat("FA;", "FA007000000;")
         self.mode()
         self.turn_multi(-2)
@@ -263,4 +375,46 @@ class SelectTests(RadioTestCase):
         self.tap("MULTI")
         self.assert_on_operating_screen()
         self.assert_cat("MD0;", "MD0D;")  # AM-N on the factory fixture
+        self.assert_wdt_healthy()
+
+
+class SelectWithBandUpDownTests(RadioTestCase):
+    """An accepting BAND press must not also step the band on release."""
+
+    patches = ("key-bus", "mode-select")
+    upstream_patches = ("ft891_bandupdown",)
+
+    def test_band_accept_does_not_step_band(self):
+        self.tap("BAND")
+        self.assert_on_operating_screen()
+        self.assert_cat("FA;", "FA010100000;")  # Band Up/Down is active
+        for hold_ms in (100, 1500):
+            with self.subTest(hold_ms=hold_ms):
+                self.cat("BS03;")
+                self.cat("MD01;")
+                frequency = self.cat("FA;")
+
+                self.long_hold("BAND")
+                self.assert_ram(MODE, b"\0")
+                self.tap("BAND", hold_ms=hold_ms)  # SSB opens SSB SIDEBAND
+                self.assertEqual(self.panel_ram(GRID + 3, 12), b"SSB SIDEBAND")
+                self.assert_cat("FA;", frequency)
+                self.turn_multi(1)
+                self.tap("BAND", hold_ms=hold_ms)
+                self.assert_on_operating_screen()
+                self.assert_cat("MD0;", "MD02;")
+                self.assert_cat("FA;", frequency)
+
+                self.long_hold("BAND")
+                self.turn_multi(-2)
+                self.assert_ram(MODE, b"\x04")
+                self.tap("BAND", hold_ms=hold_ms)
+                self.assert_on_operating_screen()
+                self.assert_cat("MD0;", "MD0D;")
+                self.assert_cat("FA;", "FA006999300;")  # pitch offset, not a band step
+
+        before = self.cat("FA;")
+        self.tap("BAND")  # the next tap steps the band again
+        self.assert_on_operating_screen()
+        self.assertNotEqual(self.cat("FA;"), before)
         self.assert_wdt_healthy()

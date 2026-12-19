@@ -1,6 +1,6 @@
 name = "FT-891 Mode & Sideband Select"
-version = "0.2.1"
-note = "Use the VFO dial or MULTI in MODE and BAND SELECT. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
+version = "0.3.0"
+note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
 requires = ["key-bus"]
 
 [testing]
@@ -46,6 +46,29 @@ symbol = "_select_open"
 address = 0x00b86a
 insn = "jmp"
 symbol = "_select_dial"
+
+# One dial step per 16 counts, not 64 (NOP one of three shlr.w #2).
+[[target.main.bytes]]
+address = 0x00b788
+expect = "1150"
+hex = "0000"
+
+[[target.main.bytes]]
+address = 0x00b84c
+expect = "1150"
+hex = "0000"
+
+# Drop the leftover count after a step. Stock masks a signed value, so a fast
+# left turn could leave counts that step back to the right.
+[[target.main.bytes]]
+address = 0x00b796
+expect = "003f"
+hex = "0000"
+
+[[target.main.bytes]]
+address = 0x00b85a
+expect = "003f"
+hex = "0000"
 
 [[target.main.hook]]
 address = 0x02a930
