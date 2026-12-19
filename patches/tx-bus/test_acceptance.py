@@ -23,6 +23,5 @@ class TxBusAlone(RadioTestCase):
                 )
 
         observed = list(exercise())
-        self.sim.restore(self._session.boot_snapshot((), ())[0])
-        self._session._arm_wdt(self.sim)
+        self.restore_baseline(self._session.boot_snapshot((), ())[0])
         self.assertEqual(observed, list(exercise()))

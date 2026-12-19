@@ -39,6 +39,5 @@ class ReplayIsolation(RadioTestCase):
 
         patched = list(exercise())
         stock, _ = self._session.boot_snapshot((), ())
-        self.sim.restore(stock)
-        self._session._arm_wdt(self.sim)
+        self.restore_baseline(stock)
         self.assertEqual(patched, list(exercise()))

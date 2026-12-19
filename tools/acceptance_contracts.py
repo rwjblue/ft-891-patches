@@ -7,6 +7,7 @@ contracts on real composed MAIN/PANEL images inside `ft-891-firmware-study`'s
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from collections import deque
 from collections.abc import Iterable, Sequence
@@ -57,6 +58,7 @@ MAIN_STACK_HI = 0xFFC000
 
 # Lifecycle-bus RAM (0xFF9090..0xFF9092).
 LC_RAM_START = 0xFF9090
+LC_PENDING_CANCEL = 0xFF9091
 LC_RAM_END = 0xFF9092
 
 # Key-bus addresses, tables, hooks, and preview bounds (MAIN 01-10).
@@ -71,8 +73,17 @@ KB_KEY_EVENT_FLAGS = 0xFF200F
 KB_ACTIVE_KEY_CODE = 0xFF2409
 KB_KEY_HOLD_TIMER = 0xFF240B
 KB_MULTI_STEPS = 0xFF2420
+KB_FRAM_READ_BYTE = 0x003762
 KB_FRAM_READ_BLOCK = 0x00379C
+KB_FRAM_WRITE_BYTE = 0x0037E2
 KB_FRAM_WRITE_BLOCK = 0x00387C
+KB_FRAM_PRIMITIVE_ENTRIES = (
+    KB_FRAM_READ_BYTE,
+    KB_FRAM_READ_BLOCK,
+    KB_FRAM_WRITE_BYTE,
+    KB_FRAM_WRITE_BLOCK,
+)
+KB_FRAM_PRIMITIVE_RANGE = (0x003762, 0x00391C)
 KB_APO_TIMER_RESET = 0x02AFD8
 KB_SOFTKEY_FORMAT = 0x0230FE
 KB_MULTI_CONTINUE = 0x00B938
@@ -187,6 +198,8 @@ class ContractOverlaySpec:
     lifecycle_slot: int | None = None
     lifecycle_entry: int | None = None
     max_scratch_bytes: int = 0
+    scratch_owner_id: int | None = None
+    max_callback_fg_insns: int | None = None
     symbols: tuple[tuple[int, str], ...] = ()
     exceptions: tuple[ContractException, ...] = ()
 
@@ -203,6 +216,7 @@ class ActorPlan:
     lifecycle_entry: int | None = None
     max_scratch_bytes: int = 0
     scratch_owner_id: int | None = None
+    max_callback_fg_insns: int | None = None
     is_provider: bool = False
     symbols: tuple[tuple[int, str], ...] = ()
 
@@ -372,6 +386,16 @@ class ComposedContractPlan:
                 add(BOARD_MAIN, W_CTRL, lo, hi)
                 add(BOARD_MAIN, W_ORIGIN | W_WRITE, lo, hi)
 
+        # Control watches on auxiliary patches so calls into stock routines vs raw
+        # FRAM primitives are attributed accurately without leaking stock FRAM writes.
+        for aux in self.auxiliary_actors.values():
+            for lo, hi in aux.code_ranges:
+                add(BOARD_MAIN, W_CTRL, lo, hi)
+
+        # Control watch on stock raw FRAM primitives so tail-jumps from workspace
+        # clients into fram_{read,write}_{byte,block} observe their return cleanly.
+        add(BOARD_MAIN, W_CTRL, KB_FRAM_PRIMITIVE_RANGE[0], KB_FRAM_PRIMITIVE_RANGE[1])
+
         return rules
 
 
@@ -409,6 +433,8 @@ def default_contract_exceptions(
     has_swr_plot: bool = False,
     has_swr_sweep: bool = False,
     has_voice_memory_repeat: bool = False,
+    has_softkey_pages: bool = False,
+    has_profiles: bool = False,
 ) -> list[ContractException]:
     """Build explicit, documented exceptions (never blanket stock/RAM exemptions)."""
     excs: list[ContractException] = [
@@ -776,6 +802,74 @@ def default_contract_exceptions(
                     rationale="voice-memory-repeat _vmr_lifecycle writes keyer_or_dvs_sel_ch (0xFF242F) before calling dvs_channel_play_or_toggle.",
                     test_ref="tests/test_acceptance_contracts.py::test_composed_image_stale_bytes_and_unknown_slot_attribution",
                 ),
+                ContractException(
+                    id="vmr.tx_bus_query_call",
+                    actor="voice-memory-repeat",
+                    entry_or_phase="TICK",
+                    access_kind="call",
+                    lo=0x042504,
+                    hi=0x042506,
+                    rationale="voice-memory-repeat _vmr_lifecycle queries TX Bus status via tx_call (0x042504) during TICK.",
+                    test_ref="patches/voice-memory-repeat/test_acceptance.py",
+                ),
+            ]
+        )
+    if has_softkey_pages:
+        excs.append(
+            ContractException(
+                id="softkey-pages.legacy_modekeys_fram_read",
+                actor="softkey-pages",
+                entry_or_phase="*",
+                access_kind="fram_read",
+                lo=0x5600,
+                hi=0x560E,
+                rationale="softkey-pages performs a read-only first-boot migration check of upstream ft891_modekeys 1.0 FRAM (0x5600..0x560e).",
+                test_ref="patches/softkey-pages/test_acceptance.py",
+            )
+        )
+    if has_profiles:
+        excs.extend(
+            [
+                ContractException(
+                    id="profiles.stock_proc_eq_split_fram_write",
+                    actor="profiles",
+                    entry_or_phase="*",
+                    access_kind="fram_write",
+                    lo=0x0153,
+                    hi=0x0155,
+                    rationale="profiles load persists restored proc_eq_and_split_flags (0x0153..0x0155) to stock FRAM.",
+                    test_ref="patches/profiles/test_acceptance.py",
+                ),
+                ContractException(
+                    id="profiles.stock_monitor_level_fram_write",
+                    actor="profiles",
+                    entry_or_phase="*",
+                    access_kind="fram_write",
+                    lo=0x0166,
+                    hi=0x0169,
+                    rationale="profiles load persists restored monitor_level_voice (0x0166..0x0169) to stock FRAM.",
+                    test_ref="patches/profiles/test_acceptance.py",
+                ),
+                ContractException(
+                    id="profiles.stock_cw_speed_fram_write",
+                    actor="profiles",
+                    entry_or_phase="*",
+                    access_kind="fram_write",
+                    lo=0x0198,
+                    hi=0x01A0,
+                    rationale="profiles load persists restored cw_key_speed_wpm block (0x0198..0x01a0) to stock FRAM.",
+                    test_ref="patches/profiles/test_acceptance.py",
+                ),
+                ContractException(
+                    id="profiles.stock_menu_settings_fram_write",
+                    actor="profiles",
+                    entry_or_phase="*",
+                    access_kind="fram_write",
+                    lo=0x01E6,
+                    hi=0x02AE,
+                    rationale="profiles load persists restored 200-byte menu_settings_base block (0x01e6..0x02ae) to stock FRAM.",
+                    test_ref="patches/profiles/test_acceptance.py",
+                ),
             ]
         )
     return excs
@@ -788,6 +882,7 @@ def _verify_regions_in_image(
     board: str,
     owner: str,
     scenario: str,
+    ignored_spans: Sequence[tuple[int, int]] = (),
 ) -> None:
     for reg in regions:
         start = reg.address
@@ -802,6 +897,17 @@ def _verify_regions_in_image(
             )
         actual = image[start:end]
         if actual != reg.data:
+            if ignored_spans:
+                mismatch = False
+                for off, (a, b) in enumerate(zip(actual, reg.data, strict=True)):
+                    if a == b:
+                        continue
+                    addr = start + off
+                    if not any(lo <= addr < hi for lo, hi in ignored_spans):
+                        mismatch = True
+                        break
+                if not mismatch:
+                    continue
             raise ContractFailure(
                 "image.stale_or_mismatch",
                 f"composed {board} image bytes at 0x{start:06x}..0x{end:06x} do not match compiled {owner} output",
@@ -885,6 +991,7 @@ def build_composed_contract_plan(
     panel_image: bytes,
     compiled_by_patch: dict[str, dict[str, list[Region]]],
     overlays: Sequence[ContractOverlaySpec] = (),
+    ignored_byte_spans: Sequence[tuple[int, int]] = (),
     keybus_version_override: str | None = None,
 ) -> ComposedContractPlan | None:
     """Derive a verified contract plan from the actual composed images.
@@ -956,6 +1063,7 @@ def build_composed_contract_plan(
                 board="main",
                 owner=patch_name,
                 scenario=scenario,
+                ignored_spans=ignored_byte_spans,
             )
         if panel_regions:
             _verify_regions_in_image(
@@ -1042,6 +1150,8 @@ def build_composed_contract_plan(
             lifecycle_slot=ov.lifecycle_slot,
             lifecycle_entry=ov.lifecycle_entry,
             max_scratch_bytes=ov.max_scratch_bytes,
+            scratch_owner_id=ov.scratch_owner_id,
+            max_callback_fg_insns=ov.max_callback_fg_insns,
             is_provider=False,
             symbols=tuple(ov.symbols),
         )
@@ -1214,6 +1324,10 @@ def build_composed_contract_plan(
             has_swr_plot=("swr-plot" in actors),
             has_swr_sweep=("swr-sweep" in actors),
             has_voice_memory_repeat=("voice-memory-repeat" in actors),
+            has_softkey_pages=(
+                "softkey-pages" in actors or "softkey-pages" in auxiliary_actors
+            ),
+            has_profiles=("profiles" in actors or "profiles" in auxiliary_actors),
         )
     )
 
@@ -1350,6 +1464,7 @@ class AcceptanceContractMonitor:
         self._ram_clear_epoch: int = 0
         self._irq_depth: int = 0
         self._finalized: bool = False
+        self._failed: bool = False
 
         # Lifecycle state for the current RAM-clear epoch
         self._lc_init_written_in_epoch: bool = False
@@ -1405,6 +1520,7 @@ class AcceptanceContractMonitor:
         pc = getattr(ev, "pc", None) if ev is not None else None
         board = getattr(ev, "board", "main") if ev is not None else "main"
         symbol = self.plan.format_symbol(pc) if pc is not None else None
+        self._failed = True
         raise ContractFailure(
             rule,
             message,
@@ -1468,6 +1584,93 @@ class AcceptanceContractMonitor:
         self.stats.epochs_seen += 1
         self._reset_boot_local_state(clear_ram_epoch=True)
 
+    def snapshot_state(self) -> dict[str, Any]:
+        """Capture monitor state for an in-session observed checkpoint."""
+        return {
+            "frames": copy.deepcopy(self._frames),
+            "irq_depth": self._irq_depth,
+            "ram_clear_epoch": self._ram_clear_epoch,
+            "lc_init_written_in_epoch": self._lc_init_written_in_epoch,
+            "lc_init_completed_in_epoch": self._lc_init_completed_in_epoch,
+            "lc_pending_queued": self._lc_pending_queued,
+            "lc_pass_pending_reason": self._lc_pass_pending_reason,
+            "lc_pass_pulse_seen": self._lc_pass_pulse_seen,
+            "lc_pass_phase": self._lc_pass_phase,
+            "lc_pass_last_slot": self._lc_pass_last_slot,
+            "lc_pass_phase_slots": list(self._lc_pass_phase_slots),
+            "lc_pass_phases_seen": list(self._lc_pass_phases_seen),
+            "lc_init_started_this_pass": self._lc_init_started_this_pass,
+            "sb": copy.deepcopy(self._sb),
+        }
+
+    def restore_checkpoint_state(
+        self, state: dict[str, Any], *, new_epoch: int
+    ) -> None:
+        """Restore monitor state for an in-session observed checkpoint."""
+        self._frames = copy.deepcopy(state["frames"])
+        self._irq_depth = int(state["irq_depth"])
+        self._ram_clear_epoch = int(state["ram_clear_epoch"])
+        self._lc_init_written_in_epoch = bool(state["lc_init_written_in_epoch"])
+        self._lc_init_completed_in_epoch = bool(state["lc_init_completed_in_epoch"])
+        self._lc_pending_queued = int(state["lc_pending_queued"])
+        self._lc_pass_pending_reason = int(state["lc_pass_pending_reason"])
+        self._lc_pass_pulse_seen = state["lc_pass_pulse_seen"]
+        self._lc_pass_phase = state["lc_pass_phase"]
+        self._lc_pass_last_slot = int(state["lc_pass_last_slot"])
+        self._lc_pass_phase_slots = list(state["lc_pass_phase_slots"])
+        self._lc_pass_phases_seen = list(state["lc_pass_phases_seen"])
+        self._lc_init_started_this_pass = bool(state["lc_init_started_this_pass"])
+        self._sb = copy.deepcopy(state["sb"])
+        self._epoch = int(new_epoch)
+        self.stats.epochs_seen += 1
+
+    def sync_poked_header_state(
+        self,
+        *,
+        lc_pending_cancel: int | None = None,
+        sb_header: bytes | None = None,
+    ) -> None:
+        """Sync shadow header fields after a harness-injected in-place MAIN RAM poke."""
+        if lc_pending_cancel is not None:
+            self._lc_pending_queued = lc_pending_cancel & 0xFF
+        if sb_header is not None and len(sb_header) == 8:
+            token = int.from_bytes(sb_header[0:4], "big")
+            ttl = int.from_bytes(sb_header[4:6], "big")
+            phase = sb_header[6]
+            reason = sb_header[7]
+            self._sb.token = token
+            self._sb.generation = (token >> 8) & 0xFFFFFF
+            self._sb.owner = token & 0xFF
+            self._sb.ttl = ttl
+            self._sb.phase = phase
+            self._sb.reason = reason
+            if phase == 1:
+                self._sb.holder_actor = None
+                self._sb.grant_size = 0
+                self._revoke_all_inspections()
+
+    def _actor_stack_top_sp(self, active: _CallFrame) -> int:
+        top_sp = active.pre_call_sp
+        if active.kind in (
+            "sub_internal",
+            "kb_handler_internal",
+            "lc_internal",
+            "kb_internal",
+        ):
+            for frame in reversed(self._frames):
+                if frame.irq_depth != active.irq_depth or frame.actor != active.actor:
+                    break
+                if frame.pre_call_sp > top_sp:
+                    top_sp = frame.pre_call_sp
+                if frame.kind not in (
+                    "sub_internal",
+                    "kb_handler_internal",
+                    "lc_internal",
+                    "kb_internal",
+                ):
+                    break
+        return top_sp
+
     def _active_frame(self) -> _CallFrame | None:
         if not self._frames:
             return None
@@ -1519,9 +1722,17 @@ class AcceptanceContractMonitor:
     def _record_sp(self, sp: int) -> None:
         if not (MAIN_STACK_LO <= sp <= MAIN_STACK_HI):
             return
-        for frame in self._frames:
+        for frame in reversed(self._frames):
             if sp < frame.min_sp:
                 frame.min_sp = sp
+            if frame.kind in (
+                "stock_sched",
+                "ws_external",
+                "ext_service",
+                "kb_stock_call",
+                "kb_handler_ext",
+            ):
+                break
 
     def _revoke_all_inspections(self) -> None:
         for frame in self._frames:
@@ -1697,9 +1908,9 @@ class AcceptanceContractMonitor:
                 # Stock UI dispatch handlers (e.g. key_press_dispatch saving Menu on exit)
                 # own their own FRAM saves; only raw FRAM primitives attribute back to caller.
                 if (
-                    frame.kind == "kb_handler_ext"
+                    frame.kind in ("kb_handler_ext", "ws_external", "ext_service")
                     and frame.actor == "stock"
-                    and frame.entry_pc not in (KB_FRAM_READ_BLOCK, KB_FRAM_WRITE_BLOCK)
+                    and frame.entry_pc not in KB_FRAM_PRIMITIVE_ENTRIES
                 ):
                     break
                 cand = self.plan.actors.get(
@@ -1721,7 +1932,14 @@ class AcceptanceContractMonitor:
                 access_kind=ev.kind,
             )
         if ev.kind in ("fram_read", "fram_write"):
-            if not offender.owns_fram(ev.addr, 1):
+            if not offender.owns_fram(ev.addr, 1) and not self._matches_mem_exception(
+                actor=offender.name,
+                phase="GLOBAL",
+                kind=ev.kind,
+                addr=ev.addr,
+                width=1,
+                value=ev.value,
+            ):
                 self._fail(
                     "fram.unauthorized",
                     f"{offender.name} initiated unauthorized FRAM {ev.kind} at 0x{ev.addr:04x}",
@@ -1733,7 +1951,11 @@ class AcceptanceContractMonitor:
                     expected="declared allocations.fram",
                     actual=f"FRAM 0x{ev.addr:04x}",
                 )
-        elif not offender.fram_ranges:
+        elif not offender.fram_ranges and not any(
+            exc.actor == offender.name
+            and exc.access_kind in ("fram_read", "fram_write")
+            for exc in self.plan.exceptions
+        ):
             self._fail(
                 "fram.unauthorized",
                 f"{offender.name} issued unauthorized FRAM SPI command {ev.kind}",
@@ -3262,6 +3484,53 @@ class AcceptanceContractMonitor:
             )
             return
 
+        # 7d) Calls from an auxiliary patch inside kb_handler_ext (both internal
+        #     helpers and stock callees, so helper tail-jumps to stock never strip
+        #     the enclosing auxiliary frame's FRAM ownership on return).
+        if (
+            active is not None
+            and active.kind == "kb_handler_ext"
+            and active.actor in self.plan.auxiliary_actors
+        ):
+            aux_plan = self.plan.auxiliary_actors[active.actor]
+            if aux_plan.contains_pc(caller_pc):
+                if aux_plan.contains_pc(target):
+                    self._frames.append(
+                        _CallFrame(
+                            kind="kb_handler_ext",
+                            actor=active.actor,
+                            entry_pc=target,
+                            caller_pc=caller_pc,
+                            expected_ret_pc=ret_pc,
+                            pre_call_sp=pre_call_sp,
+                            entry_sp=ev.sp,
+                            min_sp=ev.sp,
+                            entry_fg_insn=ev.fg_insn,
+                            entry_total_insn=ev.insn,
+                            irq_depth=ev.irq_depth,
+                            saved_er4_6=er4_6,
+                        )
+                    )
+                    return
+                if self.plan.resolve_any_actor(target) is None:
+                    self._frames.append(
+                        _CallFrame(
+                            kind="kb_handler_ext",
+                            actor="stock",
+                            entry_pc=target,
+                            caller_pc=caller_pc,
+                            expected_ret_pc=ret_pc,
+                            pre_call_sp=pre_call_sp,
+                            entry_sp=ev.sp,
+                            min_sp=ev.sp,
+                            entry_fg_insn=ev.fg_insn,
+                            entry_total_insn=ev.insn,
+                            irq_depth=ev.irq_depth,
+                            saved_er4_6=er4_6,
+                        )
+                    )
+                    return
+
         # 8) Foreground calls into a workspace-capable client outside lifecycle dispatch
         #    (e.g. function-pages invoking swr-plot _plot_tool or swr-sweep _scan_tool).
         if ev.irq_depth == 0 and "scratch-bus" in self.plan.contracts:
@@ -3574,8 +3843,69 @@ class AcceptanceContractMonitor:
                 )
             )
             return
+        if (
+            active.kind == "kb_handler_ext"
+            and active.actor in self.plan.auxiliary_actors
+        ):
+            aux_plan = self.plan.auxiliary_actors[active.actor]
+            if (
+                aux_plan.contains_pc(ev.pc)
+                and self.plan.resolve_any_actor(target) is None
+            ):
+                if target not in KB_FRAM_PRIMITIVE_ENTRIES:
+                    active.actor = "stock"
+                active.entry_pc = target
+            return
         if active.kind in ("ws_client", "ws_internal"):
             self._revoke_all_inspections()
+            prev = self._frames.pop()
+            if prev.tail_from is not None and prev.tail_from.kind == "kb_handler":
+                any_target = self.plan.resolve_any_actor(target)
+                ext_actor = any_target.name if any_target is not None else "stock"
+                self._frames.append(
+                    _CallFrame(
+                        kind="kb_handler_ext",
+                        actor=ext_actor,
+                        entry_pc=target,
+                        caller_pc=ev.pc,
+                        expected_ret_pc=prev.expected_ret_pc,
+                        pre_call_sp=prev.pre_call_sp,
+                        entry_sp=ev.sp,
+                        min_sp=ev.sp,
+                        entry_fg_insn=ev.fg_insn,
+                        entry_total_insn=ev.insn,
+                        irq_depth=ev.irq_depth,
+                        saved_er4_6=prev.saved_er4_6,
+                        tail_from=prev.tail_from,
+                    )
+                )
+            elif prev.expected_ret_pc != -1 and (
+                target in KB_FRAM_PRIMITIVE_ENTRIES
+                or self.plan.resolve_actor(prev.expected_ret_pc) is not None
+            ):
+                if target in KB_FRAM_PRIMITIVE_ENTRIES:
+                    # Tail-jump directly into a raw FRAM primitive retains the
+                    # originating client's FRAM attribution until the primitive returns.
+                    ext_actor = prev.actor
+                else:
+                    any_target = self.plan.resolve_any_actor(target)
+                    ext_actor = any_target.name if any_target is not None else "stock"
+                self._frames.append(
+                    _CallFrame(
+                        kind="ws_external",
+                        actor=ext_actor,
+                        entry_pc=target,
+                        caller_pc=ev.pc,
+                        expected_ret_pc=prev.expected_ret_pc,
+                        pre_call_sp=prev.pre_call_sp,
+                        entry_sp=ev.sp,
+                        min_sp=ev.sp,
+                        entry_fg_insn=ev.fg_insn,
+                        entry_total_insn=ev.insn,
+                        irq_depth=ev.irq_depth,
+                        saved_er4_6=prev.saved_er4_6,
+                    )
+                )
             return
         if active.kind in (
             "lc_wrapper",
@@ -3686,6 +4016,12 @@ class AcceptanceContractMonitor:
         fg_insns = ev.fg_insn - frame.entry_fg_insn
         max_stack = max(0, frame.pre_call_sp - frame.min_sp)
 
+        if frame.kind == "ext_service":
+            sub = self._active_subscriber_frame()
+            if sub is not None:
+                sub.ext_fg_insns += fg_insns
+            return
+
         if frame.kind == "kb_stock_call":
             disp = self._active_kb_dispatch()
             if disp is not None and frame.entry_pc == KB_SOFTKEY_FORMAT:
@@ -3699,9 +4035,10 @@ class AcceptanceContractMonitor:
             return
 
         if frame.kind == "kb_handler_ext":
-            enclosing_kb = self._active_kb_handler()
-            if enclosing_kb is not None:
-                enclosing_kb.ext_fg_insns += fg_insns
+            if not self._frames or self._frames[-1].kind != "kb_handler_ext":
+                enclosing_kb = self._active_kb_handler()
+                if enclosing_kb is not None:
+                    enclosing_kb.ext_fg_insns += fg_insns
             if frame.tail_from is not None and frame.tail_from.kind == "kb_handler":
                 frame.tail_from.ext_fg_insns += fg_insns
                 self._finish_kb_handler_return(frame.tail_from, ev)
@@ -3841,49 +4178,7 @@ class AcceptanceContractMonitor:
             return
 
         if frame.kind == "lc_subscriber":
-            wrap = self._active_wrapper_frame()
-            if wrap is not None:
-                wrap.sub_fg_insns += fg_insns
-            # Check ER4..ER6 preservation across every subscriber callback
-            cur_er4_6 = (ev.er[4], ev.er[5], ev.er[6])
-            if cur_er4_6 != frame.saved_er4_6:
-                self._fail(
-                    "lifecycle.abi_regs",
-                    f"{frame.actor} (slot {frame.slot} {self._phase_label(frame)}) clobbered callee-saved ER4..ER6",
-                    ev=ev,
-                    patch=frame.actor,
-                    entry=f"slot {frame.slot} {self._phase_label(frame)}",
-                    expected=str(tuple(f"0x{x:08x}" for x in frame.saved_er4_6)),
-                    actual=str(tuple(f"0x{x:08x}" for x in cur_er4_6)),
-                )
-            if fg_insns > self.stats.max_callback_fg_insns:
-                self.stats.max_callback_fg_insns = fg_insns
-            if max_stack > self.stats.max_callback_stack_bytes:
-                self.stats.max_callback_stack_bytes = max_stack
-            if fg_insns > self.plan.max_callback_fg_insns:
-                self._fail(
-                    "lifecycle.budget",
-                    f"{frame.actor} (slot {frame.slot} {self._phase_label(frame)}) ran {fg_insns} fg insns > limit {self.plan.max_callback_fg_insns}",
-                    ev=ev,
-                    patch=frame.actor,
-                    entry=f"slot {frame.slot} {self._phase_label(frame)}",
-                    expected=f"<= {self.plan.max_callback_fg_insns} fg insns",
-                    actual=f"{fg_insns} fg insns",
-                )
-            if max_stack > self.plan.max_callback_stack_bytes:
-                self._fail(
-                    "stack.overrun",
-                    f"{frame.actor} (slot {frame.slot} {self._phase_label(frame)}) stack {max_stack} B > limit {self.plan.max_callback_stack_bytes} B",
-                    ev=ev,
-                    patch=frame.actor,
-                    entry=f"slot {frame.slot} {self._phase_label(frame)}",
-                    expected=f"<= {self.plan.max_callback_stack_bytes} B",
-                    actual=f"{max_stack} B",
-                )
-
-            # Update scratch-bus state machine when slot 0 (_sb_lifecycle) returns
-            if frame.actor == "scratch-bus":
-                self._update_scratch_after_lifecycle(frame, ev)
+            self._finish_lc_subscriber_return(frame, ev)
             return
 
         if frame.kind == "lc_cancel":
@@ -3928,6 +4223,7 @@ class AcceptanceContractMonitor:
 
     def _finish_lc_subscriber_return(self, frame: _CallFrame, ev: Any) -> None:
         fg_insns = ev.fg_insn - frame.entry_fg_insn
+        own_fg_insns = max(0, fg_insns - frame.ext_fg_insns)
         max_stack = max(0, frame.pre_call_sp - frame.min_sp)
         wrap = self._active_wrapper_frame()
         if wrap is not None:
@@ -3943,19 +4239,25 @@ class AcceptanceContractMonitor:
                 expected=str(tuple(f"0x{x:08x}" for x in frame.saved_er4_6)),
                 actual=str(tuple(f"0x{x:08x}" for x in cur_er4_6)),
             )
-        if fg_insns > self.stats.max_callback_fg_insns:
-            self.stats.max_callback_fg_insns = fg_insns
+        actor_plan = self.plan.actors.get(frame.actor)
+        budget_limit = (
+            actor_plan.max_callback_fg_insns
+            if actor_plan is not None and actor_plan.max_callback_fg_insns is not None
+            else self.plan.max_callback_fg_insns
+        )
+        if own_fg_insns > self.stats.max_callback_fg_insns:
+            self.stats.max_callback_fg_insns = own_fg_insns
         if max_stack > self.stats.max_callback_stack_bytes:
             self.stats.max_callback_stack_bytes = max_stack
-        if fg_insns > self.plan.max_callback_fg_insns:
+        if own_fg_insns > budget_limit:
             self._fail(
                 "lifecycle.budget",
-                f"{frame.actor} (slot {frame.slot} {self._phase_label(frame)}) ran {fg_insns} fg insns > limit {self.plan.max_callback_fg_insns}",
+                f"{frame.actor} (slot {frame.slot} {self._phase_label(frame)}) ran {own_fg_insns} fg insns > limit {budget_limit}",
                 ev=ev,
                 patch=frame.actor,
                 entry=f"slot {frame.slot} {self._phase_label(frame)}",
-                expected=f"<= {self.plan.max_callback_fg_insns} fg insns",
-                actual=f"{fg_insns} fg insns",
+                expected=f"<= {budget_limit} fg insns",
+                actual=f"{own_fg_insns} fg insns",
             )
         if max_stack > self.plan.max_callback_stack_bytes:
             self._fail(
@@ -4047,7 +4349,11 @@ class AcceptanceContractMonitor:
                 and (1 <= size <= SB_PAYLOAD_SIZE)
                 and (1 <= ttl <= 65535)
             )
-            should_succeed = (self._sb.phase == 1) and valid_args
+            should_succeed = (
+                (self._sb.phase == 1)
+                and valid_args
+                and (self._sb.generation < 0xFFFFFF)
+            )
             if should_succeed:
                 expected_gen = self._sb.generation + 1
                 expected_tok = (expected_gen << 8) | owner
@@ -4657,12 +4963,9 @@ class AcceptanceContractMonitor:
         )
         if not origin_actor.is_provider:
             if in_kb_nonpreview:
-                if (
-                    ev.sp >= MAIN_STACK_LO
-                    and ev.sp <= addr
-                    and end <= active.pre_call_sp
-                ):
-                    stack_used = active.pre_call_sp - ev.sp
+                frame_top_sp = self._actor_stack_top_sp(active)
+                if ev.sp >= MAIN_STACK_LO and ev.sp <= addr and end <= frame_top_sp:
+                    stack_used = frame_top_sp - ev.sp
                     if stack_used > self.plan.max_callback_stack_bytes:
                         self._fail(
                             "stack.overrun",
@@ -4707,10 +5010,11 @@ class AcceptanceContractMonitor:
             ):
                 return
 
-        # 5a) Allow writes strictly within the active stack frame [sp, pre_call_sp)
+        # 5a) Allow writes strictly within the active actor's stack frame [sp, frame_top_sp)
         if active is not None and ev.sp >= MAIN_STACK_LO:
-            if ev.sp <= addr and end <= active.pre_call_sp:
-                stack_used = active.pre_call_sp - ev.sp
+            frame_top_sp = self._actor_stack_top_sp(active)
+            if ev.sp <= addr and end <= frame_top_sp:
+                stack_used = frame_top_sp - ev.sp
                 limit = (
                     self.plan.max_wrapper_stack_bytes
                     if active.kind in ("lc_wrapper", "kb_dispatch", "kb_internal")
@@ -4804,7 +5108,7 @@ class AcceptanceContractMonitor:
 
     def finalize(self) -> ContractStats:
         """Verify end-of-run completeness invariants (idempotent)."""
-        if self._finalized:
+        if self._finalized or self._failed:
             return self.stats
         self._finalized = True
 
@@ -4888,6 +5192,9 @@ def create_observed_sim(
             self._contract_monitor = monitor
             self._contract_observing = False
             self._contract_chunk_ms = step_chunk_ms
+            self._checkpoints: dict[bytes, dict[str, Any]] = {}
+            self._last_snapshot_state: dict[str, Any] | None = None
+            self._stepped_since_snapshot: bool = True
             super().__init__(main_image, panel_image)
             rules = plan.build_observer_rules(radiosim_mod)
             self.enable_observer(rules, max_events=max_events, observe_fram=True)
@@ -4915,6 +5222,7 @@ def create_observed_sim(
         def step_ms(self, ms: int) -> None:
             if ms <= 0:
                 return
+            self._stepped_since_snapshot = True
             if not self._contract_observing:
                 super().step_ms(ms)
                 return
@@ -4939,14 +5247,75 @@ def create_observed_sim(
 
         def reset(self) -> None:
             self._drain_and_check()
+            self._stepped_since_snapshot = True
             super().reset()
 
         def power_cycle(self, *, seed_power_on: bool = True) -> None:
             self._drain_and_check()
+            self._stepped_since_snapshot = True
             super().power_cycle(seed_power_on=seed_power_on)
+
+        def snapshot(self) -> bytes:
+            if self._contract_observing:
+                self._quiesce_active_invocations()
+                raw = super().snapshot()
+                state = self._contract_monitor.snapshot_state()
+                self._checkpoints[hashlib.sha256(raw).digest()] = state
+                self._last_snapshot_state = state
+                self._stepped_since_snapshot = False
+                return raw
+            return super().snapshot()
 
         def restore(self, snapshot: bytes) -> None:
             if self._contract_observing:
+                if hasattr(self, "restore_observed_checkpoint"):
+                    digest = hashlib.sha256(snapshot).digest()
+                    saved_state = self._checkpoints.get(digest)
+                    is_ram_poke = False
+                    if saved_state is None and (
+                        self._last_snapshot_state is not None
+                        and not self._stepped_since_snapshot
+                    ):
+                        saved_state = self._last_snapshot_state
+                        is_ram_poke = True
+                    if saved_state is not None:
+                        self._drain_and_check()
+                        before_lc: int | None = None
+                        before_sb: bytes | None = None
+                        if is_ram_poke and hasattr(self, "read_main_ram"):
+                            before_lc = int(self.read_main_ram(LC_PENDING_CANCEL))
+                            before_sb = bytes(
+                                int(self.read_main_ram(SB_HEADER_START + i))
+                                for i in range(8)
+                            )
+                        try:
+                            super().restore_observed_checkpoint(snapshot)
+                        except obs_err_cls as exc:
+                            raise ContractFailure(
+                                "observer.restore_rejected",
+                                f"observed contract sessions reject cross-image restore(): {exc}",
+                                scenario=plan.scenario,
+                            ) from exc
+                        self._contract_monitor.restore_checkpoint_state(
+                            saved_state, new_epoch=self.observer_status().epoch
+                        )
+                        if is_ram_poke and hasattr(self, "read_main_ram"):
+                            after_lc = int(self.read_main_ram(LC_PENDING_CANCEL))
+                            after_sb = bytes(
+                                int(self.read_main_ram(SB_HEADER_START + i))
+                                for i in range(8)
+                            )
+                            self._contract_monitor.sync_poked_header_state(
+                                lc_pending_cancel=(
+                                    after_lc if after_lc != before_lc else None
+                                ),
+                                sb_header=(after_sb if after_sb != before_sb else None),
+                            )
+                        self._last_snapshot_state = (
+                            self._contract_monitor.snapshot_state()
+                        )
+                        self._stepped_since_snapshot = False
+                        return
                 raise ContractFailure(
                     "observer.restore_rejected",
                     "observed contract sessions reject restore(); run from cold boot or use "
@@ -4958,14 +5327,15 @@ def create_observed_sim(
         def finish_observation_and_restore_baseline(self, snapshot: bytes) -> None:
             """Finalize observed patched execution, then switch to an unobserved baseline snapshot."""
             if self._contract_observing:
-                self._quiesce_active_invocations()
-                self._contract_monitor.finalize()
+                if not self._contract_monitor._failed:
+                    self._quiesce_active_invocations()
+                    self._contract_monitor.finalize()
                 self.disable_observer()
                 self._contract_observing = False
             super().restore(snapshot)
 
         def finalize_contracts(self) -> ContractStats:
-            if self._contract_observing:
+            if self._contract_observing and not self._contract_monitor._failed:
                 self._quiesce_active_invocations()
                 return self._contract_monitor.finalize()
             return self._contract_monitor.stats

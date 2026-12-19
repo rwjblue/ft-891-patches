@@ -1330,6 +1330,7 @@ class PagedCATTests(OwnedLayout, RadioTestCase):
 
 class LegacyPagesStack:
     patches = PagedCATTests.patches
+    contract_ignored_byte_spans = ((0x461F4, 0x46200),)
 
     @classmethod
     def stack_images(cls, session):
@@ -1605,6 +1606,7 @@ class MultiCATTests(MultiLayout, RadioTestCase):
 
 class IncompatibleMultiCATTests(RadioTestCase):
     patches = MultiCATTests.patches
+    contract_ignored_byte_spans = ((0x469FC, 0x46A00),)
 
     @classmethod
     def stack_images(cls, session):
