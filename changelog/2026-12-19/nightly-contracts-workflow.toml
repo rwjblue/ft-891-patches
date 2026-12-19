@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add a daily scheduled GitHub Actions workflow (.github/workflows/nightly-contracts.yml) that runs the full 4-shard dual-MCU acceptance suite with --assert-contracts and idempotently opens, updates in place, or auto-closes a single tracking issue via tools/nightly_contracts_issue.py."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/209"]
