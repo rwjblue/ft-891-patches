@@ -675,6 +675,76 @@ options = [{ value = 0, label = "ZERO" }]
             with self.assertRaisesRegex(ValueError, "int items cannot declare options"):
                 pb.read_spec(spec_path)
 
+    def test_dsp_target_dat_l2_with_synthetic_image_populates_expect_and_sha(self):
+        from tools import c674x
+
+        stock_dat = c674x.serialize_dsp_dat(
+            0x11802000,
+            [
+                (0x11802000, b"\x00" * 32),
+                (0x11815160, b"\x00" * 32),
+            ],
+        )
+        profile = {
+            "component": [
+                {
+                    "board": "DSP",
+                    "version": "02-05",
+                    "name": "AH065_V0205.dat",
+                    "bytes": len(stock_dat),
+                    "sha256": __import__("hashlib").sha256(stock_dat).hexdigest(),
+                    "image_base": 0x11800000,
+                    "decoded_bytes": 0x40000,
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dsp-demo"
+            root.mkdir()
+            (root / "dsp_entry.s").write_text(
+                "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n",
+                encoding="utf-8",
+            )
+            spec_path = root / "patch.toml"
+            spec_path.write_text(
+                """name = "DSP Demo"
+version = "0.1.0"
+note = "Synthetic DSP target."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+
+[[target.dsp.hook]]
+address = 0x11815170
+insn = "b"
+symbol = "dsp_entry"
+""",
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path, profile=profile)
+            linked = pb.link_target(spec.targets["dsp"], spec.root, None, None, root)
+            solo = pb.patch_document(
+                spec, {"dsp": linked}, {"dsp": stock_dat}, stackable=False
+            )
+            stackable = pb.patch_document(
+                spec, {"dsp": linked}, {"dsp": stock_dat}, stackable=True
+            )
+            self.assertEqual(solo["targets"]["dsp"]["format"], "dat-l2")
+            self.assertEqual(solo["targets"]["dsp"]["regions"][0]["expect"], "00000000")
+            self.assertIn("result_sha256", solo["targets"]["dsp"])
+            self.assertNotIn("result_size", solo["targets"]["dsp"])
+            self.assertNotIn("result_sha256", stackable["targets"]["dsp"])
+            self.assertNotIn("result_size", stackable["targets"]["dsp"])
+
 
 if __name__ == "__main__":
     unittest.main()

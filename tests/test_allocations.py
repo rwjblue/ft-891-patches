@@ -828,6 +828,127 @@ over = "erased"
             ):
                 validate_allocations([bus, a, b], upstream=load_upstream())
 
+    def test_dsp_l2_cave_ram_and_scope_hook_collision_checks(self):
+        def make_dsp(
+            root, name, cave_addr, cave_size, *, hook_addr=0x11815170, ram=None
+        ):
+            pdir = root / name
+            pdir.mkdir()
+            (pdir / "dsp_entry.s").write_text(
+                "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n",
+                encoding="utf-8",
+            )
+            ram_block = ""
+            if ram is not None:
+                ram_block = (
+                    "\n[allocations]\n[[allocations.dsp_l2_ram]]\n"
+                    f'start = {ram[0]:#x}\nend = {ram[1]:#x}\nnote = "scratch"\n'
+                )
+            spec = pdir / "patch.toml"
+            spec.write_text(
+                f"""name = "{name}"
+version = "0.1.0"
+note = "dsp fixture"
+{ram_block}
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = {cave_addr:#x}
+sources = ["dsp_entry.s"]
+over = "erased"
+size = {cave_size}
+
+[[target.dsp.hook]]
+address = {hook_addr:#x}
+insn = "b"
+symbol = "dsp_entry"
+""",
+                encoding="utf-8",
+            )
+            return spec
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ok = make_dsp(root, "dsp-ok", 0x1183E000, 32, ram=(0x11838000, 0x11838020))
+            counts = validate_allocations([ok], upstream=load_upstream())
+            self.assertGreaterEqual(counts["dsp_l2_cave"], 3)
+            self.assertGreaterEqual(counts["dsp_l2_ram"], 2)
+
+            # Reject collision with ft891_scope DSP hook at 0x1180EB24
+            clash_hook = make_dsp(
+                root, "dsp-hook-clash", 0x1183E100, 32, hook_addr=0x1180EB24
+            )
+            with self.assertRaisesRegex(ValueError, "dsp_hooks: overlap.*scope"):
+                validate_allocations([clash_hook], upstream=load_upstream())
+
+            # Reject DSP cave outside experimental_dsp_l2_cave (inside ft891_scope cave)
+            clash_cave = make_dsp(root, "dsp-cave-clash", 0x1183F000, 32)
+            with self.assertRaisesRegex(ValueError, "dsp_l2_cave.*outside arena"):
+                validate_allocations([clash_cave], upstream=load_upstream())
+
+            # Reject DSP RAM colliding with ft891_scope buffers at 0x1183A000
+            clash_ram = make_dsp(
+                root, "dsp-ram-clash", 0x1183E200, 32, ram=(0x1183A000, 0x1183A040)
+            )
+            with self.assertRaisesRegex(ValueError, "dsp_l2_ram: overlap"):
+                validate_allocations([clash_ram], upstream=load_upstream())
+
+            # Reject cumulative co-installable DSP sections exceeding 131,072 B with ft891_scope
+            # FT891_SCOPE_DAT_SIZE (127,988) + (8 + 1600) + (8 + 1600) = 131,204 > 131,072
+            big_a = make_dsp(root, "dsp-big-a", 0x1183D000, 1600, hook_addr=0x11815170)
+            big_b = make_dsp(root, "dsp-big-b", 0x1183D800, 1600, hook_addr=0x11815180)
+            validate_allocations([big_a], upstream=load_upstream())
+            with self.assertRaisesRegex(ValueError, "dsp_dat_budget.*2-sector NOR"):
+                validate_allocations([big_a, big_b], upstream=load_upstream())
+
+            # Mutually conflicting DSP patches do not stack together so budget check passes
+            big_a.write_text(
+                big_a.read_text().replace(
+                    'note = "dsp fixture"',
+                    'note = "dsp fixture"\nconflicts = ["dsp-big-b"]',
+                ),
+                encoding="utf-8",
+            )
+            big_b.write_text(
+                big_b.read_text().replace(
+                    'note = "dsp fixture"',
+                    'note = "dsp fixture"\nconflicts = ["dsp-big-a"]',
+                ),
+                encoding="utf-8",
+            )
+            validate_allocations([big_a, big_b], upstream=load_upstream())
+
+            # Scope-conflicting 3,204-byte cave passes (124,260 + 3,212 <= 131,072),
+            # whereas exceeding stock 2-sector ceiling still fails.
+            solo_ok = make_dsp(
+                root, "dsp-solo-ok", 0x1183D000, 3204, hook_addr=0x11815190
+            )
+            solo_ok.write_text(
+                solo_ok.read_text().replace(
+                    'note = "dsp fixture"',
+                    'note = "dsp fixture"\nconflicts = ["scope"]',
+                ),
+                encoding="utf-8",
+            )
+            validate_allocations([solo_ok], upstream=load_upstream())
+
+            solo_too_big = make_dsp(
+                root, "dsp-solo-big", 0x1183D000, 6812, hook_addr=0x118151A0
+            )
+            solo_too_big.write_text(
+                solo_too_big.read_text().replace(
+                    'note = "dsp fixture"',
+                    'note = "dsp fixture"\nconflicts = ["scope"]',
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "dsp_dat_budget.*stock DSP image"):
+                validate_allocations([solo_too_big], upstream=load_upstream())
+
 
 if __name__ == "__main__":
     unittest.main()

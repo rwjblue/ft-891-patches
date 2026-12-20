@@ -18,9 +18,9 @@ import shutil
 import sys
 import tempfile
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from tools.acceptance import (
     FLASH_REVISION,
@@ -29,10 +29,12 @@ from tools.acceptance import (
     _apply_region_checked,
     _verify_board_image,
     discover_flash_patches_dir,
+    load_stock_dsp_dat,
     load_stock_images,
     patch_regions,
     read_upstream_patch,
 )
+from tools.c674x import compose_dsp_dat, link_dsp_target
 from tools.check_allocations import check_no_overlaps, validate_allocations
 from tools.patchbuild import (
     PATCH_ID,
@@ -292,11 +294,36 @@ def _flash_sum(data: bytes) -> str:
     return f"0x{sum(data) + 0x01FE0000:08X}"
 
 
+def _discover_dsp_0205_patches(profile: dict) -> list[str]:
+    """Return local DSP patch slugs targeting DSP 02-05 (CS4270)."""
+    patches_dir = ROOT / "patches"
+    if not patches_dir.is_dir():
+        return []
+    found: list[str] = []
+    for pdir in sorted(patches_dir.iterdir()):
+        spec_path = pdir / "patch.toml"
+        if not pdir.is_dir() or not spec_path.is_file():
+            continue
+        spec = read_spec(spec_path, profile=profile)
+        dsp = spec.targets.get("dsp")
+        if (
+            dsp is not None
+            and dsp.hardware_guard is not None
+            and dsp.release == "02-05"
+            and dsp.hardware_guard.codec == "CS4270"
+            and "02-05" in dsp.hardware_guard.compatible_versions
+        ):
+            found.append(pdir.name)
+    return found
+
+
 def _format_bench_commands(
     out_dir: Path,
     built_stages: Sequence[BenchStage],
     has_upstream: bool,
     flash_sums: dict[str, str],
+    dsp_0205_patches: Sequence[str] = (),
+    dsp_sha256s: Mapping[str, str] | None = None,
 ) -> str:
     lines = [
         "# FT-891 Weekend Bench Flash Kit",
@@ -400,6 +427,40 @@ def _format_bench_commands(
             ]
         )
 
+    if dsp_0205_patches:
+        lines.extend(
+            [
+                "## Optional DSP 02-05 (CS4270-only) stages",
+                "",
+                "> **WARNING — HARDWARE CHECK REQUIRED (`Menu 18-02 == 02-05` ONLY):** "
+                "These opt-in DSP stages target **CS4270** hardware (`Menu 18-02 DSP VERSION == 02-05`) only. "
+                "Do **NOT** flash them to `V02-06` or rev-5 `V02-08` (`TLV320AIC3204`) radios — confirm `Menu 18-02` reads `02-05` before entering `DSP WRITE MODE` (`[PWR/LOCK]+[F]+[C]`). "
+                "DSP stages are excluded from universal Stage 2D.",
+                "",
+            ]
+        )
+        stock_dsp_sha = (dsp_sha256s or {}).get("stock", "<sha256>")
+        for name in dsp_0205_patches:
+            stage_dsp_sha = (dsp_sha256s or {}).get(name, "<sha256>")
+            lines.extend(
+                [
+                    f"### DSP 02-05 — `{name}` (opt-in, CS4270-only)",
+                    "",
+                    f"- DSP (`02-05` / `CS4270` only): `{name}`",
+                    "- Stock recovery: flash `stock/AH065_V0205.dat` via `ft891flash --dsp --installed-version 02-05`.",
+                    "",
+                    "```sh",
+                    "# 1. Normal mode (read-only CAT version check — confirms installed DSP == 02-05):",
+                    'ft891flash --check-versions "$PORT"',
+                    "# 2. Enter DSP WRITE MODE ([PWR/LOCK]+[F]+[C]), then flash with version and SHA-256 guards:",
+                    f'ft891flash --dsp --installed-version 02-05 --expect-sha256 "dsp:{stage_dsp_sha}" "$PORT" "{out_dir}/stages/dsp-0205-{name}/AH065_V0205.dat"',
+                    "# Stock DSP 02-05 rollback:",
+                    f'ft891flash --dsp --installed-version 02-05 --expect-sha256 "dsp:{stock_dsp_sha}" "$PORT" "{out_dir}/stock/AH065_V0205.dat"',
+                    "```",
+                    "",
+                ]
+            )
+
     lines.extend(
         [
             "## 4. Stock MAIN rollback",
@@ -433,9 +494,11 @@ def build_bench_kit(
     zip_path: Path | None = None,
     main_path: Path | None = None,
     panel_path: Path | None = None,
+    dsp_path: Path | None = None,
     flash_dir: Path | None = None,
     gcc_image: str | None = None,
     overwrite: bool = False,
+    include_dsp_0205: bool = False,
 ) -> dict[str, object]:
     """Compile all patches and assemble a checksum-verified staged bench kit."""
     resolved_out = ensure_outside_vcs(out_dir)
@@ -489,6 +552,27 @@ def build_bench_kit(
         m_img, p_img = compose_stage_images(stock_main, stock_panel, patch_docs, stage)
         stage_outputs.append((stage, m_img, p_img))
 
+    # Opt-in DSP 02-05 (CS4270-only) stages — never part of universal Stage 2D
+    stock_dsp: bytes | None = None
+    dsp_patch_docs: dict[str, dict] = {}
+    dsp_stage_outputs: list[tuple[str, bytes]] = []
+    if include_dsp_0205:
+        stock_dsp = load_stock_dsp_dat(zip_path=zip_path, dsp_path=dsp_path)
+        if stock_dsp is None:
+            raise ValueError(
+                "--include-dsp-0205 requires --zip (containing AH065_V0205.dat) or --dsp"
+            )
+        dsp_names = _discover_dsp_0205_patches(profile)
+        for name in dsp_names:
+            spec = read_spec(ROOT / "patches" / name / "patch.toml", profile=profile)
+            dsp_spec = replace(spec, targets={"dsp": spec.targets["dsp"]})
+            linked_dsp, _, _ = link_dsp_target(dsp_spec.targets["dsp"], dsp_spec.root)
+            doc = patch_document(
+                dsp_spec, {"dsp": linked_dsp}, {"dsp": stock_dsp}, stackable=True
+            )
+            dsp_patch_docs[name] = doc
+            dsp_stage_outputs.append((name, compose_dsp_dat(stock_dsp, [doc])))
+
     # Clean previously managed artifacts before recreating directories
     if resolved_out.exists():
         _clean_managed_outputs(resolved_out)
@@ -517,9 +601,15 @@ def build_bench_kit(
     write_tracked(stock_dir / "AH065_P_V0101.bin", stock_panel)
     for sfl_name, sfl_bytes in stock_sfls.values():
         write_tracked(stock_dir / sfl_name, sfl_bytes)
+    if stock_dsp is not None:
+        write_tracked(stock_dir / "AH065_V0205.dat", stock_dsp)
 
     for name in LOCAL_PATCH_ORDER:
         payload = (json.dumps(patch_docs[name], indent=2) + "\n").encode("utf-8")
+        write_tracked(patches_dir / f"{name}.patch.json", payload)
+
+    for name, doc in dsp_patch_docs.items():
+        payload = (json.dumps(doc, indent=2) + "\n").encode("utf-8")
         write_tracked(patches_dir / f"{name}.patch.json", payload)
 
     for name, raw in upstream_sources.items():
@@ -533,11 +623,21 @@ def build_bench_kit(
             write_tracked(sdir / "AH065_P_V0101.bin", p_img)
         built_stages.append(stage)
 
+    dsp_sha256s: dict[str, str] = {}
+    if stock_dsp is not None:
+        dsp_sha256s["stock"] = _sha256_bytes(stock_dsp)
+    for name, dat_bytes in dsp_stage_outputs:
+        sdir = stages_dir / f"dsp-0205-{name}"
+        write_tracked(sdir / "AH065_V0205.dat", dat_bytes)
+        dsp_sha256s[name] = _sha256_bytes(dat_bytes)
+
     commands_md = _format_bench_commands(
         resolved_out,
         built_stages,
         has_upstream=flash_patches_dir is not None,
         flash_sums=flash_sums,
+        dsp_0205_patches=list(dsp_patch_docs),
+        dsp_sha256s=dsp_sha256s,
     )
     write_tracked(resolved_out / "BENCH_COMMANDS.md", commands_md.encode("utf-8"))
 
@@ -558,8 +658,10 @@ def build_bench_kit(
     return {
         "out_dir": str(resolved_out),
         "local_patches": list(LOCAL_PATCH_ORDER),
+        "dsp_0205_patches": list(dsp_patch_docs),
         "upstream_patches": list(upstream_sources),
-        "stages": [s.slug for s in built_stages],
+        "stages": [s.slug for s in built_stages]
+        + [f"dsp-0205-{name}" for name in dsp_patch_docs],
         "files_hashed": len(checksum_lines),
     }
 
@@ -599,6 +701,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to decoded AH065_P_V0101.bin (when not passing --zip).",
     )
     p.add_argument(
+        "--dsp",
+        dest="dsp_path",
+        type=Path,
+        default=None,
+        help="Path to stock AH065_V0205.dat (for --include-dsp-0205 without --zip).",
+    )
+    p.add_argument(
+        "--include-dsp-0205",
+        action="store_true",
+        help="Opt-in: include DSP 02-05 (CS4270-only, Menu 18-02 == 02-05) stages outside Stage 2D.",
+    )
+    p.add_argument(
         "--flash-dir",
         type=Path,
         default=None,
@@ -625,9 +739,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             zip_path=args.zip_path,
             main_path=args.main_path,
             panel_path=args.panel_path,
+            dsp_path=args.dsp_path,
             flash_dir=args.flash_dir,
             gcc_image=args.gcc_image,
             overwrite=args.overwrite,
+            include_dsp_0205=args.include_dsp_0205,
         )
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)

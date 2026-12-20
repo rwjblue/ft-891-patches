@@ -3,6 +3,13 @@
 set -euo pipefail
 
 python -m unittest discover -s tests -v
+shopt -s nullglob
+dsp_tests=(patches/*/test_dsp.py)
+if [ "${#dsp_tests[@]}" -gt 0 ]; then
+  for t in "${dsp_tests[@]}"; do
+    PYTHONPATH=. python "$t" -v
+  done
+fi
 bash mise/tasks/test-c
 python -m tools.patch_changelog > /dev/null
 python -m tools.gen_menu_labels --check

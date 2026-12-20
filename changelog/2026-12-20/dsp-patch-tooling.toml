@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add first-class [target.dsp] (DSP-02-05 / dat-l2) tooling, pure-Python C674x micro-assembler, L2 allocation checks, static auditor, mandatory hardware_guard metadata, and opt-in bench-kit DSP 02-05 support."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/228"]

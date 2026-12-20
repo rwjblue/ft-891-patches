@@ -85,6 +85,7 @@ class Hook:
     insn: str
     symbol: str
     expect: bytes | None = None
+    parallel: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -116,12 +117,21 @@ class FramAccessClaim:
 
 
 @dataclass(frozen=True)
+class HardwareGuard:
+    codec: str
+    compatible_versions: tuple[str, ...]
+    incompatible_versions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Allocations:
     main_ram: tuple[SpanClaim, ...] = ()
     fram: tuple[SpanClaim, ...] = ()
     fram_access: tuple[FramAccessClaim, ...] = ()
     main_slots: tuple[SpanClaim, ...] = ()
     panel_slots: tuple[SpanClaim, ...] = ()
+    dsp_l2_cave: tuple[SpanClaim, ...] = ()
+    dsp_l2_ram: tuple[SpanClaim, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,6 +144,9 @@ class Target:
     ptrs: tuple[Ptr, ...]
     edits: tuple[Region, ...]
     symbols: dict[str, int]
+    release: str = ""
+    image_format: str = "flat"
+    hardware_guard: HardwareGuard | None = None
 
 
 @dataclass(frozen=True)
@@ -355,19 +368,26 @@ def _files(root, values, extensions, where):
     return tuple(paths)
 
 
-def _place(root, value, where):
+def _place(root, value, where, *, board="main"):
     _table(value, "address sources headers over size", where)
     address = _address(value.get("address"), where, even=True)
+    if board == "dsp" and address % 4:
+        raise ValueError(f"{where}: DSP address must be 4-byte aligned")
     over = value.get("over", "erased")
     if over not in ("erased", "stock"):
         raise ValueError(f'{where}: over must be "erased" or "stock"')
     size = value.get("size")
     if size is not None and (type(size) is not int or size <= 0):
         raise ValueError(f"{where}: size must be a positive integer")
-    sources = _files(root, value.get("sources"), (".s", ".c"), f"{where}.sources")
+    if board == "dsp" and size is not None and size % 4:
+        raise ValueError(f"{where}: DSP place size must be a multiple of 4")
+    extensions = (".s",) if board == "dsp" else (".s", ".c")
+    sources = _files(root, value.get("sources"), extensions, f"{where}.sources")
     if not sources:
         raise ValueError(f"{where}: sources must not be empty")
     headers = _files(root, value.get("headers", []), (".h",), f"{where}.headers")
+    if board == "dsp" and headers:
+        raise ValueError(f"{where}: DSP places do not accept C headers")
     return Place(address, sources, headers, over, size)
 
 
@@ -377,16 +397,32 @@ def _symbol(value, where):
     return value
 
 
-def _hook(value, where):
-    _table(value, "address insn symbol expect", where)
+def _hook(value, where, *, board="main"):
+    fields_str = (
+        "address insn symbol expect parallel"
+        if board == "dsp"
+        else "address insn symbol expect"
+    )
+    _table(value, fields_str, where)
     address = _address(value.get("address"), where, even=True)
+    if board == "dsp" and address % 4:
+        raise ValueError(f"{where}: DSP hook address must be 4-byte aligned")
     insn = value.get("insn")
-    if insn not in ("jsr", "jmp"):
-        raise ValueError(f"{where}: insn must be jsr or jmp")
+    allowed = ("b", "callp") if board == "dsp" else ("jsr", "jmp")
+    if insn not in allowed:
+        raise ValueError(f"{where}: insn must be {' or '.join(allowed)}")
     expect = _optional_expect(
         value.get("expect"), f"{where}.expect", expected_len=HOOK_SIZE
     )
-    return Hook(address, insn, _symbol(value.get("symbol"), where), expect)
+    parallel = value.get("parallel")
+    if parallel is not None:
+        if type(parallel) is not bool:
+            raise ValueError(f"{where}.parallel: expected a boolean")
+        if expect is not None and bool(expect[0] & 1) != parallel:
+            raise ValueError(
+                f"{where}: parallel={parallel} conflicts with expect word parallel bit ({bool(expect[0] & 1)})"
+            )
+    return Hook(address, insn, _symbol(value.get("symbol"), where), expect, parallel)
 
 
 def _ptr(value, where):
@@ -420,13 +456,18 @@ def _patch_ids(value, where):
     return tuple(items)
 
 
-def _edit(value, where):
+def _edit(value, where, *, board="main"):
     _table(value, "address hex expect", where)
     address = _address(value.get("address"), where)
     raw = value.get("hex")
     if not isinstance(raw, str) or not HEX_BYTES.fullmatch(raw):
         raise ValueError(f"{where}: hex must be nonempty pairs of hex digits")
     data = bytes.fromhex(raw)
+    if board == "dsp":
+        if address % 4:
+            raise ValueError(f"{where}: DSP bytes address must be 4-byte aligned")
+        if len(data) % 4:
+            raise ValueError(f"{where}: DSP bytes length must be a multiple of 4")
     expect = _optional_expect(
         value.get("expect"), f"{where}.expect", expected_len=len(data)
     )
@@ -475,7 +516,11 @@ def _fram_access_claims(value, where):
 def _allocations(value):
     if value is None:
         return Allocations()
-    _table(value, "main_ram fram fram_access main_slots panel_slots", "allocations")
+    _table(
+        value,
+        "main_ram fram fram_access main_slots panel_slots dsp_l2_cave dsp_l2_ram",
+        "allocations",
+    )
     return Allocations(
         main_ram=_claims(value.get("main_ram", []), "allocations.main_ram"),
         fram=_claims(value.get("fram", []), "allocations.fram"),
@@ -484,6 +529,8 @@ def _allocations(value):
         ),
         main_slots=_claims(value.get("main_slots", []), "allocations.main_slots"),
         panel_slots=_claims(value.get("panel_slots", []), "allocations.panel_slots"),
+        dsp_l2_cave=_claims(value.get("dsp_l2_cave", []), "allocations.dsp_l2_cave"),
+        dsp_l2_ram=_claims(value.get("dsp_l2_ram", []), "allocations.dsp_l2_ram"),
     )
 
 
@@ -656,11 +703,33 @@ def validate_menu_items(items):
         seen.add(item.menu)
 
 
+def _dsp_version_list(value, where):
+    entries = _array(value, where)
+    if not entries:
+        raise ValueError(f"{where}: expected a nonempty array of DSP version strings")
+    seen = set()
+    out = []
+    for item in entries:
+        ver = _text(item, where).strip()
+        if ver in seen:
+            raise ValueError(f"{where}: duplicate DSP version {ver!r}")
+        seen.add(ver)
+        out.append(ver)
+    return tuple(out)
+
+
 def _target(root, board, value, profile, actions):
     where = f"target.{board}"
-    if board not in ("main", "panel"):
-        raise ValueError(f"{where}: unsupported target; use main or panel")
-    _table(value, "release place hook ptr bytes symbols", where)
+    if board not in ("main", "panel", "dsp"):
+        raise ValueError(f"{where}: unsupported target; use main, panel, or dsp")
+    if board == "dsp":
+        _table(
+            value,
+            "release hardware_codec compatible_dsp_versions incompatible_dsp_versions place hook bytes symbols",
+            where,
+        )
+    else:
+        _table(value, "release place hook ptr bytes symbols", where)
     release = _text(value.get("release"), f"{where}.release")
     component = next(
         (
@@ -673,16 +742,50 @@ def _target(root, board, value, profile, actions):
     if component is None:
         raise ValueError(f"{where}: unknown release {release!r}")
 
+    hardware_guard = None
+    if board == "dsp":
+        codec = _text(value.get("hardware_codec"), f"{where}.hardware_codec")
+        compatible = _dsp_version_list(
+            value.get("compatible_dsp_versions"), f"{where}.compatible_dsp_versions"
+        )
+        incompatible = _dsp_version_list(
+            value.get("incompatible_dsp_versions"),
+            f"{where}.incompatible_dsp_versions",
+        )
+        if release not in compatible:
+            raise ValueError(
+                f"{where}.compatible_dsp_versions: must include release {release!r}"
+            )
+        if overlap := set(compatible) & set(incompatible):
+            raise ValueError(
+                f"{where}: DSP versions cannot be both compatible and incompatible: "
+                f"{', '.join(sorted(overlap))}"
+            )
+        hardware_guard = HardwareGuard(
+            codec=codec,
+            compatible_versions=compatible,
+            incompatible_versions=incompatible,
+        )
+
     def entries(key):
         return _array(value.get(key, []), f"{where}.{key}")
 
     places = tuple(
-        _place(root, v, f"{where}.place[{i}]") for i, v in enumerate(entries("place"))
+        _place(root, v, f"{where}.place[{i}]", board=board)
+        for i, v in enumerate(entries("place"))
     )
-    hooks = tuple(_hook(v, f"{where}.hook[{i}]") for i, v in enumerate(entries("hook")))
-    ptrs = tuple(_ptr(v, f"{where}.ptr[{i}]") for i, v in enumerate(entries("ptr")))
+    hooks = tuple(
+        _hook(v, f"{where}.hook[{i}]", board=board)
+        for i, v in enumerate(entries("hook"))
+    )
+    ptrs = (
+        ()
+        if board == "dsp"
+        else tuple(_ptr(v, f"{where}.ptr[{i}]") for i, v in enumerate(entries("ptr")))
+    )
     edits = tuple(
-        _edit(v, f"{where}.bytes[{i}]") for i, v in enumerate(entries("bytes"))
+        _edit(v, f"{where}.bytes[{i}]", board=board)
+        for i, v in enumerate(entries("bytes"))
     )
     if board == "main":
         edits += tuple(a.descriptor(ptrs) for a in actions)
@@ -691,16 +794,45 @@ def _target(root, board, value, profile, actions):
     symbols = value.get("symbols", {})
     if not isinstance(symbols, dict):
         raise ValueError(f"{where}.symbols: expected a table")
+    addr_max = 0xFFFFFFFF if board == "dsp" else 0xFFFFFF
+    addr_bits = "32-bit" if board == "dsp" else "24-bit"
     for name, address in symbols.items():
         _symbol(name, f"{where}.symbols")
-        if not 0 <= _address(address, f"{where}.symbols.{name}") <= 0xFFFFFF:
-            raise ValueError(f"{where}.symbols.{name}: expected a 24-bit address")
+        if not 0 <= _address(address, f"{where}.symbols.{name}") <= addr_max:
+            raise ValueError(f"{where}.symbols.{name}: expected a {addr_bits} address")
     for hook in hooks:
         if not places or hook.symbol in symbols:
             raise ValueError(f"{where}.hook: {hook.symbol} must be a placed symbol")
     for ptr in ptrs:
         if not places or ptr.symbol in symbols:
             raise ValueError(f"{where}.ptr: {ptr.symbol} must be a placed symbol")
+
+    if board == "dsp":
+        base_addr = component["image_base"]
+        limit = component["decoded_bytes"]
+        _check_spans(
+            [
+                *((p.address - base_addr, p.size or 4) for p in places),
+                *((h.address - base_addr, HOOK_SIZE) for h in hooks),
+                *((e.address - base_addr, len(e.data)) for e in edits),
+            ],
+            limit,
+            where,
+        )
+        return Target(
+            component["name"],
+            component["bytes"],
+            component["sha256"],
+            places,
+            hooks,
+            (),
+            edits,
+            symbols,
+            release=release,
+            image_format="dat-l2",
+            hardware_guard=hardware_guard,
+        )
+
     limit = component["decoded_bytes"]
     _check_spans(
         [
@@ -721,6 +853,8 @@ def _target(root, board, value, profile, actions):
         ptrs,
         edits,
         symbols,
+        release=release,
+        image_format="flat",
     )
 
 
@@ -956,6 +1090,11 @@ def check_hook_symbols(hooks, places, listing):
 
 
 def link_target(target, root, bindir, gcc_image, work):
+    if target.image_format == "dat-l2":
+        from tools.c674x import link_dsp_target
+
+        regions, _, _ = link_dsp_target(target, root)
+        return regions
     if not (target.places or target.hooks or target.ptrs):
         return []
     work.mkdir()
@@ -1139,7 +1278,121 @@ def patch_document(spec, linked, images, *, stackable=False, dep_targets=None):
         }
 
     targets = {}
+    derived_dsp_caves = []
     for board, target in spec.targets.items():
+        if target.image_format == "dat-l2":
+            from tools.c674x import (
+                DSP_L2_RESERVED_LOW_END,
+                L2_RAM_BASE,
+                L2_RAM_SIZE,
+                compose_dsp_dat,
+                parse_dsp_dat,
+            )
+
+            all_regions = sorted(
+                [*linked[board], *target.edits], key=lambda r: r.address
+            )
+            _check_spans(
+                ((r.address - L2_RAM_BASE, len(r.data)) for r in all_regions),
+                L2_RAM_SIZE,
+                board,
+            )
+            for region in all_regions:
+                if region.address < DSP_L2_RESERVED_LOW_END:
+                    raise ValueError(
+                        f"{board}: region [{region.address:#x}, {region.address + len(region.data):#x}) "
+                        f"overlaps reserved low L2 [{L2_RAM_BASE:#x}, {DSP_L2_RESERVED_LOW_END:#x})"
+                    )
+            section_rows = []
+            region_rows = []
+            guard = target.hardware_guard
+            if guard is None:
+                raise ValueError(f"{board}: missing required hardware_guard metadata")
+            out = targets[board] = {
+                "base_name": target.base_name,
+                "base_size": target.base_size,
+                "base_sha256": target.base_sha256,
+                "format": "dat-l2",
+                "dsp_release": target.release,
+                "hardware_guard": {
+                    "codec": guard.codec,
+                    "compatible_versions": list(guard.compatible_versions),
+                    "incompatible_versions": list(guard.incompatible_versions),
+                },
+            }
+            if per_target_requires is not None:
+                out["requires"] = per_target_requires[board]
+            out["sections"] = section_rows
+            out["regions"] = region_rows
+
+            stock_table = parse_dsp_dat(images[board]) if images else None
+            hook_by_addr = {h.address: h for h in target.hooks}
+            for region in all_regions:
+                if region.erased:
+                    section_rows.append(
+                        {"address": f"{region.address:#x}", "hex": region.data.hex()}
+                    )
+                    derived_dsp_caves.append(
+                        {
+                            "start": region.address,
+                            "end": region.address + len(region.data),
+                            "note": "dsp L2 cave",
+                        }
+                    )
+                    continue
+                region_data = region.data
+                row = {"offset": f"{region.address:#x}", "hex": region_data.hex()}
+                if stock_table is not None:
+                    sec = next(
+                        (
+                            s
+                            for s in stock_table.sections
+                            if s.address <= region.address
+                            and region.address + len(region_data) <= s.end
+                        ),
+                        None,
+                    )
+                    if sec is None:
+                        raise ValueError(
+                            f"{board}: region {region.address:#x} is outside all stock DSP sections"
+                        )
+                    rel = region.address - sec.address
+                    original = sec.data[rel : rel + len(region_data)]
+                    if region.expect is not None and region.expect != original:
+                        raise ValueError(
+                            f"{board}: expect mismatch at {region.address:#x}: "
+                            f"spec has {region.expect.hex()}, image has {original.hex()}"
+                        )
+                    hook = hook_by_addr.get(region.address)
+                    if (
+                        hook is not None
+                        and hook.parallel is None
+                        and hook.expect is None
+                        and len(region_data) == HOOK_SIZE
+                    ):
+                        # Preserve the stock execute-packet parallel bit (bit 0) unless explicitly overridden.
+                        stock_pbit = original[0] & 1
+                        if (region_data[0] & 1) != stock_pbit:
+                            region_data = (
+                                bytes([(region_data[0] & ~1) | stock_pbit])
+                                + region_data[1:]
+                            )
+                            row["hex"] = region_data.hex()
+                    row["expect"] = original.hex()
+                elif stackable:
+                    if region.expect is None:
+                        raise ValueError(
+                            f"{board}: region {region.address:#x} needs expect bytes for --stackable"
+                        )
+                    row["expect"] = region.expect.hex()
+                region_rows.append(row)
+
+            if images:
+                composed = compose_dsp_dat(images[board], [out])
+                if not stackable:
+                    out["result_sha256"] = hashlib.sha256(composed).hexdigest()
+            continue
+
         regions = sorted([*linked[board], *target.edits], key=lambda r: r.address)
         _check_spans(
             ((r.address, len(r.data)) for r in regions), target.base_size, board
@@ -1201,11 +1454,19 @@ def patch_document(spec, linked, images, *, stackable=False, dep_targets=None):
         if note is not None:
             testing_doc["note"] = note
         doc["testing"] = testing_doc
-    doc["allocations"] = {
-        bucket: list(claims)
-        for bucket, claims in asdict(spec.allocations).items()
-        if bucket != "fram_access" or claims
-    }
+    has_dsp = "dsp" in spec.targets
+    alloc_dict = {}
+    for bucket, claims in asdict(spec.allocations).items():
+        if bucket == "fram_access" and not claims:
+            continue
+        if bucket in ("dsp_l2_cave", "dsp_l2_ram"):
+            if not has_dsp and not claims:
+                continue
+            if bucket == "dsp_l2_cave" and not claims and derived_dsp_caves:
+                alloc_dict[bucket] = derived_dsp_caves
+                continue
+        alloc_dict[bucket] = list(claims)
+    doc["allocations"] = alloc_dict
     doc["targets"] = targets
     return doc
 
@@ -1239,14 +1500,21 @@ def build_patch(
     spec = read_spec(spec_path)
     matched = read_images(images, spec)
     linked = {board: [] for board in spec.targets}
-    if any(t.places for t in spec.targets.values()):
-        bindir = binutils_dir()
-        with tempfile.TemporaryDirectory(prefix="ft891-patch-") as temp:
-            for board, target in spec.targets.items():
-                if target.places:
-                    linked[board] = link_target(
-                        target, spec.root, bindir, gcc_image, Path(temp) / board
-                    )
+    needs_h8 = any(
+        t.image_format != "dat-l2" and (t.places or t.hooks or t.ptrs)
+        for t in spec.targets.values()
+    )
+    bindir = binutils_dir() if needs_h8 else None
+    with tempfile.TemporaryDirectory(prefix="ft891-patch-") as temp:
+        for board, target in spec.targets.items():
+            if target.image_format == "dat-l2":
+                linked[board] = link_target(
+                    target, spec.root, bindir, gcc_image, Path(temp) / board
+                )
+            elif target.places or target.hooks or target.ptrs:
+                linked[board] = link_target(
+                    target, spec.root, bindir, gcc_image, Path(temp) / board
+                )
     document = patch_document(spec, linked, matched, stackable=stackable)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # Never truncate a hard-linked destination, even with --overwrite.

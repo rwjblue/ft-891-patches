@@ -196,6 +196,11 @@ def run_gate(bindir, sim):
 def run_patch_sim(patch_dir, bindir, sim, gcc_image=None):
     test_s = patch_dir / "test_sim.s"
     spec = read_spec(patch_dir / "patch.toml")
+    if set(spec.targets) == {"dsp"}:
+        print(
+            f"SKIP H8SX sim: patches/{patch_dir.name} (DSP-only target; verified via C674x audit)"
+        )
+        return
     as_bin = bindir / "h8300-elf-as"
     ld_bin = bindir / "h8300-elf-ld"
     with tempfile.TemporaryDirectory(prefix=f"ft891-sim-{patch_dir.name}-") as tmp:
@@ -211,6 +216,8 @@ def run_patch_sim(patch_dir, bindir, sim, gcc_image=None):
         )
         objs.append(test_o)
         for board, target in spec.targets.items():
+            if board == "dsp":
+                continue
             for i, place in enumerate(target.places):
                 for j, src in enumerate(place.sources):
                     obj = work / f"{board}_{i}_{j}.o"

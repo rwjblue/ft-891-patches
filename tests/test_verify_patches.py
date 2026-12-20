@@ -432,6 +432,56 @@ wait_tuner_flags = 0xff2027
                 (pdir / "entry.s").write_text(good_asm, encoding="utf-8")
                 verify_patch_structure(root, catalog)
 
+    def test_structure_check_supports_dsp_only_patch_without_h8_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "patches"
+            pdir = root / "demo-dsp"
+            pdir.mkdir(parents=True)
+            for fname in ("README.md", "bench-card.md", "test_dsp.py"):
+                (pdir / fname).write_text("ok\n", encoding="utf-8")
+            (pdir / "dsp_entry.s").write_text(
+                "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n",
+                encoding="utf-8",
+            )
+            (pdir / "patch.toml").write_text(
+                """name = "Demo DSP"
+version = "0.1.0"
+note = "DSP-only fixture."
+
+[testing]
+status = "cpu"
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+
+[[target.dsp.hook]]
+address = 0x11815170
+insn = "b"
+symbol = "dsp_entry"
+""",
+                encoding="utf-8",
+            )
+            catalog = root / "README.md"
+            catalog.write_text("[demo-dsp](demo-dsp/README.md)\n", encoding="utf-8")
+            verify_patch_structure(root, catalog)
+            self.assertEqual(verify_patch_build_and_audit(pdir, None), 8)
+
+            # Missing test_dsp.py must fail
+            (pdir / "test_dsp.py").unlink()
+            with self.assertRaisesRegex(
+                ValueError, "missing required file test_dsp.py"
+            ):
+                verify_patch_structure(root, catalog)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,10 @@ experimental_panel_cave = [0x10000, 0x60000]
 # (last one ends at 0xFF8F2B). Scope still owns 0xFF9100..0xFF9547.
 experimental_main_ram = [0xFF8F40, 0xFF9400]
 experimental_fram = [0x5800, 0x6000]
+# DSP (TMS320C6746 L2 SRAM, 0x11800000..0x11840000; stock ends at 0x11835edd):
+dsp_l2_cave = [0x11836000, 0x11840000]
+experimental_dsp_l2_ram = [0x11838000, 0x1183A000]
+experimental_dsp_l2_cave = [0x1183D000, 0x1183F000]
 
 [[main_hooks]]
 start = 0xce82
@@ -293,3 +297,23 @@ patch = "FT-891 Per-Mode Soft Keys"
 start = 0x5602
 end = 0x560E
 patch = "FT-891 Per-Mode Soft Keys"
+
+[[dsp_hooks]]
+start = 0x1180EB24
+end = 0x1180EB28
+patch = "scope"
+
+[[dsp_l2_cave]]
+start = 0x1183F000
+end = 0x1183FE88
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+
+[[dsp_l2_cave]]
+start = 0x1183FF00
+end = 0x11840000
+patch = "FT-891 DSP-FFT Scope (ZS CAT virtual peek)"
+
+[[dsp_l2_ram]]
+start = 0x1183A000
+end = 0x1183C400
+patch = "FT-891 DSP-FFT Scope (ZS CAT)"
