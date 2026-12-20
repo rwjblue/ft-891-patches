@@ -889,6 +889,21 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
                     self.sim.main_ram[MAIN_MENU_SELECTED_INDEX - 0xFF0000] = 0x84
                     self.assert_in_menu("16-01", editing=False)
 
+                    # Active Menu edit (0x0c / 0x0e) reports editing=True, whereas
+                    # stale bit 2 on RX after direct Menu-edit exit (0x04 / 0x06)
+                    # reports open=False and editing=False.
+                    for flags, want_open, want_edit in (
+                        (0x0C, True, True),
+                        (0x0E, True, True),
+                        (0x0A, True, False),
+                        (0x02, False, False),
+                        (0x04, False, False),
+                        (0x06, False, False),
+                    ):
+                        self.sim.main_ram[MAIN_RADIO_MODE_FLAGS - 0xFF0000] = flags
+                        ms = self.menu_state()
+                        self.assertEqual((ms.open, ms.editing), (want_open, want_edit))
+
                     self.sim.main_ram[MAIN_RADIO_MODE_FLAGS - 0xFF0000] = 0x00
                     self.sim.main_ram[MAIN_PANEL_POPUP_FLAGS - 0xFF0000] = 0x80
                     self.assert_in_flist()

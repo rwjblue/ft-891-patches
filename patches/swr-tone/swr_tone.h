@@ -409,7 +409,7 @@ static inline uint8_t st_f_chord(SwrToneEnv *e) {
             e->rx.tuner_active_flags,
             e->rx.vfo_temp_and_tx_flags
         ) &&
-        ((e->rx.radio_mode_flags & FT891_GUARD_RADIO_STRICT) == 0u) &&
+        ((e->rx.radio_mode_flags & FT891_GUARD_RADIO_NORMAL) == 0u) &&
         ((e->rx.panel_popup_screen_flags & FT891_GUARD_POPUP_ALL) == 0u) &&
         ((e->rx.panel_test_mode_flags & FT891_GUARD_PANEL_TEST) == 0u) &&
         ((e->rx.atas_active_and_tx_flags & FT891_GUARD_ATAS) == 0u) &&

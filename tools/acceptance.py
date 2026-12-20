@@ -1974,7 +1974,7 @@ class RadioTestCase(unittest.TestCase):
         flags = self.sim.read_main_ram(MAIN_RADIO_MODE_FLAGS)
         idx = self.sim.read_main_ram(MAIN_MENU_SELECTED_INDEX)
         is_open = bool(flags & 0x08)
-        editing = bool(flags & 0x04)
+        editing = bool((flags & 0x0C) == 0x0C)
         return MenuState(
             open=is_open,
             editing=editing,
