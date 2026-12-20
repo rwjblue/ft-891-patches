@@ -13,14 +13,24 @@ class AllocationCheckTests(unittest.TestCase):
         # The SWR session and stop probes also need scratch bytes. Catch
         # collisions here without needing private firmware to boot RadioSim.
         # badge-probe is a synthetic Badge Bus client fixture tested only
-        # without real badge-bus clients (it occupies Badge Bus slots 2 & 3).
+        # without real badge-bus clients (it occupies Badge Bus slots 2 & 3
+        # and Lifecycle Bus slot 7); swr-session is a synthetic Lifecycle Bus
+        # slot 3 fixture tested only without eco-dim.
         root = Path(__file__).parents[1]
         patch_paths = sorted((root / "patches").glob("*/patch.toml"))
+        validate_allocations(patch_paths)
+
         fixture_paths = sorted((root / "tests/acceptance").glob("*/fixture.toml"))
-        non_badge_fixtures = [
-            p for p in fixture_paths if p.parent.name != "badge-probe"
+        non_exclusive_fixtures = [
+            p
+            for p in fixture_paths
+            if p.parent.name not in {"badge-probe", "swr-session"}
         ]
-        validate_allocations([*patch_paths, *non_badge_fixtures])
+        validate_allocations([*patch_paths, *non_exclusive_fixtures])
+
+        swr_session = root / "tests/acceptance/swr-session/fixture.toml"
+        non_eco_patches = [p for p in patch_paths if p.parent.name != "eco-dim"]
+        validate_allocations([*non_eco_patches, swr_session])
 
         badge_probe = root / "tests/acceptance/badge-probe/fixture.toml"
         non_badge_clients = [

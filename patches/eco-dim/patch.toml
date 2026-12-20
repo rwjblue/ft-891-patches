@@ -1,0 +1,221 @@
+name = "FT-891 Eco Backlight Dimming (MAIN + PANEL)"
+version = "0.1.0"
+note = "Adds two-stage inactivity auto-dim (Stage 1 dim to min(user,1) at T, Stage 2 true 0% backlight off at 2*T via safe byte-170 wire encoding), instant manual Dark/Wake toggle ([F]+[FAST] and assignable TOOL:ECO, code 0xa6), smart wake matrix with Stage 2 first-key swallow on front-panel action keys, and manual 00 support for Menus 02-02..02-04 and CAT DA/EX (02-01 LCD Contrast stays 1..15). Configure via F -> MODS -> ECO (OFF, 15s, 30s, 60s, 3m; persisted in FRAM 0x5b66..0x5b69). Safe across mixed MAIN/PANEL flashes (stock PANEL safely renders level 1 with zero ROM underflow). Requires key-bus, lifecycle-bus, and function-pages. Simulator tested only."
+requires = ["key-bus", "lifecycle-bus", "function-pages"]
+
+[[actions]]
+type = "tool"
+id = "ECO"
+label = "ECO"
+assignable = true
+code = 0xa6
+callback = "_eco_tool"
+
+[testing]
+status = "cpu"
+note = "Simulator-verified in host C, H8SX CPU sim, and dual-MCU RadioSim (auto-dim progression, FRAM persistence across power cycles, CAT/S-meter immunity, Stage 2 first-key swallow vs Stage 1 pass-through, encoder/PWR/PTT/CW wake matrix, [F]+[FAST] and TOOL:ECO quick toggles, HI-SWR/TOT/APO alarm wake, manual 00 in Menus 02-02..02-04 & CAT DA/EX with 02-01 guard, and full mixed-flash MAIN/PANEL matrix)."
+
+[lifecycle]
+abi = 1
+slot = 3
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9058
+end = 0xff905d
+note = "5 B Eco-Dim hot timer/state (2 B idle_ticks, magic, preset, stage)"
+
+[[allocations.main_ram]]
+start = 0xff908a
+end = 0xff908f
+note = "5 B Eco-Dim flags, 3 B prev encoders, and picker cursor"
+
+[[allocations.fram]]
+start = 0x5b66
+end = 0x5b6a
+note = "4 B persisted Eco-Dim preset ('E' + preset 0..4 + flags 0x00 + ~preset; outside profiles 0x5810..0x5b60)"
+
+[[allocations.fram_access]]
+start = 0x020c
+end = 0x020d
+access = "write"
+note = "Pass through displaced stock fram_write_byte for contrast_and_lcd_dimmer in cat_cmd_da"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x50a00
+sources = ["main_entry.s"]
+over = "erased"
+size = 1476
+
+# lifecycle-bus Slot 3 (INIT / TICK / CANCEL)
+[[target.main.ptr]]
+address = 0x4820c
+symbol = "_eco_lifecycle"
+over = "erased"
+
+# function-pages MODS Slot 0 (TOOL:ECO)
+[[target.main.ptr]]
+address = 0x49000
+symbol = "_eco_tool"
+over = "erased"
+
+# key-bus modal_key Slot 7 (multi-key wake/swallow fallback)
+[[target.main.ptr]]
+address = 0x402bc
+symbol = "_eco_modal_key"
+over = "erased"
+
+# key-bus f_chord Slot 12 ([F] + [FAST] instant Dark/Wake toggle)
+[[target.main.ptr]]
+address = 0x40230
+symbol = "_eco_f_chord"
+over = "erased"
+
+# panel_build_operating_payload: jsr stock_is_fm_mode (0x003eea), covers all 7 screen types
+[[target.main.hook]]
+address = 0x022f00
+insn = "jsr"
+symbol = "_eco_payload_hook"
+
+# key_dispatch_hook single-key press: jsr 0x02ac44 (before key-bus modal_key[0..7])
+[[target.main.hook]]
+address = 0x00cf10
+insn = "jsr"
+symbol = "_eco_key_press_hook"
+
+# cat_cmd_da Set tail: jsr fram_write_byte (0x0037e2)
+[[target.main.hook]]
+address = 0x01a3c0
+insn = "jsr"
+symbol = "_eco_cat_da_write"
+
+# menu_item_decrement 02-04 (TX/BUSY LED): allow 0..15 while keeping 02-01 at 1..15
+[[target.main.hook]]
+address = 0x010d44
+insn = "jmp"
+symbol = "_eco_dec_0204"
+
+# menu_cat_ex_write 02-04 (TX/BUSY LED): allow 00..15 while keeping 02-01 at 01..15
+[[target.main.hook]]
+address = 0x015ee4
+insn = "jmp"
+symbol = "_eco_ex_0204"
+
+# menu_item_decrement 02-02/02-03: clamp floor 1 -> 0 (nop; bcc +2; mov.b #0, r0l)
+[[target.main.bytes]]
+address = 0x010d38
+hex = "00004402f800"
+expect = "a8014402f801"
+
+# menu_cat_ex_write 02-02/02-03: allow 00 (nop x2 over beq reject-zero)
+[[target.main.bytes]]
+address = 0x015ec4
+hex = "00000000"
+expect = "5870fbce"
+
+# cat_cmd_da 02-02 (Key): allow 00 (nop x2 over beq reject-zero)
+[[target.main.bytes]]
+address = 0x01a332
+hex = "00000000"
+expect = "58700094"
+
+# cat_cmd_da 02-03 (LCD): allow 00 (nop x2 over beq reject-zero)
+[[target.main.bytes]]
+address = 0x01a35c
+hex = "00000000"
+expect = "58700068"
+
+# cat_cmd_da 02-04 (TX/BUSY LED): allow 00 (nop x2 over beq reject-zero)
+[[target.main.bytes]]
+address = 0x01a386
+hex = "00000000"
+expect = "5870003c"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_byte = 0x0037e2
+fram_write_block = 0x00387c
+stock_is_fm_mode = 0x003eea
+cat_ex_error = 0x015a96
+cat_ex_store_hi_nib = 0x015e70
+cat_ex_parse_2digit = 0x015e80
+beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
+stock_key_press_helper = 0x02ac44
+key_event_flags = 0xff200f
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+rx_busy_flags = 0xff2017
+mox_flags = 0xff2018
+radio_mode_flags = 0xff2023
+apo_and_mem_banner_flags = 0xff2025
+panel_test_mode_flags = 0xff2033
+operating_mode = 0xff2070
+tx_rx_seq_state = 0xff23fc
+key_dispatch_state = 0xff2408
+active_key_code = 0xff2409
+new_key_code = 0xff240a
+panel_enc1_raw = 0xff241f
+panel_enc2_raw = 0xff2422
+panel_enc3_raw = 0xff2425
+dimmer_tx_and_backlit = 0xff8d8b
+contrast_and_lcd_dimmer = 0xff8d8c
+eco_idle_ticks = 0xff9058
+eco_magic = 0xff905a
+eco_preset = 0xff905b
+eco_stage = 0xff905c
+eco_flags = 0xff908a
+eco_prev_enc1 = 0xff908b
+eco_prev_enc2 = 0xff908c
+eco_prev_enc3 = 0xff908d
+eco_cursor = 0xff908e
+io_port1 = 0xffff40
+io_port2 = 0xffff41
+
+[target.panel]
+release = "01-01"
+
+[[target.panel.place]]
+address = 0x10b00
+sources = ["panel_entry.s"]
+over = "erased"
+size = 152
+
+# lcd_flush: jsr pwm_update_ch3 (0x0084c2)
+[[target.panel.hook]]
+address = 0x005ab0
+insn = "jsr"
+symbol = "_eco_panel_ch3"
+
+# lcd_flush: jsr pwm_update_tmr1 (0x00844e)
+[[target.panel.hook]]
+address = 0x005ab4
+insn = "jsr"
+symbol = "_eco_panel_tmr1"
+
+# lcd_flush: jsr pwm_update_tmr0 (0x0083d6)
+[[target.panel.hook]]
+address = 0x005ab8
+insn = "jsr"
+symbol = "_eco_panel_tmr0"
+
+[target.panel.symbols]
+pwm_update_tmr0 = 0x0083d6
+pwm_update_tmr1 = 0x00844e
+pwm_update_ch3 = 0x0084c2
+op_eco_off_mask = 0xff2a05
+pwm_ch3_cache = 0xff2d22
+pwm_tmr1_cache = 0xff2d23
+pwm_tmr0_cache = 0xff2d24
+pwm_ch3_ctrl = 0xfffb00
+pwm_ch3_mode = 0xfffb11
+pwm_ch3_cmp = 0xfffb1a
+io_tcr_0 = 0xffffb0
+io_tcr_1 = 0xffffb1
+io_tcsr_0 = 0xffffb2
+io_tcsr_1 = 0xffffb3
+io_tcorb_0 = 0xffffb6
+io_tcorb_1 = 0xffffb7

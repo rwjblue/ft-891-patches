@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+summary = "Add eco-dim (MAIN + PANEL) for two-stage backlight auto-dim, true 0% PWM backlight off, quick Dark/Wake toggle ([F]+[FAST] and TOOL:ECO), smart wake with Stage 2 first-key swallow, and manual 00 support in Menus 02-02..02-04 and CAT DA/EX (simulator tested only)."
+mods = ["eco-dim"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/226"]

@@ -128,6 +128,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
   1 ms ticks awake while restoring `SSBY = 1` on power-off. Standalone
   (`0 B` RAM, `0 B` FRAM); safe to flash MAIN or PANEL independently.
   **Simulator tested only.**
+- [Eco backlight dimming](eco-dim/README.md) adds two-stage inactivity
+  auto-dim and true `0%` PWM backlight off (`F → MODS → ECO`: `OFF`, `15s`,
+  `30s`, `60s`, `3m`), instant Dark/Wake toggling (`[F] + [FAST]` and
+  assignable `TOOL:ECO`, `0xa6`), a smart wake matrix with Stage 2 first-key
+  swallow, and manual `00` support in Menus `02-02`–`02-04` and CAT `DA`/`EX`
+  while keeping `02-01` Contrast at `1..15`. Changes **both MAIN and PANEL**
+  with mixed-flash safety; requires `key-bus`, `lifecycle-bus`, and
+  `function-pages`.
 - [Manual SWR Plot](swr-plot/README.md) records indicated SWR from your
   own transmissions. Open **MODS → PLOT** to start or review the graph.
   Requires MAIN and the [shared PANEL display](swr-replay/README.md).
@@ -200,6 +208,7 @@ conflict is declared, not that every combination has been tested.
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
+| [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1476, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 148, PANEL: 136 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
@@ -214,7 +223,7 @@ conflict is declared, not that every combination has been tested.
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.6.2` | Simulator tested | MAIN: 2472 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.0` | Simulator tested | MAIN: 5163 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.0` | Simulator tested | MAIN: 5175 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 540 | 10 | 0 | badge-bus, swr-meter | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
@@ -231,6 +240,7 @@ conflict is declared, not that every combination has been tested.
 | Consumer | Lifecycle ABI | Slot | Workspace ABI | Owner ID | Max bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [`band-badge`](band-badge/patch.toml) | 1 | 7 | — | — | — |
+| [`eco-dim`](eco-dim/patch.toml) | 1 | 3 | — | — | — |
 | [`function-pages`](function-pages/patch.toml) | 1 | 2 | — | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) | 1 | 0 | — | — | — |
 | [`swr-plot`](swr-plot/patch.toml) | 1 | 5 | 1 | 4 | 52 |
@@ -245,6 +255,7 @@ Zero-based indexes in each [key table](key-bus/README.md).
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [`atas-tune`](atas-tune/patch.toml) | — | — | — | — | 9 | — | — | — |
 | [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — |
+| [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | 12 | — | 7 | — |
 | [`function-pages`](function-pages/patch.toml) | — | — | — | — | — | — | 4 | 0 |
 | [`menu-favorites`](menu-favorites/patch.toml) | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 0 | 2 | — |
 | [`mode-select`](mode-select/patch.toml) | — | — | — | — | — | — | 5 | 2 |
