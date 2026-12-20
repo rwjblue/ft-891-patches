@@ -1,0 +1,62 @@
+# Eco Backlight Dimming (`eco-dim`) · MAIN 01-10 + PANEL 01-01 · simulator only
+
+[Issue #226](https://github.com/rwjblue/ft-891-patches/issues/226) ·
+[Parent #223](https://github.com/rwjblue/ft-891-patches/issues/223) ·
+[Bench card](bench-card.md)
+
+Adds two-stage inactivity auto-dim and true `0%` backlight off, an instant manual Dark/Wake toggle, a smart wake matrix with Stage 2 first-key swallow, and manual `00` support for Menus `02-02`–`02-04` and CAT `DA`/`EX` — saving ~35–50 mA versus max brightness (~5–15 mA versus stock level `1`) while keeping the reflective LCD glass active (`0xaf`) for bright-sun POTA readability and instant wake.
+
+> **Simulator-tested (`cpu`).** Verified in host C, H8SX CPU simulation, and full dual-MCU `RadioSim` (including mixed-flash MAIN/PANEL combinations and `--assert-contracts`). Not yet hardware-qualified on a physical FT-891; see [bench-card.md](bench-card.md).
+
+## How it works on the radio
+
+- **Configure timeout via `F → MODS → ECO`:** Opens a 5-cell picker (`OFF`, `15S`, `30S`, `60S`, `3M`). Fresh boot defaults to `OFF`; saving writes 4 bytes to FRAM `0x5B66..0x5B69` (outside `profiles` snapshots).
+- **Two-stage inactivity curve:**
+  - After **`T`** idle → **Stage 1 (Dim):** LCD (`02-03`) and Key (`02-02`) step to `min(user_level, 1)`. Zero key-swallow; still readable.
+  - After **`2×T`** idle → **Stage 2 (Off):** LCD and Key step to **true `0%` off** (with PANEL companion; safely stays at level `1` on stock PANEL). TX/BUSY LED (`02-04`) stays at your full configured level during TX and gently dims to `min(user_level, 1)` during RX idle.
+  - Your saved stock Menu `02-01`–`02-04` settings (`0xFF8D8B`/`0xFF8D8C`) are never mutated; rebooting always starts awake at your configured levels, and `02-01` LCD Contrast is never modified or allowed to reach `00`.
+- **Quick Dark / Wake toggle (both paths supported):**
+  - **`[F] + [FAST]`** (`key-bus` `f_chord[12]`): Tactile shortcut in the dark that does not consume a softkey slot.
+  - **`TOOL:ECO`** (`0xa6`): Assignable to any `P1`/`P2` plain softkey via `function-pages` + `softkey-pages` (and CAT `FK01`).
+  - Pressing either while awake jumps straight to **Stage 2 (Dark)**; while dimmed or dark, restores **Active**.
+- **Smart wake matrix:**
+  - **Wakes & resets idle:** Front-panel buttons, VFO dial, MULTI knob, RF/SQL ring, `[PWR/LOCK]`, mic keys, non-DATA physical Mic PTT, explicit CAT `DA` writes, and `HI-SWR` / `TOT` / `APO` (1-min) safety alarms.
+  - **Ignored (never wakes):** AF GAIN pot, S-meter movement / squelch `BUSY`, CAT read/poll (`FA;`, `IF;`, `SM0;`, `RM;`, `AI`), DATA/CAT PTT (TX red LED still shines at full configured level), and CW paddle/straight key when dark (resets idle timer only when already awake).
+- **First-press safety when dark:**
+  - **Stage 1 Dim:** All keys wake and execute normally.
+  - **Stage 2 Dark:** First press of a front-panel action key (`A`/`B`/`C`, `F`, `BAND`, etc.) wakes the screen and swallows press + release so bound shortcuts like `QTUNE` or `BAND` cannot blindly misfire. PTT, CW key, VOX, `[PWR/LOCK]`, mic keys, VFO, MULTI, and RF/SQL always pass through immediately.
+  - **Manual `02-03 = 00`:** When awake with user-set `00` (bright-sun POTA), button presses are never swallowed.
+
+## Safe mixed-flash wire protocol
+
+Stock PANEL's PWM updaters (`0x83D6`, `0x844E`, `0x84C2`) index `table[(byte)(nibble - 1)]`, so sending nibble `0` to stock PANEL would underflow ROM. `eco-dim` never sends nibble `0`:
+
+- Whenever an effective channel is `0`, MAIN writes nibble `1` into base payload bytes `4..5` and sets the matching true-off bit in unused base-payload byte `170` (MAIN `0xFF253E` → PANEL `0xFF2A05`, disjoint from `dual-tx-meter` `168..169` and `voltmeter` `180..181`):
+  - Bit `0`: LCD Backlight (`pwm_ch3`) true-off
+  - Bit `1`: Key Backlight (`TMR1`) true-off
+  - Bit `2`: TX/BUSY LED (`TMR0`) true-off
+- **Patched MAIN + Stock PANEL:** Stock PANEL ignores byte `170` and safely renders level `1` (minimum dim, zero underflow).
+- **Stock MAIN + Patched PANEL:** Stock MAIN sends `0x00` in byte `170` → 100% stock behavior.
+- **Patched MAIN + Patched PANEL:** PANEL stops the corresponding PWM timer cleanly to `0%` while keeping `io_dadr0 = 0xFF` and zeroing the channel's stock cache byte (`0xFF2D22`–`0xFF2D24`) so waking restores PWM automatically.
+
+## Resource footprint
+
+| Resource | Usage | Notes |
+| --- | --- | --- |
+| MAIN flash cave | `0x50A00`–`0x50FC3` (1476 B) | High erased arena; clear of `idle-sleep` (`0x50800`). |
+| PANEL flash cave | `0x10B00`–`0x10B97` (152 B) | Clear of `idle-sleep` (`0x10A00`), `voltmeter`, and `dual-tx-meter`. |
+| MAIN scratch RAM | `0xFF9058`–`0xFF905C` (5 B) + `0xFF908A`–`0xFF908E` (5 B) | 10 B total in free gaps inside `experimental_main_ram`. |
+| PANEL RAM | `0 B` | — |
+| External SPI FRAM | `0x5B66`–`0x5B69` (4 B) | `'E'`, preset (`0..4`), flags (`0`), `~preset`; outside `profiles`. |
+| Bus slots | `lifecycle-bus` Slot 3 (`0x4820C`), `function-pages` MODS Slot 0 (`0x49000`, `TOOL:ECO` `0xa6`), `key-bus` `modal_key[7]` (`0x402BC`), `f_chord[12]` (`0x40230`) | All conflict-free on `main`. |
+| MAIN hooks / edits | `0x022F00`, `0x00CF10`, `0x01A3C0`, `0x010D44`, `0x015EE4` + 5 lower-bound clamp edits (`02-02`–`02-04`) | `02-01` LCD Contrast remains strictly `1..15`. |
+| PANEL hooks | `0x005AB0`, `0x005AB4`, `0x005AB8` (inside `lcd_flush`) | Disjoint from `voltmeter` (`0x005A72`) and `dual-tx-meter` (`0x0024C6`). |
+
+## Build & verify
+
+```sh
+mise run check
+mise -E h8 run verify-all eco-dim
+FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip \
+  mise -E h8 run test-acceptance --assert-contracts eco-dim function-pages softkey-pages menu-favorites key-bus
+```

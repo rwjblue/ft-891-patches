@@ -298,13 +298,13 @@ static void test_all_fifteen_overrides_and_fk_read(void) {
         assert(skp_override(&s, key) == 0xa1u);
         assert(skp_fk_read(&s, slot) == 0xa1u);
 
-        /* TOOL:PWR (0xa5) is valid; 0xa6 is above the v1 permanent code table */
-        s.records[slot][2] = 0xa5u;
-        s.records[slot][3] = (uint8_t)~0xa5u;
-        assert(skp_override(&s, key) == 0xa5u);
-        assert(skp_fk_read(&s, slot) == 0xa5u);
+        /* TOOL:ECO (0xa6) is valid; 0xa7 is above the v1 permanent code table */
         s.records[slot][2] = 0xa6u;
         s.records[slot][3] = (uint8_t)~0xa6u;
+        assert(skp_override(&s, key) == 0xa6u);
+        assert(skp_fk_read(&s, slot) == 0xa6u);
+        s.records[slot][2] = 0xa7u;
+        s.records[slot][3] = (uint8_t)~0xa7u;
         assert(skp_fk_read(&s, slot) == 0xffu);
     }
     assert(skp_fk_read(&s, SKP_SLOTS) == 0xffu);

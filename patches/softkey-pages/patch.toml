@@ -94,7 +94,7 @@ size = 8
 address = 0x45000
 sources = ["fk-pages.s"]
 over = "erased"
-size = 877
+size = 889
 
 # FKA1: optional dynamic action discovery and writes on all 15 slots.
 [[target.main.ptr]]

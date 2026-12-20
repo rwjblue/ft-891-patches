@@ -97,7 +97,14 @@ class SessionStack(RadioTestCase):
 
     @classmethod
     def stack_images(cls, session):
-        validate_allocations([*(ROOT / "patches").glob("*/patch.toml"), FIXTURE])
+        # swr-session occupies synthetic Lifecycle Bus slot 3, which is used by
+        # eco-dim in production stacks (never combined with this fixture).
+        patch_specs = [
+            p
+            for p in (ROOT / "patches").glob("*/patch.toml")
+            if p.parent.name != "eco-dim"
+        ]
+        validate_allocations([*patch_specs, FIXTURE])
         main, panel = session.build_stack(cls.patches)
         images = {"main": bytearray(main), "panel": bytearray(panel)}
         masks = {k: bytearray(len(v)) for k, v in images.items()}
