@@ -122,6 +122,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
   peak RX indication for up to five seconds on TX.
 - [Dual TX meters](dual-tx-meter/README.md) puts two readings on the display
   when transmitting. It changes **both MAIN and PANEL**.
+- [Runtime CPU Idle Sleep](idle-sleep/README.md) puts both MAIN (`01-10`) and
+  PANEL (`01-01`) MCUs into CPU Sleep mode (`SBYCR.SSBY = 0`, `SLEEP`) between
+  idle main-loop passes instead of busy-spinning, keeping all peripherals and
+  1 ms ticks awake while restoring `SSBY = 1` on power-off. Standalone
+  (`0 B` RAM, `0 B` FRAM); safe to flash MAIN or PANEL independently.
+  **Simulator tested only.**
 - [Manual SWR Plot](swr-plot/README.md) records indicated SWR from your
   own transmissions. Open **MODS → PLOT** to start or review the graph.
   Requires MAIN and the [shared PANEL display](swr-replay/README.md).
@@ -195,6 +201,7 @@ conflict is declared, not that every combination has been tested.
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
+| [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 148, PANEL: 136 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.12.1` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |
