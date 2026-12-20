@@ -19,9 +19,12 @@
 #define FT891_GUARD_CAT_TX 0x80u        /* cat_control_flags bit 7: CAT TX */
 #define FT891_GUARD_PHDR_TX 0x04u       /* io_phdr bit 2: TX relay / hardware TX */
 
-/* Radio / Menu mode guards */
+/* Radio / Menu mode guards (0xff2023):
+ * Stock MAIN 01-10 leaves bit 1 (0x02, dirty) sticky until reboot after any
+ * Menu edit, and leaves bit 2 (0x04, edit) stale on RX when exiting Menu edit
+ * directly via F/BAND. Active Menu edit always has bit 3 set (0x0c/0x0e), so
+ * normal RX guards must mask 0x89 only (never 0x8f, 0x8d, or != 0). */
 #define FT891_GUARD_RADIO_NORMAL 0x89u      /* bit 7 align, bit 3 menu (browse or edit), bit 0 reset */
-#define FT891_GUARD_RADIO_STRICT 0x89u      /* bits 1/2 stay sticky/stale after Menu exit; active Menu edit has bit 3 set */
 #define FT891_GUARD_RADIO_BROWSE_MASK 0x8du /* bits 7, 3, 2, 0 */
 #define FT891_GUARD_RADIO_BROWSE_VAL 0x08u  /* menu active, not edit/align/reset */
 

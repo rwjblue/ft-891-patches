@@ -191,6 +191,111 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
         # 10. Confirm MAIN + PANEL watchdogs remained armed and within tight kick bounds
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
 
+    def test_post_menu_edit_recommended_journey(self) -> None:
+        """Editing Menu (saved exit 0x02 or direct BAND exit 0x06) keeps all Recommended mods working."""
+        # A. Normal Menu edit -> MULTI save -> F exit leaves radio_mode_flags == 0x02.
+        self.edit_menu_setting_and_exit()
+        self.assertEqual(self.menu_state().open, False)
+        self.assertEqual(self.menu_state().editing, False)
+
+        # Band Up/Down + Momentary Band Badge
+        self.tap("BAND")
+        self.advance(150)
+        self.assert_cat("FA;", "FA010100000;")
+        self.assertIn(b"\xc030M", self.operating_payload(board="panel")[56:100])
+
+        # Mode & Sideband Select
+        self.cat("BS03;", wait_ms=150)
+        self.long_hold("BAND")
+        self.assertEqual(self.panel_ram(0xFF2A1C, 11), b"MODE SELECT")
+        self.tap("MULTI")
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD02;")
+
+        # Menu Favorites live RX overlay (11-07 SSB BFO) + Shift MULTI dynamic power
+        self.assert_cat("FK01W,FAV,C,MENU:1107;", "FK01V,FAV,C,MENU:1107;")
+        self.chord("F", "C")
+        self.assert_toast("SSB BFO", board="panel")
+        self.tap("MULTI")
+        self.assert_no_toast(board="panel")
+
+        before_watts = int(self.cat("PC;")[2:5])
+        with self.hold("F"):
+            self.turn_multi(-1, step_ms=50, settle_ms=100)
+            self.assert_toast("AUTO:HF SSB", board="panel")
+        self.assertEqual(int(self.cat("PC;")[2:5]), before_watts - 1)
+        self.assert_no_toast(board="panel")
+
+        # MODS -> PWR (dynamic-power) and MODS -> PROFL (profiles)
+        self.highlight_mod(b"PWR  ")
+        self.tap("MULTI")
+        self.assert_toast("AUTO:HF SSB", board="panel")
+        self.tap("MULTI")
+        self.assert_no_toast(board="panel")
+
+        self.open_profiles()
+        self.assertEqual(self.panel_ram(0xFF2A1C, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+
+        # Quick Tune starts and cancels cleanly
+        self.set_cat("FA014200000;", "MD02;", "PC050;", "MS0;")
+        self.start_quick_tune()
+        self.assertTrue(self.dsp().tx_active)
+        self.tap("CLAR", settle_ms=350)
+        self.assertFalse(self.dsp().tx_active)
+
+        # B. Direct Menu-edit exit via BAND without turning MULTI leaves stale bit 2 (0x04);
+        #    turning MULTI then exiting via BAND leaves stale bit 2 + sticky bit 1 (0x06).
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.tap("BAND")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x04)
+        self.assertFalse(self.menu_state().open)
+        self.assertFalse(self.menu_state().editing)
+
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.turn_multi(1)
+        self.tap("BAND")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x06)
+        self.assertFalse(self.menu_state().open)
+        self.assertFalse(self.menu_state().editing)
+
+        # Recommended mods still work cleanly with radio_mode_flags == 0x06.
+        self.tap("BAND")
+        self.advance(150)
+        self.assertIn(b"\xc0GEN", self.operating_payload(board="panel")[56:100])
+
+        self.cat("BS03;", wait_ms=150)
+        self.long_hold("BAND")
+        self.assertEqual(self.panel_ram(0xFF2A1C, 11), b"MODE SELECT")
+        self.tap("MULTI")
+        self.turn_multi(0)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD01;")
+
+        self.open_profiles()
+        self.assertEqual(self.panel_ram(0xFF2A1C, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+
+        self.highlight_mod(b"PWR  ")
+        self.tap("MULTI")
+        self.assert_toast("AUTO:HF SSB", board="panel")
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
+
 
 class RecommendedWithAtasTests(RecommendedLayeredStack, RadioTestCase):
     """Latest Recommended stack plus optional Smart ATAS Tune."""

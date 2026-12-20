@@ -280,6 +280,68 @@ hex = "10"
             )
             verify_patch_structure(root, catalog)
 
+    def test_structure_check_rejects_sticky_radio_mode_rx_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "patches"
+            pdir = root / "demo"
+            pdir.mkdir(parents=True)
+            for fname in (
+                "README.md",
+                "bench-card.md",
+                "test_host.c",
+                "test_sim.s",
+                "test_acceptance.py",
+            ):
+                (pdir / fname).write_text("ok\n", encoding="utf-8")
+            catalog = root / "README.md"
+            catalog.write_text("[demo](demo/README.md)\n", encoding="utf-8")
+            (pdir / "patch.toml").write_text(
+                """name = "demo"
+version = "0.1.0"
+note = "demo"
+
+[testing]
+status = "cpu"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x50600
+sources = ["entry.s"]
+over = "erased"
+size = 64
+
+[target.main.symbols]
+radio_mode_flags = 0xff2023
+""",
+                encoding="utf-8",
+            )
+
+            for bad_mask in ("0x8f", "0x8d", "0x06", "0x02", "0x04"):
+                (pdir / "entry.s").write_text(
+                    f"\tRX_GUARD_ENTRY radio_mode_flags, {bad_mask}\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "0xff2023 bits 1\\.\\.2"):
+                    verify_patch_structure(root, catalog)
+
+            (pdir / "entry.s").write_text(
+                "\tmov.b @radio_mode_flags:24, r0l\n\tbne .Lskip:16\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "unmasked branch on 0xff2023"):
+                verify_patch_structure(root, catalog)
+
+            for good_asm in (
+                "\tRX_GUARD_ENTRY radio_mode_flags, 0x89\n",
+                "\tRX_GUARD_ENTRY radio_mode_flags, 0x80\n",
+                "\tmov.b @radio_mode_flags:24, r0l\n\tand.b #0x89, r0l\n\tbne .Lskip:16\n",
+                "\tmov.b @radio_mode_flags:24, r0l\n\tand.b #0x8d, r0l\n\tcmp.b #0x08, r0l\n\tbne .Lskip:16\n",
+            ):
+                (pdir / "entry.s").write_text(good_asm, encoding="utf-8")
+                verify_patch_structure(root, catalog)
+
 
 if __name__ == "__main__":
     unittest.main()

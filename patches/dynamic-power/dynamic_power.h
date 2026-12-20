@@ -85,7 +85,7 @@ static inline bool dp_rx_ok(const DynamicPowerState *s) {
                s->tuner_active_flags,
                s->vfo_temp_and_tx_flags
            ) &&
-           ((s->radio_mode_flags & FT891_GUARD_RADIO_STRICT) == 0u) &&
+           ((s->radio_mode_flags & FT891_GUARD_RADIO_NORMAL) == 0u) &&
            ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_HIGH) == 0u);
 }
 

@@ -71,6 +71,61 @@ HAZARD_PATTERNS = (
 )
 
 
+RADIO_MODE_FLAGS_ADDR = 0xFF2023
+RX_GUARD_ENTRY_RE = re.compile(
+    r"^\s*RX_GUARD_ENTRY\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(0x[0-9a-fA-F]+|[0-9]+)\b"
+)
+MOV_BYTE_SYM_RE = re.compile(
+    r"^\s*mov\.b\s+@([A-Za-z_][A-Za-z0-9_]*):24\s*,\s*([a-z0-9]+)\b", re.IGNORECASE
+)
+BNE_BEQ_RE = re.compile(r"^\s*b(?:ne|eq)(?::\d+)?\b", re.IGNORECASE)
+
+
+def audit_radio_mode_guard_sources(patch_dir, main_target):
+    """Reject RX guards on radio_mode_flags (0xff2023) that test sticky/stale bits 1..2."""
+    radio_syms = {
+        name
+        for name, addr in main_target.symbols.items()
+        if addr == RADIO_MODE_FLAGS_ADDR
+    }
+    if not radio_syms:
+        return []
+    errors = []
+    seen_sources = set()
+    for place in main_target.places:
+        for src in place.sources:
+            if not src.endswith(".s") or src in seen_sources:
+                continue
+            seen_sources.add(src)
+            src_path = patch_dir / src
+            if not src_path.is_file():
+                continue
+            lines = src_path.read_text(encoding="utf-8").splitlines()
+            prev_unmasked_sym = None
+            for lineno, raw in enumerate(lines, start=1):
+                code = raw.split(";", 1)[0].strip()
+                if not code:
+                    continue
+                m = RX_GUARD_ENTRY_RE.match(code)
+                if m and m.group(1) in radio_syms:
+                    mask = int(m.group(2), 0)
+                    if mask & 0x06:
+                        errors.append(
+                            f"patches/{patch_dir.name}/{src}:{lineno}: RX_GUARD_ENTRY {m.group(1)}, {m.group(2)} "
+                            "tests sticky/stale 0xff2023 bits 1..2 (use 0x89 or 0x80; active Menu edit has bit 3 set)"
+                        )
+                if prev_unmasked_sym is not None and BNE_BEQ_RE.match(code):
+                    errors.append(
+                        f"patches/{patch_dir.name}/{src}:{lineno}: unmasked branch on 0xff2023 ({prev_unmasked_sym}) "
+                        "tests sticky/stale bits 1..2 (mask with #0x89 before branching)"
+                    )
+                mov_m = MOV_BYTE_SYM_RE.match(code)
+                prev_unmasked_sym = (
+                    mov_m.group(1) if (mov_m and mov_m.group(1) in radio_syms) else None
+                )
+    return errors
+
+
 def discover_patch_dirs(patches_dir=PATCHES_DIR):
     if not patches_dir.is_dir():
         return []
@@ -116,6 +171,7 @@ def verify_patch_structure(
                         errors.append(
                             f"{patch_dir.name}: every MODS registration needs an explicit action policy"
                         )
+                    errors.extend(audit_radio_mode_guard_sources(patch_dir, main))
                 if not SEMVER.fullmatch(spec.version):
                     errors.append(
                         f"patches/{patch_dir.name}/patch.toml: version must be SemVer MAJOR.MINOR.PATCH, got {spec.version!r}"
