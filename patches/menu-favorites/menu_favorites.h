@@ -336,7 +336,7 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         is_auto = true;
     }
     if (entry == 0x0cu || entry == 0x62u || (entry >= 0x84u && entry <= 0x89u)) {
-        if (!(s->radio_mode_flags & 0x06u) && !(s->panel_popup_screen_flags & 0x08u) &&
+        if (!(s->panel_popup_screen_flags & 0x08u) &&
             !(s->panel_special_mode_flags & 2u)) {
             s->live_menu = entry;
             s->live_is_auto = is_auto;

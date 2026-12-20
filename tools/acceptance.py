@@ -2313,6 +2313,27 @@ class RadioTestCase(unittest.TestCase):
             f"expected normal operating screen\n{self.format_screen_debug()}",
         )
 
+    def edit_menu_setting_and_exit(self, *, step: int = 1) -> None:
+        """Edit the current numbered Menu item, save with MULTI, and exit Menu.
+
+        Stock MAIN 01-10 sets ``radio_mode_flags`` (0xFF2023) bit 1 (0x02) on any
+        Menu edit and leaves it set after saving and closing Menu until reboot.
+        """
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.assertEqual(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0C, 0x08)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.assertEqual(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0C, 0x0C)
+        self.turn_multi(step)
+        self.assertEqual(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0E, 0x0E)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=False)
+        self.assertEqual(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0E, 0x0A)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(MAIN_RADIO_MODE_FLAGS)[0], 0x02)
+
     def assert_dual_tx_meter(
         self,
         expected_mode: str | int,

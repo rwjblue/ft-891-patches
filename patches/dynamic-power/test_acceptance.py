@@ -432,6 +432,17 @@ class DynamicPowerFullStackTests(RadioTestCase):
         self.tap("MULTI")
         self.assert_wdt_healthy()
 
+    def test_menu_edit_leaves_dynamic_power_working(self):
+        self.edit_menu_setting_and_exit()
+        self._set_band_mode("FA014200000;", "MD02;")
+        expected = bytearray(self.ram(POWER_REGS, 6))
+        self.highlight_mod(b"PWR  ")
+        self.tap("MULTI")
+        self._step_and_assert_live_power("AUTO:HF SSB", 0, expected, steps=(-1, 1))
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
     def hold_key_in_mods(self, letter: str) -> None:
         self.sim.key_down(letter)
         self.advance(1400)

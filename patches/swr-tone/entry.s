@@ -564,7 +564,7 @@ st_tx_fault_guards:
 st_f_chord_guards:
 	RX_GUARDS_TX_IDLE
 	RX_GUARDS_SCREEN_BASE
-	RX_GUARD_ENTRY radio_mode_flags, 0x8f
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
 	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
 	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0

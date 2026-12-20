@@ -56,7 +56,8 @@ _band_badge_lifecycle:
 	btst #6, @popup_flags:24
 	bne .Lpopup_open:16           ; stock BAND SELECT grid open
 	mov.b @radio_mode:24, r0l
-	bne .Lquiet_clear:16          ; Menu / alignment / reset
+	and.b #0x89, r0l
+	bne .Lquiet_clear:16          ; Menu / alignment / reset (ignore sticky/stale bits 1..2)
 	btst #7, @scan_flags:24
 	bne .Lquiet_clear:16          ; Scan active
 	btst #1, @tuner_flags:24

@@ -120,6 +120,32 @@ class BandBadgeTests(RadioTestCase):
         self.assertIn(b"\xc010M", self.badges())
         self.assert_wdt_healthy()
 
+    def test_menu_edit_leaves_band_badge_working_and_menu_quiet(self):
+        self.edit_menu_setting_and_exit()
+
+        # Band change with sticky radio_mode_flags == 0x02 must still display badge.
+        self.cat("BU0;", wait_ms=150)
+        self.assertEqual(self.cat("FA;"), "FA010100000;")
+        self.assertIn(b"\xc030M", self.badges())
+
+        # Active Menu (0x0a) and Menu edit (0x0e) must clear and suppress the badge.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.assertEqual(self.ram(STATE)[0], 0)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.assertEqual(self.ram(STATE)[0], 0)
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x02)
+
+        # Next band change back on RX shows normally.
+        self.cat("BU0;", wait_ms=150)
+        self.assertEqual(self.cat("FA;"), "FA014000000;")
+        self.assertIn(b"\xc020M", self.badges())
+        self.assert_wdt_healthy()
+
 
 class BandUpDownBandBadgeTests(RadioTestCase):
     patches = (

@@ -188,6 +188,26 @@ _main:
 	life 1
 	expect 0, 0
 
+	; 11. Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) still display; 0x89 bits suppress.
+	put radio_mode, 0x02
+	put vfo_band_indices, 0x95
+	life 1
+	expect 0, 0xc032304d          ; 20M
+	put radio_mode, 0x06
+	put vfo_band_indices, 0x94
+	life 1
+	expect 0, 0xc033304d          ; 30M
+	.irp blocked,0x01,0x08,0x0c,0x80
+	put radio_mode, \blocked
+	life 1
+	expect 0, 0
+	.endr
+	put radio_mode, 0x02
+	put vfo_band_indices, 0x93
+	life 1
+	expect 0, 0xc034304d          ; 40M
+	put radio_mode, 0x00
+
 	sub.l er0, er0
 	rts
 

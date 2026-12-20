@@ -168,8 +168,20 @@ static void test_cold_boot_and_chord_toggle_and_toast(void) {
     assert(st_f_chord(&e) == 0u);
     e.rx.wait_display_flags = 0u;
 
-    e.rx.radio_mode_flags = 0x08u; /* menu */
-    assert(st_f_chord(&e) == 0u);
+    static const uint8_t allowed_modes[] = {0x02u, 0x04u, 0x06u};
+    for (size_t i = 0; i < sizeof(allowed_modes); ++i) {
+        e.rx.radio_mode_flags = allowed_modes[i]; /* sticky/stale post-Menu-edit bits allowed */
+        assert(st_f_chord(&e) == 1u);
+        assert(e.enabled == 1u);
+        assert(st_f_chord(&e) == 1u);
+        assert(e.enabled == 0u);
+    }
+
+    static const uint8_t blocked_modes[] = {0x01u, 0x08u, 0x0cu, 0x80u};
+    for (size_t i = 0; i < sizeof(blocked_modes); ++i) {
+        e.rx.radio_mode_flags = blocked_modes[i];
+        assert(st_f_chord(&e) == 0u);
+    }
     e.rx.radio_mode_flags = 0u;
 
     e.rx.panel_popup_screen_flags = 0x80u; /* popup */

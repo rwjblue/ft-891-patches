@@ -275,7 +275,7 @@ _select_frame:
 	.section .rodata
 	.align 2
 ms_rx_guards:
-	RX_GUARD_ENTRY radio_mode, 0x8f
+	RX_GUARD_ENTRY radio_mode, 0x89
 	RX_GUARD_ENTRY tx_state, 0xff
 	RX_GUARD_ENTRY mox, 0xf8
 	RX_GUARD_ENTRY wait_flags, 0x80

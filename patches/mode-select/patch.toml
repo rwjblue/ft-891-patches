@@ -1,5 +1,5 @@
 name = "FT-891 Mode & Sideband Select"
-version = "0.3.0"
+version = "0.3.1"
 note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
 requires = ["key-bus"]
 

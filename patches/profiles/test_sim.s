@@ -547,19 +547,24 @@ _main:
 	sub.b	r0l, r0l
 	mov.b	r0l, @vfo_temp_and_tx_flags:24
 
-	mov.b	#0x02, r0l
+	; Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) allow PROFL; 0x01/0x08/0x0c/0x80 block.
+	.irp allowed,0x02,0x04,0x06
+	mov.b	#\allowed, r0l
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	#1, r0l
 	jsr	@_pr_tool:24
-	cmp.w	#0, r0
+	cmp.w	#0x5047, r0
 	bne	.Lfail10:16
+	.endr
 
-	mov.b	#0x04, r0l
+	.irp blocked,0x01,0x08,0x0c,0x80
+	mov.b	#\blocked, r0l
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	#1, r0l
 	jsr	@_pr_tool:24
 	cmp.w	#0, r0
 	bne	.Lfail10:16
+	.endr
 	sub.b	r0l, r0l
 	mov.b	r0l, @radio_mode_flags:24
 	rts

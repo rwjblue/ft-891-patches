@@ -20,8 +20,8 @@
 #define FT891_GUARD_PHDR_TX 0x04u       /* io_phdr bit 2: TX relay / hardware TX */
 
 /* Radio / Menu mode guards */
-#define FT891_GUARD_RADIO_NORMAL 0x89u      /* bit 7 align, bit 3 menu, bit 0 reset */
-#define FT891_GUARD_RADIO_STRICT 0x8fu      /* + bits 2/1 pending Menu edit/dirty */
+#define FT891_GUARD_RADIO_NORMAL 0x89u      /* bit 7 align, bit 3 menu (browse or edit), bit 0 reset */
+#define FT891_GUARD_RADIO_STRICT 0x89u      /* bits 1/2 stay sticky/stale after Menu exit; active Menu edit has bit 3 set */
 #define FT891_GUARD_RADIO_BROWSE_MASK 0x8du /* bits 7, 3, 2, 0 */
 #define FT891_GUARD_RADIO_BROWSE_VAL 0x08u  /* menu active, not edit/align/reset */
 

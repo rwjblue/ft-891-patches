@@ -227,6 +227,6 @@ _fav_live_frame:
 live_rx_guards:
 	RX_GUARDS_TX_IDLE
 	RX_GUARDS_SCREEN_BASE
-	RX_GUARD_ENTRY radio_mode_flags, 0x8f
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
 	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
 	RX_GUARD_END

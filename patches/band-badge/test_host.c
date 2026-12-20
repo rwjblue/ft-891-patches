@@ -82,7 +82,7 @@ static void lifecycle(struct band_badge_state *s, const struct env *e, uint8_t e
         s->flags |= FLAG_SUPPRESS;
         return;
     }
-    if (e->radio_mode != 0 || (e->scan_flags & 0x80u) != 0 ||
+    if ((e->radio_mode & 0x89u) != 0 || (e->scan_flags & 0x80u) != 0 ||
         (e->tuner_flags & 0x02u) != 0 || (e->vfo_mem_flags & 0x7eu) != 0 ||
         (e->qmb_flags & 0x01u) != 0) {
         s->ticks = 0;
@@ -195,6 +195,27 @@ int main(void) {
     e.vfo_band_indices = 0xa5u;
     lifecycle(&s, &e, EV_TICK);
     assert(draw(&s, 0) == 0);
+
+    /* 8. Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) keep badge working; 0x89 bits block. */
+    static const uint8_t allowed_modes[] = {0x02u, 0x04u, 0x06u};
+    for (size_t i = 0; i < sizeof(allowed_modes); ++i) {
+        e.radio_mode = allowed_modes[i];
+        e.vfo_band_indices = (uint8_t)(0xa0u | (i + 1u));
+        lifecycle(&s, &e, EV_TICK);
+        assert(draw(&s, 0) == LABELS[i + 1u]);
+    }
+    static const uint8_t blocked_modes[] = {0x01u, 0x08u, 0x0cu, 0x80u};
+    for (size_t i = 0; i < sizeof(blocked_modes); ++i) {
+        e.radio_mode = blocked_modes[i];
+        e.vfo_band_indices = (uint8_t)(0xa0u | ((i + 4u) % BAND_COUNT));
+        lifecycle(&s, &e, EV_TICK);
+        assert(draw(&s, 0) == 0);
+    }
+    e.radio_mode = 0x02u;
+    e.vfo_band_indices = 0xa5u;
+    lifecycle(&s, &e, EV_TICK);
+    assert(draw(&s, 0) == LABELS[5]);
+    e.radio_mode = 0x00u;
 
     puts("PASS band-badge host tests");
     return 0;

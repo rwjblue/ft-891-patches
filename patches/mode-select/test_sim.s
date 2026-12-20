@@ -220,6 +220,26 @@ _main:
 	bset #5, @popup:24
 	jsr @_select_open
 	click
+	; Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) keep popup open.
+	.irp allowed,0x02,0x04,0x06
+	put radio_mode, \allowed
+	jsr @_select_tick
+	check popup, 32
+	check phase, 3
+	.endr
+	; Guarded bits (0x01 reset, 0x08 menu, 0x0c menu edit, 0x80 align) abort.
+	.irp blocked,0x01,0x08,0x0c,0x80
+	bset #5, @popup:24
+	jsr @_select_open
+	put radio_mode, \blocked
+	jsr @_select_tick
+	check popup, 0
+	check phase, 0xff
+	.endr
+	put radio_mode, 0x00
+	bset #5, @popup:24
+	jsr @_select_open
+	click
 	bclr #7, @port2:24         ; interrupt an open list
 	jsr @_select_tick
 	check popup, 0

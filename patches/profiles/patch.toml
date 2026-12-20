@@ -1,5 +1,5 @@
 name = "FT-891 Operating Profiles / Mode Presets"
-version = "0.3.2"
+version = "0.3.3"
 note = "Open MODS > PROFL to see all four profiles. Turn MULTI to select, tap to load or hold to save. Tap F to return to MODS. Preserves version 2 profile slots and protected global settings. Requires function-pages 0.2 or later."
 requires = ["function-pages"]
 

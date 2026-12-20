@@ -112,7 +112,9 @@ static void test_rx_guards_fail_closed(void) {
         {offsetof(DynamicPowerState, io_phdr), 0x04u},
         {offsetof(DynamicPowerState, tuner_active_flags), 0x02u},
         {offsetof(DynamicPowerState, vfo_temp_and_tx_flags), 0x40u},
+        {offsetof(DynamicPowerState, radio_mode_flags), 0x01u},
         {offsetof(DynamicPowerState, radio_mode_flags), 0x08u},
+        {offsetof(DynamicPowerState, radio_mode_flags), 0x0cu},
         {offsetof(DynamicPowerState, radio_mode_flags), 0x80u},
         {offsetof(DynamicPowerState, panel_popup_screen_flags), 0x80u},
         {offsetof(DynamicPowerState, panel_list_screen_flags), 0x80u},
@@ -127,6 +129,17 @@ static void test_rx_guards_fail_closed(void) {
         assert(dp_tool_call(&s, DP_OP_RUN_RX, 0) == 0u);
         assert(dp_tool_call(&s, DP_OP_SHORTCUT, 0) == 0u);
         assert(!s.aux_close_calls && !s.fpw1_recall_calls && !s.beep_confirm_calls);
+    }
+
+    /* Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) must still allow TOOL:PWR. */
+    static const uint8_t allowed_modes[] = {0x02u, 0x04u, 0x06u};
+    for (size_t i = 0; i < sizeof(allowed_modes); ++i) {
+        DynamicPowerState s;
+        memset(&s, 0, sizeof(s));
+        s.has_fpw1 = true;
+        s.radio_mode_flags = allowed_modes[i];
+        assert(dp_tool_call(&s, DP_OP_RUN_RX, 0) == 0u);
+        assert(s.fpw1_recall_calls == 1u && s.beep_confirm_calls == 1u);
     }
 }
 
