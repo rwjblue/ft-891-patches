@@ -1,9 +1,10 @@
-; FT-891 MAIN 01-10: Runtime CPU idle sleep hook (patches/idle-sleep).
+; FT-891 MAIN 01-10: Runtime CPU idle sleep, SCKCR 0x0112 clock reduction, and
+; unused peripheral stops (patches/idle-sleep v0.2.0).
 ;
-; Addresses #225 (Part of #223). Hooked at 0x0015f2 (jsr frequency_tx_task,
-; the last call in main_task_loop 0x0015b6 before bra 0x0015b6).
+; Addresses #225 / #236 (Part of #223).
 ;
-; Behavior:
+; Hook 1 at 0x0015f2 (jsr frequency_tx_task, the last call in main_task_loop
+; 0x0015b6 before bra 0x0015b6):
 ;   1. If a CAT command is already queued (cat_rx_queue_count != 0) AND SCI4 is
 ;      actively mid-frame receiving another command (cat_rx_parser_state != 0),
 ;      service cat_rx_timeout_tick and return awake so cat_command_poll does not
@@ -18,17 +19,32 @@
 ;        - Pending UART RX byte in SCI2 (DSP), SCI4 (CAT), or SCI5 (PANEL)
 ;          (RDRF bit 6 != 0)
 ;        - Pending 1 ms TGI0A tick (main_dial_counter != main_tick_prev_isr_count)
-;   3. Otherwise clear SBYCR.SSBY (main_io_sbycr &= 0x7f, preserving STS2..0/OPE),
+;   3. On the first idle pass (post-boot, keeping boot/power-off timings stock):
+;        - Switch io_sckcr (0xfffdc4) from 0x0010 to 0x0112
+;          (Iphi = Pphi = 22.12 MHz, Bphi = 11.06 MHz; peripheral clocks unchanged).
+;        - Stop unused 8-bit timers TMR0..7:
+;          main_io_mstpcra_hi |= 0x03 (MSTPA9..8) and
+;          main_io_mstpcrc_hi |= 0x30 (MSTPC13..12), preserving MSTPCRC low byte
+;          (0xe0, 40 KiB on-chip RAM).
+;   4. Whenever no external FC-50 tuner is active (wait_timer_flags bit 0 == 0),
+;      stop idle SCI6 (main_io_mstpcrc_hi |= 0x40, MSTPC14).
+;   5. Clear SBYCR.SSBY (main_io_sbycr &= 0x7f, preserving STS2..0/OPE),
 ;      restore er0, execute SLEEP (0x0180), and return cleanly on IRQ wake.
 ;
-; All stock MAIN shutdown/standby paths explicitly write io_sbycr = 0xc8
-; (SSBY = 1) before halting in Software Standby.
+; Hook 2 at 0x02e3f2 (jmp _sleep_main_tuner_sci6_init at tuner_sci6_init entry):
+;   Clears MSTPC14 (main_io_mstpcrc_hi &= 0xbf) so SCI6 is clocked before any
+;   SCI6 register write, executes the displaced io_scr_6 = 0, and jumps to
+;   0x02e3fa (tuner_sci6_init + 8). Clobbers only r0l (identical to stock entry).
+;
+; All stock MAIN shutdown/standby paths explicitly write io_sckcr = 0x0010,
+; io_sbycr = 0xc8 (SSBY = 1), and MSTPCRA/B/C = 0xffff before Software Standby.
 
 	.h8300sx
 	.section .text
 	.align 2
 
 	.global _sleep_main_idle
+	.global _sleep_main_tuner_sci6_init
 
 _sleep_main_idle:
 	mov.l	er0, @-er7
@@ -40,7 +56,9 @@ _sleep_main_idle:
 	mov.b	@cat_rx_parser_state:24, r0l
 	beq	.Lmain_call_stock
 	jsr	@cat_rx_timeout_tick:24
-	bra	.Lmain_skip:16
+.Lmain_skip:
+	mov.l	@er7+, er0
+	rts
 
 .Lmain_call_stock:
 	jsr	@frequency_tx_task:24
@@ -81,6 +99,32 @@ _sleep_main_idle:
 	cmp.b	r0h, r0l
 	bne	.Lmain_skip
 
+	; First idle pass (post-boot): apply SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz,
+	; Bphi = 11.06 MHz) and stop unused 8-bit timers TMR0..7.
+	mov.w	@main_io_sckcr:24, r0
+	cmp.w	#0x0112, r0
+	beq	.Lmain_clk_done:8
+	mov.w	#0x0112, r0
+	mov.w	r0, @main_io_sckcr:24
+	mov.b	@main_io_mstpcra_hi:24, r0l
+	or.b	#0x03, r0l
+	mov.b	r0l, @main_io_mstpcra_hi:24
+	mov.b	@main_io_mstpcrc_hi:24, r0l
+	or.b	#0x30, r0l
+	mov.b	r0l, @main_io_mstpcrc_hi:24
+.Lmain_clk_done:
+
+	; Stop idle SCI6 (FC-50 external tuner, MSTPC14) when wait_timer_flags bit 0 == 0
+	mov.b	@wait_timer_flags:24, r0l
+	btst	#0, r0l
+	bne	.Lmain_sci6_done:8
+	mov.b	@main_io_mstpcrc_hi:24, r0l
+	btst	#6, r0l
+	bne	.Lmain_sci6_done:8
+	or.b	#0x40, r0l
+	mov.b	r0l, @main_io_mstpcrc_hi:24
+.Lmain_sci6_done:
+
 	; Clear SBYCR.SSBY (bit 7) so SLEEP enters CPU Sleep mode (peripherals on)
 	mov.b	@main_io_sbycr:24, r0l
 	and.b	#0x7f, r0l
@@ -90,6 +134,12 @@ _sleep_main_idle:
 	sleep
 	rts
 
-.Lmain_skip:
-	mov.l	@er7+, er0
-	rts
+_sleep_main_tuner_sci6_init:
+	; Un-stop SCI6 (clear MSTPC14) before stock tuner_sci6_init touches SCI6 regs
+	mov.b	@main_io_mstpcrc_hi:24, r0l
+	and.b	#0xbf, r0l
+	mov.b	r0l, @main_io_mstpcrc_hi:24
+	; Execute displaced io_scr_6 = 0 (0x02e3f2..0x02e3f9) and resume at 0x02e3fa
+	sub.b	r0l, r0l
+	mov.b	r0l, @io_scr_6:24
+	jmp	@tuner_sci6_init_resume:24

@@ -1,7 +1,7 @@
-; FT-891 PANEL 01-01: Runtime CPU idle sleep and power-off SSBY restore
-; (patches/idle-sleep).
+; FT-891 PANEL 01-01: Runtime CPU idle sleep, SCKCR 0x0112 clock reduction,
+; and power-off SSBY restore (patches/idle-sleep v0.2.0).
 ;
-; Addresses #225 (Part of #223).
+; Addresses #225 / #236 (Part of #223).
 ;
 ; Hook 1 at 0x007c7a (jsr key_input_entry in main_loop_fixture_prefix 0x007c72):
 ;   1. Always runs stock key_input_entry first.
@@ -11,8 +11,11 @@
 ;          link_status_flags (0xff2d58 & 0x33 != 0)
 ;        - Pending SCI4 RX byte (panel_io_ssr_4 RDRF bit 6 != 0)
 ;        - Pending 1 ms TGI3A tick (tick_isr_counter != panel_tick_prev_isr_count)
-;   3. Otherwise clears SBYCR.SSBY (panel_io_sbycr &= 0x7f), restores er1/er0,
-;      executes SLEEP (0x0180), and returns cleanly on IRQ wake.
+;   3. On the first idle pass (post-boot, keeping boot timings stock):
+;        - Switch panel_io_sckcr (0xfffdc4) from 0x0010 to 0x0112
+;          (Iphi = Pphi = 22.12 MHz, Bphi = 11.06 MHz; peripheral clocks unchanged).
+;   4. Clears SBYCR.SSBY (panel_io_sbycr &= 0x7f), restores er1/er0, executes
+;      SLEEP (0x0180), and returns cleanly on IRQ wake.
 ;
 ; Hook 2 at 0x001074 (jsr delay_40_iters on the confirmed power-loss branch of
 ; vector_irq0 0x001004, after the 3-read io_port1 bit 0 check):
@@ -53,6 +56,15 @@ _sleep_panel_idle:
 	mov.b	@panel_tick_prev_isr_count:24, r0h
 	cmp.b	r0h, r0l
 	bne	.Lpanel_skip:16
+
+	; First idle pass (post-boot): apply SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz,
+	; Bphi = 11.06 MHz; stock PANEL MSTPCR* already stops unused peripherals).
+	mov.w	@panel_io_sckcr:24, r0
+	cmp.w	#0x0112, r0
+	beq	.Lpanel_clk_done:8
+	mov.w	#0x0112, r0
+	mov.w	r0, @panel_io_sckcr:24
+.Lpanel_clk_done:
 
 	; Clear SBYCR.SSBY (bit 7) so SLEEP enters CPU Sleep mode (peripherals on)
 	mov.b	@panel_io_sbycr:24, r0l

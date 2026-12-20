@@ -1,5 +1,8 @@
 audience = "operator"
 section = "Added"
-summary = "Runtime CPU Idle Sleep (idle-sleep): puts both MAIN (01-10) and PANEL (01-01) MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of idle main-loop passes while keeping all peripherals and 1 ms ticks awake, skipping sleep during active TX, scope sweeps, queued CAT commands, pending ACKs, or pending UART/tick work, and restoring PANEL SSBY = 1 on power-loss IRQ0 for clean Software Standby. Standalone MAIN + PANEL mod (0 B RAM, 0 B FRAM). Simulator tested only."
+summary = "Runtime CPU Idle Sleep (idle-sleep v0.2.0): puts both MAIN (01-10) and PANEL (01-01) MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of idle main-loop passes, switches post-boot system clocks to SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz, Bphi = 11.06 MHz; peripheral baud rates, 1 ms ticks, PWMs, and WDT unchanged), and stops MAIN's unused 8-bit timers (TMR0..7) plus idle SCI6 (external FC-50 tuner, cleanly re-enabled in tuner_sci6_init). Skips sleep during active TX, scope sweeps, queued CAT commands, pending ACKs, or pending UART/tick work, and restores PANEL SSBY = 1 on power-loss IRQ0 for clean Software Standby. Standalone MAIN + PANEL mod (0 B RAM, 0 B FRAM). Simulator tested only."
 mods = ["idle-sleep"]
-links = ["https://github.com/rwjblue/ft-891-patches/issues/225"]
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/225",
+  "https://github.com/rwjblue/ft-891-patches/issues/236",
+]
