@@ -1,10 +1,10 @@
 name = "FT-891 Runtime CPU Idle Sleep (MAIN + PANEL)"
-version = "0.1.0"
-note = "Puts both MAIN (01-10) and PANEL (01-01) H8SX/1653R MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of each idle main-loop pass instead of busy-spinning at ~44.24 MHz, waking in < 1 us on any timer or UART interrupt. Skips SLEEP during active TX, scope sweeps, queued CAT commands, pending PANEL/MAIN ACKs, pending UART RX bytes, or pending 1 ms ticks, and restores PANEL SBYCR = 0xc8 (SSBY = 1) inside vector_irq0 before Software Standby power-off. Uses 0 B RAM and 0 B FRAM; standalone with independent MAIN and PANEL halves."
+version = "0.2.0"
+note = "Puts both MAIN (01-10) and PANEL (01-01) H8SX/1653R MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of each idle main-loop pass, reduces post-boot system clocks via SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz, Bphi = 11.06 MHz; all peripheral baud rates, ticks, PWMs, and WDT unchanged), and stops MAIN's unused 8-bit timers (TMR0..7) plus idle SCI6 (external FC-50 tuner, cleanly re-enabled in tuner_sci6_init). Skips SLEEP during active TX, scope sweeps, queued CAT commands, pending PANEL/MAIN ACKs, pending UART RX bytes, or pending 1 ms ticks, and restores PANEL SBYCR = 0xc8 (SSBY = 1) inside vector_irq0 before Software Standby power-off. Uses 0 B RAM and 0 B FRAM; standalone with independent MAIN and PANEL halves."
 
 [testing]
 status = "cpu"
-note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests; hardware bench current check pending."
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests (including SCKCR clock scaling, MSTPCR gating, and FC-50 tuner attach/tune/detach); hardware bench current check pending."
 
 [allocations]
 main_ram = []
@@ -17,7 +17,7 @@ release = "01-10"
 address = 0x50800
 sources = ["main_entry.s"]
 over = "erased"
-size = 148
+size = 248
 
 # main_task_loop (0x0015b6) tail: jsr frequency_tx_task (0x017bba) before bra 0x0015b6
 [[target.main.hook]]
@@ -26,9 +26,18 @@ insn = "jsr"
 symbol = "_sleep_main_idle"
 expect = "5e017bba"
 
+# tuner_sci6_init (0x02e3f2) entry: mov.b #0, r0l; mov.b r0l, @io_scr_6:24
+[[target.main.hook]]
+address = 0x02e3f2
+insn = "jmp"
+symbol = "_sleep_main_tuner_sci6_init"
+expect = "f8006aa8"
+
 [target.main.symbols]
 frequency_tx_task = 0x017bba
 cat_rx_timeout_tick = 0x019240
+tuner_sci6_init_resume = 0x02e3fa
+wait_timer_flags = 0xff2029
 panel_link_flags = 0xff202f
 main_dial_counter = 0xff23c4
 main_tick_prev_isr_count = 0xff23c5
@@ -37,7 +46,11 @@ cat_rx_parser_state = 0xff2ec9
 cat_rx_queue_count = 0xff8205
 scope_sweep_state = 0xff8a57
 io_ssr_5 = 0xfff604
+io_scr_6 = 0xfff612
+main_io_sckcr = 0xfffdc4
 main_io_sbycr = 0xfffdc6
+main_io_mstpcra_hi = 0xfffdc8
+main_io_mstpcrc_hi = 0xfffdcc
 io_ssr_4 = 0xfffe94
 io_ssr_2 = 0xffff64
 
@@ -48,7 +61,7 @@ release = "01-01"
 address = 0x10a00
 sources = ["panel_entry.s"]
 over = "erased"
-size = 136
+size = 156
 
 # main_loop_fixture_prefix (0x007c72) tail: jsr key_input_entry (0x00932e) before bra 0x007c72
 [[target.panel.hook]]
@@ -72,5 +85,6 @@ rx_ring_write_ptr = 0xff2006
 panel_tick_prev_isr_count = 0xff2d18
 tick_isr_counter = 0xff2d1c
 link_status_flags = 0xff2d58
+panel_io_sckcr = 0xfffdc4
 panel_io_sbycr = 0xfffdc6
 panel_io_ssr_4 = 0xfffe94

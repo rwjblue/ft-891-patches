@@ -210,7 +210,7 @@ conflict is declared, not that every combination has been tested.
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1476, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
-| [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 148, PANEL: 136 | 0 | 0 | — | — |
+| [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 248, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.12.2` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |

@@ -81,7 +81,7 @@ static int advance(unsigned steps)
     if (ms) {
         phase -= 110592;
         board.sim_ms++;
-        latch_1ms_timers(&board);
+        latch_1ms_timers(&board, 0u, 1u);
         board.panel_tpu3_pending = 0;
     }
     if (board.main_tpu0_pending &&
