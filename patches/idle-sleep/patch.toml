@@ -1,0 +1,76 @@
+name = "FT-891 Runtime CPU Idle Sleep (MAIN + PANEL)"
+version = "0.1.0"
+note = "Puts both MAIN (01-10) and PANEL (01-01) H8SX/1653R MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of each idle main-loop pass instead of busy-spinning at ~44.24 MHz, waking in < 1 us on any timer or UART interrupt. Skips SLEEP during active TX, scope sweeps, queued CAT commands, pending PANEL/MAIN ACKs, pending UART RX bytes, or pending 1 ms ticks, and restores PANEL SBYCR = 0xc8 (SSBY = 1) inside vector_irq0 before Software Standby power-off. Uses 0 B RAM and 0 B FRAM; standalone with independent MAIN and PANEL halves."
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests; hardware bench current check pending."
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x50800
+sources = ["main_entry.s"]
+over = "erased"
+size = 148
+
+# main_task_loop (0x0015b6) tail: jsr frequency_tx_task (0x017bba) before bra 0x0015b6
+[[target.main.hook]]
+address = 0x0015f2
+insn = "jsr"
+symbol = "_sleep_main_idle"
+expect = "5e017bba"
+
+[target.main.symbols]
+frequency_tx_task = 0x017bba
+cat_rx_timeout_tick = 0x019240
+panel_link_flags = 0xff202f
+main_dial_counter = 0xff23c4
+main_tick_prev_isr_count = 0xff23c5
+tx_rx_seq_state = 0xff23fc
+cat_rx_parser_state = 0xff2ec9
+cat_rx_queue_count = 0xff8205
+scope_sweep_state = 0xff8a57
+io_ssr_5 = 0xfff604
+main_io_sbycr = 0xfffdc6
+io_ssr_4 = 0xfffe94
+io_ssr_2 = 0xffff64
+
+[target.panel]
+release = "01-01"
+
+[[target.panel.place]]
+address = 0x10a00
+sources = ["panel_entry.s"]
+over = "erased"
+size = 136
+
+# main_loop_fixture_prefix (0x007c72) tail: jsr key_input_entry (0x00932e) before bra 0x007c72
+[[target.panel.hook]]
+address = 0x007c7a
+insn = "jsr"
+symbol = "_sleep_panel_idle"
+expect = "5e00932e"
+
+# vector_irq0 (0x001004) confirmed power-loss branch: jsr delay_40_iters (0x0016bc)
+[[target.panel.hook]]
+address = 0x001074
+insn = "jsr"
+symbol = "_sleep_panel_irq0_hook"
+expect = "5e0016bc"
+
+[target.panel.symbols]
+delay_40_iters = 0x0016bc
+key_input_entry = 0x00932e
+rx_ring_read_ptr = 0xff2002
+rx_ring_write_ptr = 0xff2006
+panel_tick_prev_isr_count = 0xff2d18
+tick_isr_counter = 0xff2d1c
+link_status_flags = 0xff2d58
+panel_io_sbycr = 0xfffdc6
+panel_io_ssr_4 = 0xfffe94
