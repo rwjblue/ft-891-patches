@@ -132,6 +132,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
   1 ms ticks awake while restoring `SSBY = 1` on power-off. Standalone
   (`0 B` RAM, `0 B` FRAM); safe to flash MAIN or PANEL independently.
   **Simulator tested only.**
+- [DSP Idle Sleep & SPI1 Throttle](dsp-idle/README.md) throttles `SPI1`/`INT7`
+  S-meter ADC polling from ~48 kHz to 250 Hz (with continuous AGC/S-meter
+  averaging and stock 208 ms `LED1` blink) and puts the `TMS320C6746` DSP into
+  megamodule `IDLE` (`PDCCMD.MEGPD = 1`) between idle main-loop passes.
+  **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
+  `V02-08` (`TLV320AIC3204`) radios; untested offline prototype.**
 - [Eco backlight dimming](eco-dim/README.md) adds two-stage inactivity
   auto-dim and true `0%` PWM backlight off (`F → MODS → ECO`: `OFF`, `15s`,
   `30s`, `60s`, `3m`), instant Dark/Wake toggling (`[F] + [FAST]` and
@@ -210,6 +216,7 @@ conflict is declared, not that every combination has been tested.
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.1.0` | Untested | DSP (02-05 CS4270): 192 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1644, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages, menu-bus | — |
