@@ -3,7 +3,7 @@
 ;
 ; Part 1 — Mode-aware Menu 14-01 QUICK DIAL (bits 2..0 of menu_quick_dial):
 ;   Scroll order (non-wrapping ascending):
-;     AUTO (6) <-> 1kHz (0) <-> 5kHz (1) <-> 10kHz (2, default)
+;     AUTO (6, default) <-> 1kHz (0) <-> 5kHz (1) <-> 10kHz (2)
 ;              <-> 50kHz (3) <-> 100kHz (4) <-> 500kHz (5)
 ;   Invalid 3-bit value 7 is clamped safely to AUTO (6) everywhere.
 ;   In AUTO (6), LSB/USB step 1 kHz and CW/RTTY/DATA step 500 Hz using stock
@@ -50,12 +50,12 @@ _sqd_menu_dec:
 
 ; ---------------------------------------------------------------------------
 ; Menu 14-01 default indicator (ptr @ 0x01174A)
-; Returns Carry C=1 iff (menu_quick_dial & 7) == 2 (10kHz, stock factory byte).
+; Returns Carry C=1 iff (menu_quick_dial & 7) == 6 (AUTO).
 ; ---------------------------------------------------------------------------
 _sqd_menu_is_default:
 	mov.b	@menu_quick_dial:32, r0l
 	and.b	#0x07, r0l
-	cmp.b	#2, r0l
+	cmp.b	#6, r0l
 	beq	.Lsqd_def_yes
 	andc	#0xfe, ccr
 	rts
@@ -65,12 +65,12 @@ _sqd_menu_is_default:
 
 ; ---------------------------------------------------------------------------
 ; Menu 14-01 [CLAR] reset to default (ptr @ 0x01219E)
-; Writes 2 (10kHz) to bits 2..0 while preserving bits 7..3.
+; Writes 6 (AUTO) to bits 2..0 while preserving bits 7..3.
 ; ---------------------------------------------------------------------------
 _sqd_menu_reset_default:
 	mov.b	@menu_quick_dial:32, r0l
 	and.b	#0xf8, r0l
-	or.b	#2, r0l
+	or.b	#6, r0l
 	mov.b	r0l, @menu_quick_dial:32
 	rts
 

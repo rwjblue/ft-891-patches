@@ -16,14 +16,14 @@ Examples at **`7.200.00` MHz** (40 m SSB) and **`7.030.00` MHz** (40 m CW) with 
 | --- | --- | --- | ---: | --- | --- |
 | **40 m SSB** | `7.200.00` | Main VFO (normal) | `10 Hz` | `7.200.01` | 10 Hz (rightmost) |
 | **40 m SSB** | `7.200.00` | Main VFO (`FAST`) | `100 Hz` | `7.200.10` | 100 Hz |
-| **40 m SSB** | `7.200.00` | `MULTI` Quick Dial (`14-01 = AUTO`) | `1 kHz` | `7.201.00` | **1 kHz** |
+| **40 m SSB** | `7.200.00` | `MULTI` Quick Dial (`14-01 = AUTO`, default) | `1 kHz` | `7.201.00` | **1 kHz** |
 | **40 m SSB** | `7.200.00` | `MULTI` Quick Dial (`14-01 = 5kHz`) | `5 kHz` | `7.205.00` | **1 kHz** (by 5) |
-| **40 m SSB** | `7.200.00` | `MULTI` Quick Dial (`14-01 = 10kHz`, default) | `10 kHz` | `7.210.00` | **10 kHz** |
+| **40 m SSB** | `7.200.00` | `MULTI` Quick Dial (`14-01 = 10kHz`) | `10 kHz` | `7.210.00` | **10 kHz** |
 | **40 m CW** | `7.030.00` | Main VFO (normal) | `10 Hz` | `7.030.01` | 10 Hz (rightmost) |
 | **40 m CW** | `7.030.00` | Main VFO (`FAST`) | `100 Hz` | `7.030.10` | 100 Hz |
-| **40 m CW** | `7.030.00` | `MULTI` Quick Dial (`14-01 = AUTO`) | `500 Hz` | `7.030.50` | **100 Hz** (`.00` ↔ `.50`) |
+| **40 m CW** | `7.030.00` | `MULTI` Quick Dial (`14-01 = AUTO`, default) | `500 Hz` | `7.030.50` | **100 Hz** (`.00` ↔ `.50`) |
 | **40 m CW** | `7.030.00` | `MULTI` Quick Dial (`14-01 = 1kHz`) | `1 kHz` | `7.031.00` | **1 kHz** |
-| **40 m CW** | `7.030.00` | `MULTI` Quick Dial (`14-01 = 10kHz`, default) | `10 kHz` | `7.040.00` | **10 kHz** |
+| **40 m CW** | `7.030.00` | `MULTI` Quick Dial (`14-01 = 10kHz`) | `10 kHz` | `7.040.00` | **10 kHz** |
 
 Grid snapping works automatically on off-grid frequencies: in CW `AUTO` (`500 Hz`), tuning from `14.045.70` down snaps to `14.045.50` (next click `14.045.00`), and turning up snaps to `14.046.00` (next click `14.046.50`). In SSB `AUTO` (`1 kHz`), `14.234.70` snaps down to `14.234.00` or up to `14.235.00`. Matching stock and `quickdial_fine`, `FAST` does not scale SSB/CW/RTTY/DATA Quick Dial steps.
 
@@ -33,16 +33,16 @@ Uses the stock 3-bit field (bits `2..0`) of Menu `14-01` (`0xFF8DAA`, persisted 
 
 | Stored (`EX1401`) | Menu Order | LCD Label | Quick Dial Step | Stock Rollback (`& 3`) |
 | :---: | :---: | :---: | --- | --- |
-| `6` | 1st (bottom) | `AUTO` | `500 Hz` CW/RTTY/DATA, `1 kHz` LSB/USB | `2` (`500 kHz`, valid stock) |
+| `6` | 1st (bottom, **default**) | `AUTO` | `500 Hz` CW/RTTY/DATA, `1 kHz` LSB/USB | `2` (`500 kHz`, valid stock) |
 | `0` | 2nd | `1kHz` | `1 kHz` | `0` (`50 kHz`) |
 | `1` | 3rd | `5kHz` | `5 kHz` | `1` (`100 kHz`) |
-| `2` | 4th (**default**) | `10kHz` | `10 kHz` | `2` (`500 kHz`) |
+| `2` | 4th | `10kHz` | `10 kHz` | `2` (`500 kHz`) |
 | `3` | 5th | `50kHz` | `50 kHz` | `3` (safe stock) |
 | `4` | 6th | `100kHz` | `100 kHz` | `0` (`50 kHz`) |
 | `5` | 7th (top) | `500kHz` | `500 kHz` | `1` (`100 kHz`) |
 
 - **CAT `EX1401`:** accepts `EX14010;` through `EX14016;` (`EX14016;` = `AUTO`) and rejects `EX14017;`–`EX14019;` with `?;`. Any corrupt value `7` is clamped safely to `AUTO` (`6`) everywhere.
-- **`[CLAR]` reset parity:** both `[CLAR]` reset and the Menu default indicator agree on `2` (`10kHz`), fixing `quickdial_fine`'s mismatch when resetting from values `4`–`5`.
+- **`[CLAR]` reset parity:** both `[CLAR]` reset and the Menu default indicator agree on `6` (`AUTO`), matching the Web Flasher’s post-flash settings upgrade default while keeping stock rollback safe (`6 & 3 = 2` = `500 kHz`).
 - **`AUTO` per-mode steps:**
   - `LSB` (`0`), `USB` (`1`): **`1 kHz`**
   - `CW-U` (`2`), `CW-L` (`3`), `RTTY-L` (`6`), `RTTY-U` (`7`), `DATA-L` (`8`), `DATA-U` (`9`): **`500 Hz`**

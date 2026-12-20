@@ -64,33 +64,44 @@ class SmartQuickDialAcceptance(RadioTestCase):
         )
 
     def test_menu_14_01_labels_scroll_default_reset_cat_and_persistence(self) -> None:
-        # Stock factory byte is 2 -> 10kHz with default indicator set
+        # Stock factory byte is 2 -> 10kHz (not AUTO, so default indicator is clear)
         self.assert_cat("EX1401;", "EX14012;")
         self._open_menu_14_01()
         val, is_def = self._cur_menu_value()
         self.assertEqual(val, "10kHz          ")
-        self.assertTrue(is_def, "10kHz (2) should show default indicator")
+        self.assertFalse(is_def, "10kHz (2) must not show default indicator")
 
         # Enter edit mode and scroll down to AUTO, checking non-wrapping clamp
         self.tap("MULTI")
         self.assert_in_menu("14-01", editing=True)
 
-        for expected in ("5kHz           ", "1kHz           ", "AUTO           "):
+        for expected, expect_def in (
+            ("5kHz           ", False),
+            ("1kHz           ", False),
+            ("AUTO           ", True),
+        ):
             self.turn_multi(-1, step_ms=45, settle_ms=180)
             val, is_def = self._cur_menu_value()
             self.assertEqual(val, expected)
-            self.assertFalse(is_def, f"{expected.strip()} must not show default")
+            self.assertEqual(
+                is_def,
+                expect_def,
+                f"{expected.strip()} default indicator mismatch",
+            )
 
         # Non-wrapping clamp at bottom (AUTO)
         self.turn_multi(-2, step_ms=45, settle_ms=180)
-        self.assertEqual(self._cur_menu_value(), ("AUTO           ", False))
+        self.assertEqual(self._cur_menu_value(), ("AUTO           ", True))
 
-        # [CLAR] reset from AUTO (6, bit 2 set) must cleanly reset to 10kHz (2)
-        self.tap("CLAR")
-        self.assertEqual(self._cur_menu_value(), ("10kHz          ", True))
-
-        # Scroll up through 50kHz -> 100kHz -> 500kHz and verify top clamp
-        for expected in ("50kHz          ", "100kHz         ", "500kHz         "):
+        # Scroll up through 1kHz..500kHz and verify top clamp
+        for expected in (
+            "1kHz           ",
+            "5kHz           ",
+            "10kHz          ",
+            "50kHz          ",
+            "100kHz         ",
+            "500kHz         ",
+        ):
             self.turn_multi(1, step_ms=45, settle_ms=180)
             val, is_def = self._cur_menu_value()
             self.assertEqual(val, expected)
@@ -98,13 +109,17 @@ class SmartQuickDialAcceptance(RadioTestCase):
         self.turn_multi(2, step_ms=45, settle_ms=180)
         self.assertEqual(self._cur_menu_value(), ("500kHz         ", False))
 
-        # [CLAR] reset from 500kHz (5) also resets to 10kHz (2)
+        # [CLAR] reset from 500kHz (5, bit 2 set) resets cleanly to AUTO (6)
         self.tap("CLAR")
-        self.assertEqual(self._cur_menu_value(), ("10kHz          ", True))
+        self.assertEqual(self._cur_menu_value(), ("AUTO           ", True))
 
-        # Select AUTO, commit, and exit Menu
-        self.turn_multi(-3, step_ms=45, settle_ms=200)
-        self.assertEqual(self._cur_menu_value(), ("AUTO           ", False))
+        # [CLAR] reset from 10kHz (2) also resets to AUTO (6)
+        self.turn_multi(3, step_ms=45, settle_ms=200)
+        self.assertEqual(self._cur_menu_value(), ("10kHz          ", False))
+        self.tap("CLAR")
+        self.assertEqual(self._cur_menu_value(), ("AUTO           ", True))
+
+        # Commit AUTO and exit Menu
         self.tap("MULTI")  # commit value
         self.long_hold("F", hold_ms=1300, settle_ms=300)
         self.assert_on_operating_screen()

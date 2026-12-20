@@ -139,16 +139,16 @@ _main:
 	bra	fail:16
 
 	; -------------------------------------------------------------------
-	; Test 2: is_default and reset_default agreement on 2 (10kHz)
+	; Test 2: is_default and reset_default agreement on 6 (AUTO)
 	; -------------------------------------------------------------------
 .Lt2:
-	; Only value 2 returns C=1; 6 (AUTO) and 7 must return C=0
-	mov.b	#0x5a, r0l			; 0x58 | 2
+	; Only value 6 (AUTO) returns C=1; 2 (10kHz) and invalid 7 must return C=0
+	mov.b	#0x5e, r0l			; 0x58 | 6 (AUTO)
 	mov.b	r0l, @menu_quick_dial:32
 	jsr	@_sqd_menu_is_default:24
 	bcc	.Lfail2
 
-	mov.b	#0x5e, r0l			; 0x58 | 6 (AUTO)
+	mov.b	#0x5a, r0l			; 0x58 | 2 (10kHz)
 	mov.b	r0l, @menu_quick_dial:32
 	jsr	@_sqd_menu_is_default:24
 	bcs	.Lfail2
@@ -158,12 +158,21 @@ _main:
 	jsr	@_sqd_menu_is_default:24
 	bcs	.Lfail2
 
-	; Reset from 6 (AUTO) clears bit 2 and sets 2 (10kHz), preserving 0x58
-	mov.b	#0x5e, r0l
+	; Reset from 2 (10kHz) and 5 (500kHz) sets 6 (AUTO), preserving 0x58
+	mov.b	#0x5a, r0l
 	mov.b	r0l, @menu_quick_dial:32
 	jsr	@_sqd_menu_reset_default:24
 	mov.b	@menu_quick_dial:32, r0l
-	cmp.b	#0x5a, r0l
+	cmp.b	#0x5e, r0l
+	bne	.Lfail2
+	jsr	@_sqd_menu_is_default:24
+	bcc	.Lfail2
+
+	mov.b	#0x5d, r0l
+	mov.b	r0l, @menu_quick_dial:32
+	jsr	@_sqd_menu_reset_default:24
+	mov.b	@menu_quick_dial:32, r0l
+	cmp.b	#0x5e, r0l
 	bne	.Lfail2
 	jsr	@_sqd_menu_is_default:24
 	bcc	.Lfail2
