@@ -27,6 +27,8 @@ PATCH_ID = re.compile(r"[a-z][a-z0-9_-]{1,39}")
 HEX_BYTES = re.compile(r"(?:[0-9a-fA-F]{2})+")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 MAJOR_MINOR = re.compile(r"^(\d+\.\d+)(?:\.\d+)?$")
+FRAM_LIMIT = 0x8000
+FRAM_ACCESS_MODES = ("read", "write", "rw")
 TESTING_STATUSES = ("bench", "cpu", "issue", "untested")
 TESTING_LABELS = {
     "bench": "Radio tested",
@@ -98,9 +100,18 @@ class SpanClaim:
 
 
 @dataclass(frozen=True)
+class FramAccessClaim:
+    start: int
+    end: int
+    access: str
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class Allocations:
     main_ram: tuple[SpanClaim, ...] = ()
     fram: tuple[SpanClaim, ...] = ()
+    fram_access: tuple[FramAccessClaim, ...] = ()
     main_slots: tuple[SpanClaim, ...] = ()
     panel_slots: tuple[SpanClaim, ...] = ()
 
@@ -376,13 +387,39 @@ def _claims(value, where):
     return tuple(claims)
 
 
+def _fram_access_claims(value, where):
+    claims = []
+    for i, entry in enumerate(_array(value, where)):
+        item_where = f"{where}[{i}]"
+        _table(entry, "start end access note", item_where)
+        start = _address(entry.get("start"), f"{item_where}.start")
+        end = _address(entry.get("end"), f"{item_where}.end")
+        if end <= start:
+            raise ValueError(f"{item_where}: end must be greater than start")
+        if end > FRAM_LIMIT:
+            raise ValueError(
+                f"{item_where}: [{start:#x}, {end:#x}) exceeds 32 KiB FRAM limit ({FRAM_LIMIT:#x})"
+            )
+        access = _text(entry.get("access"), f"{item_where}.access")
+        if access not in FRAM_ACCESS_MODES:
+            raise ValueError(
+                f"{item_where}.access: expected one of {', '.join(FRAM_ACCESS_MODES)}, got {access!r}"
+            )
+        note = _text(entry.get("note"), f"{item_where}.note")
+        claims.append(FramAccessClaim(start, end, access, note))
+    return tuple(claims)
+
+
 def _allocations(value):
     if value is None:
         return Allocations()
-    _table(value, "main_ram fram main_slots panel_slots", "allocations")
+    _table(value, "main_ram fram fram_access main_slots panel_slots", "allocations")
     return Allocations(
         main_ram=_claims(value.get("main_ram", []), "allocations.main_ram"),
         fram=_claims(value.get("fram", []), "allocations.fram"),
+        fram_access=_fram_access_claims(
+            value.get("fram_access", []), "allocations.fram_access"
+        ),
         main_slots=_claims(value.get("main_slots", []), "allocations.main_slots"),
         panel_slots=_claims(value.get("panel_slots", []), "allocations.panel_slots"),
     )
@@ -925,7 +962,9 @@ def patch_document(spec, linked, images, *, stackable=False):
             testing_doc["note"] = note
         doc["testing"] = testing_doc
     doc["allocations"] = {
-        bucket: list(claims) for bucket, claims in asdict(spec.allocations).items()
+        bucket: list(claims)
+        for bucket, claims in asdict(spec.allocations).items()
+        if bucket != "fram_access" or claims
     }
     doc["targets"] = targets
     return doc

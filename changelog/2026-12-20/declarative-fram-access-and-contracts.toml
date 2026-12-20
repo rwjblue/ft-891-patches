@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Changed"
+summary = "Declare shared/stock FRAM reads and writes via [[allocations.fram_access]] in patch.toml (with static overlap/arena validation in check_allocations.py and runtime enforcement in acceptance_contracts.py), eliminate step_ms(1) harmonic phase-locking during contract finalization quiesce, and wait for Distribution 10's momentary band-badge to clear in the WSJT-X CAT polling acceptance test."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/222"]

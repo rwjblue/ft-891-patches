@@ -141,6 +141,15 @@ class DigitalCatPollingJourneys(RecommendedLayeredStack, RadioTestCase):
         rx_poll = self._poll_hamlib_cycle()
         # DATA-U applies the stock 700 Hz display offset in IF; (14.074.700).
         self.assertIn("014074", rx_poll["IF;"])
+        # Distribution 10+ includes momentary band-badge (~2 s on 40m->20m);
+        # confirm swr-hold never false-triggers and the badge slots clear cleanly.
+        self.assertNotIn(b"SWR", self.operating_payload(board="panel")[60:68])
+        self.wait_until(
+            lambda: self.operating_payload(board="panel")[60:68] == bytes(8),
+            timeout_ms=2500,
+            description="momentary band badge to clear",
+        )
+        self._poll_hamlib_cycle()
         self.assertEqual(self.operating_payload(board="panel")[60:68], bytes(8))
 
         # 2. Key DATA PTT while polling IF;, RM1;, RM6;, AC; continuously.

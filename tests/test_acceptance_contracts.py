@@ -2321,6 +2321,46 @@ class AcceptanceContractsTests(unittest.TestCase):
             sim3.finalize_contracts()
         self.assertEqual(ctx.exception.rule, "exec.incomplete_run")
 
+        # Phase-locked step_ms(1): the in-flight pass returns cleanly mid-step, then a new
+        # pass immediately enters before the 1 ms slice ends. Finalize must stop at the
+        # clean zero-frame return boundary instead of aliasing for 20 ms into incomplete_run.
+        mon4 = AcceptanceContractMonitor(plan)
+        sim4 = create_observed_sim(
+            _MockMod, b"\xff" * 16, b"\xff" * 16, plan, mon4, step_chunk_ms=100
+        )
+        b4 = _StreamBuilder()
+        b4.wrapper_enter_and_stock_sched(write_init=True, pulse_val=0)
+        b4.call_sub(SB_LC_ENTRY, lc_event=0)
+        b4.ret_sub(SB_LC_ENTRY + 0x10)
+        b4.call_sub(PROBE_ENTRY, lc_event=0)
+        b4.ret_sub(PROBE_ENTRY + 0x10)
+        split4 = len(b4.events)
+        b4.wrapper_exit()
+        # Next pass starts in the same 1 ms step and is still inside stock_sched at step end!
+        b4.emit(
+            "call",
+            pc=HOOK_ADDR,
+            addr=LC_SCHED_ENTRY,
+            value=HOOK_CONT_ADDR,
+            sp=INIT_SP - 4,
+            er=POST_ER,
+        )
+        b4.emit(
+            "call",
+            pc=LC_SCHED_ENTRY + 2,
+            addr=SCHED_STUB_ADDR,
+            value=LC_SCHED_ENTRY + 6,
+            sp=INIT_SP - 8,
+            er=POST_ER,
+        )
+        sim4._next_step_batches = [b4.events[:split4], b4.events[split4:]]
+        sim4.step_ms(50)
+        self.assertTrue(mon4.has_active_frames())
+        stats4 = sim4.finalize_contracts()
+        self.assertEqual(stats4.lifecycle_inits, 1)
+        self.assertEqual(sim4.step_calls, [50, 1])
+        self.assertFalse(sim4.enabled)
+
     def test_named_exception_dataclass_matching(self) -> None:
         exc = ContractException(
             id="demo.exc",
@@ -5127,6 +5167,104 @@ class AcceptanceContractsTests(unittest.TestCase):
         self.assertEqual(session.cached_snapshot("prep", _produce), b"fresh-1")
         self.assertEqual(session.cached_snapshot("prep", _produce), b"fresh-2")
         self.assertEqual(calls, 2)
+
+    def test_actor_declarative_fram_access_read_write_enforcement(self) -> None:
+        base_plan = _make_plan(include_fp=False)
+        probe = replace(
+            base_plan.actors["probe"],
+            fram_ranges=(),
+            fram_read_ranges=((0x5600, 0x560E),),
+            fram_write_ranges=((0x016E, 0x0171),),
+        )
+        plan = replace(base_plan, actors={**base_plan.actors, "probe": probe})
+
+        # Allowed: read on read-only range, wren + write on write-only range.
+        mon_ok = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        b.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 4,
+            addr=0x5600,
+            value=0x4D,
+            width=1,
+        )
+        b.emit(
+            "fram_wren",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 8,
+            addr=0,
+            value=0,
+            width=0,
+        )
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 8,
+            addr=0x016E,
+            value=0x0A,
+            width=1,
+        )
+        mon_ok.feed_all(b.events)
+        self.assertEqual(mon_ok.stats.fram_events, 3)
+
+        # Denied: write to a read-only fram_access range.
+        mon_bad_w = AcceptanceContractMonitor(plan)
+        bw = _StreamBuilder()
+        bw.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 4,
+            addr=0x5600,
+            value=0x4D,
+            width=1,
+        )
+        with self.assertRaises(ContractFailure) as ctx_w:
+            mon_bad_w.feed_all(bw.events)
+        self.assertEqual(ctx_w.exception.rule, "fram.unauthorized")
+
+        # Denied: read from a write-only fram_access range.
+        mon_bad_r = AcceptanceContractMonitor(plan)
+        br = _StreamBuilder()
+        br.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 8,
+            addr=0x016E,
+            value=0x0A,
+            width=1,
+        )
+        with self.assertRaises(ContractFailure) as ctx_r:
+            mon_bad_r.feed_all(br.events)
+        self.assertEqual(ctx_r.exception.rule, "fram.unauthorized")
+
+        # Denied: fram_wren when actor only has read-only fram_access.
+        ro_probe = replace(
+            base_plan.actors["probe"],
+            fram_ranges=(),
+            fram_read_ranges=((0x5600, 0x560E),),
+            fram_write_ranges=(),
+        )
+        ro_plan = replace(base_plan, actors={**base_plan.actors, "probe": ro_probe})
+        mon_bad_wren = AcceptanceContractMonitor(ro_plan)
+        bwren = _StreamBuilder()
+        bwren.emit(
+            "fram_wren",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=PROBE_ENTRY + 4,
+            addr=0,
+            value=0,
+            width=0,
+        )
+        with self.assertRaises(ContractFailure) as ctx_wren:
+            mon_bad_wren.feed_all(bwren.events)
+        self.assertEqual(ctx_wren.exception.rule, "fram.unauthorized")
 
 
 if __name__ == "__main__":

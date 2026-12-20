@@ -25,6 +25,30 @@ start = 0x5810
 end = 0x5b60
 note = "4 operating profile slots x 212 B (10 B version/toggles + 200 B menu + 2 B CRC)"
 
+[[allocations.fram_access]]
+start = 0x0153
+end = 0x0155
+access = "write"
+note = "Persist restored stock proc_eq_and_split_flags when loading a profile"
+
+[[allocations.fram_access]]
+start = 0x0166
+end = 0x0169
+access = "write"
+note = "Persist restored stock monitor_level_voice when loading a profile"
+
+[[allocations.fram_access]]
+start = 0x0198
+end = 0x01a0
+access = "write"
+note = "Persist restored stock cw_key_speed_wpm block when loading a profile"
+
+[[allocations.fram_access]]
+start = 0x01e6
+end = 0x02ae
+access = "write"
+note = "Persist restored 200-byte stock menu_settings_base block when loading a profile"
+
 [target.main]
 release = "01-10"
 

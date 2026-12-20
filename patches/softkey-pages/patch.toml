@@ -29,6 +29,18 @@ start = 0x5ba0
 end = 0x5bf0
 note = "Hybrid 2.0 table: 'H' + active_page + 15 stock IDs (12 mode P1 + 3 P2) + 3 pad + 15 x 4 B Menu/MODS overrides"
 
+[[allocations.fram_access]]
+start = 0x016e
+end = 0x0171
+access = "write"
+note = "Sync stock soft_key_assignments[0..2] on flush so active-slot CAT FK01W pair checks succeed from fresh boot"
+
+[[allocations.fram_access]]
+start = 0x5600
+end = 0x560e
+access = "read"
+note = "Read-only first-boot migration check of upstream ft891_modekeys 1.0 FRAM"
+
 [target.main]
 release = "01-10"
 

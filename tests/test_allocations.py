@@ -567,6 +567,107 @@ hex = "01"
             with self.assertRaisesRegex(ValueError, "dependency cycle"):
                 validate_allocations([a, b], upstream=load_upstream())
 
+    def test_fram_access_validation(self):
+        def make_fram_patch(root, name, fram_block):
+            pdir = root / name
+            pdir.mkdir()
+            (pdir / "entry.s").write_text(".h8300sx\n.text\n.global _e\n_e:\n\trts\n")
+            spec = pdir / "patch.toml"
+            spec.write_text(
+                f"""name = "{name}"
+version = "0.1"
+note = "fixture"
+
+[allocations]
+{fram_block}
+
+[target.main]
+release = "01-10"
+[[target.main.place]]
+address = 0x40000
+sources = ["entry.s"]
+over = "erased"
+size = 2
+""",
+                encoding="utf-8",
+            )
+            return spec
+
+        # Valid: stock write + upstream read alongside exclusive experimental FRAM.
+        with tempfile.TemporaryDirectory() as tmp:
+            ok = make_fram_patch(
+                Path(tmp),
+                "fram-ok",
+                """[[allocations.fram]]
+start = 0x5810
+end = 0x5820
+note = "owned"
+
+[[allocations.fram_access]]
+start = 0x016e
+end = 0x0171
+access = "write"
+note = "stock sync"
+
+[[allocations.fram_access]]
+start = 0x5600
+end = 0x560e
+access = "read"
+note = "legacy read"
+""",
+            )
+            validate_allocations([ok], upstream=load_upstream())
+
+        # Reject: write intersecting experimental_fram arena.
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = make_fram_patch(
+                Path(tmp),
+                "fram-exp-write",
+                """[[allocations.fram_access]]
+start = 0x5900
+end = 0x5910
+access = "write"
+note = "wrong bucket"
+""",
+            )
+            with self.assertRaisesRegex(ValueError, "experimental_fram"):
+                validate_allocations([bad], upstream=load_upstream())
+
+        # Reject: write colliding with upstream allocated FRAM (modekeys 0x5600..0x560e).
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = make_fram_patch(
+                Path(tmp),
+                "fram-upstream-write",
+                """[[allocations.fram_access]]
+start = 0x5600
+end = 0x5602
+access = "rw"
+note = "clobbers upstream"
+""",
+            )
+            with self.assertRaisesRegex(ValueError, "collides with allocated fram"):
+                validate_allocations([bad], upstream=load_upstream())
+
+        # Reject: overlapping own allocations.fram.
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = make_fram_patch(
+                Path(tmp),
+                "fram-own-overlap",
+                """[[allocations.fram]]
+start = 0x5810
+end = 0x5820
+note = "owned"
+
+[[allocations.fram_access]]
+start = 0x5818
+end = 0x5820
+access = "read"
+note = "redundant"
+""",
+            )
+            with self.assertRaisesRegex(ValueError, "overlaps own allocations.fram"):
+                validate_allocations([bad], upstream=load_upstream())
+
 
 if __name__ == "__main__":
     unittest.main()
