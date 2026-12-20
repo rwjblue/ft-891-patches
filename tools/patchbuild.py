@@ -899,7 +899,41 @@ def read_images(paths, spec):
     return images
 
 
-def patch_document(spec, linked, images, *, stackable=False):
+def _dep_target_boards(spec, dep):
+    """Return the set of target board names declared by dependency `dep`'s patch.toml."""
+    candidates = [spec.root.parent / dep / "patch.toml"]
+    repo_candidate = ROOT / "patches" / dep / "patch.toml"
+    if repo_candidate not in candidates:
+        candidates.append(repo_candidate)
+    for path in candidates:
+        if path.is_file():
+            with path.open("rb") as f:
+                data = tomllib.load(f)
+            targets = data.get("target")
+            if isinstance(targets, dict) and targets:
+                return set(targets.keys())
+            raise ValueError(f"{path}: expected nonempty target table")
+    raise ValueError(
+        f"{spec.root.name}: cannot resolve target boards for required patch {dep!r}"
+    )
+
+
+def patch_document(spec, linked, images, *, stackable=False, dep_targets=None):
+    per_target_requires = None
+    if len(spec.targets) > 1 and spec.requires:
+        resolved = {
+            dep: (
+                set(dep_targets[dep])
+                if dep_targets is not None and dep in dep_targets
+                else _dep_target_boards(spec, dep)
+            )
+            for dep in spec.requires
+        }
+        per_target_requires = {
+            board: [dep for dep in spec.requires if board in resolved[dep]]
+            for board in spec.targets
+        }
+
     targets = {}
     for board, target in spec.targets.items():
         regions = sorted([*linked[board], *target.edits], key=lambda r: r.address)
@@ -911,8 +945,10 @@ def patch_document(spec, linked, images, *, stackable=False):
             "base_name": target.base_name,
             "base_size": target.base_size,
             "base_sha256": target.base_sha256,
-            "regions": rows,
         }
+        if per_target_requires is not None:
+            out["requires"] = per_target_requires[board]
+        out["regions"] = rows
         if images:
             image = images[board]
             result = bytearray(image)
