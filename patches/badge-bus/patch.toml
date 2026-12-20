@@ -1,27 +1,27 @@
 name = "FT-891 MAIN Badge Bus"
-version = "0.1.0"
+version = "0.2.0"
 bus_abi = 1
 requires = ["display-bus"]
-note = "Fits temporary readouts into unoccupied side badges on normal operating frames. Requires Display Bus 0.2 or later. No new controls or PANEL changes. Simulator tested only."
+note = "Fits temporary readouts into unoccupied side badges on normal operating frames (8 client slots). Requires Display Bus 0.2 or later. No new controls or PANEL changes. Simulator tested only."
 
 [testing]
 status = "cpu"
 
 [[allocations.main_slots]]
 start = 0x4d000
-end = 0x4d010
-note = "Badge Bus ABI 1: four ordered callbacks, one request each."
+end = 0x4d020
+note = "Badge Bus ABI 1: eight ordered callbacks, one request each."
 
 [[allocations.main_ram]]
-start = 0xff8f40
-end = 0xff8f44
+start = 0xff8ff4
+end = 0xff8ffc
 note = "One last-position hint per slot, never used as an address."
 
 [target.main]
 release = "01-10"
 
 [[target.main.place]]
-address = 0x4d010
+address = 0x4d020
 sources = ["entry.s"]
 over = "erased"
 size = 340
@@ -33,7 +33,7 @@ over = "erased"
 
 [target.main.symbols]
 badge_slots = 0x4d000
-last_position = 0xff8f40
+last_position = 0xff8ff4
 radio_mode = 0xff2023
 tuner_flags = 0xff202b
 volt_hook_target = 0x022282

@@ -1,8 +1,8 @@
 	.h8300sx
 	.data
 	.global badge_slots, last_position, radio_mode, tuner_flags, volt_hook_target
-badge_slots: .long first, -1, 0x40001, 0x60000
-last_position: .byte 255,0,0,0
+badge_slots: .long first, -1, 0x40001, 0x60000, -1, -1, -1, -1
+last_position: .byte 255,0,0,0,0,0,0,0
 radio_mode: .byte 0
 tuner_flags: .byte 0
 volt_hook_target: .word 0
@@ -102,6 +102,20 @@ _main:
 	call
 	check 60, 0
 	check 64, 0
+	; Slot 4 (index 4, offset +16) dispatches on an open operating frame.
+	sub.b r0l, r0l
+	mov.b r0l, @radio_mode:24
+	mov.l #-1, er0
+	mov.l er0, @badge_slots:24
+	mov.l er0, @badge_slots+4:24
+	mov.l #second, er0
+	mov.l er0, @badge_slots+16:24
+	set 60, 0
+	set 64, 0
+	set 88, 0
+	set 92, 0
+	call
+	check 64, 0xe0533720
 	sub.l er0, er0
 	rts
 .Lbad:

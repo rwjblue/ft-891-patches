@@ -6,11 +6,14 @@ slot 2 at 0x44308. **Build the providers and clients together**: Display Bus
 
 ## Requesting a badge
 
-Register an erased MAIN pointer at 0x4D000 + 4 × slot, declare
-the `badge-bus` dependency, and return with RTS. Slots 0 and 1 are for
-[SWR hold](https://github.com/rwjblue/ft-891-patches/issues/143) and
-[S-meter hold](https://github.com/rwjblue/ft-891-patches/issues/144).
-Slots 2 and 3 are available for future clients. Callbacks run in slot order
+Register an erased MAIN pointer at 0x4D000 + 4 × slot (slots 0–7), declare
+the `badge-bus` dependency, and return with RTS. Slots 0–4 are assigned to
+[SWR hold](https://github.com/rwjblue/ft-891-patches/issues/143),
+[S-meter hold](https://github.com/rwjblue/ft-891-patches/issues/144),
+[voice-memory-repeat](../voice-memory-repeat/README.md),
+[us-60m-vfo](../us-60m-vfo/README.md), and
+[band-badge](../band-badge/README.md).
+Slots 5–7 are available for future clients. Callbacks run in slot order
 on eligible operating frames only. R0L is 0 for RX or 0x10 for TX (meter
 mode bit 4). Preserve ER4–ER7. Return three big-endian, four-byte records:
 
@@ -37,7 +40,7 @@ a top-right status. Skip alignment, scope, QMB, DSP and center messages.
 Prefer L1/L2, then R2/R3, then every other adjacent pair in the same
 column before falling back to a single row. Prefer the last legal location
 of the same height over a move. Never displace a badge to make room.
-The four bytes at 0xFF8F40 are placement hints, not addresses or locks.
-Stock clears this scratch area at boot. Code starts at 0x4D010.
+The eight bytes at 0xFF8FF4 are placement hints, not addresses or locks.
+Stock clears this scratch area at boot. Code starts at 0x4D020.
 
 See the [verification checklist](bench-card.md).

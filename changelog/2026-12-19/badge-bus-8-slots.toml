@@ -1,0 +1,5 @@
+audience = "developer"
+section = "Changed"
+summary = "Expand Badge Bus (badge-bus 0.2.0, ABI 1 backwards-compatible) from 4 to 8 ordered client slots (0x4D000..0x4D020), move its 8 placement-hint bytes to 0xFF8FF4..0xFF8FFC and code to 0x4D020, and update the pointer audit table in tools/verify_patches.py."
+mods = ["badge-bus"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/218"]

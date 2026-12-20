@@ -100,6 +100,11 @@ in the client manifest, not as overlapping physical RAM allocations. The
 
 ## Change what the radio remembers or shows
 
+- [Band Badge](band-badge/README.md) briefly shows the active meter band
+  (`160`, `80M`…`10M`, `6M`, `MW`, `GEN`) in an unoccupied side badge for
+  ~2 seconds after changing bands on RX (suppressing redundant badges after
+  stock `BAND SELECT`). Companion to `bandupdown`; requires `lifecycle-bus` and
+  `badge-bus` 0.2.
 - [Band Scope Auto Level](scope-auto-level/README.md) adds automatic noise-floor
   tracking and contrast scaling (**`AUT`**, inverted) as a 4th `[C]` softkey
   mode on the built-in LCD band scope (`LV1 → LV2 → LV3 → AUT → LV1`). Defaults
@@ -179,7 +184,8 @@ conflict is declared, not that every combination has been tested.
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
 | [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 1524 | 10 | 2 | key-bus | — |
-| [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 340 | 4 | 0 | display-bus | — |
+| [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
+| [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | ifshift_preserve |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
@@ -217,6 +223,7 @@ conflict is declared, not that every combination has been tested.
 
 | Consumer | Lifecycle ABI | Slot | Workspace ABI | Owner ID | Max bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| [`band-badge`](band-badge/patch.toml) | 1 | 7 | — | — | — |
 | [`function-pages`](function-pages/patch.toml) | 1 | 2 | — | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) | 1 | 0 | — | — | — |
 | [`swr-plot`](swr-plot/patch.toml) | 1 | 5 | 1 | 4 | 52 |

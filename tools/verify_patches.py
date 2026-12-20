@@ -269,7 +269,7 @@ def audit_ptr_region(region, *, board, known_addrs, label="<ptr>"):
         ("lifecycle", LIFECYCLE_TABLE),
         ("MODS", MODS_TOOLS),
         ("display", range(0x44300, 0x44310)),
-        ("badge", range(0x4D000, 0x4D010)),
+        ("badge", range(0x4D000, 0x4D020)),
     ):
         if (
             board == "main"
