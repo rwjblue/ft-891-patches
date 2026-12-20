@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Align fresh-boot button defaults across Hybrid Soft-Key Pages 2.2 (SSB: WDH/SFT/DNF, CW: SPD/ZIN/APF, DATA/RTTY: ATT/MTR/SFT, FM/AM: RPT/T/D/TNE, Page 2: SPL/SCP/MODS with NAR fallback without Function Pages) and Menu Favorites 1.12 (Hold F: DNR/IPO/WDH) to pair with Shift MULTI's band- and mode-aware PWR default. Existing saved FRAM records and legacy 1.x / modekeys migrations stay untouched. Simulator tested only."
+mods = ["softkey-pages", "menu-favorites"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/220"]

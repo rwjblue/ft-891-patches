@@ -31,15 +31,25 @@
 #define SKP_LEGACY_V1_MAGIC 0x50u /* 'P' */
 #define SKP_LEGACY_MK_MAGIC 0x4du /* 'M' */
 
-/* Default Page 2 soft keys when FRAM is first initialized: WDH, DNR, MON */
-#define SKP_DEFAULT_P2_A 10u /* WDH */
-#define SKP_DEFAULT_P2_B 15u /* DNR */
-#define SKP_DEFAULT_P2_C 3u  /* MON */
+/* Default Page 1 per-mode banks when FRAM is uninitialized (fresh stock boot) */
+#define SKP_DEFAULT_SSB_A 10u /* WDH */
+#define SKP_DEFAULT_SSB_B 9u  /* SFT */
+#define SKP_DEFAULT_SSB_C 16u /* DNF */
+#define SKP_DEFAULT_CW_A 30u  /* SPD */
+#define SKP_DEFAULT_CW_B 31u  /* ZIN */
+#define SKP_DEFAULT_CW_C 32u  /* APF */
+#define SKP_DEFAULT_DATA_A 6u /* ATT */
+#define SKP_DEFAULT_DATA_B 12u /* MTR */
+#define SKP_DEFAULT_DATA_C 9u /* SFT */
+#define SKP_DEFAULT_FM_A 39u  /* RPT */
+#define SKP_DEFAULT_FM_B 36u  /* T/D */
+#define SKP_DEFAULT_FM_C 37u  /* TNE */
 
-/* Fallback Page 1 defaults only if live RAM is out of range (> 42) */
-#define SKP_FALLBACK_P1_A 0u /* TNR */
-#define SKP_FALLBACK_P1_B 1u /* VOX */
-#define SKP_FALLBACK_P1_C 4u /* SPL */
+/* Default Page 2 soft keys when FRAM is first initialized: SPL, SCP, NAR (or MODS via FPA1) */
+#define SKP_DEFAULT_P2_A 4u  /* SPL */
+#define SKP_DEFAULT_P2_B 13u /* SCP */
+#define SKP_DEFAULT_P2_C 7u  /* NAR (stock fallback when PAGE:MODS unavailable) */
+#define SKP_MODS_PAGE_CODE 0xa0u
 
 #define SKP_SPECIAL_GUARD FT891_GUARD_SPECIAL
 #define SKP_RADIO_NORMAL_GUARD FT891_GUARD_RADIO_NORMAL
@@ -64,6 +74,7 @@ typedef struct {
     uint8_t key_event_flags;
     uint8_t soft_key_assignments[3]; /* live 0xff8cee..0xff8cf0 */
     uint16_t softkey_focus_timer;
+    bool fpa1_mods_available; /* FPA1 resolves 0xa0 (PAGE:MODS) */
 
     /* Scratch RAM (0xff8f94..0xff8fef) */
     uint16_t ram_magic;
@@ -206,16 +217,26 @@ static inline void skp_ensure_loaded(SoftkeyPagesState *s) {
             migrate_v1_recs = true;
         } else if (skp_legacy_mk_valid(s->legacy_mk_bank)) {
             memcpy(&s->ram_buf[2], &s->legacy_mk_bank[2], 12u);
-        } else {
-            uint8_t seed[3] = {
-                skp_sanitize_func(s->soft_key_assignments[0], SKP_FALLBACK_P1_A),
-                skp_sanitize_func(s->soft_key_assignments[1], SKP_FALLBACK_P1_B),
-                skp_sanitize_func(s->soft_key_assignments[2], SKP_FALLBACK_P1_C),
-            };
-            for (unsigned int c = 0u; c < 4u; ++c) {
-                memcpy(&s->ram_buf[2u + c * 3u], seed, 3u);
+            if (s->fpa1_mods_available) {
+                s->records[14][0] = 'M';
+                s->records[14][1] = 14u;
+                s->records[14][2] = SKP_MODS_PAGE_CODE;
+                s->records[14][3] = (uint8_t)~SKP_MODS_PAGE_CODE;
             }
-            sync_live = false;
+        } else {
+            static const uint8_t default_p1[12] = {
+                SKP_DEFAULT_SSB_A,  SKP_DEFAULT_SSB_B,  SKP_DEFAULT_SSB_C,
+                SKP_DEFAULT_CW_A,   SKP_DEFAULT_CW_B,   SKP_DEFAULT_CW_C,
+                SKP_DEFAULT_DATA_A, SKP_DEFAULT_DATA_B, SKP_DEFAULT_DATA_C,
+                SKP_DEFAULT_FM_A,   SKP_DEFAULT_FM_B,   SKP_DEFAULT_FM_C,
+            };
+            memcpy(&s->ram_buf[2], default_p1, 12u);
+            if (s->fpa1_mods_available) {
+                s->records[14][0] = 'M';
+                s->records[14][1] = 14u;
+                s->records[14][2] = SKP_MODS_PAGE_CODE;
+                s->records[14][3] = (uint8_t)~SKP_MODS_PAGE_CODE;
+            }
             migrate_v1_recs = true;
         }
         if (migrate_v1_recs) {

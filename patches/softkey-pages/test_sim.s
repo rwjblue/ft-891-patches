@@ -59,6 +59,7 @@ sim_fram: .space 80          ; 0x5ba0..0x5bef
 sim_v1_bank: .space 8        ; 0x5807..0x580e
 sim_v1_recs: .space 24       ; 0x5b80..0x5b97
 sim_mk_bank: .space 14       ; 0x5600..0x560d
+sim_stock_keys: .space 4     ; 0x016e..0x0170 (+1 pad)
 fram_read_calls: .space 1
 fram_write_calls: .space 1
 save_16e_calls: .space 1
@@ -125,6 +126,8 @@ task_mode_change:
 
 fp_action:
 	sub.l er1, er1
+	cmp.b #0xa0, r0l
+	beq .Lmods_page
 	cmp.b #0xa1, r0l
 	bne .Lunknown
 	mov.l #test_label, er1
@@ -133,11 +136,17 @@ fp_action:
 	mov.b @invocations:24, r0l
 	inc.b r0l
 	mov.b r0l, @invocations:24
+	rts
+.Lmods_page:
+	mov.l #mods_page_label, er1
 .Lunknown:
 	rts
 test_label:
 	.byte 5
 	.ascii "QTUNE"
+mods_page_label:
+	.byte 4
+	.ascii "MODS "
 
 panel_operating_continue:
 panel_build_menu_screen:
@@ -198,7 +207,18 @@ fram_read_block:
 	.global fram_write_block
 fram_write_block:
 	btst #1, @faults:24
-	bne .Lfw_drop
+	bne .Lfw_drop:16
+	cmp.w #0x016e, r1
+	bne .Lfw_hybrid
+	mov.l #sim_stock_keys, er1
+	mov.b r2l, r0h
+.Lfw_stk_loop:
+	mov.b @er3+, r0l
+	mov.b r0l, @er1+
+	dec.b r0h
+	bne .Lfw_stk_loop
+	rts
+.Lfw_hybrid:
 	cmp.w #0x5ba0, r1
 	blo .Lbad_fram:16
 	cmp.w #0x5bf0, r1
@@ -306,13 +326,19 @@ _main:
 	mov.b #0x02, r0l
 	mov.b r0l, @cw_edit_and_list_flags:24
 
-	; === Test 1: First [F]+[CLAR] persists 'H' + switches to P2 defaults ===
+	; === Test 1: First [F]+[CLAR] seeds curated P1 (SSB WDH/SFT/DNF), persists 'H', switches to P2 (SPL/SCP/NAR) ===
 	mov.b #4, r0l
 	jsr @_skp_f_chord
 	cmp.b #1, r0l
 	bne .Lfail_1:16
 	mov.b @soft_key_assignments:24, r0l
-	cmp.b #10, r0l              ; WDH
+	cmp.b #4, r0l               ; SPL
+	bne .Lfail_1:16
+	mov.b @soft_key_assignments+1:24, r0l
+	cmp.b #13, r0l              ; SCP
+	bne .Lfail_1:16
+	mov.b @soft_key_assignments+2:24, r0l
+	cmp.b #7, r0l               ; NAR (FPA1 absent)
 	bne .Lfail_1:16
 	mov.b @sim_fram:24, r0l
 	cmp.b #0x48, r0l            ; 'H'
@@ -321,7 +347,13 @@ _main:
 	cmp.b #1, r0l               ; active_page = 1 (P2)
 	bne .Lfail_1:16
 	mov.b @sim_fram+2:24, r0l
-	cmp.b #4, r0l               ; SSB[0] = SPL
+	cmp.b #10, r0l              ; SSB[0] = WDH
+	bne .Lfail_1:16
+	mov.b @sim_fram+3:24, r0l
+	cmp.b #9, r0l               ; SSB[1] = SFT
+	bne .Lfail_1:16
+	mov.b @sim_fram+4:24, r0l
+	cmp.b #16, r0l              ; SSB[2] = DNF
 	bne .Lfail_1:16
 
 	; === Test 2: Mode change while on P2 keeps P2 live & updates skp_class ===
@@ -332,10 +364,10 @@ _main:
 	cmp.b #1, r0l
 	bne .Lfail_2:16
 	mov.b @soft_key_assignments:24, r0l
-	cmp.b #10, r0l              ; still P2 WDH!
+	cmp.b #4, r0l               ; still P2 SPL!
 	bne .Lfail_2:16
 
-	; Edit P2 [B] = 30 (SPD), flip back to P1 -> loads CW bank (4,7,0)
+	; Edit P2 [B] = 30 (SPD), flip back to P1 -> loads curated CW bank (SPD/ZIN/APF = 30,31,32)
 	mov.b #30, r0l
 	mov.b r0l, @soft_key_assignments+1:24
 	mov.b #4, r0l
@@ -346,7 +378,13 @@ _main:
 	cmp.b #30, r0l
 	bne .Lfail_2:16
 	mov.b @soft_key_assignments:24, r0l
-	cmp.b #4, r0l               ; CW[0] = 4
+	cmp.b #30, r0l              ; CW[0] = SPD (30)
+	bne .Lfail_2:16
+	mov.b @soft_key_assignments+1:24, r0l
+	cmp.b #31, r0l              ; CW[1] = ZIN (31)
+	bne .Lfail_2:16
+	mov.b @soft_key_assignments+2:24, r0l
+	cmp.b #32, r0l              ; CW[2] = APF (32)
 	bne .Lfail_2:16
 
 	; === Test 3: Per-mode P1 swap (CW edit -> DATA -> back to CW) ===
@@ -373,7 +411,13 @@ _main:
 	cmp.b #2, r0l               ; now DATA
 	bne .Lfail_3:16
 	mov.b @soft_key_assignments:24, r0l
-	cmp.b #4, r0l               ; DATA[0] = 4 (separate from CW[0]=31!)
+	cmp.b #6, r0l               ; DATA[0] = ATT (6, separate from CW[0]=31!)
+	bne .Lfail_3:16
+	mov.b @soft_key_assignments+1:24, r0l
+	cmp.b #12, r0l              ; DATA[1] = MTR (12)
+	bne .Lfail_3:16
+	mov.b @soft_key_assignments+2:24, r0l
+	cmp.b #9, r0l               ; DATA[2] = SFT (9)
 	bne .Lfail_3:16
 
 	; Switch back to CW -> recalls ZIN (31)
@@ -507,14 +551,22 @@ _main:
 	bne .Lfail_7:16
 	mov.b #2, r0l
 	mov.b r0l, @operating_mode:24
-	; Read CW[0] (slot 3 -> 0xc0 + 21 = 0xd5) and P2[0] (slot 12 -> 0xc0 + 10 = 0xca)
+	; Read CW[0] (slot 3 -> 0xc0 + 21 = 0xd5), P2[0] (slot 12 -> 0xc0 + 4 = 0xc4),
+	; and P2[2] (slot 14 -> PAGE:MODS since FPA1 was enabled in Test 5!)
 	mov.w #0xff03, r1
 	jsr @fk_pages_binding:24
 	cmp.b #0xd5, r0l
 	bne .Lfail_7:16
 	mov.w #0xff0c, r1
 	jsr @fk_pages_binding:24
-	cmp.b #0xca, r0l
+	cmp.b #0xc4, r0l
+	bne .Lfail_7:16
+	mov.w #0xff0e, r1
+	jsr @fk_pages_binding:24
+	cmp.b #0xa0, r0l
+	bne .Lfail_7:16
+	mov.l @er2, er0
+	cmp.l #0x2c504147, er0      ; ",PAG"
 	bne .Lfail_7:16
 	; Write Menu 16-03 (0x86) to P2[0] (slot 12) -> flushes migrated block & verifies
 	mov.w #0x860c, r1
@@ -557,6 +609,64 @@ _main:
 	cmp.b #0xa0, r0l
 	bne .Lfail_7:16
 	mov.l @er7+, er6
+
+	; === Test 8: Fresh boot with FPA1 seeds P2C = PAGE:MODS; active no-op does 0 writes; legacy 1.x 'P' keeps P2C ===
+	jsr @wipe_all_fram
+	mov.b #0, r0l               ; SSB
+	mov.b r0l, @operating_mode:24
+	jsr @skp_ensure_loaded
+	mov.l @skp_records+56:24, er0
+	cmp.l #0x4d0ea05f, er0      ; 'M', slot 14, 0xa0, 0x5f
+	bne .Lfail_7:16
+	; Pure active-slot no-op on fresh boot (SSBA = FUNC:10 = 0xca) succeeds with 0 writes
+	mov.l er6, @-er7
+	mov.w #0xca00, r1
+	jsr @fk_pages_binding:24
+	mov.l @er7+, er6
+	cmp.b #0xca, r0l
+	bne .Lfail_7:16
+	mov.b @skp_migrated:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.b @sim_fram:24, r0l
+	cmp.b #0xff, r0l            ; still unpersisted
+	bne .Lfail_7:16
+	; Flush persists hybrid + syncs stock 0x016e..0x0170 to SSB defaults (10, 9, 16)
+	jsr @skp_flush_all
+	mov.b @sim_stock_keys:24, r0l
+	cmp.b #10, r0l
+	bne .Lfail_7:16
+	mov.b @sim_stock_keys+1:24, r0l
+	cmp.b #9, r0l
+	bne .Lfail_7:16
+	mov.b @sim_stock_keys+2:24, r0l
+	cmp.b #16, r0l
+	bne .Lfail_7:16
+
+	jsr @wipe_all_fram
+	mov.b #0x50, r0l            ; 'P' (legacy 1.x)
+	mov.b r0l, @sim_v1_bank:24
+	sub.b r0l, r0l
+	mov.b r0l, @sim_v1_bank+1:24
+	mov.b #9, r0l
+	mov.b r0l, @sim_v1_bank+2:24
+	mov.b #13, r0l
+	mov.b r0l, @sim_v1_bank+3:24
+	mov.b #8, r0l
+	mov.b r0l, @sim_v1_bank+4:24
+	mov.b #10, r0l
+	mov.b r0l, @sim_v1_bank+5:24
+	mov.b #15, r0l
+	mov.b r0l, @sim_v1_bank+6:24
+	mov.b #3, r0l               ; legacy P2C = MON (3)
+	mov.b r0l, @sim_v1_bank+7:24
+	jsr @skp_ensure_loaded
+	mov.b @skp_ram_buf+16:24, r0l
+	cmp.b #3, r0l               ; preserved MON
+	bne .Lfail_7:16
+	mov.l @skp_records+56:24, er0
+	cmp.l #0xffffffff, er0      ; NOT overwritten with PAGE:MODS!
+	bne .Lfail_7:16
 
 	cmp.l er6, er7
 	bne .Lfail_7:16

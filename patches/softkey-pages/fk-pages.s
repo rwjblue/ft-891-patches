@@ -102,11 +102,35 @@ fk_save_action:
 	; Persist and verify the underlying stock ID BEFORE clearing any override.
 	bsr .Lsource:16
 	bne .Linactive:16
-	; Active slot: save stock word first via shared fk_stock_binding.
+	; Active slot: handle pure no-op (matching stock ID, no override) with 0 writes.
 	mov.b @er1, r1l
 	add.b #0xc0, r1l
+	cmp.b r4h, r1l
+	bne .Lactive_mut
+	cmp.b #0xff, r6l
+	beq .Lverify:16
+.Lactive_mut:
 	mov.b r1l, r3h                ; stash old tagged active ID
-	mov.b r0l, r1l                ; local key 0..2
+	mov.b r0l, r3l                ; stash local key 0..2
+	mov.b r6h, r6h
+	beq .Lactive_stock
+	; First real write from fresh/migrated state: flush hybrid + sync 0x16e..0x170
+	; so fk_stock_binding's pair check matches active curated defaults in RAM.
+	jsr @fk_idle:24
+	beq .Lbusy:16
+	bsr fk_hybrid_stable_impl:16
+	beq .Lbusy:16
+	mov.w r3, @-er7
+	jsr @skp_flush_all:24
+	bsr .Lcheck_hdr_slot:16
+	beq .Lflush_ok
+	adds #2, er7
+	bra .Luncertain:16
+.Lflush_ok:
+	mov.w @er7+, r3
+	sub.b r6h, r6h
+.Lactive_stock:
+	mov.b r3l, r1l                ; local key 0..2
 	mov.b r4h, r1h
 	add.b #0x40, r1h              ; raw stock ID 0..42
 	mov.w r3, @-er7

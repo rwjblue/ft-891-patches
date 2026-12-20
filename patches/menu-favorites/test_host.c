@@ -25,7 +25,7 @@ static MenuFavState make_normal_chord(uint32_t matrix) {
 static void test_first_boot_uses_ram_defaults_and_recalls_all_three(void) {
     MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
 
-    /* [F]+[A] uses defaults on cold boot and opens 04-01 KEYER TYPE (0x0c) */
+    /* [F]+[A] uses defaults on cold boot and recalls F-LIST DNR (15) */
     assert(fav_multi_press_step(&s));
     assert(s.fram_read_calls == 1u);
     assert(s.fram_write_calls == 0u);
@@ -34,29 +34,29 @@ static void test_first_boot_uses_ram_defaults_and_recalls_all_three(void) {
     assert(s.fav_ram_buf[1] == DEFAULT_SLOT_A);
     assert(s.fav_ram_buf[2] == DEFAULT_SLOT_B);
     assert(s.fav_ram_buf[3] == DEFAULT_SLOT_C);
-    assert(s.live_menu == DEFAULT_SLOT_A);
+    assert(s.live_menu == 0u);
+    assert(s.func_press_calls == 1u && s.last_func_press_id == 15u);
     assert(s.menu_selected_index == 0x15u && s.menu_cursor_row == 3u);
     assert(s.radio_mode_flags == 0x20u);
     assert(s.key_event_flags == 0x1bu);
-    assert(s.beep_confirm_calls == 1u);
+    assert(s.beep_confirm_calls == 0u);
     assert(s.stock_multi_press_calls == 0u);
 
-    /* [F]+[B] hits RAM cache (no extra FRAM I/O) and opens 16-01 (0x84) */
+    /* [F]+[B] hits RAM cache (no extra FRAM I/O) and recalls F-LIST IPO (5) */
     s.radio_mode_flags = 0x00u;
     s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
     assert(fav_multi_press_step(&s));
     assert(s.fram_read_calls == 1u);
     assert(s.fram_write_calls == 0u);
-    assert(s.live_menu == DEFAULT_SLOT_B);
+    assert(s.func_press_calls == 2u && s.last_func_press_id == 5u);
     assert(s.menu_selected_index == 0x15u);
 
-    /* [F]+[C] opens 11-07 SSB BFO (0x62) */
+    /* [F]+[C] recalls F-LIST WDH (10) */
     s.radio_mode_flags = 0x00u;
     s.debounced_key_matrix = KEY_MATRIX_F_PLUS_C;
     assert(fav_multi_press_step(&s));
-    assert(s.live_menu == DEFAULT_SLOT_C);
+    assert(s.func_press_calls == 3u && s.last_func_press_id == 10u);
     assert(s.menu_selected_index == 0x15u);
-    assert(s.beep_confirm_calls == 3u);
 }
 
 static void test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly(void) {
@@ -71,7 +71,8 @@ static void test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly(void)
         assert(fav_multi_press_step(&s));
         assert(s.fram_read_calls == 1u);
         assert(s.fram_write_calls == 0u);
-        assert(s.live_menu == DEFAULT_SLOT_C);
+        assert(s.fav_ram_buf[3] == DEFAULT_SLOT_C);
+        assert(s.func_press_calls == 1u && s.last_func_press_id == 10u);
     }
 
     /* Valid mixed Menu + F-LIST FRAM loads without writing */
@@ -284,14 +285,27 @@ static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
 
     uint8_t flist_labels[43][6];
     memset(flist_labels, ' ', sizeof(flist_labels));
+    flist_labels[5][0] = 0x33u; /* len 3 */
+    memcpy(&flist_labels[5][1], "IPO  ", 5);
     flist_labels[10][0] = 0x33u; /* len 3 */
     memcpy(&flist_labels[10][1], "WDH  ", 5);
+    flist_labels[15][0] = 0x33u; /* len 3 */
+    memcpy(&flist_labels[15][1], "DNR  ", 5);
 
     MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
     uint8_t payload[128];
     memset(payload, 0, sizeof(payload));
 
-    /* First-boot defaults: 04-01 (KEY), 16-01 (HSP), 11-07 (BFO) */
+    /* First-boot defaults: DNR (15), IPO (5), WDH (10) */
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "DNR  ", 5) == 0);
+    assert(payload[106] == 0x83u && memcmp(&payload[107], "IPO  ", 5) == 0);
+    assert(payload[112] == 0x83u && memcmp(&payload[113], "WDH  ", 5) == 0);
+
+    /* Numbered menu mnemonics: 04-01 (KEY), 16-01 (HSP), 11-07 (BFO) */
+    s.fav_ram_buf[1] = 0x0cu;
+    s.fav_ram_buf[2] = 0x84u;
+    s.fav_ram_buf[3] = 0x62u;
     fav_f_preview(&s, payload, flist_labels);
     assert(payload[100] == 0x83u && memcmp(&payload[101], "KEY  ", 5) == 0);
     assert(payload[106] == 0x83u && memcmp(&payload[107], "HSP  ", 5) == 0);

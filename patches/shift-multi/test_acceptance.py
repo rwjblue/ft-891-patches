@@ -55,7 +55,7 @@ class DialFeedback:
         self.cat("MD03;")
         if "softkey-pages" in self.patches:
             self.chord("F", "CLAR")
-            self.assert_softkeys("WDH", "DNR", "MON")
+            self.assert_softkeys("SPL", "SCP", "NAR")
         for _ in range(3):  # CW SETTING, first slot SPEED
             self.tap("F")
         self.tap("MULTI")  # Activate SPEED; binding alone does not enable it.
@@ -95,8 +95,9 @@ class DialFeedback:
 class ReportedDialTests(ReportedMainStack, DialFeedback, RadioTestCase):
     def test_speed_shortcut_hands_the_next_plain_turn_back_to_dnr(self):
         self.cat("MD03;")
+        self.assert_cat("FK01W,PAGES,P2B,FUNC:15;", "FK01V,PAGES,P2B,FUNC:15;")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON")
+        self.assert_softkeys("SPL", "DNR", "NAR")
         for _ in range(3):
             self.tap("F")
         self.tap("MULTI")  # Enable SPEED.
@@ -117,6 +118,9 @@ class ReportedDialTests(ReportedMainStack, DialFeedback, RadioTestCase):
 
     def test_page_two_keeps_stock_adjustments(self):
         self.cat("MD03;")
+        self.assert_cat("FK01W,PAGES,P2A,FUNC:10;", "FK01V,PAGES,P2A,FUNC:10;")
+        self.assert_cat("FK01W,PAGES,P2B,FUNC:15;", "FK01V,PAGES,P2B,FUNC:15;")
+        self.assert_cat("FK01W,PAGES,P2C,FUNC:03;", "FK01V,PAGES,P2C,FUNC:03;")
         self.chord("F", "CLAR")
         self.assert_softkeys("WDH", "DNR", "MON", board="panel")
         self.turn_multi(1)  # focused WDH, off

@@ -155,6 +155,8 @@ class TxArbitrationAndDisplayCoexistenceJourneys(
                 cmd,
             )
         # Turn PB (voice TX playback enable, F-LIST func 23) ON via temporary favorite [F]+[C]
+        # and bind [F]+[B] to 16-01 (HF SSB PWR) to verify live overlay over the SWR badge below.
+        self.assert_cat("FK01W,FAV,B,MENU:1601;", "FK01V,FAV,B,MENU:1601;")
         self.assert_cat("FK01W,FAV,C,FUNC:23;", "FK01V,FAV,C,FUNC:23;")
         self.chord("F", "C")
         self.assert_on_operating_screen()

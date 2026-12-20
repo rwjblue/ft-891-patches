@@ -127,7 +127,7 @@ class ReportedStackTests(ReportedMainStack, BandUpDownTests):
             self.tap("BAND")
         self.assert_cat("FA;", "FA010100000;")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON")
+        self.assert_softkeys("SPL", "SCP", "NAR")
         self.chord("FAST", "BAND")
         self.assert_cat("FA;", "FA007000000;")
 

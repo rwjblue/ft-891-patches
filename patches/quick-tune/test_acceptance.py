@@ -446,6 +446,9 @@ class QuickTuneSweepStackTests(RadioTestCase):
     def test_tune_feedback_coexists_with_profiles_and_does_not_leak_into_sweep(self):
         fram = bytearray(self.sim.fram_bytes())
         fram[0xE3] = 128  # synthetic SWR scale, not a calibration recommendation
+        fram[0x5800:0x5804] = bytes(
+            [0x46, 0xCF, 0x84, 0xCA]
+        )  # FAV B = 16-01 HF SSB PWR
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
         self.open_profiles()

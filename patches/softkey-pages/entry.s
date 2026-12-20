@@ -74,12 +74,17 @@ buf_is_valid:
 	rts
 
 ; ---------------------------------------------------------------------------
-; skp_flush_all: persist full 80-byte hybrid FRAM block and clear migrated flag.
+; skp_flush_all: persist full 80-byte hybrid FRAM block, sync stock FRAM
+; 0x016e..0x0170 to match live soft_key_assignments, and clear migrated flag.
 ; ---------------------------------------------------------------------------
 skp_flush_all:
 	mov.w	#0x5ba0, r1
 	mov.w	#80, r2
 	mov.l	#skp_ram_buf, er3
+	jsr	@fram_write_block:24
+	mov.w	#0x016e, r1
+	mov.w	#3, r2
+	mov.l	#soft_key_assignments, er3
 	jsr	@fram_write_block:24
 	sub.b	r0l, r0l
 	mov.b	r0l, @skp_migrated:24
@@ -130,12 +135,12 @@ ensure_loaded:
 	mov.b	r0l, @skp_ram_buf:24
 	sub.b	r0l, r0l
 	mov.b	r0l, @skp_ram_buf+1:24	; active_page = 0
-	; Default Page 2: WDH (10), DNR (15), MON (3).
-	mov.b	#10, r0l
+	; Default Page 2: SPL (4), SCP (13), NAR (7; MODS when FPA1 resolves 0xa0).
+	mov.b	#4, r0l
 	mov.b	r0l, @skp_ram_buf+14:24
-	mov.b	#15, r0l
+	mov.b	#13, r0l
 	mov.b	r0l, @skp_ram_buf+15:24
-	mov.b	#3, r0l
+	mov.b	#7, r0l
 	mov.b	r0l, @skp_ram_buf+16:24
 
 	; Allocate 24-byte stack scratch buffer for legacy FRAM migration checks.
@@ -295,22 +300,22 @@ ensure_loaded:
 	mov.b	r0l, @er2+
 	dec.b	r0h
 	bne	.Lel_mk_cp:8
+	bsr	seed_p2_mods:16
 	mov.b	#1, r4l			; sync_live = 1
 	bra	.Lel_free:8
 
 .Lel_fresh:
-	; 3) Fresh seed from live RAM with TNR/VOX/SPL fallback.
-	sub.b	r0l, r0l		; TNR (0)
-	mov.b	r0l, @skp_ram_buf+2:24
-	mov.b	#1, r0l			; VOX (1)
-	mov.b	r0l, @skp_ram_buf+3:24
-	mov.b	#4, r0l			; SPL (4)
-	mov.b	r0l, @skp_ram_buf+4:24
+	; 3) Fresh seed: curated per-mode Page 1 defaults + P2 MODS when available.
+	mov.l	#skp_default_p1, er1
 	mov.l	#skp_ram_buf+2, er2
-	bsr	snapshot_live:16
-	mov.l	#skp_ram_buf+2, er1
-	bsr	replicate_p1:16
-	sub.b	r4l, r4l		; sync_live = 0 (preserve live RAM)
+	mov.b	#12, r0h
+.Lel_fr_cp:
+	mov.b	@er1+, r0l
+	mov.b	r0l, @er2+
+	dec.b	r0h
+	bne	.Lel_fr_cp:8
+	bsr	seed_p2_mods:16
+	mov.b	#1, r4l			; sync_live = 1 (load active mode's defaults)
 	bra	.Lel_v1_recs:16
 
 .Lel_free:
@@ -337,6 +342,23 @@ ensure_loaded:
 	mov.w	#0x4832, r0		; 'H2'
 	mov.w	r0, @skp_ram_magic:24
 	ldm.l	@er7+, er4-er6
+	rts
+
+; Seed P2C (slot 14) with PAGE:MODS (0xa0) if FPA1 resolves it as assignable.
+; Preserves er4..er6 (fp_action clobbers only er0..er3).
+seed_p2_mods:
+	mov.l	@fp_marker:24, er2
+	cmp.l	#0x46504131, er2	; 'FPA1'
+	bne	.Lspm_done:8
+	mov.w	#0x00a0, r0		; r0h=0 (lookup), r0l=0xa0 (PAGE:MODS)
+	jsr	@fp_action:24
+	mov.l	er1, er1
+	beq	.Lspm_done:8
+	mov.w	#0x4d0e, r0		; 'M', slot 14 (P2C)
+	mov.w	r0, @skp_records+56:24
+	mov.w	#0xa05f, r0		; code 0xa0, ~code 0x5f
+	mov.w	r0, @skp_records+58:24
+.Lspm_done:
 	rts
 
 ; Copy 3-byte triple at er1 into all four P1 mode classes (skp_ram_buf+2..13).
@@ -596,6 +618,11 @@ _skp_current_page:
 	RX_GUARD_DEFINE_WALKER skp_entry_guard_walk
 
 	.section .rodata
+skp_default_p1:
+	.byte	10, 9, 16		; SSB:  WDH, SFT, DNF
+	.byte	30, 31, 32		; CW:   SPD, ZIN, APF
+	.byte	6, 12, 9		; DATA: ATT, MTR, SFT
+	.byte	39, 36, 37		; FM:   RPT, T/D, TNE
 	.align 2
 skp_mode_poll_guards:
 	RX_GUARD_ENTRY wait_display_flags, 0x80

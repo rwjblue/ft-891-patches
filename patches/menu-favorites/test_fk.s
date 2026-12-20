@@ -269,6 +269,11 @@ fk_atas_idle:
 	.asciz "FK01C,00;", "FK01C,00,FAV,007,01;"
 	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,FUNC:10;"
 	.byte 0
+fk_default_fav:
+	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,FUNC:15;"
+	.asciz "FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;"
+	.asciz "FK01R,FAV,C;", "FK01V,FAV,C,FUNC:10;"
+	.byte 0
 
 	.text
 	.align 2
@@ -454,6 +459,17 @@ test_fk:
 	mov.b #0xff, r0l
 	mov.b r0l, @io_port2:24
 	mov.b #18, r6l                 ; return failing case number
+	; Uninitialized FRAM reports default FAV bindings (DNR/IPO/WDH) with 0 writes.
+	mov.l #fk_default_fav, er4
+	bsr .Lcases:16
+	bne .Lfk_bad:16
+	mov.b @fram_write_calls:24, r0l
+	bne .Lfk_bad:16
+	; Seed prior saved FAV (04-01 / 16-01 / 11-07) for the pinned v1 conformance fixture.
+	mov.l #0x460c8462, er0
+	mov.l er0, @sim_fram:24
+	sub.w r0, r0
+	mov.w r0, @fav_ram_magic:24
 	mov.l #fk_pairs, er4
 	bsr .Lcases:16
 	bne .Lfk_bad:16
