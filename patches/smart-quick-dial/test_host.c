@@ -28,7 +28,7 @@ static void test_menu_scroll_and_upper_bits(void) {
         assert((s.menu_quick_dial & 0x07u) == order[i]);
         sqd_menu_format_value(&s, buf);
         assert(memcmp(buf, expected[i], 15u) == 0);
-        assert(sqd_menu_is_default(&s) == (order[i] == 2u));
+        assert(sqd_menu_is_default(&s) == (order[i] == 6u));
         sqd_menu_inc(&s);
     }
     /* Clamped at top (500kHz = 5) */
@@ -53,11 +53,11 @@ static void test_reset_default_and_invalid_7(void) {
     sqd_state_t s;
     memset(&s, 0, sizeof(s));
 
-    /* [CLAR] reset from every 3-bit value (including 4..7 with bit 2 set) -> 2 (10kHz) */
+    /* [CLAR] reset from every 3-bit value (including 4..7 with bit 2 set) -> 6 (AUTO) */
     for (uint8_t v = 0; v < 8u; v++) {
         s.menu_quick_dial = (uint8_t)(0x58u | v);
         sqd_menu_reset_default(&s);
-        assert(s.menu_quick_dial == (0x58u | 2u));
+        assert(s.menu_quick_dial == (0x58u | 6u));
         assert(sqd_menu_is_default(&s) == 1);
     }
 

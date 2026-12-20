@@ -32,11 +32,11 @@ static inline void sqd_menu_dec(sqd_state_t *s) {
 }
 
 static inline int sqd_menu_is_default(const sqd_state_t *s) {
-    return (s->menu_quick_dial & 0x07u) == 2u;
+    return (s->menu_quick_dial & 0x07u) == 6u;
 }
 
 static inline void sqd_menu_reset_default(sqd_state_t *s) {
-    s->menu_quick_dial = (uint8_t)((s->menu_quick_dial & 0xF8u) | 2u);
+    s->menu_quick_dial = (uint8_t)((s->menu_quick_dial & 0xF8u) | 6u);
 }
 
 static inline void sqd_menu_format_value(const sqd_state_t *s, char out[15]) {

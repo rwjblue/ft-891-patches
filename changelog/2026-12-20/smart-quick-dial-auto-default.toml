@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Smart Quick Dial 0.2.0 aligns front-panel [CLAR] default reset and the Menu 14-01 default indicator on AUTO (EX14016;) instead of 10kHz, matching the Web Flasher’s post-flash settings upgrade default while keeping stock rollback safe (6 & 3 = 2 = 500 kHz). Simulator tested only."
+mods = ["smart-quick-dial"]
+links = ["https://github.com/rwjblue/ft-891-firmware-study/issues/702"]

@@ -11,10 +11,10 @@ RX-only control and display verification (no transmit path touched).
 ## 2. On-radio checks (RX)
 
 1. **Menu `14-01` display, scroll order, and `[CLAR]` reset:**
-   - Open Menu `14-01 QUICK DIAL`. Confirm default is `10kHz` with the default indicator shown.
-   - Scroll down through `5kHz` → `1kHz` → `AUTO` and confirm non-wrapping stop at `AUTO`. Press `[CLAR]` and confirm immediate reset to `10kHz` (default indicator restored).
-   - Scroll up through `50kHz` → `100kHz` → `500kHz` (non-wrapping stop), press `[CLAR]`, confirm reset to `10kHz`.
-   - Set `14-01` to `AUTO`, press `MULTI` to save, and exit Menu.
+   - Open Menu `14-01 QUICK DIAL`. Scroll down to `AUTO` and confirm non-wrapping stop at `AUTO` with the default indicator shown.
+   - Scroll up through `1kHz` → `5kHz` → `10kHz` → `50kHz` → `100kHz` → `500kHz` (non-wrapping stop, default indicator clear), press `[CLAR]`, and confirm immediate reset to `AUTO` (default indicator restored).
+   - Scroll to `10kHz`, press `[CLAR]`, and confirm reset to `AUTO`.
+   - Leave `14-01` on `AUTO`, press `MULTI` to save, and exit Menu.
 2. **CW `500 Hz` & SSB `1 kHz` coarse + fine tuning feel:**
    - On 40 m CW (`7.030.70` MHz), press `MULTI` once to enter Quick Dial. Turn `MULTI` down one click → `7.030.50`, next down → `7.030.00`; from `7.030.70` turn up → `7.031.00`, next up → `7.031.50`.
    - Fine-tune off-grid with the Main VFO dial (`+30 Hz`), then turn `MULTI` again: confirm Quick Dial stayed armed and snaps back onto the `500 Hz` grid without pressing `MULTI` again.
