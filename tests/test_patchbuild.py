@@ -451,6 +451,139 @@ note = "Legacy migration read"
                     '[[allocations.fram_access]]\nstart = 0x7ff0\nend = 0x8004\naccess = "read"\nnote = "too high"'
                 )
 
+    def test_multi_target_emits_per_target_requires(self):
+        # Real eco-dim spec: MAIN requires three MAIN-only buses; PANEL requires none.
+        eco_spec = pb.read_spec(pb.ROOT / "patches" / "eco-dim" / "patch.toml")
+        eco_doc = pb.patch_document(eco_spec, {"main": [], "panel": []}, {})
+        self.assertEqual(
+            eco_doc["requires"], ["key-bus", "lifecycle-bus", "function-pages"]
+        )
+        self.assertEqual(
+            eco_doc["targets"]["main"]["requires"],
+            ["key-bus", "lifecycle-bus", "function-pages"],
+        )
+        self.assertEqual(eco_doc["targets"]["panel"]["requires"], [])
+
+        # Multi-target patch without requires does not emit per-target requires.
+        dtm_spec = pb.read_spec(pb.ROOT / "patches" / "dual-tx-meter" / "patch.toml")
+        dtm_doc = pb.patch_document(dtm_spec, {"main": [], "panel": []}, {})
+        self.assertNotIn("requires", dtm_doc)
+        self.assertNotIn("requires", dtm_doc["targets"]["main"])
+        self.assertNotIn("requires", dtm_doc["targets"]["panel"])
+
+        # Mixed MAIN-only, PANEL-only, and dual-MCU dependencies filter per board.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for slug, boards in (
+                ("main-bus", ("main",)),
+                ("panel-bus", ("panel",)),
+                ("dual-bus", ("main", "panel")),
+            ):
+                d = root / slug
+                d.mkdir()
+                sections = []
+                if "main" in boards:
+                    sections.append(
+                        '[target.main]\nrelease = "01-10"\n'
+                        '[[target.main.bytes]]\naddress = 0x1000\nhex = "10"\n'
+                    )
+                if "panel" in boards:
+                    sections.append(
+                        '[target.panel]\nrelease = "01-01"\n'
+                        '[[target.panel.bytes]]\naddress = 0x1000\nhex = "20"\n'
+                    )
+                (d / "patch.toml").write_text(
+                    f'name = "{slug}"\nversion = "0.1.0"\nnote = "dep"\n'
+                    + "\n".join(sections),
+                    encoding="utf-8",
+                )
+
+            mod_dir = root / "dual-feature"
+            mod_dir.mkdir()
+            spec_path = mod_dir / "patch.toml"
+            spec_path.write_text(
+                """name = "Dual Feature"
+version = "0.1.0"
+note = "Multi-board consumer."
+requires = ["main-bus", "panel-bus", "dual-bus"]
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1004
+hex = "aa"
+
+[target.panel]
+release = "01-01"
+[[target.panel.bytes]]
+address = 0x1004
+hex = "bb"
+""",
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path)
+            doc = pb.patch_document(spec, {"main": [], "panel": []}, {})
+            self.assertEqual(doc["requires"], ["main-bus", "panel-bus", "dual-bus"])
+            self.assertEqual(
+                doc["targets"]["main"]["requires"], ["main-bus", "dual-bus"]
+            )
+            self.assertEqual(
+                doc["targets"]["panel"]["requires"], ["panel-bus", "dual-bus"]
+            )
+
+            # Single-target patch keeps only top-level requires.
+            single_dir = root / "single-feature"
+            single_dir.mkdir()
+            single_spec_path = single_dir / "patch.toml"
+            single_spec_path.write_text(
+                """name = "Single Feature"
+version = "0.1.0"
+note = "MAIN-only consumer."
+requires = ["main-bus"]
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1004
+hex = "aa"
+""",
+                encoding="utf-8",
+            )
+            single_doc = pb.patch_document(
+                pb.read_spec(single_spec_path), {"main": []}, {}
+            )
+            self.assertEqual(single_doc["requires"], ["main-bus"])
+            self.assertNotIn("requires", single_doc["targets"]["main"])
+
+            # Unknown dependency fails closed rather than silently dropping a requirement.
+            bad_dir = root / "bad-dual"
+            bad_dir.mkdir()
+            bad_spec_path = bad_dir / "patch.toml"
+            bad_spec_path.write_text(
+                """name = "Bad Dual"
+version = "0.1.0"
+note = "Missing dep."
+requires = ["missing-bus"]
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1004
+hex = "aa"
+
+[target.panel]
+release = "01-01"
+[[target.panel.bytes]]
+address = 0x1004
+hex = "bb"
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "cannot resolve target boards"):
+                pb.patch_document(
+                    pb.read_spec(bad_spec_path), {"main": [], "panel": []}, {}
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,7 @@
+audience = "developer"
+section = "Fixed"
+summary = "Emit per-target requires arrays in multi-target .patch.json builds (filtered to dependencies targeting each board, e.g. eco-dim targets.panel.requires = []) and advance the data/891flash.toml pin to rwjblue/891flash combined-fixes with per-target requires support so standalone PANEL stacking succeeds."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/238",
+  "https://github.com/fventuri/891flash/pull/23",
+]
