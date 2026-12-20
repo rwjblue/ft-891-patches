@@ -1,0 +1,51 @@
+name = "FT-891 Momentary Band Badge"
+version = "0.1.0"
+note = "Briefly shows the active meter band (160, 80M..10M, 6M, MW, GEN) in a free side badge for ~2 seconds after changing bands on RX, then clears automatically. Suppresses redundant badges when using the stock BAND SELECT grid. Requires Lifecycle Bus and Badge Bus 0.2. No new controls, stock hooks, PANEL changes, or FRAM. Simulator tested only."
+requires = ["lifecycle-bus", "badge-bus"]
+
+[testing]
+status = "cpu"
+tested_version = "0.1"
+note = "Simulator-verified in dual-MCU RadioSim (all 13 band labels, bandupdown taps/chords, stock BAND SELECT suppression, TX clear, VFO boundary tuning, stationary expiry, and multi-client Badge Bus coexistence)."
+
+[lifecycle]
+abi = 1
+slot = 7
+
+[[allocations.main_ram]]
+start = 0xff9086
+end = 0xff908a
+note = "Volatile band-badge countdown, shown band, last band, and flags."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x50600
+sources = ["entry.s"]
+over = "erased"
+size = 348
+
+# Lifecycle Bus slot 7 (0x48200 + 7 * 4)
+[[target.main.ptr]]
+address = 0x4821c
+symbol = "_band_badge_lifecycle"
+over = "erased"
+
+# Badge Bus slot 4 (0x4D000 + 4 * 4)
+[[target.main.ptr]]
+address = 0x4d010
+symbol = "_band_badge_draw"
+over = "erased"
+
+[target.main.symbols]
+state = 0xff9086
+vfo_band_indices = 0xff8cda
+vfo_mem_flags = 0xff8cd0
+qmb_flags = 0xff8ce4
+wait_flags = 0xff2011
+radio_mode = 0xff2023
+scan_flags = 0xff2026
+tuner_flags = 0xff202b
+popup_flags = 0xff2031
+splash_timer = 0xff23fa

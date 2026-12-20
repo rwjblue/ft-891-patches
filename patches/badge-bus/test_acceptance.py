@@ -64,8 +64,16 @@ class BadgeProbe(RadioTestCase):
         return bytes(image), panel
 
     def test_compact_then_upgrade_beside_split_and_lock(self):
-        self.cat("FA014200000;MD02;FB014210000;ST1;VX1;PR01;LK1;")
-        self.cat("PA00;RA01;NA01;NB01;FS1;", wait_ms=300)
+        for cmd in (
+            "FA014200000;MD02;FB014210000;ST1;VX1;PR01;LK1;",
+            "PA00;",
+            "RA01;",
+            "NA01;",
+            "NB01;",
+            "FS1;",
+        ):
+            self.assertEqual(self.cat(cmd), "")
+        self.advance(200)
         base = self.operating_payload(board="panel")
         self.assertEqual(base[60:68], b"\xc0VOX\xc0PRC")
         self.assertEqual(
@@ -79,7 +87,8 @@ class BadgeProbe(RadioTestCase):
         for off in range(56, 100, 4):
             if base[off] & 0x80:
                 self.assertEqual(compact[off : off + 4], base[off : off + 4])
-        self.cat("NA00;NB00;", wait_ms=250)
+        self.assertEqual(self.cat("NA00;"), "")
+        self.assertEqual(self.cat("NB00;", wait_ms=250), "")
         expanded = self.operating_payload(board="panel")
         self.assertEqual(expanded[88:100], b"\xc0SWR\xc01.5\xc0FST")
         self.assertNotIn(b"1.5", expanded[56:76])

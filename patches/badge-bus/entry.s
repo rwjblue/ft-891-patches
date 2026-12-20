@@ -85,7 +85,7 @@ _badge_frame:
 	mov.l @er7+, er5
 .Lskip:
 	adds #1, er6
-	cmp.l #badge_slots+16, er5
+	cmp.l #badge_slots+32, er5
 	blo .Lnext:16
 	ldm.l @er7+, er4-er6
 	rts

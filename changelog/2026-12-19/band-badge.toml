@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+summary = "Momentary Band Badge (band-badge): briefly displays the active meter band (160, 80M..10M, 6M, MW, GEN) in an unoccupied side badge for ~2 seconds after changing bands on RX, then clears automatically (suppressing redundant badges when using stock BAND SELECT). Companion to bandupdown; MAIN 01-10 only (0 B PANEL, 0 B FRAM, 0 stock hooks), requires Lifecycle Bus and Badge Bus 0.2. Simulator tested only."
+mods = ["band-badge"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/218"]
