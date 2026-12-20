@@ -184,6 +184,14 @@ static void test_cold_boot_and_chord_toggle_and_toast(void) {
     }
     e.rx.radio_mode_flags = 0u;
 
+    /* Stale FC-50 wait_tuner_flags bit 6 (0x40) is allowed; active bit 7 (0x80) blocks. */
+    e.rx.wait_tuner_flags = 0x40u;
+    assert(st_f_chord(&e) == 1u);
+    assert(st_f_chord(&e) == 1u);
+    e.rx.wait_tuner_flags = 0x80u;
+    assert(st_f_chord(&e) == 0u);
+    e.rx.wait_tuner_flags = 0u;
+
     e.rx.panel_popup_screen_flags = 0x80u; /* popup */
     assert(st_f_chord(&e) == 0u);
     e.rx.panel_popup_screen_flags = 0u;

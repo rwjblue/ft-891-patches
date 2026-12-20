@@ -474,6 +474,32 @@ _main:
 	cmp.b #0x08, r0l            ; bit 3 set, bit 2 cleared!
 	bne .Lfail_4:16
 
+	; Regression: stale Menu edit bit 2 (0x04/0x06) already present on RX still recalls
+	; plain Menu pins, whereas active Menu edit (0x0c) passes through untouched.
+	.irp stale,0x04,0x06
+	jsr @reset_flags
+	mov.b #\stale, r0l
+	mov.b r0l, @radio_mode_flags:24
+	mov.w #0x0002, r0           ; press A on CW P1 (Menu 0x86 bound)
+	jsr @_skp_key
+	cmp.b #1, r0l
+	bne .Lfail_4:16
+	mov.b @menu_selected_index:24, r0l
+	cmp.b #0x86, r0l
+	bne .Lfail_4:16
+	mov.b @radio_mode_flags:24, r0l
+	and.b #0x8d, r0l
+	cmp.b #0x08, r0l            ; bit 3 set, bit 2 cleared!
+	bne .Lfail_4:16
+	.endr
+	jsr @reset_flags
+	mov.b #0x0c, r0l            ; active Menu edit must pass through
+	mov.b r0l, @radio_mode_flags:24
+	mov.w #0x0002, r0
+	jsr @_skp_key
+	cmp.b #0, r0l
+	bne .Lfail_4:16
+
 	; Regression: Version Info (panel_special_mode_flags bit 1 = 0x02) blocks _skp_f_chord.
 	jsr @reset_flags
 	mov.b #0x02, r0l

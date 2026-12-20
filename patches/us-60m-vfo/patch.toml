@@ -1,5 +1,5 @@
 name = "FT-891 US 60 m VFO Operation"
-version = "0.1.0"
+version = "0.1.1"
 note = "Simplex VFO TX on unmodified US FT-891 units across the 2026 US 60 m contiguous sub-band (5351.5-5366.5 kHz) and four discrete 100 W channels in CW, USB, and DATA-U, with non-destructive runtime and CAT-reported 9 W clamping inside 5351.5-5366.5 kHz (including M-503/M-508) and Badge Bus status. Simulator tested only."
 requires = ["badge-bus"]
 
@@ -49,7 +49,7 @@ vfo_check_tx_freq_allowed = 0x026c1a
 tx_power_clamp_passthrough = 0x02bbd8
 jumper_config_lo = 0xff200b
 region_band_config_flags = 0xff200c
-band_step_flags = 0xff2014
+band_step_flags = 0xff2016
 vfo_temp_and_tx_flags = 0xff201a
 radio_mode_flags = 0xff2023
 panel_test_mode_flags = 0xff2033

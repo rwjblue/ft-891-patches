@@ -314,6 +314,7 @@ size = 64
 
 [target.main.symbols]
 radio_mode_flags = 0xff2023
+wait_tuner_flags = 0xff2027
 """,
                 encoding="utf-8",
             )
@@ -326,6 +327,14 @@ radio_mode_flags = 0xff2023
                 with self.assertRaisesRegex(ValueError, "0xff2023 bits 1\\.\\.2"):
                     verify_patch_structure(root, catalog)
 
+            for bad_tuner in ("0xc0", "0x40"):
+                (pdir / "entry.s").write_text(
+                    f"\tRX_GUARD_ENTRY wait_tuner_flags, {bad_tuner}\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "0xff2027 bit 6"):
+                    verify_patch_structure(root, catalog)
+
             (pdir / "entry.s").write_text(
                 "\tmov.b @radio_mode_flags:24, r0l\n\tbne .Lskip:16\n",
                 encoding="utf-8",
@@ -336,6 +345,7 @@ radio_mode_flags = 0xff2023
             for good_asm in (
                 "\tRX_GUARD_ENTRY radio_mode_flags, 0x89\n",
                 "\tRX_GUARD_ENTRY radio_mode_flags, 0x80\n",
+                "\tRX_GUARD_ENTRY wait_tuner_flags, 0x80\n",
                 "\tmov.b @radio_mode_flags:24, r0l\n\tand.b #0x89, r0l\n\tbne .Lskip:16\n",
                 "\tmov.b @radio_mode_flags:24, r0l\n\tand.b #0x8d, r0l\n\tcmp.b #0x08, r0l\n\tbne .Lskip:16\n",
             ):

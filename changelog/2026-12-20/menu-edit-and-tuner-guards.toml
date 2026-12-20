@@ -1,0 +1,10 @@
+audience = "operator"
+section = "Fixed"
+summary = "Keep Hybrid Soft-Key Pages plain A/B/C Menu-pin recalls and MODS launches working after exiting Menu edit directly without MULTI, mask out sticky FC-50 tuner bit 6 in Menu Favorites FK, SSB Voice-Memory Repeat, and SWR Audio Tone RX guards, and bind US 60 m VFO's band_step_flags symbol to 0xFF2016. Simulator tested only."
+mods = [
+  "softkey-pages",
+  "menu-favorites",
+  "voice-memory-repeat",
+  "swr-tone",
+  "us-60m-vfo",
+]

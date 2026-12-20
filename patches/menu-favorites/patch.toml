@@ -1,5 +1,5 @@
 name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
-version = "1.12.1"
+version = "1.12.2"
 note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03), dynamic TX power (TOOL:PWR, 0xa5), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803) and 10 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, or any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — in a live overlay. Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including TOOL:PWR on FAV and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them. With Soft-key pages 2.0+ (hybrid per-mode Page 1 + universal Page 2), exposes MODEKEYS (SSBA..FMC) and PAGES (P2A..P2C) with full F-LIST, Menu, and MODS shortcut support across all 15 slots. With legacy Soft-key pages 1.x or compatible community modekeys 1.0/1.1, preserves the prior PAGES or MODEKEYS layout. With Shift MULTI 0.4+, configure the shifted binding independently of the key layout."
 requires = ["key-bus", "display-bus"]
 

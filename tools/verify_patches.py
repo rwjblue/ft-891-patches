@@ -72,6 +72,7 @@ HAZARD_PATTERNS = (
 
 
 RADIO_MODE_FLAGS_ADDR = 0xFF2023
+WAIT_TUNER_FLAGS_ADDR = 0xFF2027
 RX_GUARD_ENTRY_RE = re.compile(
     r"^\s*RX_GUARD_ENTRY\s+([A-Za-z_][A-Za-z0-9_]*)\s*,\s*(0x[0-9a-fA-F]+|[0-9]+)\b"
 )
@@ -82,13 +83,18 @@ BNE_BEQ_RE = re.compile(r"^\s*b(?:ne|eq)(?::\d+)?\b", re.IGNORECASE)
 
 
 def audit_radio_mode_guard_sources(patch_dir, main_target):
-    """Reject RX guards on radio_mode_flags (0xff2023) that test sticky/stale bits 1..2."""
+    """Reject RX guards on 0xff2023 bits 1..2 or 0xff2027 bit 6 that can stick set."""
     radio_syms = {
         name
         for name, addr in main_target.symbols.items()
         if addr == RADIO_MODE_FLAGS_ADDR
     }
-    if not radio_syms:
+    tuner_syms = {
+        name
+        for name, addr in main_target.symbols.items()
+        if addr == WAIT_TUNER_FLAGS_ADDR
+    }
+    if not radio_syms and not tuner_syms:
         return []
     errors = []
     seen_sources = set()
@@ -113,6 +119,13 @@ def audit_radio_mode_guard_sources(patch_dir, main_target):
                         errors.append(
                             f"patches/{patch_dir.name}/{src}:{lineno}: RX_GUARD_ENTRY {m.group(1)}, {m.group(2)} "
                             "tests sticky/stale 0xff2023 bits 1..2 (use 0x89 or 0x80; active Menu edit has bit 3 set)"
+                        )
+                if m and m.group(1) in tuner_syms:
+                    mask = int(m.group(2), 0)
+                    if mask & 0x40:
+                        errors.append(
+                            f"patches/{patch_dir.name}/{src}:{lineno}: RX_GUARD_ENTRY {m.group(1)}, {m.group(2)} "
+                            "tests sticky 0xff2027 bit 6 (use 0x80; bit 7 is always set during active FC-50 tuning)"
                         )
                 if prev_unmasked_sym is not None and BNE_BEQ_RE.match(code):
                     errors.append(

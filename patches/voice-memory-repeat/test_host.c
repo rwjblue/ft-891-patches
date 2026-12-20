@@ -138,6 +138,17 @@ int main(void) {
         assert(s.state == VMR_STATE_IDLE);
     }
 
+    /* 5b. Stale FC-50 wait_tuner_flags bit 6 (0x40) is allowed; active bit 7 (0x80) blocks */
+    {
+        vmr_state_t s = idle_ssb_radio();
+        s.wait_tuner_flags = 0x40u;
+        arm_from_softkey(&s, 0u);
+        assert(s.state == VMR_STATE_REQUEST_START);
+        s.wait_tuner_flags = 0x80u;
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.state == VMR_STATE_IDLE);
+    }
+
     /* 6. Refusal conditions on initial start */
     {
         vmr_state_t base = idle_ssb_radio();
