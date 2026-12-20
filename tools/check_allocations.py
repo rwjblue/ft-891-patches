@@ -365,6 +365,36 @@ def validate_allocations(patch_specs, upstream=None):
                     f"{kind}: {owner} [{start:#x}, {end:#x}) outside arena [{lo:#x}, {hi:#x})"
                 )
 
+    fram_arena_lo, fram_arena_hi = arenas["experimental_fram"]
+    for slug, spec in specs_by_slug.items():
+        if not spec.allocations.fram_access:
+            continue
+        label = f"patch:{slug}"
+        own_access = [
+            (claim.start, claim.end, label) for claim in spec.allocations.fram_access
+        ]
+        check_no_overlaps(own_access, f"fram_access ({label})")
+        for claim in spec.allocations.fram_access:
+            for owned in spec.allocations.fram:
+                if claim.start < owned.end and claim.end > owned.start:
+                    raise ValueError(
+                        f"fram_access: {label} [{claim.start:#x}, {claim.end:#x}) "
+                        f"overlaps own allocations.fram [{owned.start:#x}, {owned.end:#x})"
+                    )
+            if claim.access in ("write", "rw"):
+                if claim.start < fram_arena_hi and claim.end > fram_arena_lo:
+                    raise ValueError(
+                        f"fram_access: {label} write [{claim.start:#x}, {claim.end:#x}) "
+                        f"intersects experimental_fram [{fram_arena_lo:#x}, {fram_arena_hi:#x}); "
+                        "use allocations.fram for patch-owned FRAM writes"
+                    )
+                for f_start, f_end, f_owner in buckets["fram"]:
+                    if claim.start < f_end and claim.end > f_start:
+                        raise ValueError(
+                            f"fram_access: {label} write [{claim.start:#x}, {claim.end:#x}) "
+                            f"collides with allocated fram [{f_start:#x}, {f_end:#x}) ({f_owner})"
+                        )
+
     for board in ("main", "panel"):
         key = f"{board}_cave"
         hook_key = f"{board}_hooks"

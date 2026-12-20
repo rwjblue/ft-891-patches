@@ -212,6 +212,8 @@ class ActorPlan:
     code_ranges: tuple[tuple[int, int], ...]
     ram_ranges: tuple[tuple[int, int], ...]
     fram_ranges: tuple[tuple[int, int], ...]
+    fram_read_ranges: tuple[tuple[int, int], ...] = ()
+    fram_write_ranges: tuple[tuple[int, int], ...] = ()
     lifecycle_slot: int | None = None
     lifecycle_entry: int | None = None
     max_scratch_bytes: int = 0
@@ -230,6 +232,22 @@ class ActorPlan:
     def owns_fram(self, addr: int, width: int = 1) -> bool:
         end = addr + width
         return any(lo <= addr and end <= hi for lo, hi in self.fram_ranges)
+
+    def allows_fram(self, kind: str, addr: int, width: int = 1) -> bool:
+        if self.owns_fram(addr, width):
+            return True
+        end = addr + width
+        if kind == "fram_read":
+            return any(lo <= addr and end <= hi for lo, hi in self.fram_read_ranges)
+        if kind == "fram_write":
+            return any(lo <= addr and end <= hi for lo, hi in self.fram_write_ranges)
+        return False
+
+    def has_fram_access(self) -> bool:
+        return bool(self.fram_ranges or self.fram_read_ranges or self.fram_write_ranges)
+
+    def has_fram_write(self) -> bool:
+        return bool(self.fram_ranges or self.fram_write_ranges)
 
     def symbol_for(self, pc: int) -> str:
         best: tuple[int, str] | None = None
@@ -433,8 +451,6 @@ def default_contract_exceptions(
     has_swr_plot: bool = False,
     has_swr_sweep: bool = False,
     has_voice_memory_repeat: bool = False,
-    has_softkey_pages: bool = False,
-    has_profiles: bool = False,
 ) -> list[ContractException]:
     """Build explicit, documented exceptions (never blanket stock/RAM exemptions)."""
     excs: list[ContractException] = [
@@ -814,64 +830,6 @@ def default_contract_exceptions(
                 ),
             ]
         )
-    if has_softkey_pages:
-        excs.append(
-            ContractException(
-                id="softkey-pages.legacy_modekeys_fram_read",
-                actor="softkey-pages",
-                entry_or_phase="*",
-                access_kind="fram_read",
-                lo=0x5600,
-                hi=0x560E,
-                rationale="softkey-pages performs a read-only first-boot migration check of upstream ft891_modekeys 1.0 FRAM (0x5600..0x560e).",
-                test_ref="patches/softkey-pages/test_acceptance.py",
-            )
-        )
-    if has_profiles:
-        excs.extend(
-            [
-                ContractException(
-                    id="profiles.stock_proc_eq_split_fram_write",
-                    actor="profiles",
-                    entry_or_phase="*",
-                    access_kind="fram_write",
-                    lo=0x0153,
-                    hi=0x0155,
-                    rationale="profiles load persists restored proc_eq_and_split_flags (0x0153..0x0155) to stock FRAM.",
-                    test_ref="patches/profiles/test_acceptance.py",
-                ),
-                ContractException(
-                    id="profiles.stock_monitor_level_fram_write",
-                    actor="profiles",
-                    entry_or_phase="*",
-                    access_kind="fram_write",
-                    lo=0x0166,
-                    hi=0x0169,
-                    rationale="profiles load persists restored monitor_level_voice (0x0166..0x0169) to stock FRAM.",
-                    test_ref="patches/profiles/test_acceptance.py",
-                ),
-                ContractException(
-                    id="profiles.stock_cw_speed_fram_write",
-                    actor="profiles",
-                    entry_or_phase="*",
-                    access_kind="fram_write",
-                    lo=0x0198,
-                    hi=0x01A0,
-                    rationale="profiles load persists restored cw_key_speed_wpm block (0x0198..0x01a0) to stock FRAM.",
-                    test_ref="patches/profiles/test_acceptance.py",
-                ),
-                ContractException(
-                    id="profiles.stock_menu_settings_fram_write",
-                    actor="profiles",
-                    entry_or_phase="*",
-                    access_kind="fram_write",
-                    lo=0x01E6,
-                    hi=0x02AE,
-                    rationale="profiles load persists restored 200-byte menu_settings_base block (0x01e6..0x02ae) to stock FRAM.",
-                    test_ref="patches/profiles/test_acceptance.py",
-                ),
-            ]
-        )
     return excs
 
 
@@ -1038,6 +996,17 @@ def build_composed_contract_plan(
         main_regions = compiled.get("main", [])
         panel_regions = compiled.get("panel", [])
 
+        fram_read_ranges = tuple(
+            (int(a.start), int(a.end))
+            for a in spec.allocations.fram_access
+            if a.access in ("read", "rw")
+        )
+        fram_write_ranges = tuple(
+            (int(a.start), int(a.end))
+            for a in spec.allocations.fram_access
+            if a.access in ("write", "rw")
+        )
+
         if not (
             is_selected_provider or is_lc_subscriber or is_ws_client or is_kb_consumer
         ):
@@ -1046,12 +1015,14 @@ def build_composed_contract_plan(
                 (int(a.start), int(a.end)) for a in spec.allocations.main_ram
             )
             aux_fram = tuple((int(a.start), int(a.end)) for a in spec.allocations.fram)
-            if aux_code or aux_fram:
+            if aux_code or aux_fram or fram_read_ranges or fram_write_ranges:
                 auxiliary_actors[patch_name] = ActorPlan(
                     name=patch_name,
                     code_ranges=aux_code,
                     ram_ranges=aux_ram,
                     fram_ranges=aux_fram,
+                    fram_read_ranges=fram_read_ranges,
+                    fram_write_ranges=fram_write_ranges,
                     is_provider=False,
                 )
             continue
@@ -1125,6 +1096,8 @@ def build_composed_contract_plan(
             code_ranges=code_ranges,
             ram_ranges=ram_ranges,
             fram_ranges=fram_ranges,
+            fram_read_ranges=fram_read_ranges,
+            fram_write_ranges=fram_write_ranges,
             lifecycle_slot=lc_slot,
             lifecycle_entry=lc_entry,
             max_scratch_bytes=max_scratch_bytes,
@@ -1257,6 +1230,8 @@ def build_composed_contract_plan(
             code_ranges=kb_actor.code_ranges,
             ram_ranges=kb_actor.ram_ranges,
             fram_ranges=kb_actor.fram_ranges,
+            fram_read_ranges=kb_actor.fram_read_ranges,
+            fram_write_ranges=kb_actor.fram_write_ranges,
             lifecycle_slot=kb_actor.lifecycle_slot,
             lifecycle_entry=kb_actor.lifecycle_entry,
             max_scratch_bytes=kb_actor.max_scratch_bytes,
@@ -1324,10 +1299,6 @@ def build_composed_contract_plan(
             has_swr_plot=("swr-plot" in actors),
             has_swr_sweep=("swr-sweep" in actors),
             has_voice_memory_repeat=("voice-memory-repeat" in actors),
-            has_softkey_pages=(
-                "softkey-pages" in actors or "softkey-pages" in auxiliary_actors
-            ),
-            has_profiles=("profiles" in actors or "profiles" in auxiliary_actors),
         )
     )
 
@@ -1855,6 +1826,21 @@ class AcceptanceContractMonitor:
         for ev in events:
             self.feed(ev)
 
+    def feed_until_quiesced(self, events: Iterable[Any]) -> bool:
+        """Feed events until all currently active frames return cleanly.
+
+        Stops at the first zero-active-frame boundary so finalization does not
+        re-enter a new top-level invocation that gets cut off by a coarse
+        step_ms(1) harmonic boundary.
+        """
+        if not self._frames:
+            return True
+        for ev in events:
+            self.feed(ev)
+            if not self._frames:
+                return True
+        return False
+
     def feed(self, ev: Any) -> None:
         self.stats.events_seen += 1
         self._sync_epoch(ev)
@@ -1932,7 +1918,9 @@ class AcceptanceContractMonitor:
                 access_kind=ev.kind,
             )
         if ev.kind in ("fram_read", "fram_write"):
-            if not offender.owns_fram(ev.addr, 1) and not self._matches_mem_exception(
+            if not offender.allows_fram(
+                ev.kind, ev.addr, 1
+            ) and not self._matches_mem_exception(
                 actor=offender.name,
                 phase="GLOBAL",
                 kind=ev.kind,
@@ -1948,10 +1936,26 @@ class AcceptanceContractMonitor:
                     addr=ev.addr,
                     width=1,
                     access_kind=ev.kind,
-                    expected="declared allocations.fram",
+                    expected="declared allocations.fram or allocations.fram_access",
                     actual=f"FRAM 0x{ev.addr:04x}",
                 )
-        elif not offender.fram_ranges and not any(
+        elif ev.kind == "fram_wren":
+            if not offender.has_fram_write() and not any(
+                exc.actor == offender.name and exc.access_kind == "fram_write"
+                for exc in self.plan.exceptions
+            ):
+                self._fail(
+                    "fram.unauthorized",
+                    f"{offender.name} issued unauthorized FRAM SPI command {ev.kind}",
+                    ev=ev,
+                    patch=offender.name,
+                    addr=ev.addr,
+                    width=1,
+                    access_kind=ev.kind,
+                    expected="declared allocations.fram or write allocations.fram_access",
+                    actual=ev.kind,
+                )
+        elif not offender.has_fram_access() and not any(
             exc.actor == offender.name
             and exc.access_kind in ("fram_read", "fram_write")
             for exc in self.plan.exceptions
@@ -1964,7 +1968,7 @@ class AcceptanceContractMonitor:
                 addr=ev.addr,
                 width=1,
                 access_kind=ev.kind,
-                expected="declared allocations.fram",
+                expected="declared allocations.fram or allocations.fram_access",
                 actual=ev.kind,
             )
 
@@ -5207,7 +5211,9 @@ def create_observed_sim(
             if events:
                 self._contract_monitor.feed_all(events)
 
-        def _quiesce_active_invocations(self, *, max_ms: int = 20) -> None:
+        def _quiesce_active_invocations(
+            self, *, max_ms: int = 20, stop_when_quiesced: bool = False
+        ) -> None:
             """Advance briefly (<= max_ms) so a step ending mid-wrapper reaches a clean return."""
             self._drain_and_check()
             elapsed = 0
@@ -5216,8 +5222,28 @@ def create_observed_sim(
                 and self._contract_monitor.has_active_frames()
                 and elapsed < max_ms
             ):
-                self.step_ms(1)
-                elapsed += 1
+                if stop_when_quiesced:
+                    self._stepped_since_snapshot = True
+                    try:
+                        super().step_ms(1)
+                    except obs_err_cls as exc:
+                        self._drain_and_check()
+                        st = self.observer_status()
+                        raise ContractFailure(
+                            "observer.overflow",
+                            f"native observer overflow during step_ms(1): "
+                            f"dropped={st.dropped}, capacity={st.capacity}, matched={st.total_matched} ({exc})",
+                            scenario=plan.scenario,
+                            expected="0 dropped events",
+                            actual=f"{st.dropped} dropped",
+                        ) from exc
+                    events = self.drain_observer_events()
+                    elapsed += 1
+                    if events and self._contract_monitor.feed_until_quiesced(events):
+                        break
+                else:
+                    self.step_ms(1)
+                    elapsed += 1
 
         def step_ms(self, ms: int) -> None:
             if ms <= 0:
@@ -5328,7 +5354,7 @@ def create_observed_sim(
             """Finalize observed patched execution, then switch to an unobserved baseline snapshot."""
             if self._contract_observing:
                 if not self._contract_monitor._failed:
-                    self._quiesce_active_invocations()
+                    self._quiesce_active_invocations(stop_when_quiesced=True)
                     self._contract_monitor.finalize()
                 self.disable_observer()
                 self._contract_observing = False
@@ -5336,8 +5362,11 @@ def create_observed_sim(
 
         def finalize_contracts(self) -> ContractStats:
             if self._contract_observing and not self._contract_monitor._failed:
-                self._quiesce_active_invocations()
-                return self._contract_monitor.finalize()
+                self._quiesce_active_invocations(stop_when_quiesced=True)
+                stats = self._contract_monitor.finalize()
+                self.disable_observer()
+                self._contract_observing = False
+                return stats
             return self._contract_monitor.stats
 
     return _ObservedRadioSim()

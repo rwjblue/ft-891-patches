@@ -388,6 +388,69 @@ hex = "10"
             with self.assertRaisesRegex(ValueError, "tested_version"):
                 load("1.0.0", '[testing]\nstatus = "bench"')
 
+    def test_fram_access_parsing_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "fram-mod"
+            root.mkdir()
+            (root / "entry.s").write_text(".h8300sx\n.text\n_e:\n\trts\n")
+            spec_path = root / "patch.toml"
+
+            def load(alloc_block):
+                spec_path.write_text(
+                    f"""name = "FRAM Mod"
+version = "1.0.0"
+note = "Test."
+
+[allocations]
+{alloc_block}
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "10"
+""",
+                    encoding="utf-8",
+                )
+                return pb.read_spec(spec_path)
+
+            spec = load(
+                """[[allocations.fram_access]]
+start = 0x016e
+end = 0x0171
+access = "write"
+note = "Sync stock soft_key_assignments"
+
+[[allocations.fram_access]]
+start = 0x5600
+end = 0x560e
+access = "read"
+note = "Legacy migration read"
+"""
+            )
+            self.assertEqual(
+                spec.allocations.fram_access,
+                (
+                    pb.FramAccessClaim(
+                        0x016E, 0x0171, "write", "Sync stock soft_key_assignments"
+                    ),
+                    pb.FramAccessClaim(0x5600, 0x560E, "read", "Legacy migration read"),
+                ),
+            )
+
+            with self.assertRaisesRegex(ValueError, "access"):
+                load(
+                    '[[allocations.fram_access]]\nstart = 0x16e\nend = 0x171\naccess = "exec"\nnote = "bad"'
+                )
+            with self.assertRaisesRegex(ValueError, "note"):
+                load(
+                    '[[allocations.fram_access]]\nstart = 0x16e\nend = 0x171\naccess = "read"\nnote = ""'
+                )
+            with self.assertRaisesRegex(ValueError, "32 KiB FRAM"):
+                load(
+                    '[[allocations.fram_access]]\nstart = 0x7ff0\nend = 0x8004\naccess = "read"\nnote = "too high"'
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
