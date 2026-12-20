@@ -7,6 +7,17 @@ Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#ch
 ### Added
 
 - Enforce Key Bus 1.0/1.1 acceptance contracts in dual-MCU RadioSim runs (`--assert-contracts --contract key-bus`), covering version-derived routing, modal priority, consumption vs. stock fallback, short-release suppression, ER2-relative preview bounds (including transient restored writes), extended phases 4–5 in modal slots 4–7, consumed-turn APO reset, and KBT1 data protection. [ft-891-firmware-study#476](https://github.com/rwjblue/ft-891-firmware-study/issues/476)
+- Add a daily scheduled GitHub Actions workflow (.github/workflows/nightly-contracts.yml) that runs the full 4-shard dual-MCU acceptance suite with --assert-contracts and idempotently opens, updates in place, or auto-closes a single tracking issue via tools/nightly_contracts_issue.py. [#209](https://github.com/rwjblue/ft-891-patches/issues/209)
+
+### Changed
+
+- Expand Badge Bus (badge-bus 0.2.0, ABI 1 backwards-compatible) from 4 to 8 ordered client slots (0x4D000..0x4D020), move its 8 placement-hint bytes to 0xFF8FF4..0xFF8FFC and code to 0x4D020, and update the pointer audit table in tools/verify_patches.py. [#218](https://github.com/rwjblue/ft-891-patches/issues/218)
+
+### Fixed
+
+- Make the full dual-MCU acceptance suite pass under --assert-contracts: wire in-session observed checkpoint restore and RAM-poke header sync, suppress tearDown cascade masking, tighten workspace tail-jump/stack/FRAM attribution, add probe contract overlays and compatibility byte-span ignores, and switch baseline checks to restore_baseline(). [#209](https://github.com/rwjblue/ft-891-patches/issues/209)
+- Preserve callee-saved ER4-ER6 in swr-sweep across stock load_rx/flush_vfo and beep_error calls during sweep arming so key-bus modal handlers keep their dispatch register state. [#209](https://github.com/rwjblue/ft-891-patches/issues/209)
+- Preserve callee-saved ER4-ER6 across stock tx_band_check_update in TX Bus start requests. [#209](https://github.com/rwjblue/ft-891-patches/issues/209)
 
 ## 2026-12-18
 

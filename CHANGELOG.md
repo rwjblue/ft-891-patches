@@ -2,6 +2,19 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-19
+
+### Added
+
+- Momentary Band Badge (band-badge): briefly displays the active meter band (160, 80M..10M, 6M, MW, GEN) in an unoccupied side badge for ~2 seconds after changing bands on RX, then clears automatically (suppressing redundant badges when using stock BAND SELECT). Companion to bandupdown; MAIN 01-10 only (0 B PANEL, 0 B FRAM, 0 stock hooks), requires Lifecycle Bus and Badge Bus 0.2. Simulator tested only. [#218](https://github.com/rwjblue/ft-891-patches/issues/218)
+- Band Scope Auto Level (scope-auto-level): adds automatic noise-floor tracking and contrast scaling (AUT) as a 4th [C] softkey mode on the built-in LCD band scope (LV1 -> LV2 -> LV3 -> AUT -> LV1). Defaults ON on fresh flash, persists across power cycles in 2 B FRAM, keeps stock scope level flags within 0..2 (LV3 fallback) for clean rollback, and rescales outgoing scope frames non-destructively so tapping [C] A/B compares instantly on a frozen trace. Standalone MAIN 01-10 mod (0 B PANEL flash, disjoint from ft891_scope). Simulator tested only. [#172](https://github.com/rwjblue/ft-891-patches/issues/172)
+- SWR Audio Tone (swr-tone): optional local falling-pitch SWR audio cue (480 Hz at 1.0:1 up to 1040 Hz at 4.0:1+) shared across Quick Tune and SWR Sweep, toggled with [F]+[A>M] in normal RX (default OFF, persisted in 2 B FRAM, 1.5 s Display Bus 0.3 toast, volume follows Menu 05-04 GENERAL BEEP LEVEL even with MONI = OFF). Stops immediately on invalid/stale readings, warnings, cancel, timeout, pause, or competing PTT. MAIN 01-10 only; simulator tested only — dummy-load RF isolation bench check required before on-air use. [#130](https://github.com/rwjblue/ft-891-patches/issues/130)
+
+### Changed
+
+- Align fresh-boot button defaults across Hybrid Soft-Key Pages 2.2 (SSB: WDH/SFT/DNF, CW: SPD/ZIN/APF, DATA/RTTY: ATT/MTR/SFT, FM/AM: RPT/T/D/TNE, Page 2: SPL/SCP/MODS with NAR fallback without Function Pages) and Menu Favorites 1.12 (Hold F: DNR/IPO/WDH) to pair with Shift MULTI's band- and mode-aware PWR default. Existing saved FRAM records and legacy 1.x / modekeys migrations stay untouched. Simulator tested only. [#220](https://github.com/rwjblue/ft-891-patches/issues/220)
+- Mode & Sideband Select 0.3: BAND, MODE and SSB SIDEBAND lists stay open until you click MULTI or press BAND to choose. Press F to cancel. The VFO dial moves through lists four times faster. Waiting no longer accepts a choice. Simulator tested only.
+
 ## 2026-12-18
 
 ### Added
