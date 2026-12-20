@@ -289,7 +289,26 @@ _main:
 	assertb	op_frame+8, 0x02, 12
 	assertb	op_frame+128, 0, 13
 
-	; 4. Chord blocked when TX-Bus is busy or menu active.
+	; 4. Chord blocked when TX-Bus is busy or guarded radio_mode_flags bits set;
+	;    sticky/stale post-Menu-edit bits (0x02/0x04/0x06) still allow toggling.
+	.irp allowed,0x02,0x04,0x06
+	putb	radio_mode_flags, \allowed
+	jsr	@_st_f_chord:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	assertb	st_enabled, 0, 14
+	jsr	@_st_f_chord:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	assertb	st_enabled, 1, 14
+	.endr
+	.irp blocked,0x01,0x08,0x0c,0x80
+	putb	radio_mode_flags, \blocked
+	jsr	@_st_f_chord:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	.endr
+	putb	radio_mode_flags, 0
 	putb	sim_qt_status, 3
 	jsr	@_st_f_chord:24
 	cmp.b	#0, r0l

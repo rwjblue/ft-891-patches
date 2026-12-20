@@ -377,6 +377,66 @@ class SelectTests(RadioTestCase):
         self.assert_cat("MD0;", "MD0D;")  # AM-N on the factory fixture
         self.assert_wdt_healthy()
 
+    def test_menu_edit_leaves_band_and_mode_select_working_and_guarded(self):
+        self.edit_menu_setting_and_exit()
+
+        # Stock BAND SELECT (without bandupdown) must stay open and commit cleanly.
+        self.tap("BAND")
+        self.assertEqual(self.panel_ram(GRID + 3, 11), b"BAND SELECT")
+        self.advance(250)
+        self.assertEqual(self.panel_ram(GRID + 3, 11), b"BAND SELECT")
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("FA;", "FA010100000;")
+
+        # MODE SELECT + SSB SIDEBAND must stay open and commit cleanly.
+        self.cat("BS03;")
+        self.pick(1)
+        self.expect_ssb(1)
+
+        # Active Menu (0x0a) and Menu edit (0x0e) must not open BAND/MODE popups.
+        # Exiting Menu edit directly via BAND leaves stale bit 2 set (0x06), which
+        # must also keep BAND SELECT and MODE SELECT working on RX.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("BAND")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        if not self.menu_state().open:
+            self.long_hold("F", hold_ms=2250)
+            self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.tap("BAND")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x06)
+
+        # Even with stale bit 2 + sticky bit 1 (0x06), MODE SELECT stays open and commits.
+        self.pick(0)
+        self.expect_ssb(0)
+
+        # Alignment (0x80) and factory reset (0x01) still abort an open popup.
+        for guard_flag in (0x80, 0x01):
+            with self.subTest(guard_flag=hex(guard_flag)):
+                self.mode()
+                snap = bytearray(self.sim.snapshot())
+                base = 0xFF2000
+                block = self.ram(base, 0x600)
+                self.assertEqual(snap.count(block), 1)
+                pos = snap.index(block) + (0xFF2023 - base)
+                snap[pos] = guard_flag | 0x02
+                self.sim.restore(bytes(snap))
+                self.advance(80)
+                self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+                # Restore clean sticky-bit operating screen for the next subtest.
+                snap[pos] = 0x02
+                self.sim.restore(bytes(snap))
+                self.tap("CLAR")
+                self.assert_on_operating_screen()
+
+        self.assert_wdt_healthy()
+
 
 class SelectWithBandUpDownTests(RadioTestCase):
     """An accepting BAND press must not also step the band on release."""
@@ -417,4 +477,23 @@ class SelectWithBandUpDownTests(RadioTestCase):
         self.tap("BAND")  # the next tap steps the band again
         self.assert_on_operating_screen()
         self.assertNotEqual(self.cat("FA;"), before)
+        self.assert_wdt_healthy()
+
+    def test_menu_edit_leaves_mode_select_working_with_bandupdown(self):
+        self.edit_menu_setting_and_exit()
+        self.cat("BS03;")
+        self.cat("MD01;")
+        frequency = self.cat("FA;")
+
+        self.long_hold("BAND")
+        self.assertEqual(self.panel_ram(GRID + 3, 11), b"MODE SELECT")
+        self.advance(250)
+        self.assertEqual(self.panel_ram(GRID + 3, 11), b"MODE SELECT")
+        self.tap("MULTI")
+        self.assertEqual(self.panel_ram(GRID + 3, 12), b"SSB SIDEBAND")
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD02;")
+        self.assert_cat("FA;", frequency)
         self.assert_wdt_healthy()

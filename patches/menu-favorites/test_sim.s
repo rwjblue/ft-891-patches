@@ -538,15 +538,29 @@ _main:
 	mov.w	r0, @live_focus:24
 	jsr	@_fav_live_turn
 	jsr	@_fav_live_frame
-	; Neither can a pending stock edit become a live choice.
+	; Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) must still allow live recall.
+	.irp allowed,0x02,0x04,0x06
 	sub.l	er0, er0
 	mov.l	er0, @live_focus:24
-	mov.b	#0x06, r0l
+	mov.b	#\allowed, r0l
 	mov.b	r0l, @radio_mode_flags:24
-	mov.b	#2, r0l
-	jsr	@_fav_f_chord
+	mov.b	#0x84, r0l
+	jsr	@_fav_recall_menu
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x5084, r0
+	bne	.Lfail_5:16
+	.endr
+	; Guarded bits (0x01 reset, 0x08 menu, 0x0c menu edit, 0x80 align) block live recall.
+	.irp blocked,0x01,0x08,0x0c,0x80
+	sub.l	er0, er0
+	mov.l	er0, @live_focus:24
+	mov.b	#\blocked, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	#0x84, r0l
+	jsr	@_fav_recall_menu
 	mov.l	@live_focus:24, er0
 	bne	.Lfail_5:16
+	.endr
 
 	; === Test 3: Menu browse press -> short-release -> multi_press -> long-hold ===
 	jsr	@reset_state

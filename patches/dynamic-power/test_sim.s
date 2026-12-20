@@ -275,6 +275,25 @@ _main:
 	jsr @_pwr_tool
 	mov.b @fpw1_calls:24, r0l
 	bne .Lfail_5:16
+	.irp allowed,0x02,0x04,0x06
+	jsr @reset_all
+	mov.b #\allowed, r0l          ; sticky/stale post-Menu-edit bits allowed
+	mov.b r0l, @radio_mode_flags:24
+	mov.b #7, r0l
+	jsr @_pwr_tool
+	mov.b @fpw1_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_5:16
+	.endr
+	.irp blocked,0x01,0x08,0x0c,0x80
+	jsr @reset_all
+	mov.b #\blocked, r0l
+	mov.b r0l, @radio_mode_flags:24
+	mov.b #7, r0l
+	jsr @_pwr_tool
+	mov.b @fpw1_calls:24, r0l
+	bne .Lfail_5:16
+	.endr
 	jsr @reset_all
 	mov.b #2, r0l                 ; DRAW_PAGE -> ignored
 	jsr @_pwr_tool

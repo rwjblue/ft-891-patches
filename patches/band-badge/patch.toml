@@ -1,5 +1,5 @@
 name = "FT-891 Momentary Band Badge"
-version = "0.1.0"
+version = "0.1.1"
 note = "Briefly shows the active meter band (160, 80M..10M, 6M, MW, GEN) in a free side badge for ~2 seconds after changing bands on RX, then clears automatically. Suppresses redundant badges when using the stock BAND SELECT grid. Requires Lifecycle Bus and Badge Bus 0.2. No new controls, stock hooks, PANEL changes, or FRAM. Simulator tested only."
 requires = ["lifecycle-bus", "badge-bus"]
 

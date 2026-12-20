@@ -921,6 +921,37 @@ class MenuFavoritesAcceptanceTests(LiveFavorites, RadioTestCase):
                 self.ptt(False)
                 self.assert_on_operating_screen()
 
+    def test_menu_edit_leaves_live_rx_overlay_working_and_menu_guarded(self):
+        image = bytearray(self.sim.fram_bytes())
+        image[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = bytes([ord("F"), 0x0C, 0x84, 0x62])
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
+        self.edit_menu_setting_and_exit()
+
+        # Live RX power overlay still opens and edits cleanly with radio_mode_flags == 0x02.
+        before_watts = self.ram(0xFF8DCC)[0]
+        self.chord("F", "B")
+        self.assert_power("HF SSB PWR", before_watts)
+        self.turn_multi(-1)
+        self.assert_power("HF SSB PWR", before_watts - 1)
+        self.assertEqual(self.ram(0xFF8DCC)[0], before_watts - 1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_no_toast(board="panel")
+
+        # Active Menu (0x0a) and Menu edit (0x0e) must not arm live RX focus.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.assert_ram(0xFF9060, bytes(4))
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.assert_ram(0xFF9060, bytes(4))
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
 
 class FavoritesCATTests(RadioTestCase):
     patches = ("key-bus", "display-bus", "menu-favorites")

@@ -104,6 +104,30 @@ static void test_live_allowlist(void) {
             assert(s.radio_mode_flags == RADIO_MODE_MENU_ACTIVE_BIT);
         }
     }
+
+    /* Sticky/stale post-Menu-edit bits (0x02/0x04/0x06) must still allow live overlay recall. */
+    static const uint8_t allowed_modes[] = {0x02u, 0x04u, 0x06u};
+    for (size_t i = 0; i < sizeof(allowed_modes); ++i) {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.radio_mode_flags = allowed_modes[i];
+        s.fram[0] = FAV_FRAM_MAGIC;
+        s.fram[1] = 0x84u;
+        s.fram[2] = s.fram[3] = DEFAULT_SLOT_C;
+        assert(fav_multi_press_step(&s));
+        assert(s.live_menu == 0x84u && s.radio_mode_flags == allowed_modes[i]);
+    }
+
+    /* Active Menu (0x08), Menu edit (0x0c), alignment (0x80), and reset (0x01) still block. */
+    static const uint8_t blocked_modes[] = {0x01u, 0x08u, 0x0cu, 0x80u};
+    for (size_t i = 0; i < sizeof(blocked_modes); ++i) {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.radio_mode_flags = blocked_modes[i];
+        s.fram[0] = FAV_FRAM_MAGIC;
+        s.fram[1] = 0x84u;
+        s.fram[2] = s.fram[3] = DEFAULT_SLOT_C;
+        assert(!fav_multi_press_step(&s));
+        assert(s.live_menu == 0u);
+    }
 }
 
 static void test_menu_browse_rebind_and_short_tap_safety(void) {

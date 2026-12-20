@@ -1,0 +1,12 @@
+audience = "operator"
+section = "Fixed"
+summary = "Keep BAND SELECT, MODE SELECT, Momentary Band Badge, live RX Menu Favorites overlays, Operating Profiles, Dynamic TX Power, and SWR Audio Tone working after editing any numbered Menu setting without needing a power cycle, while continuing to guard active Menu, Menu edit, Service Alignment, and Factory Reset screens. Simulator tested only."
+mods = [
+  "mode-select",
+  "band-badge",
+  "menu-favorites",
+  "profiles",
+  "dynamic-power",
+  "swr-tone",
+]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/229"]

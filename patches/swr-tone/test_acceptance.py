@@ -184,6 +184,34 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self.assert_ram(MAIN_ST_ENABLED, b"\x00")
         self.assert_wdt_healthy()
 
+    def test_menu_edit_leaves_swr_tone_chord_working_and_menu_guarded(self) -> None:
+        self._setup_usb_20m()
+        self.edit_menu_setting_and_exit()
+
+        # [F]+[A>M] toggles ON and OFF cleanly with sticky radio_mode_flags == 0x02.
+        self._toggle_swr_tone(expect_enabled=1)
+        self.assert_toast("SWR TONE", board="panel")
+        self._toggle_swr_tone(expect_enabled=0)
+
+        # Active Menu (0x0a) and Menu edit (0x0e) must block [F]+[A>M] toggling.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.chord("F", "A_TO_M", pre_ms=350, key_ms=120, settle_ms=150)
+        self.assert_ram(MAIN_ST_ENABLED, b"\x00")
+        if not self.menu_state().open:
+            self.long_hold("F", hold_ms=2250)
+            self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.chord("F", "A_TO_M", pre_ms=350, key_ms=120, settle_ms=150)
+        self.assert_ram(MAIN_ST_ENABLED, b"\x00")
+        if self.menu_state().editing:
+            self.tap("MULTI")
+        if self.menu_state().open:
+            self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
     def test_quick_tune_falling_pitch_usb_moni_off_and_beep_volume(self) -> None:
         self._setup_usb_20m()
         # Capture stock RX audio DAC ch 8 value before any key beep (ML1 default 50 -> 30).

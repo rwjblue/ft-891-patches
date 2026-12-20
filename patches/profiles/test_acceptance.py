@@ -286,3 +286,12 @@ class ProfilesAcceptanceTests(RadioTestCase):
         ops = {cmd.op for cmd in self.sim.dsp_log(512)[start:]}
         # Contour is off: expect its disable command, TX passband and NB config.
         self.assertTrue({0x4A, 0x55, 0x71} <= ops, ops)
+
+    def test_menu_edit_leaves_profiles_working(self):
+        self.edit_menu_setting_and_exit()
+        self.open_profiles()
+        self.assertEqual(self.panel_ram(0xFF2A1C, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("MULTI")
+        self.assert_sub_line("SAVED  P1:SSB", board="panel")
+        self.assert_fram(SLOT, b"\xa2")
+        self.assert_wdt_healthy()
