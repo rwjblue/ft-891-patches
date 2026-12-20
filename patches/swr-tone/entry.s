@@ -556,7 +556,7 @@ st_tx_fault_guards:
 	RX_GUARD_ENTRY mox_flags, 0xf8
 	RX_GUARD_ENTRY cat_control_flags, 0x80
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
-	RX_GUARD_ENTRY wait_tuner_flags, 0xc0
+	RX_GUARD_ENTRY wait_tuner_flags, 0x80
 	RX_GUARD_ENTRY radio_mode_flags, 0x80
 	RX_GUARD_END
 
@@ -568,7 +568,7 @@ st_f_chord_guards:
 	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
 	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
-	RX_GUARD_ENTRY wait_tuner_flags, 0xc0
+	RX_GUARD_ENTRY wait_tuner_flags, 0x80
 	RX_GUARD_END
 
 st_toast_on:

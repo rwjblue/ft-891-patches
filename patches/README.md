@@ -213,7 +213,7 @@ conflict is declared, not that every combination has been tested.
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 148, PANEL: 136 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.12.1` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.12.2` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.3.1` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.3` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
@@ -223,17 +223,17 @@ conflict is declared, not that every combination has been tested.
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.6.2` | Simulator tested | MAIN: 2472 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.0` | Simulator tested | MAIN: 5175 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.1` | Simulator tested | MAIN: 5175 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 540 | 10 | 0 | badge-bus, swr-meter | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 2956 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
-| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 1504 | 8 | 2 | key-bus, tx-bus, swr-meter, display-bus | — |
+| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 1504 | 8 | 2 | key-bus, tx-bus, swr-meter, display-bus | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 956 | 6 | 0 | — | — |
-| [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
+| [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
 
 ### MAIN bus consumers
 

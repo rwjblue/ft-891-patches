@@ -309,6 +309,18 @@ _main:
 	bne	.Lfail:16
 	.endr
 	putb	radio_mode_flags, 0
+	putb	wait_tuner_flags, 0x40		; stale FC-50 bit 6 allowed
+	jsr	@_st_f_chord:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	jsr	@_st_f_chord:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	putb	wait_tuner_flags, 0x80		; active FC-50 bit 7 blocked
+	jsr	@_st_f_chord:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	putb	wait_tuner_flags, 0
 	putb	sim_qt_status, 3
 	jsr	@_st_f_chord:24
 	cmp.b	#0, r0l

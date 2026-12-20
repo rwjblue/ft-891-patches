@@ -94,6 +94,6 @@
 	RX_GUARD_ENTRY cw_spot_flags, 0x04
 	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
 	RX_GUARD_ENTRY scan_status_flags, 0x80
-	RX_GUARD_ENTRY wait_tuner_flags, 0xc0
+	RX_GUARD_ENTRY wait_tuner_flags, 0x80
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
 .endm

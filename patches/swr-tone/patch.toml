@@ -1,5 +1,5 @@
 name = "FT-891 SWR Audio Tone"
-version = "0.1.1"
+version = "0.1.2"
 note = "Optional local falling-pitch SWR audio cue (480 Hz at 1.0:1 up to 1040 Hz at 4.0:1+) shared across Quick Tune and SWR Sweep with zero private-RAM coupling and zero stock audio DAC or mute hooks. Defaults OFF; hold [F] + tap [A>M] in normal RX to toggle ON/OFF (persisted in 2 B FRAM 0x5B64..0x5B65 with a 1.5 s Display Bus Slot 3 toast). Volume follows stock Menu 05-04 GENERAL BEEP LEVEL across all VFO modes even with MONI = OFF. Stops immediately on weak forward, clipped ADC, invalid scale, overrange, stale ticks, warnings/faults, cancel, timeout, pause, TX drop, or competing PTT, and yields cleanly to stock TPU3 tones. MAIN 01-10 only (0 B PANEL/DSP). Simulator tested only; dummy-load + second-receiver RF isolation bench check required before on-air use."
 requires = ["key-bus", "tx-bus", "swr-meter", "display-bus"]
 

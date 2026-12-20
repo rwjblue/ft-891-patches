@@ -235,9 +235,11 @@ _main:
 	sub.b	r0l, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
 
-	; 3. Long hold on soft key B (key=3) assigned to CH3 (func 27) with idle ATAS bit 6 starts repeat
+	; 3. Long hold on soft key B (key=3) assigned to CH3 (func 27) with idle ATAS bit 6
+	;    and stale wait_tuner_flags bit 6 (0x40) starts repeat cleanly
 	mov.b	#0x40, r0l
 	mov.b	r0l, @atas_active_and_tx_flags:24
+	mov.b	r0l, @wait_tuner_flags:24
 	mov.b	#27, r0l
 	mov.b	r0l, @soft_key_assignments+1:24
 	mov.w	#0x0003, r0		; key=3 (B), phase=0 (press)

@@ -268,6 +268,56 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         self.ptt(False)
         self.assert_wdt_healthy()
 
+    def test_direct_menu_edit_exit_keeps_plain_menu_pin_and_mods_working(self):
+        # Bind 16-01 (0x84) to SSB P1 [A] so plain [A] opens live HF SSB PWR.
+        image = bytearray(self.sim.fram_bytes())
+        keys = self.ram(MAIN_SOFT_KEY_ASSIGNMENTS, 3)
+        image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(0, keys)
+        image[OVERRIDES : OVERRIDES + 4] = record(0, 0x84)
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
+        # 1. Enter Menu edit and exit directly via B without editing -> leaves 0x04 on RX.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.tap("B")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x04)
+
+        # Plain pinned Menu key [A] must still recall the live power overlay.
+        self.tap("A")
+        self.assert_toast("HF SSB PWR", board="panel")
+        self.tap("MULTI")
+        self.assert_no_toast(board="panel")
+
+        # 2. Enter Menu edit, turn MULTI (+1 -> sticky bit 1), then exit directly via F
+        #    without pressing MULTI -> leaves 0x06 on RX.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("MULTI")
+        self.assert_in_menu(editing=True)
+        self.turn_multi(1)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2023)[0], 0x06)
+
+        # Both plain pinned Menu key [A] and Page 2 MODS [C] (when function-pages is loaded) work.
+        self.tap("A")
+        self.assert_toast("HF SSB PWR", board="panel")
+        self.tap("MULTI")
+        self.assert_no_toast(board="panel")
+
+        if "function-pages" in self.patches:
+            self.chord("F", "CLAR")
+            self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
+            self.tap("C")
+            self.assertEqual(self.panel_ram(0xFF2A1C, 4), b"MODS")
+            self.long_hold("F")
+            self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
 
 class CurrentPage:
     def test_same_assignments_still_show_current_page_after_restart(self):

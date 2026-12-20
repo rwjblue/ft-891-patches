@@ -44,7 +44,7 @@
 #define FT891_GUARD_CW_MEM 0x60u      /* cw_mem_play_rec_flags bits 6..5 */
 #define FT891_GUARD_DVS 0xc0u         /* dvs_status_flags bits 7..6 */
 #define FT891_GUARD_SCAN 0x80u        /* scan_status_flags bit 7 */
-#define FT891_GUARD_WAIT_TUNER 0xc0u  /* wait_tuner_flags bits 7..6 */
+#define FT891_GUARD_WAIT_TUNER 0x80u  /* wait_tuner_flags bit 7 (bit 6 can stick on FC-50 abort/unplug) */
 #define FT891_GUARD_ATAS 0xb0u        /* atas_active_and_tx_flags bits 7,5,4 */
 #define FT891_GUARD_SWR_HW_FAULT 0x40u
 #define FT891_GUARD_SWR_ANY_FAULT 0x58u

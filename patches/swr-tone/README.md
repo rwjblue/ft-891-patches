@@ -36,7 +36,7 @@ Silence is never allowed to sound like a good match, and invalid data never leav
 - Feature disabled (`st_enabled == 0`) or neither Quick Tune nor SWR Sweep is actively requesting TX (`status != 3`)
 - TX sequencer not in active state (`tx_rx_seq_state != 3`), TX display bit clear (`wait_display_flags` bit 7 == `0`), or carrier gate low (`io_phdr` bit 2 == `0`)
 - Warnings or faults: HI-SWR / PLL unlock (`swr_display_flags & 0x58`), TOT / PLL abort (`rx_busy_flags & 0x1C`)
-- Competing TX (`mox_flags & 0xF8`, `cat_control_flags & 0x80`), ATAS (`0xFF2054 & 0xB0`), FC-50 (`0xFF2027 & 0xC0`), or Service Alignment (`0xFF2023 & 0x80`)
+- Competing TX (`mox_flags & 0xF8`, `cat_control_flags & 0x80`), ATAS (`0xFF2054 & 0xB0`), FC-50 (`0xFF2027 & 0x80`), or Service Alignment (`0xFF2023 & 0x80`)
 - Stalled/stale foreground (`tick_elapsed_delta >= 150 ms`, which also resets the 30 ms settle timer)
 - Weak forward (`forward < 10`), clipped ADC (`forward == 255` or `reflected == 255`), invalid/erased band scale (`0` or `255`), invalid power group (`> 4`), corrected overflow (`reflected * scale >= 32768`), or overrange (`_swr_sample == 0xFEFE`)
 - Stock TPU3 preemption (key beep, alert, CW/RTTY sidetone, 1750 Hz tone): yields immediately to `IDLE` without calling `sidetone_stop()`.

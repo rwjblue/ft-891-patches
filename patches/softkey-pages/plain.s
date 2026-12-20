@@ -261,7 +261,7 @@ handle_key:
 	and.b	#0x8d, r0l
 	cmp.b	#8, r0l
 	beq	.Lbrowse:16
-	cmp.b	#0, r0l
+	and.b	#0x89, r0l		; ignore stale Menu edit bit 2 on RX (0x04/0x06)
 	bne	.Lcancel_pass:16
 	mov.b	@panel_popup_screen_flags:24, r0l
 	and.b	#0xf0, r0l
