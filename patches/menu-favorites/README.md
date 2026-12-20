@@ -59,13 +59,13 @@ On the 160×48 stock PANEL in RadioSim, F+A showed `KEYER TYPE` above `ELEKEY-B`
 
 ### First-boot defaults
 
-If external FRAM (`0x5800`) has not been initialized yet, the defaults below live in RAM. Only an explicit assignment writes the four-byte record:
+If external FRAM (`0x5800`) has not been initialized yet, the defaults below live in RAM. Only an explicit assignment writes the four-byte record (prior flashers with saved `'F'` records keep their existing assignments untouched):
 
 | Shortcut | Slot | Default binding | Shift preview label |
 | --- | :---: | --- | :---: |
-| **`[F]` + `[A]`** | 0 | `04-01 KEYER TYPE` | `KEY` |
-| **`[F]` + `[B]`** | 1 | `16-01 HF SSB PWR` | `HSP` |
-| **`[F]` + `[C]`** | 2 | `11-07 SSB BFO` | `BFO` |
+| **`[F]` + `[A]`** | 0 | `F-LIST 15` (`DNR` · Noise Reduction) | `DNR` |
+| **`[F]` + `[B]`** | 1 | `F-LIST 5` (`IPO` · Preamp Bypass) | `IPO` |
+| **`[F]` + `[C]`** | 2 | `F-LIST 10` (`WDH` · IF Width) | `WDH` |
 
 ### Rebinding any slot on the radio (no PC needed)
 

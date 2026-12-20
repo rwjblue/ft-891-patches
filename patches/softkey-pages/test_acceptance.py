@@ -42,7 +42,7 @@ def record(slot, index):
     return bytes([ord("K"), slot, index, index ^ 0xFF])
 
 
-def hybrid_header(active_page, ssb, cw=None, data=None, fm=None, p2=(10, 15, 3)):
+def hybrid_header(active_page, ssb, cw=None, data=None, fm=None, p2=(4, 13, 7)):
     cw = ssb if cw is None else cw
     data = ssb if data is None else data
     fm = ssb if fm is None else fm
@@ -165,7 +165,7 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         shared = self.fram(0x5800, 4)
         self.bind(1, "A")
         self.tap("F")
-        self.assert_softkeys("HFP", "SCP", "NB", "CLA", board="panel")
+        self.assert_softkeys("HFP", "SFT", "DNF", "CLA", board="panel")
         self.assert_ram(0xFF8DCC, bytes([50, 25, 50]))
         focus = self.ram(0xFF8CED, 4)
         self.tap("A")
@@ -180,18 +180,18 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         self.tap("MULTI")
         self.assert_ram(0xFF8CED, focus)
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", "CLA", board="panel")
+        self.assert_softkeys("SPL", "SCP", "NAR", "CLA", board="panel")
         self.power_cycle()
-        self.assert_softkeys("WDH", "DNR", "MON", "CLA", board="panel")
-        self.tap("A")
+        self.assert_softkeys("SPL", "SCP", "NAR", "CLA", board="panel")
+        self.chord("F", "C")
         self.assertTrue(self.ram(0xFF2031)[0] & 8)
         self.tap("F")
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "HSP", "BFO", "PG1", inverted=(True,) * 4, board="panel"
+                "DNR", "IPO", "WDH", "PG1", inverted=(True,) * 4, board="panel"
             )
         self.chord("F", "A")
-        self.assert_toast("KEYER TYPE", board="panel")
+        self.assertEqual(self.cat("NR0;"), "NR01;")
         self.tap("F")
         self.chord("F", "CLAR")
         self.power_cycle()
@@ -200,7 +200,7 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         self.assert_toast("49W", board="panel")
         self.tap("F")
         self.chord("F", "A")
-        self.assert_toast("KEYER TYPE", board="panel")
+        self.assertEqual(self.cat("NR0;"), "NR00;")
         self.assert_fram(0x5800, shared)
         self.assert_wdt_healthy()
 
@@ -210,7 +210,7 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
         self.tap("A")
         self.assert_header("SSB A?A=OK")
         self.long_hold("A", hold_ms=1250)
-        self.assert_fram(0x5800, b"F\x62\x84\x62")
+        self.assert_fram(0x5800, b"F\x62\xc5\xca")
         self.assert_fram(OVERRIDES, b"\xff" * 60)
         self.tap("F")
         self.chord("F", "A")
@@ -220,7 +220,7 @@ class EmbeddedKeys(EmbeddedMainStack, NumberedKeys, RadioTestCase):
 
     def test_restoring_the_same_underlying_function_and_focus(self):
         image = bytearray(self.sim.fram_bytes())
-        keys = self.ram(MAIN_SOFT_KEY_ASSIGNMENTS, 3)
+        keys = bytes((9, 13, 8))
         image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(0, keys)
         image[OVERRIDES : OVERRIDES + 4] = record(0, 0x86)
         self.sim.load_fram(bytes(image))
@@ -327,7 +327,7 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         )
         self.sim.load_fram(bytes(image))
         self.power_cycle()
-        self.assert_softkeys("HFP", "SCP", "NB", board="panel")
+        self.assert_softkeys("HFP", "SFT", "DNF", board="panel")
         self.tap("A")
         self.assert_in_menu("16-03", editing=False)
         self.turn_multi(-1)
@@ -339,17 +339,18 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
     def test_shift_preview_and_page_toggle_between_page1_and_page2(self) -> None:
         self.assert_on_operating_screen()
         page1_labels = tuple(k.label for k in self.softkeys()[:3])
+        self.assertEqual(page1_labels, ("WDH", "SFT", "DNF"))
 
         # On Page 1, holding [F] previews inverted "PG2" above [CLAR].
-        with self.hold("F"):
+        with self.hold("F", hold_ms=560):
             self.assert_softkey(3, "PG2", inverted=True)
             self.assert_softkey(3, "PG2", inverted=True, board="panel")
 
-        # [F] + [CLAR] flips to Page 2 default soft keys: WDH, DNR, MON.
+        # [F] + [CLAR] flips to Page 2 default soft keys: SPL, SCP, NAR (no FPA1).
         self.chord("F", "CLAR")
         self.assert_on_operating_screen()
-        self.assert_softkeys("WDH", "DNR", "MON")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "NAR")
+        self.assert_softkeys("SPL", "SCP", "NAR", board="panel")
 
         # On Page 2, holding [F] previews inverted "PG1" above [CLAR].
         with self.hold("F"):
@@ -361,6 +362,7 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         self.assert_softkeys(*page1_labels)
 
     def test_status_and_scope_do_not_accumulate_page_badges(self) -> None:
+        self.chord("F", "CLAR")
         self.assert_softkey(1, "SCP")
         self.tap("B")
         self.advance(500)
@@ -372,6 +374,9 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
 
     def test_monitor_badge_and_f_list(self) -> None:
         self.chord("F", "CLAR")
+        self.tap("F")
+        self.turn_multi(3)  # MON
+        self.long_hold("C")
         self.tap("C")
         self.assertEqual(
             self.operating_payload(board="panel")[68:76], b"\xc0MON\xa0P2 "
@@ -384,12 +389,12 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
 
     def test_active_page_persists_across_power_cycle(self) -> None:
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON")
+        self.assert_softkeys("SPL", "SCP", "NAR")
         # FRAM header: magic 'H' (0x48), active_page = 1.
         self.assert_fram(FRAM_SKP_BASE, bytes([0x48, 0x01]))
 
         self.power_cycle()
-        self.assert_softkeys("WDH", "DNR", "MON")
+        self.assert_softkeys("SPL", "SCP", "NAR")
         with self.hold("F"):
             self.assert_softkey(3, "PG1", inverted=True)
 
@@ -427,7 +432,6 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         self.assertEqual(self.fram(FRAM_SKP_BASE, 80), before)
 
     def test_page_flip_closes_width_bar(self) -> None:
-        self.chord("F", "CLAR")
         self.assert_softkey(0, "WDH")
         self.tap("A")
         self.assertTrue(self.ram(0xFF2031)[0] & 8)
@@ -435,12 +439,12 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         timer = self.ram(0xFF247E, 2)
         self.tap("F")  # stock dismisses the bar on the first press
         with self.hold("F"):
-            self.assert_softkey(3, "PG1", inverted=True)
+            self.assert_softkey(3, "PG2", inverted=True)
             # Re-arm the auxiliary bar between the two keys of the chord.
             self._set_main_ram(0xFF247E, timer)
             self._set_main_ram(0xFF2031, bytes([self.ram(0xFF2031)[0] | 8]))
             self.tap("CLAR")
-        self.assert_fram(FRAM_SKP_BASE, bytes([0x48, 0]))
+        self.assert_fram(FRAM_SKP_BASE, bytes([0x48, 1]))
         self.assertFalse(self.ram(0xFF2031)[0] & 8)
         self.assert_ram(0xFF247E, bytes(2))
 
@@ -560,7 +564,7 @@ class SoftkeyPagesAcceptanceTests(CurrentPage, NumberedKeys, RadioTestCase):
         self.assert_softkeys("TNR", "VOX", "SPL", board="panel")
         self.assert_fram(FRAM_SKP_BASE, b"\xff" * 80)
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "NAR", board="panel")
         self.assert_fram(FRAM_SKP_BASE, bytes([0x48, 1]))
         self.assert_fram(LEGACY_MK_BASE, mk_bank)
         self.assert_wdt_healthy()
@@ -581,15 +585,23 @@ class PagesCATTests(RadioTestCase):
     def test_fk_pages_active_and_inactive_then_restart(self):
         image = bytearray(self.sim.fram_bytes())
         # Default no-op reads/writes write zero FRAM bytes.
-        self.check_binding("PAGES,P2A", "FUNC:10")
-        self.check_binding("MODEKEYS,SSBA", "FUNC:09")
-        self.check_binding("MODEKEYS,CWA", "FUNC:09")
+        self.check_binding("PAGES,P2A", "FUNC:04")
+        self.check_binding("PAGES,P2B", "FUNC:13")
+        self.check_binding("PAGES,P2C", "FUNC:07")
+        self.check_binding("MODEKEYS,SSBA", "FUNC:10")
+        self.check_binding("MODEKEYS,CWA", "FUNC:30")
+        self.check_binding("MODEKEYS,DATAA", "FUNC:06")
+        self.check_binding("MODEKEYS,FMA", "FUNC:39")
         self.assertEqual(self.sim.fram_bytes(), image)
-        # First active write: stock word (2 B) + initial 80-byte hybrid flush!
-        self.check_binding("MODEKEYS,SSBA", "FUNC:10", write_bytes=82)
-        image[0x16E] = 10
+        # First active write: initial 80-byte hybrid flush + 3 B stock sync + stock word (2 B) + bank byte (1 B)!
+        self.check_binding("MODEKEYS,SSBA", "FUNC:08", write_bytes=86)
+        image[0x16E:0x171] = bytes((8, 9, 16))
         image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(
-            0, ssb=(10, 13, 8), cw=(9, 13, 8), data=(9, 13, 8), fm=(9, 13, 8)
+            0,
+            ssb=(8, 9, 16),
+            cw=(30, 31, 32),
+            data=(6, 12, 9),
+            fm=(39, 36, 37),
         )
         self.assertEqual(self.sim.fram_bytes(), image)
         # Subsequent inactive bank writes touch only 1 byte each!
@@ -604,25 +616,25 @@ class PagesCATTests(RadioTestCase):
         self.check_binding("MODEKEYS,CWA", "MENU:1601", write_bytes=4)
         image[OVERRIDES + 12 : OVERRIDES + 16] = record(3, 0x84)
         self.assertEqual(self.sim.fram_bytes(), image)
-        self.assert_softkeys("WDH", "HFP", "NB", board="panel")
+        self.assert_softkeys("NB", "HFP", "DNF", board="panel")
         self.power_cycle()
-        self.assert_softkeys("WDH", "HFP", "NB", board="panel")
+        self.assert_softkeys("NB", "HFP", "DNF", board="panel")
         # Switch to CW to confirm CW P1 got its cross-mode Menu + FUNC writes!
         self.cat("MD03;")
-        self.assert_softkeys("HSP", "SCP", "SPL", board="panel")
+        self.assert_softkeys("HSP", "ZIN", "SPL", board="panel")
         self.cat("MD02;")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "TNR", "MOX", board="panel")
-        self.check_binding("MODEKEYS,SSBB", "FUNC:13", write_bytes=4)
+        self.assert_softkeys("SPL", "TNR", "MOX", board="panel")
+        self.check_binding("MODEKEYS,SSBB", "FUNC:09", write_bytes=4)
         self.check_binding("PAGES,P2C", "MENU:1601", write_bytes=4)
         # Clearing P2C override + writing FUNC:03: stock word (2 B) + bank byte (1 B) + 4 B clear = 7 B.
         self.check_binding("PAGES,P2C", "FUNC:03", write_bytes=7)
-        self.check_binding("MODEKEYS,SSBA", "FUNC:09", write_bytes=1)
-        self.assert_softkeys("WDH", "TNR", "MON", board="panel")
+        self.check_binding("MODEKEYS,SSBA", "FUNC:10", write_bytes=1)
+        self.assert_softkeys("SPL", "TNR", "MON", board="panel")
         self.power_cycle()
-        self.assert_softkeys("WDH", "TNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "TNR", "MON", board="panel")
         self.chord("F", "CLAR")
-        self.assert_softkeys("SFT", "SCP", "NB", board="panel")
+        self.assert_softkeys("WDH", "SFT", "DNF", board="panel")
         self.assert_wdt_healthy()
 
     def test_fk_pages_bounded_discovery_and_busy_precedence(self):
@@ -704,7 +716,7 @@ class PagesCATTests(RadioTestCase):
         self.check_binding("PAGES,P2B", "FUNC:03", write_bytes=5)
         self.assert_fram(OVERRIDES + 13 * 4, b"\xff" * 4)
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "MON", "MON", board="panel")
+        self.assert_softkeys("SPL", "MON", "NAR", board="panel")
         self.assert_wdt_healthy()
 
     def test_fk_pages_unavailable_unknown_and_damaged_records_on_upgrade(self):
@@ -776,7 +788,14 @@ class PagesCATTests(RadioTestCase):
                 wait_ms=80,
             )
             if image[FRAM_SKP_BASE] != ord("H"):
-                image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(0, live)
+                image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(
+                    0,
+                    ssb=(10, 9, 16),
+                    cw=(30, 31, 32),
+                    data=(6, 12, 9),
+                    fm=(39, 36, 37),
+                )
+                image[0x16E:0x171] = live
             image[OVERRIDES + n * 4 : OVERRIDES + n * 4 + 4] = record(n, index)
             self.assertEqual(self.sim.fram_bytes(), image)
         for code in STOCK["functions"].values():

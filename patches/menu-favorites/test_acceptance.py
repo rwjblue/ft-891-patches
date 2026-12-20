@@ -33,6 +33,12 @@ POWER_TITLES = (
 
 
 class LiveFavorites:
+    def seed_live_favorites(self):
+        image = bytearray(self.sim.fram_bytes())
+        image[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = b"F\x0c\x84\x62"
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
     def assert_choice(self, title, value):
         self.assert_on_operating_screen()
         self.assert_toast(title, board="panel")
@@ -73,6 +79,7 @@ class LiveFavorites:
                 self.assertEqual(len({v for _, _, v in reference}), maximum + 1)
 
                 self.sim.restore(self._boot_snapshot)
+                self.seed_live_favorites()
                 cursor = self.ram(0xFF8CD6, 2)
                 # Shift MULTI seeds its own dial record on first F preview.
                 # Isolate recall, including release, from that earlier event.
@@ -101,6 +108,7 @@ class LiveFavorites:
                 self.assert_wdt_healthy()
 
     def test_choice_cancel_timeout_and_tx_never_edit(self):
+        self.seed_live_favorites()
         original = self.ram(0xFF8D6C, 2)
         with self.hold("F"):
             before = self.sim.fram_bytes()
@@ -135,6 +143,7 @@ class LiveFavorites:
         self.assert_ram(0xFF8DCC + POWER_TITLES.index(title), bytes([watts]))
 
     def test_release_turn_dismiss_and_restore_cursor(self):
+        self.seed_live_favorites()
         cursor = self.ram(0xFF8CD6, 2)
         favorites = self.fram(FRAM_FAV_BASE, 4)
         self.chord("F", "B")
@@ -159,6 +168,7 @@ class LiveFavorites:
         self.assert_wdt_healthy()
 
     def test_limits_timeout_and_next_f_tap(self):
+        self.seed_live_favorites()
         self.chord("F", "B")
         # RadioSim factory defaults select the 50 W variant. Let the stock
         # editor decide both limits; don't assume the same cap on hardware.
@@ -176,6 +186,7 @@ class LiveFavorites:
         self.assert_wdt_healthy()
 
     def test_tx_cancels_without_rearming_on_rx(self):
+        self.seed_live_favorites()
         self.cat("FA014200000;")
         self.chord("F", "B")
         self.assert_power("HF SSB PWR", 50)
@@ -266,9 +277,10 @@ class EmbeddedPowerTests(EmbeddedMainStack, LiveFavorites, RadioTestCase):
         for slot, index in ((0, 0x0C), (1, 0x62), (12, 0x62), (13, 0x0C)):
             start = 0x5BB4 + slot * 4
             image[start : start + 4] = bytes([ord("K"), slot, index, index ^ 255])
+        image[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = b"F\x0c\x84\x62"
         self.sim.load_fram(bytes(image))
         self.power_cycle()
-        self.assert_softkeys("KEY", "BFO", "NB", board="panel")
+        self.assert_softkeys("KEY", "BFO", "DNF", board="panel")
         saved = self.sim.fram_bytes()
         self.tap("A")
         self.assert_choice("KEYER TYPE", b"ELEKEY-B")
@@ -306,9 +318,9 @@ class EmbeddedPowerTests(EmbeddedMainStack, LiveFavorites, RadioTestCase):
         self.assert_in_menu("16-03", editing=False)
         self.long_hold("A")
         self.tap("F")
-        self.assert_fram(FRAM_FAV_BASE, b"F\x86\x84\x62")
+        self.assert_fram(FRAM_FAV_BASE, b"F\x86\xc5\xca")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "NAR", board="panel")
         with self.hold("F", hold_ms=400):
             self.assert_softkey(0, "HFP", inverted=True, board="panel")
             self.tap("A")
@@ -332,6 +344,8 @@ class EmbeddedPowerTests(EmbeddedMainStack, LiveFavorites, RadioTestCase):
         self.assert_wdt_healthy()
 
     def test_return_to_stock_monitor_focus(self):
+        self.seed_live_favorites()
+        self.assert_cat("FK01W,PAGES,P2C,FUNC:03;", "FK01V,PAGES,P2C,FUNC:03;")
         self.chord("F", "CLAR")
         self.tap("C")
         self.assert_toast("MONITOR", board="panel")
@@ -435,10 +449,10 @@ class MenuFavoritesAcceptanceTests(LiveFavorites, RadioTestCase):
         stock_labels = tuple(k.label for k in self.softkeys()[:3])
 
         with self.hold("F"):
-            self.assert_softkeys("KEY", "HSP", "BFO", inverted=(True, True, True))
+            self.assert_softkeys("DNR", "IPO", "WDH", inverted=(True, True, True))
             # PANEL MCU receives the same inverted preview labels over the wire link.
             self.assert_softkeys(
-                "KEY", "HSP", "BFO", inverted=(True, True, True), board="panel"
+                "DNR", "IPO", "WDH", inverted=(True, True, True), board="panel"
             )
 
         self.assert_on_operating_screen()
@@ -709,13 +723,17 @@ class MenuFavoritesAcceptanceTests(LiveFavorites, RadioTestCase):
     def test_live_favorite_3s_timeout_hands_back_to_focused_plain_key(self):
         # After 3-second timeout expiry of live Menu favorites (16-01 PWR, 04-01 KEY,
         # 11-07 BFO), turning plain MULTI hands back cleanly to focused plain [A] (SFT).
-        for key, title, step in (
-            ("B", "HF SSB PWR", -1),
-            ("A", "KEYER TYPE", 1),
-            ("C", "SSB BFO", -1),
+        for key, menu_id, title, step in (
+            ("B", "1601", "HF SSB PWR", -1),
+            ("A", "0401", "KEYER TYPE", 1),
+            ("C", "1107", "SSB BFO", -1),
         ):
             with self.subTest(title=title):
                 self.sim.restore(self._boot_snapshot)
+                self.assert_cat(
+                    f"FK01W,FAV,{key},MENU:{menu_id};",
+                    f"FK01V,FAV,{key},MENU:{menu_id};",
+                )
                 self.tap("A")
                 self.tap("F")
                 shift_before = self.cat("IS0;")
@@ -865,7 +883,7 @@ class MenuFavoritesAcceptanceTests(LiveFavorites, RadioTestCase):
             with self.subTest(fid=fid):
                 self.sim.restore(self._boot_snapshot)
                 with self.hold("F"):
-                    self.assert_softkey(0, "KEY", inverted=True)
+                    self.assert_softkey(0, "DNR", inverted=True)
                 saved = self.fram(FRAM_FAV_BASE, 4)
                 self.tap("F")
                 self.tap("F")  # second grid starts at function 12
@@ -912,6 +930,17 @@ class FavoritesCATTests(RadioTestCase):
         self.assert_cat("AI;", "AI0;")
         settings = self.ram(0xFF8DCC, 6)
         cursor = self.ram(0xFF8CD6, 2)
+        # Fresh uninitialized defaults report DNR/IPO/WDH with zero FRAM writes.
+        writes = self.sim.status().fram_write_count
+        self.assert_cat("FK01R,FAV,A;", "FK01V,FAV,A,FUNC:15;")
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
+        self.assert_cat("FK01R,FAV,C;", "FK01V,FAV,C,FUNC:10;")
+        self.assertEqual(self.sim.status().fram_write_count, writes)
+        # Seed prior saved 04-01/16-01/11-07 for the pinned v1 conformance exchange.
+        seeded = bytearray(self.sim.fram_bytes())
+        seeded[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = b"F\x0c\x84\x62"
+        self.sim.load_fram(bytes(seeded))
+        self.power_cycle()
         original = self.sim.fram_bytes()
         writes = self.sim.status().fram_write_count
         self.assert_cat("FK01C,00;", exchange["resources"][0])
@@ -984,7 +1013,7 @@ class FavoritesCATTests(RadioTestCase):
         self.assert_cat(*VECTORS["exchange"]["verify"])
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "HFP", "BFO", inverted=(True,) * 3, board="panel"
+                "DNR", "HFP", "WDH", inverted=(True,) * 3, board="panel"
             )
         self.power_cycle()
         self.assert_softkeys("WDH", "TNR", "MON", board="panel")
@@ -1033,12 +1062,12 @@ class FavoritesCATTests(RadioTestCase):
         self.sim.load_fram(bytes(image))
         self.power_cycle()
         writes = self.sim.status().fram_write_count
-        self.assert_cat(*VECTORS["exchange"]["before"])
-        self.assert_cat("FK01W,FAV,B,MENU:1601;", "FK01V,FAV,B,MENU:1601;")
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
+        self.assert_cat("FK01W,FAV,B,FUNC:05;", "FK01V,FAV,B,FUNC:05;")
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.assert_fram(FRAM_FAV_BASE, record)
         with self.hold("F"):
-            self.assert_softkeys("KEY", "HSP", "BFO", inverted=(True, True, True))
+            self.assert_softkeys("DNR", "IPO", "WDH", inverted=(True, True, True))
 
     def test_fk_panel_rebinds_visible_without_restart(self):
         self.assert_cat(*VECTORS["exchange"]["change"])
@@ -1065,7 +1094,8 @@ class FavoritesCATTests(RadioTestCase):
 
     def test_fk_transport_and_stock_gates(self):
         for request, reply in VECTORS["transport"]:
-            self.assert_cat(request, reply)
+            expected = "FK01V,FAV,B,FUNC:05;" if request == "fk01r,fav,b;" else reply
+            self.assert_cat(request, expected)
         # Stock's CAT queue pop decrements count before advancing head while RX
         # interrupts stay enabled, so a back-to-back second command whose
         # terminator lands inside that narrow copy window (~5% of ms phases at
@@ -1078,7 +1108,7 @@ class FavoritesCATTests(RadioTestCase):
         ):
             reply = self.cat(command)
             for _ in range(2):
-                if reply != f"{first_reply}?;":
+                if reply == full_reply or not reply.endswith("?;"):
                     break
                 self.advance(4)
                 reply = self.cat(command)
@@ -1175,7 +1205,7 @@ class FavoritesCATTests(RadioTestCase):
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.assert_ram(MAIN_SOFT_KEY_ASSIGNMENTS, bytes((9, 13, 8)))
         self.assert_ram(0xFF9000, bytes(6))
-        self.assert_cat(*VECTORS["exchange"]["before"])
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
         self.assertFalse(self.dsp().tx_active)
 
     def test_fk_busy_all_operations_and_precedence(self):
@@ -1204,10 +1234,10 @@ class FavoritesCATTests(RadioTestCase):
         busy()
         self.tap("MULTI")
         self.tap("F")
-        self.chord("F", "B")
-        self.assert_toast("HF SSB PWR", board="panel")
+        self.chord("F", "C")
+        self.assertTrue(self.ram(0xFF2031)[0] & 8)
         busy()
-        self.tap("MULTI")
+        self.tap("F")
         self.cat("FA014200000;")
         self.ptt(True)
         self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
@@ -1219,7 +1249,7 @@ class FavoritesCATTests(RadioTestCase):
         busy()
         self.cat("CS0;")
         self.assert_fram(FRAM_FAV_BASE, b"\xff" * 4)
-        self.assert_cat(*VECTORS["exchange"]["before"])
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
 
     def test_fk_all_assignable_wire_ids_match_panel_bytes(self):
         menus = [
@@ -1242,7 +1272,7 @@ class FavoritesCATTests(RadioTestCase):
             self.assert_cat(
                 f"FK01W,FAV,A,{action};", f"FK01V,FAV,A,{action};", wait_ms=10
             )
-            self.assert_fram(FRAM_FAV_BASE, bytes((0x46, entry, 0x84, 0x62)))
+            self.assert_fram(FRAM_FAV_BASE, bytes((0x46, entry, 0xC5, 0xCA)))
         self.assert_on_operating_screen()
         self.assert_wdt_healthy()
 
@@ -1251,10 +1281,10 @@ class FavoritesCATTests(RadioTestCase):
         self.assert_cat("FK01Q,FAV,B,TOOL:PWR;", "FK01Q,FAV,B,TOOL:PWR,Y;")
         self.assert_cat("FK01W,FAV,B,TOOL:PWR;", "FK01V,FAV,B,TOOL:PWR;")
         self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,TOOL:PWR;")
-        self.assert_fram(FRAM_FAV_BASE, b"F\x0c\xa5\x62")
+        self.assert_fram(FRAM_FAV_BASE, b"F\xcf\xa5\xca")
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "PWR", "BFO", inverted=(True, True, True), board="panel"
+                "DNR", "PWR", "WDH", inverted=(True, True, True), board="panel"
             )
         self.power_cycle()
         self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,TOOL:PWR;")
@@ -1324,7 +1354,7 @@ class PagedCATTests(OwnedLayout, RadioTestCase):
     def test_fk_keys_absent_on_both_pages(self):
         self.assert_no_global_keys(pages=True, modes=True)
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "NAR", board="panel")
         self.assert_no_global_keys(pages=True, modes=True)
 
 
@@ -1855,14 +1885,14 @@ class FavoritesCATBusTests(RadioTestCase):
         self.assert_cat("FK01Q,KEYS,B,TOOL:QTUNE;", "FK01Q,KEYS,B,TOOL:QTUNE,N;")
         self.assert_cat("FK01W,KEYS,B,TOOL:QTUNE;", "FK01E,VALUE;")
         self.cat("FA014200000;MD02;")
-        self.assert_cat(*VECTORS["exchange"]["before"])
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
         self.start_quick_tune()
         self.assert_cat(VECTORS["exchange"]["change"][0], "FK01E,BUSY;")
         self.assert_cat("FK01W,KEYS,B,FUNC:00;", "FK01E,BUSY;")
         self.assert_ram(0xFF9034, b"\x03")  # FK did not cancel the bus owner.
         self.tap("F")
         self.assert_ram(0xFF9034, b"\0")
-        self.assert_cat(*VECTORS["exchange"]["before"])
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,FUNC:05;")
         self.assert_fram(FRAM_FAV_BASE, b"\xff" * 4)
         self.assert_wdt_healthy()
 
@@ -1893,6 +1923,7 @@ class FavoritesCATStackTests(MultiLayout, EmbeddedMainStack, RadioTestCase):
         return bytes(image), session.stock_panel
 
     def test_fk_coexists_with_id_ex_vs_zs(self):
+        self.assert_cat("FK01W,FAV,B,MENU:1601;", "FK01V,FAV,B,MENU:1601;")
         for request, reply in VECTORS["transport"]:
             self.assert_cat(request, reply)
         for pair in (VECTORS["exchange"]["change"], VECTORS["exchange"]["verify"]):

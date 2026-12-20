@@ -105,7 +105,7 @@ class DynamicPowerFullStackTests(RadioTestCase):
 
         self.chord("F", "B", pre_ms=150)
         self.assert_on_operating_screen()
-        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0x0C, 0xA5, 0x62]))
+        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xCF, 0xA5, 0xCA]))
 
         self.highlight_mod(b"PWR  ")
         self.chord("F", "MULTI", pre_ms=150)
@@ -116,7 +116,7 @@ class DynamicPowerFullStackTests(RadioTestCase):
         self.assert_softkey(0, "PWR", board="panel")
         with self.hold("F"):
             self.assert_softkeys(
-                "KEY", "PWR", "BFO", "PG2", inverted=(True,) * 4, board="panel"
+                "DNR", "PWR", "WDH", "PG2", inverted=(True,) * 4, board="panel"
             )
             self.assert_sub_line("MLT:HF SSB PWR", board="panel")
 
@@ -230,6 +230,9 @@ class DynamicPowerFullStackTests(RadioTestCase):
                 # Turning MULTI after dismissal must not modify any power register.
                 self.turn_multi(1)
                 self.assert_ram(POWER_REGS, bytes(expected))
+                if self.toast(board="panel") is not None:
+                    self.tap("MULTI")
+                    self.assertIsNone(self.toast(board="panel"))
 
         # Cross-band / cross-mode Split: 40m CW RX / 6m USB TX -> plain [A] edits AUTO:50M SSB (16-04).
         self._set_split_rx_tx("FA007030000;", "MD03;", "FB050125000;", "MD02;")
@@ -303,12 +306,12 @@ class DynamicPowerFullStackTests(RadioTestCase):
         # Flip to universal Page 2, bind MODS -> PWR to P2 [A] on-panel, and verify
         # plain [A] stays PWR and resolves the active mode bucket across SSB -> CW -> DATA-U.
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
         self.highlight_mod(b"PWR  ")
         self.hold_key_in_mods("A")
         self.long_hold("F")
         self.assert_on_operating_screen()
-        self.assert_softkeys("PWR", "DNR", "MON", board="panel")
+        self.assert_softkeys("PWR", "SCP", "MODS", board="panel")
         self.assert_cat("FK01R,PAGES,P2A;", "FK01V,PAGES,P2A,TOOL:PWR;")
 
         expected = bytearray(self.ram(POWER_REGS, 6))
@@ -319,7 +322,7 @@ class DynamicPowerFullStackTests(RadioTestCase):
         ):
             with self.subTest(mode=mode_cmd):
                 self._set_band_mode(freq_cmd, mode_cmd)
-                self.assert_softkeys("PWR", "DNR", "MON", board="panel")
+                self.assert_softkeys("PWR", "SCP", "MODS", board="panel")
                 self.tap("A")
                 self._step_and_assert_live_power(
                     title, slot, expected, steps=(-1, -1, 1)
@@ -408,7 +411,7 @@ class DynamicPowerFullStackTests(RadioTestCase):
         self.power_cycle()
 
         self.assert_ram(POWER_REGS, bytes(expected))
-        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0x0C, 0xA5, 0x62]))
+        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xCF, 0xA5, 0xCA]))
         self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, 0xA5]))
         for dest in ("MODEKEYS,SSBA", "PAGES,P2A", "FAV,B", "MULTI,SHIFT"):
             self.assert_cat(f"FK01R,{dest};", f"FK01V,{dest},TOOL:PWR;")
@@ -492,7 +495,7 @@ class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
         self.highlight_mod(b"PWR  ")
         self.chord("F", "A", pre_ms=150)
         self.assert_on_operating_screen()
-        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xA5, 0x84, 0x62]))
+        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xA5, 0xC5, 0xCA]))
 
         self.highlight_mod(b"PWR  ")
         self.chord("F", "MULTI", pre_ms=150)

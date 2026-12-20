@@ -137,11 +137,11 @@ ensure_loaded:
 .Lel_seed:
 	mov.b	#0x46, r0l
 	mov.b	r0l, @fav_ram_buf:24
-	mov.b	#0x0c, r0l		; 04-01 KEYER TYPE
+	mov.b	#0xcf, r0l		; F-LIST 15 (DNR)
 	mov.b	r0l, @fav_ram_slots:24
-	mov.b	#0x84, r0l		; 16-01 HF SSB PWR
+	mov.b	#0xc5, r0l		; F-LIST 5 (IPO)
 	mov.b	r0l, @fav_ram_slots+1:24
-	mov.b	#0x62, r0l		; 11-07 SSB BFO
+	mov.b	#0xca, r0l		; F-LIST 10 (WDH)
 	mov.b	r0l, @fav_ram_slots+2:24
 
 	; Preview and recall never save defaults. Only explicit binds write.

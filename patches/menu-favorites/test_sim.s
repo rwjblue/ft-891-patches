@@ -11,10 +11,16 @@
 	.align 4
 	.global function_labels
 function_labels:
-	.space 10 * 6, 0x20
+	.space 5 * 6, 0x20
+	.byte 0x33
+	.ascii "IPO  "
+	.space 4 * 6, 0x20
 	.byte 0x33
 	.ascii "WDH  "
-	.space 32 * 6, 0x20
+	.space 4 * 6, 0x20
+	.byte 0x33
+	.ascii "DNR  "
+	.space 27 * 6, 0x20
 
 	.section .bss
 	.align 4
@@ -417,7 +423,7 @@ _main:
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
 
-	; === Test 1: First-boot [F]+[A] (key 2) uses RAM defaults & recalls 04-01 (0x0c) ===
+	; === Test 1: First-boot [F]+[A] (key 2) uses RAM defaults & recalls F-LIST DNR (15) ===
 	jsr	@reset_state
 	mov.b	#0x20, r0l
 	mov.b	r0l, @radio_mode_flags:24
@@ -439,8 +445,11 @@ _main:
 	cmp.l	er0, er7
 	bne	.Lfail_1:16
 
-	mov.w	@live_focus:24, r0
-	cmp.w	#0x500c, r0
+	mov.b	@func_press_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_2:16
+	mov.b	@active_function_id:24, r0l
+	cmp.b	#15, r0l		; DNR
 	bne	.Lfail_2:16
 	mov.b	@menu_selected_index:24, r0l
 	bne	.Lfail_2:16
@@ -455,16 +464,42 @@ _main:
 	bne	.Lfail_3:16
 	mov.b	@fram_write_calls:24, r0l
 	bne	.Lfail_3:16
-	mov.b	@beep_confirm_calls:24, r0l
-	cmp.b	#1, r0l
-	bne	.Lfail_3:16
 
-	; === Test 2: Warm cache [F]+[B] (key 3) & [F]+[C] (key 5) do zero FRAM I/O ===
+	; === Test 2: Warm cache [F]+[B] (IPO) & [F]+[C] (WDH) do zero FRAM I/O; live RX menu recall ===
 	jsr	@reset_state
 	mov.b	#3, r0l
 	jsr	@_fav_f_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_4:16
+	mov.b	@active_function_id:24, r0l
+	cmp.b	#5, r0l			; IPO
+	bne	.Lfail_4:16
+	mov.b	@fram_read_calls:24, r0l
+	bne	.Lfail_4:16
+
+	jsr	@reset_state
+	mov.b	#5, r0l
+	jsr	@_fav_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_5:16
+	mov.b	@active_function_id:24, r0l
+	cmp.b	#10, r0l		; WDH
+	bne	.Lfail_5:16
+
+	; Live RX focus for 04-01, 11-07, and 16-01 (with TX cancel on 16-01)
+	jsr	@reset_state
+	mov.b	#0x0c, r0l		; 04-01
+	jsr	@_fav_recall_menu
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x500c, r0
+	bne	.Lfail_4:16
+	mov.b	#0x62, r0l		; 11-07
+	jsr	@_fav_recall_menu
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x5062, r0
+	bne	.Lfail_4:16
+	mov.b	#0x84, r0l		; 16-01
+	jsr	@_fav_recall_menu
 	mov.w	@live_focus:24, r0
 	cmp.w	#0x5084, r0
 	bne	.Lfail_4:16
@@ -479,17 +514,6 @@ _main:
 	mov.l	@live_focus:24, er0
 	bne	.Lfail_4:16
 	mov.b	r0l, @tx_rx_seq_state:24
-	mov.b	@fram_read_calls:24, r0l
-	bne	.Lfail_4:16
-
-	jsr	@reset_state
-	mov.b	#5, r0l
-	jsr	@_fav_f_chord
-	cmp.b	#1, r0l
-	bne	.Lfail_5:16
-	mov.w	@live_focus:24, r0
-	cmp.w	#0x5062, r0
-	bne	.Lfail_5:16
 
 	; All six consecutive power settings share live RX focus.
 	mov.b	#0x84, r4l
@@ -755,43 +779,43 @@ _main:
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
 	jsr	@reset_state
-	mov.b	#3, r0l			; [F]+[B]
+	mov.b	#3, r0l			; [F]+[B] -> default IPO (5)
 	jsr	@_fav_f_chord
 	cmp.b	#1, r0l
 	bne	.Lfail_16:16
-	mov.w	@live_focus:24, r0
-	cmp.w	#0x5084, r0
+	mov.b	@active_function_id:24, r0l
+	cmp.b	#5, r0l
 	bne	.Lfail_16:16
 	mov.b	@fram_write_calls:24, r0l
 	bne	.Lfail_16:16
 
-	; === Test 7: _fav_f_preview renders inverted mnemonics & F-LIST labels ===
-	; Currently fav_ram_slots holds defaults: 04-01 (KEY), 16-01 (HSP), 11-07 (BFO)
+	; === Test 7: _fav_f_preview renders inverted F-LIST & menu labels ===
+	; Currently fav_ram_slots holds defaults: DNR (15), IPO (5), WDH (10)
 	mov.l	#sim_payload, er2
 	jsr	@_fav_f_preview
 	mov.b	@sim_payload+100:24, r0l
 	cmp.b	#0x83, r0l
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+101:24, r0l
-	cmp.b	#0x4b, r0l		; 'K' (KEY)
+	cmp.b	#0x44, r0l		; 'D' (DNR)
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+102:24, r0l
-	cmp.b	#0x45, r0l		; 'E'
+	cmp.b	#0x4e, r0l		; 'N'
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+103:24, r0l
-	cmp.b	#0x59, r0l		; 'Y'
+	cmp.b	#0x52, r0l		; 'R'
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+107:24, r0l
-	cmp.b	#0x48, r0l		; 'H' (HSP)
+	cmp.b	#0x49, r0l		; 'I' (IPO)
 	bne	.Lfail_17:16
 	mov.b	@sim_payload+108:24, r0l
-	cmp.b	#0x53, r0l		; 'S'
-	bne	.Lfail_17:16
-	mov.b	@sim_payload+109:24, r0l
 	cmp.b	#0x50, r0l		; 'P'
 	bne	.Lfail_17:16
+	mov.b	@sim_payload+109:24, r0l
+	cmp.b	#0x4f, r0l		; 'O'
+	bne	.Lfail_17:16
 	mov.b	@sim_payload+113:24, r0l
-	cmp.b	#0x42, r0l		; 'B' (BFO)
+	cmp.b	#0x57, r0l		; 'W' (WDH)
 	bne	.Lfail_17:16
 
 	; === Test 8: FBM1 bind TOOL:PWR (0xa5), preview "PWR", dynamic TX-VFO recall ===

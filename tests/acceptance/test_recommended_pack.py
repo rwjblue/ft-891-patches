@@ -38,6 +38,7 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
         self.chord("FAST", "BAND")
         self.assert_cat("FA;", "FA007000000;")
         self.assert_cat("MD0;", "MD02;")
+        self.assert_cat("FK01W,FAV,C,MENU:1107;", "FK01V,FAV,C,MENU:1107;")
         self.chord("F", "C")
         self.assert_toast("SSB BFO", board="panel")
         self.assertIn(b"AUTO", self.operating_payload(board="panel"))
@@ -64,15 +65,15 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
         self.assert_lcd_diff_against_stock(region=(0, 0, 160, 8), min_diff_pixels=10)
 
         # Holding [F] activates menu-favorites + softkey-pages + shift-multi previews at once!
-        with self.hold("F"):
+        with self.hold("F", hold_ms=560):
             self.assert_softkeys(
-                "KEY", "HSP", "BFO", "PG2", inverted=(True, True, True, True)
+                "DNR", "IPO", "WDH", "PG2", inverted=(True, True, True, True)
             )
             self.assert_sub_line("MLT:HF SSB PWR")
             self.assert_softkeys(
-                "KEY",
-                "HSP",
-                "BFO",
+                "DNR",
+                "IPO",
+                "WDH",
                 "PG2",
                 inverted=(True, True, True, True),
                 board="panel",
@@ -108,9 +109,10 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
             self.assertEqual(self.cat(command, wait_ms=150), "", command)
 
     def test_all_mods_operate_together_without_interference(self) -> None:
-        # 1. Flip softkey-pages to Page 2
+        # 1. Fresh SSB Page 1 defaults, then flip softkey-pages to universal Page 2
+        self.assert_softkeys("WDH", "SFT", "DNF")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON")
+        self.assert_softkeys("SPL", "SCP", "MODS")
 
         # 2. Step TX power via Shift MULTI ([F] + turn MULTI)
         before_watts = int(self.cat("PC;")[2:5])
@@ -123,12 +125,14 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
         self.assert_on_operating_screen()
         self.assert_no_toast(board="panel")
 
-        # 3. Recall a favorite via menu-favorites ([F] + [A] -> 04-01) and return
+        # 3. Recall default favorite via menu-favorites ([F] + [A] -> DNR) and restore
+        self.assertEqual(self.cat("NR0;"), "NR00;")
         self.chord("F", "A")
         self.assert_on_operating_screen()
-        self.assert_toast("KEYER TYPE", board="panel")
-        self.assert_toast("ELEKEY-B", board="panel")
+        self.assertEqual(self.cat("NR0;"), "NR01;")
         self.tap("F")
+        self.chord("F", "A")
+        self.assertEqual(self.cat("NR0;"), "NR00;")
         self.assert_on_operating_screen()
 
         # 4. Preserve per-band DSP settings via band-filters across band switch

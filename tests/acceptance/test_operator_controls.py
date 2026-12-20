@@ -30,8 +30,9 @@ class RecommendedOperatorControlJourneys(RecommendedDistStack, RadioTestCase):
         self.assertEqual(self.cat("KS020;", wait_ms=150), "")
         self.assertEqual(self.cat("IS00+0000;", wait_ms=150), "")
 
-        # 0. Default [F]+[B] (16-01 HF SSB PWR) live overlay: multi-turn + 3-second
+        # 0. Bound [F]+[B] (16-01 HF SSB PWR) live overlay: multi-turn + 3-second
         # live_ticks auto-dismiss timeout, guarding plain SFT untouched!
+        self.assert_cat("FK01W,FAV,B,MENU:1601;", "FK01V,FAV,B,MENU:1601;")
         self.assert_cat("FK01W,MODEKEYS,CWA,FUNC:09;", "FK01V,MODEKEYS,CWA,FUNC:09;")
         self.tap("A")
         self.tap("F")  # dismiss SFT bar if opened while keeping [A]=SFT focused
@@ -121,15 +122,17 @@ class RecommendedOperatorControlJourneys(RecommendedDistStack, RadioTestCase):
 
         # 1. Roll-off chord ([F] released BEFORE [CLAR]) flips P1 <-> P2 cleanly.
         self.chord_rolloff("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
         self.fast_chord("F", "CLAR")
         self.assert_on_operating_screen()
         self.assertNotEqual(
             tuple(k.label for k in self.softkeys(board="panel")[:3]),
-            ("WDH", "DNR", "MON"),
+            ("SPL", "SCP", "MODS"),
         )
 
         # 2. Fast human chord (< 250 ms before Shift preview renders) still recalls [F]+[B] (16-01).
+        self.assert_cat("FK01W,FAV,A,MENU:0401;", "FK01V,FAV,A,MENU:0401;")
+        self.assert_cat("FK01W,FAV,B,MENU:1601;", "FK01V,FAV,B,MENU:1601;")
         self.fast_chord("F", "B")
         self.assert_toast("HF SSB PWR", board="panel")
         self.turn_multi(-2, step_ms=50, settle_ms=180)
@@ -153,10 +156,10 @@ class RecommendedOperatorControlJourneys(RecommendedDistStack, RadioTestCase):
         if not self.on_operating_screen():
             self.tap("F")
         self.assert_on_operating_screen()
-        # Still on Page 1 (not flipped to P2 WDH/DNR/MON).
+        # Still on Page 1 (not flipped to P2 SPL/SCP/MODS).
         self.assertNotEqual(
             tuple(k.label for k in self.softkeys(board="panel")[:3]),
-            ("WDH", "DNR", "MON"),
+            ("SPL", "SCP", "MODS"),
         )
         self.assert_wdt_healthy()
 
@@ -187,10 +190,10 @@ class RecommendedOperatorControlJourneys(RecommendedDistStack, RadioTestCase):
 
         # Flip to P2, swap back to 40m USB via [A/B] -> P2 stays active; flip back to P1 -> loads SSB bank!
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
         self.tap("AB")
         self.assert_cat("MD0;", "MD02;")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
         self.chord("F", "CLAR")
         self.assert_softkey(0, "MON", board="panel")
         with self.hold("F"):

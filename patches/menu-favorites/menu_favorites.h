@@ -31,9 +31,9 @@
 #define FLIST_MAX_ID 0x2au   /* 42 */
 #define FLIST_TAG_MAX (FLIST_TAG_BASE + FLIST_MAX_ID)
 
-#define DEFAULT_SLOT_A 0x0cu /* 04-01 KEYER TYPE */
-#define DEFAULT_SLOT_B 0x84u /* 16-01 HF SSB PWR */
-#define DEFAULT_SLOT_C 0x62u /* 11-07 SSB BFO */
+#define DEFAULT_SLOT_A (FLIST_TAG_BASE + 15u) /* 0xcf: F-LIST DNR */
+#define DEFAULT_SLOT_B (FLIST_TAG_BASE + 5u)  /* 0xc5: F-LIST IPO */
+#define DEFAULT_SLOT_C (FLIST_TAG_BASE + 10u) /* 0xca: F-LIST WDH */
 
 #define FAV_RAM_MAGIC 0xfa55u
 #define FAV_FRAM_MAGIC 0x46u /* 'F' */

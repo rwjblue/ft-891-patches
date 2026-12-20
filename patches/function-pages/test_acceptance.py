@@ -110,10 +110,13 @@ class Assignments:
                 page = 1 if base == 12 else 0
                 before[HYBRID_BASE : HYBRID_BASE + 20] = (
                     bytes([ord("H"), page])
-                    + live * 4
-                    + bytes((10, 15, 3))
+                    + bytes((10, 9, 16, 30, 31, 32, 6, 12, 9, 39, 36, 37, 4, 13, 7))
                     + b"\xff\xff\xff"
                 )
+                before[RECORDS + 4 * 14 : RECORDS + 4 * 15] = bytes(
+                    [ord("M"), 14, 0xA0, 0xA0 ^ 255]
+                )
+                before[0x16E:0x171] = live
             before[offset : offset + 4] = bytes([ord("M"), slot, code, code ^ 255])
         else:
             self.assertEqual(self.sim.status().fram_write_count, writes)
@@ -456,7 +459,7 @@ class QuickShortcut(Assignments, RadioTestCase):
         self.prompt()
         self.bind_mod(1, "A", 0xA0)
         self.inert("F", 1200)
-        self.assert_softkeys("MODS", "QTUNE", "NB", board="panel")
+        self.assert_softkeys("MODS", "QTUNE", "DNF", board="panel")
 
     def test_bind_cancel_page_recall_then_one_guarded_request(self):
         self.setup_key()
@@ -525,23 +528,23 @@ class StackedAssignments(Assignments, RadioTestCase):
         self.prompt()
         self.bind_mod(1, "C", 0xA0)
         self.inert("F", 1200)
-        self.assert_softkeys("QTUNE", "SCP", "MODS", board="panel")
+        self.assert_softkeys("QTUNE", "SFT", "MODS", board="panel")
         self.assert_ram(0xFF8CEE, original)
         self.chord("F", "A")
-        self.assert_toast("KEYER TYPE", board="panel")
+        self.assertEqual(self.cat("NR0;"), "NR01;")
         self.inert("F")
         self.chord("F", "CLAR")
-        self.assert_softkeys("WDH", "DNR", "MON", board="panel")
+        self.assert_softkeys("SPL", "SCP", "MODS", board="panel")
         self.highlight_mod(b"SWEEP")
         self.bind_mod(2, "C", 0xA2)
         self.prompt()
         self.bind_mod(2, "A", 0xA0)
         self.inert("F", 1200)
-        self.assert_softkeys("MODS", "DNR", "SWEEP", board="panel")
+        self.assert_softkeys("MODS", "SCP", "SWEEP", board="panel")
         saved = self.fram(RECORDS, 60)
         self.power_cycle()
         self.assert_fram(RECORDS, saved)
-        self.assert_softkeys("MODS", "DNR", "SWEEP", board="panel")
+        self.assert_softkeys("MODS", "SCP", "SWEEP", board="panel")
         self.inert("A")
         self.assert_ram(STATE, bytes([1, 0, 4]))  # QTUNE highlighted
         self.assertEqual(self.panel_ram(GRID + 20, 5), b"QTUNE")
@@ -554,18 +557,18 @@ class StackedAssignments(Assignments, RadioTestCase):
         self.assert_fram(RECORDS + 56, bytes([ord("K"), 14, index, index ^ 255]))
         self.assert_fram(RECORDS, saved[:56])
         self.chord("F", "CLAR")
-        self.assert_softkeys("QTUNE", "SCP", "MODS", board="panel")
+        self.assert_softkeys("QTUNE", "SFT", "MODS", board="panel")
         self.inert("C")
         self.tap("F")  # wrap from MODS to FUNCTION-1
         self.assertEqual(self.panel_ram(GRID + 3, 10), b"FUNCTION-1")
-        self.turn_multi(9)
-        self.inert("A", 1300)  # restore SFT, the same underlying ID
-        self.assert_softkey(0, "SFT", board="panel")
+        self.turn_multi(10)
+        self.inert("A", 1300)  # restore WDH, the same underlying ID
+        self.assert_softkey(0, "WDH", board="panel")
         self.assert_fram(RECORDS, b"\xff" * 4)
         self.assert_fram(RECORDS + 4, saved[4:56])
         self.assert_fram(0x5800, favorites)
         self.power_cycle()
-        self.assert_softkeys("SFT", "SCP", "MODS", board="panel")
+        self.assert_softkeys("WDH", "SFT", "MODS", board="panel")
         self.assert_wdt_healthy()
 
     def test_fk_pages_panel_shortcuts_are_readable_not_invoked_or_queued(self):
@@ -594,24 +597,24 @@ class StackedAssignments(Assignments, RadioTestCase):
             "FK01A,MODEKEYS,SSBA,000;", "FK01A,MODEKEYS,SSBA,000,PAGE:MODS,Y,001;"
         )
         self.exchange("FK01W,PAGES,P2B,TOOL:PROFL;", "FK01E,VALUE;")
-        self.exchange("FK01W,PAGES,P2B,FUNC:15;", "FK01V,PAGES,P2B,FUNC:15;")
+        self.exchange("FK01W,PAGES,P2B,FUNC:13;", "FK01V,PAGES,P2B,FUNC:13;")
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.assertEqual(self.sim.fram_bytes(), before)
         self.exchange("FK01W,PAGES,P2B,FUNC:18;", "FK01V,PAGES,P2B,FUNC:18;")
         before[0x16F] = 18
         before[HYBRID_BASE + 2 + 13] = 18
         self.assertEqual(self.sim.fram_bytes(), before)
-        self.exchange("FK01W,MODEKEYS,SSBA,FUNC:09;", "FK01V,MODEKEYS,SSBA,FUNC:09;")
+        self.exchange("FK01W,MODEKEYS,SSBA,FUNC:10;", "FK01V,MODEKEYS,SSBA,FUNC:10;")
         before[RECORDS : RECORDS + 4] = b"\xff" * 4
         self.exchange("FK01W,PAGES,P2C,MENU:1603;", "FK01V,PAGES,P2C,MENU:1603;")
         before[RECORDS + 56 : RECORDS + 60] = b"K\x0e\x86\x79"
         self.assertEqual(self.sim.fram_bytes(), before)
         self.watch_rx(500)
-        self.assert_softkeys("WDH", "MOX", "HFP", board="panel")
+        self.assert_softkeys("SPL", "MOX", "HFP", board="panel")
         self.power_cycle()
         self.watch_rx(500)
         self.exchange("FK01R,MODEKEYS,SSBC;", "FK01V,MODEKEYS,SSBC,PAGE:MODS;")
-        self.assert_softkeys("WDH", "MOX", "HFP", board="panel")
+        self.assert_softkeys("SPL", "MOX", "HFP", board="panel")
         self.assert_wdt_healthy()
 
     def test_fk_dynamic_both_pages_and_shift_multi(self):
@@ -674,9 +677,15 @@ class StackedAssignments(Assignments, RadioTestCase):
                 self.exchange(f"FK01R,{dest};", effective)
                 if before[HYBRID_BASE] != ord("H"):
                     before[HYBRID_BASE : HYBRID_BASE + 20] = (
-                        b"H\x00" + live * 4 + bytes((10, 15, 3)) + b"\xff\xff\xff"
+                        b"H\x00"
+                        + bytes((10, 9, 16, 30, 31, 32, 6, 12, 9, 39, 36, 37, 4, 13, 7))
+                        + b"\xff\xff\xff"
                     )
-                    writes += 80
+                    before[RECORDS + 4 * 14 : RECORDS + 4 * 15] = bytes(
+                        [ord("M"), 14, 0xA0, 0xA0 ^ 255]
+                    )
+                    before[0x16E:0x171] = live
+                    writes += 83
                 else:
                     writes += 4
                 offset = RECORDS + 4 * target
@@ -688,7 +697,7 @@ class StackedAssignments(Assignments, RadioTestCase):
                 self.assert_ram(0xFF8CEE, live)
                 self.assert_ram(STATE, state)
             if base == 12:
-                self.assert_softkeys("SFT", "SCP", "NB", board="panel")
+                self.assert_softkeys("WDH", "SFT", "DNF", board="panel")
         self.watch_rx(300)
         self.assert_softkeys("MODS", "QTUNE", "SWEEP", board="panel")
         self.chord("F", "CLAR")
@@ -785,7 +794,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
                 self.assert_no_quick(rows)
                 if ("PAGE:MODS", "Y") not in rows:
                     self.exchange("FK01W,PAGES,P2C,PAGE:MODS;", "FK01E,VALUE;")
-                self.exchange("FK01R,MODEKEYS,SSBB;", "FK01V,MODEKEYS,SSBB,FUNC:13;")
+                self.exchange("FK01R,MODEKEYS,SSBB;", "FK01V,MODEKEYS,SSBB,FUNC:09;")
                 self.assert_wdt_healthy()
 
     def test_fk_dynamic_busy_precedence_and_stale_record(self):
@@ -807,7 +816,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.inert("F", 1200)
         self.assert_no_quick([("PAGE:MODS", "Y"), ("TOOL:PROFL", "N")])
-        self.exchange("FK01R,MODEKEYS,SSBB;", "FK01V,MODEKEYS,SSBB,FUNC:13;")
+        self.exchange("FK01R,MODEKEYS,SSBB;", "FK01V,MODEKEYS,SSBB,FUNC:09;")
         # Persist header first, then corrupt FRAM behind RAM's back.
         self.exchange(
             "FK01W,MODEKEYS,SSBA,PAGE:MODS;", "FK01V,MODEKEYS,SSBA,PAGE:MODS;"
