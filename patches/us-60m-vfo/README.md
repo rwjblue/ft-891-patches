@@ -26,7 +26,7 @@ Whenever `synth_tx_effective_hz` (`0xFF23A6`) lies in `5351.5–5366.5 kHz` on a
 
 - Clamps actual RF power DAC/ALC output without mutating FRAM `16-01`/`16-03`.
 - CAT `PC;` reports `PC009;` (or `PC005;`–`PC008;` if set lower), and CAT Auto-Info (`AI1;`) emits `PC009;` on entry and restores your HF setting (`PC050;`/`PC100;`) on exit.
-- Composes cleanly upstream of [TX Bus](../tx-bus/README.md) (`0x02BC42`): Quick Tune / SWR Sweep keeps its 5 W cap, and stock ATAS / FC-50 tuning drops from 10 W to 9 W inside the sub-band.
+- Composes cleanly upstream of [TX Bus](../tx-bus/README.md) (`0x02BC42`): Quick Tune uses the lower of its configured ceiling and 9 W, SWR Sweep keeps its 5 W cap, and stock ATAS / FC-50 tuning drops from 10 W to 9 W inside the sub-band.
 
 > **Operator responsibility:** A 9 W transmitter cap does not guarantee legal 9.15 W ERP (15 W EIRP). Account for antenna gain, feedline loss, emission bandwidth (≤ 2.8 kHz; menu `11-09` ≥ `1`), license class, and secondary-status sharing requirements.
 

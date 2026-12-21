@@ -5,6 +5,21 @@
 	.include "patches/tx-bus/entry.s"
 	.include "patches/tx-bus/start-keys.s"
 
+	.bss
+	.align 2
+	.global qt_cfg, fram_read_block, fram_write_block
+qt_cfg: .space 4
+qt_record: .space 4
+	.text
+fram_read_block:
+	mov.l @qt_record:24, er0
+	mov.l er0, @er3
+	rts
+fram_write_block:
+	mov.l @er3, er0
+	mov.l er0, @qt_record:24
+	rts
+
 ; SELECT requests a close. Function Pages then sends RUN_RX on the same press.
 	.macro select_tool
 	mov.b #1, r0l
@@ -223,6 +238,9 @@ _main:
 
 	; Render boundary values from the live provider, even on irregular calls.
 	select_tool
+	countdown 2000, 0x32307320 ; "20s "
+	countdown 1900, 0x31397320 ; "19s "
+	countdown 1001, 0x31317320 ; "11s "
 	countdown 1000, 0x31307320 ; "10s "
 	countdown 901,  0x31307320 ; "10s "
 	countdown 900,  0x39732020 ; "9s  "
@@ -279,11 +297,21 @@ _main:
 	cmp.b #\expected, r0l
 	bne .Lbad_select:16
 	.endm
+	; Configured shortcut uses the same settings and rejects chords.
+	mov.w #0x0905, r0
+	mov.w r0, @qt_cfg+2:24
 	shortcut 0, 0
 	shortcut 0x01000000, 0
 	shortcut 0x06000000, 0
 	shortcut 0x04000001, 0
 	shortcut 0x20000000, 3
+	mov.w @txb_ticks:24, r0
+	cmp.w #2000, r0
+	bne .Lbad_select:16
+	mov.b #100, r0l
+	jsr @_txb_power_cap:24
+	cmp.b #9, r0l
+	bne .Lbad_select:16
 	mov.l #0x22000000, er0
 	mov.l er0, @held_keys:24
 	jsr @_txb_seq_poll:24

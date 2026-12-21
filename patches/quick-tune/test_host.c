@@ -268,7 +268,28 @@ static void test_power_lock_survives_concurrent_tx_and_teardown(void) {
     assert(txb_power_cap(&s, 100u) == 100u);
 }
 
+static void test_settings(void) {
+    static const uint8_t seconds[] = {2, 3, 5, 10, 15, 20};
+    for (unsigned i = 0; i < sizeof(seconds); i++) {
+        for (uint8_t w = 5; w <= 10; w++) {
+            txb_state_t s = make_idle_state();
+            s.held_keys = 4;
+            txb_start(&s, TXB_QUICK_TUNE, 1, w, seconds[i]);
+            assert(s.ticks == 100u * seconds[i]);
+            assert(txb_power_cap(&s, 100) == w && txb_power_cap(&s, 5) == 5);
+            txb_cancel(&s, TXB_QUICK_TUNE);
+            txb_start(&s, TXB_QUICK_TUNE, 1, 10, 20);
+            assert(txb_power_cap(&s, 100) == w);
+            s.held_keys = 0;
+            txb_on_seq_poll(&s);
+            txb_run_rx(&s, TXB_SCAN);
+            assert(txb_power_cap(&s, 100) == 5 && s.ticks == 25);
+        }
+    }
+}
+
 int main(void) {
+    test_settings();
     test_single_press();
     test_power_lock_survives_concurrent_tx_and_teardown();
     test_cold_boot_and_start_stop();
@@ -276,6 +297,6 @@ int main(void) {
     test_modal_key_and_all_aborts();
     test_ten_second_auto_stop();
     test_non_operating_screen_guards();
-    printf("quick-tune host C tests: 7/7 passed\n");
+    printf("quick-tune host C tests: 8/8 passed\n");
     return 0;
 }

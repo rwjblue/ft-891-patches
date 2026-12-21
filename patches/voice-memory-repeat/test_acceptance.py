@@ -521,6 +521,7 @@ class VoiceMemoryRepeatTxBusAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         "menu-favorites",
         "softkey-pages",
         "tx-bus",
+        "menu-bus",
         "quick-tune",
         "voice-memory-repeat",
     )

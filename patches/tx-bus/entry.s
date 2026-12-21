@@ -28,11 +28,15 @@ tx_call:
 	bsr txb_ensure_init:16
 	mov.w @er7+, r0
 	cmp.b #1, r0l
-	beq .Lstart:16
-	cmp.w #0x0104, r0            ; Quick Tune shortcut only
-	beq .Lstart:16
+	beq .Llegacy:16
+	cmp.w #0x0104, r0
+	beq .Llegacy:16
 	cmp.b #2, r0h
 	beq .Lscan
+	cmp.w #0x0105, r0            ; configured MULTI
+	beq .Lconfigured:16
+	cmp.w #0x0106, r0            ; configured letter
+	beq .Lconfigured:16
 	btst #2, @txb_active:24
 	bne .Ldeny
 	bra .Lowned
@@ -279,10 +283,30 @@ _txb_power_cap:
 	btst	#1, r0l
 	beq	.Lpc_restore:8
 
+	; Keep Sweep on its short, constant 5 W path even during drain.
+	btst #2, r0l
+	beq .Lqt_cap
+	mov.w @er7+, r0
+	cmp.b #5, r0l
+	bls .Lpc_done
+	mov.b #5, r0l
+	rts
+.Lqt_cap:
 	mov.w	@er7+, r0
-	cmp.b	#5, r0l
-	bls	.Lpc_done:8
-	mov.b	#5, r0l
+	mov.w r1, @-er7
+	mov.b @txb_cap:24, r1l
+	cmp.b #5, r1l
+	blo .Lsafe_cap
+	cmp.b #10, r1l
+	bls .Llimit
+.Lsafe_cap:
+	mov.b #5, r1l
+.Llimit:
+	cmp.b r1l, r0l
+	bls .Llimited
+	mov.b r1l, r0l
+.Llimited:
+	mov.w @er7+, r1
 	rts
 
 .Lpc_restore:
@@ -293,7 +317,27 @@ _txb_power_cap:
 
 ; Both Quick Tune starts use the same guards. Restore stock SPLIT RX
 ; before publishing the request and power lock.
+.Llegacy:
+	mov.w #0x050a, r1            ; legacy Quick Tune and Sweep: 5 W
+	bra .Lstart
+.Lconfigured:
+	cmp.b #5, r1h
+	blo .Lno:16
+	cmp.b #10, r1h
+	bhi .Lno:16
+	cmp.b #2, r1l
+	blo .Lno:16
+	cmp.b #20, r1l
+	bhi .Lno:16
+	; Normalize to the original guarded start operations.
+	cmp.b #5, r0l
+	beq .Lmulti
+	mov.b #4, r0l
+	bra .Lstart
+.Lmulti:
+	mov.b #1, r0l
 .Lstart:
+	mov.w r1, e1                ; preserve settings across guard walk
 	mov.w r0, r1
 	mov.b @txb_active:24, r0l
 	bne .Lno:16                 ; includes power lock during teardown
@@ -310,17 +354,20 @@ _txb_power_cap:
 
 	; Enforce stock TX band limits before starting carrier.
 	stm.l	er4-er6, @-er7
-	mov.w	r1, @-er7
+	mov.l	er1, @-er7
 	jsr	@tx_band_check_update:24
 	bcc	.Loob:8
 	jsr	@vfo_load_rx:24		; band check selects TX in SPLIT
 
-	mov.w	@er7+, r1
+	mov.l	@er7+, er1
 	ldm.l	@er7+, er4-er6
 	; The short scan watchdog includes startup. Normal stop is earlier.
 	mov.b	@panel_enc1_raw:24, r0l
 	mov.b	r0l, @txb_enc1_snap:24
-	mov.w	#1000, r0
+	mov.w e1, r0
+	mov.b r0h, @txb_cap:24
+	mov.b #100, r0h
+	mulxu.b r0h, r0
 	mov.b #3, r1l
 	cmp.b #2, r1h
 	bne .Lpublish
@@ -334,7 +381,7 @@ _txb_power_cap:
 	rts
 
 .Loob:
-	adds	#2, er7
+	adds	#4, er7
 	jsr	@vfo_load_rx:24
 	jsr	@beep_error_tone:24
 	ldm.l	@er7+, er4-er6

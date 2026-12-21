@@ -28,6 +28,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         "lifecycle-bus",
         "function-pages",
         "dual-tx-meter",
+        "menu-bus",
         "tx-bus",
         "display-bus",
         "quick-tune",
@@ -149,6 +150,64 @@ class QuickTuneAcceptanceTests(RadioTestCase):
             fram[off : off + 15] = curve
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
+
+    def test_settings_menu_cat_and_corrupt_record(self):
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
+        for invalid in ("EX19115;", "EX191104;", "EX191111;", "EX19126;"):
+            self.assert_cat(invalid, "?;")
+        self.assert_cat("EX191110;EX19125;", "")
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x156:0x158] = bytes([0x9E, 3])
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assert_cat("EX1911;EX1912;", "EX191110;EX19125;")
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu("18-03", editing=False)
+        for number, title, reset in (
+            (b"19-11", b"QTUNE PWR (W)", b"5"),
+            (b"19-12", b"QTUNE TIME", b"10s"),
+        ):
+            self.turn_multi(1)
+            row = 0xFF2A8C + 50 * self.ram(0xFF8CD7)[0]
+            self.assertEqual(
+                self.panel_ram(row, 30), number + b"MODS      " + title.ljust(15)
+            )
+            self.tap("MULTI")
+            self.turn_multi(-1)
+            self.tap("CLAR")
+            self.assertEqual(self.panel_ram(row + 35, 10), reset.ljust(10))
+            self.tap("MULTI")
+        self.tap("F")
+        self.assertFalse(self.dsp().tx_active)
+        self.power_cycle()
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
+        fram[0x5B7B] ^= 1
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
+        self.assert_fram(0x5B78, bytes(fram[0x5B78:0x5B7C]))
+
+    def test_configured_request_latches_both_limits(self):
+        self._seed_calibration()
+        reference = self._measure_stock_cw_targets(10)
+        self.assert_cat("PC050;EX191110;EX19125;", "")
+        self.start_quick_tune()
+        self.assertEqual(top_center(self), "TUNE 20s")
+        self.assert_cat("EX191105;EX19120;", "")
+        self.assertGreater(int.from_bytes(self.ram(MAIN_QT_TICKS, 2)), 1500)
+        self.assertEqual(
+            (
+                self._main_u8(MAIN_TX_POWER_BIAS_B_TARGET),
+                self._main_u8(MAIN_TX_POWER_ALC_TARGET),
+            ),
+            reference,
+        )
+        self.tap("MULTI", settle_ms=400)
+        self.start_quick_tune()
+        self.assertEqual(top_center(self), "TUNE 2s")
+        self.advance(2000)
+        self.assertEqual(top_center(self), "TIMEOUT")
+        self.assertFalse(self.dsp().tx_active)
 
     def test_abort_keeps_five_watt_targets_until_rx(self):
         self._seed_calibration()
@@ -390,6 +449,7 @@ class QuickTuneStockPanelTests(RadioTestCase):
         "key-bus",
         "lifecycle-bus",
         "function-pages",
+        "menu-bus",
         "tx-bus",
         "display-bus",
         "quick-tune",

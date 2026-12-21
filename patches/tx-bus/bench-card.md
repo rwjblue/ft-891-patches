@@ -1,4 +1,4 @@
-# TX Bus 0.4 · simulator only
+# TX Bus 0.5 · simulator only
 
 No independent hardware trial. The Quick Tune 1.0 evidence does not cover
 these hooks. Don't flash the provider by itself or overlay it on an old build.
@@ -12,5 +12,5 @@ these hooks. Don't flash the provider by itself or overlay it on an old build.
   Compare idle RX and stock PTT without a client, then exercise the
   [Quick Tune checks](../quick-tune/bench-card.md) with the client.
 - Held PTT may keep the radio in TX after cancellation. Check the power
-  lock survives. Never infer RX from an expired request. Don't ship the
+  configured ceiling survives. Check that Sweep still uses 5 W after a 10 W tune. Never infer RX from an expired request. Don't ship the
   interrupt test fixture. Sweep must wait for RX, not just cancellation.

@@ -29,12 +29,16 @@ _qt_tool:
 	bne .Lno
 	cmp.b #SHORTCUT, r0l
 	bne .Lgrid
-	mov.w #0x0104, r0           ; older buses reject the new operation
-	jmp @tx_call:24
+	mov.w #0x0106, r0           ; older buses reject configured starts
+	bra .Lconfigured_start
 .Lgrid:
 	cmp.b #RUN_RX, r0l
 	bne .Lno
-	mov.w #0x0101, r0           ; Quick Tune: guarded start
+	mov.w #0x0105, r0
+.Lconfigured_start:
+	mov.w r0, @-er7
+	jsr @qt_settings:24         ; r1h watts, r1l seconds
+	mov.w @er7+, r0
 	jmp @tx_call:24
 .Lno:
 	sub.w r0, r0

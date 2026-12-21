@@ -65,6 +65,8 @@ txb_active:			.space 1
 	.global txb_enc1_snap
 txb_enc1_snap:			.space 1
 
+	.global txb_cap
+txb_cap: .space 1
 	.global io_phdr
 io_phdr:			.space 1
 rx_restores:			.space 1
