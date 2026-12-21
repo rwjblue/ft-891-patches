@@ -417,22 +417,14 @@ class SelectTests(RadioTestCase):
         self.expect_ssb(0)
 
         # Alignment (0x80) and factory reset (0x01) still abort an open popup.
+        clean = self.sim.snapshot()
         for guard_flag in (0x80, 0x01):
             with self.subTest(guard_flag=hex(guard_flag)):
                 self.mode()
-                snap = bytearray(self.sim.snapshot())
-                base = 0xFF2000
-                block = self.ram(base, 0x600)
-                self.assertEqual(snap.count(block), 1)
-                pos = snap.index(block) + (0xFF2023 - base)
-                snap[pos] = guard_flag | 0x02
-                self.sim.restore(bytes(snap))
+                self.poke_main_ram(0xFF2023, bytes([guard_flag | 0x02]))
                 self.advance(80)
                 self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
-                # Restore clean sticky-bit operating screen for the next subtest.
-                snap[pos] = 0x02
-                self.sim.restore(bytes(snap))
-                self.tap("CLAR")
+                self.sim.restore(clean)
                 self.assert_on_operating_screen()
 
         self.assert_wdt_healthy()
