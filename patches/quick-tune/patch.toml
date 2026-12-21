@@ -1,7 +1,7 @@
 name = "FT-891 Quick Tune Carrier"
-version = "2.4.0"
-note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: 5–10 W ceiling for 2–20 s (Menu 19-11/12, defaults 5 W / 10 s), live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, Menu Bus, TX Bus 0.5 and Display Bus 0.1. Simulator only."
-requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus"]
+version = "2.5.0"
+note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: 5–10 W ceiling with AUTO (stable low SWR or 10 s) or 2–20 s fixed (Menu 19-11/12, defaults 5 W / AUTO), live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, Menu Bus, SWR Meter, TX Bus 0.6 and Display Bus 0.1. Simulator only."
+requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
 
 [[menu_items]]
 menu = "19-11"
@@ -19,8 +19,8 @@ menu = "19-12"
 descriptor = "qt_time_desc"
 title = "QTUNE TIME"
 kind = "enum"
-default = 3
-summary = "Maximum Quick Tune carrier request duration. Press again to cancel."
+default = 6
+summary = "AUTO stops on steady low indicated SWR or after 10 seconds. Fixed times ignore low readings. Press again to cancel."
 options = [
   { value = 0, label = "2s" },
   { value = 1, label = "3s" },
@@ -28,6 +28,7 @@ options = [
   { value = 3, label = "10s" },
   { value = 4, label = "15s" },
   { value = 5, label = "20s" },
+  { value = 6, label = "AUTO" },
 ]
 
 [[actions]]
@@ -45,8 +46,8 @@ note = "Tested on physical FT-891 (2026-12-13); CW tune carrier stayed <= 5 W on
 
 [[allocations.main_ram]]
 start = 0xff957c
-end = 0xff9580
-note = "Quick Tune settings cache: boot guard, watts, duration index."
+end = 0xff958c
+note = "Quick Tune settings cache (4 B) and per-request AUTO qualification (12 B)."
 
 [[allocations.fram]]
 start = 0x5b78
@@ -58,9 +59,9 @@ release = "01-10"
 
 [[target.main.place]]
 address = 0x4a000
-sources = ["entry.s", "tool.s", "display.s", "menu.s"]
+sources = ["entry.s", "tool.s", "display.s", "menu.s", "auto.s"]
 over = "erased"
-size = 844
+size = 1372
 
 [[target.main.ptr]]
 address = 0x51028
@@ -104,6 +105,17 @@ over = "erased"
 
 [target.main.symbols]
 qt_cfg = 0xff957c
+qt_auto = 0xff9580
+swr_sample = 0x48600
+power_group = 0xff23af
+scale_low = 0xff8c77
+scale_mid = 0xff8c7b
+scale_high = 0xff8c7f
+forward = 0xff243b
+reflected = 0xff243c
+tx_rx_seq_state = 0xff23fc
+io_phdr = 0xfffba4
+tick_prev_isr_count = 0xff23c5
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
 swr_display_flags = 0xff2013

@@ -174,7 +174,8 @@ in the client manifest, not as overlapping physical RAM allocations. The
 - [Quick Tune](quick-tune/README.md) replaces **F + A/B** with **MODS → QTUNE**.
   Pressing MULTI once requests a timed CW carrier immediately. There is no
   confirmation screen. Set the power ceiling and duration in Menu 19-11 and
-  19-12. Press MULTI again to cancel.
+  19-12. AUTO stops early on steady low SWR or times out after 10 seconds.
+  Press MULTI again to cancel.
 - [SWR Audio Tone](swr-tone/README.md) adds an optional local falling-pitch SWR
   audio cue (`480 Hz` at `1.0:1` up to `1040 Hz` at `4.0:1+`) shared across
   Quick Tune and SWR Sweep. Defaults OFF; configure via Menu `19-02 SWR TONE`
@@ -244,7 +245,7 @@ conflict is declared, not that every combination has been tested.
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.3.1` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.3` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
-| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 844 | 4 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus | — |
+| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
@@ -257,7 +258,7 @@ conflict is declared, not that every combination has been tested.
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 2956 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1188 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
-| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1060 | 7 | 0 | — | — |
+| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 1112 | 8 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
@@ -290,7 +291,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-08` | `EX1908` | [`swr-hold`](swr-hold/patch.toml) | `SWR HOLD` | `enum` | `10s` | OFF, 3s, 5s, 10s, 15s |
 | `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
 | `19-11` | `EX1911` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE PWR (W)` | `int` | `5 W` | 5–10 W |
-| `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `10s` | 2s, 3s, 5s, 10s, 15s, 20s |
+| `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, AUTO |
 
 ### Key bus consumers
 

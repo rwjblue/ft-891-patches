@@ -322,8 +322,9 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self.release("MULTI", settle_ms=120)
         self._assert_clean_stopped(expected_rx_dac=stock_rx_dac)
 
-        # 8. 10 s Quick Tune timeout -> immediate silence & clean restore
+        # 8. Hold above the AUTO threshold through the 10 s timeout.
         self.sim.restore(playing)
+        self.set_meters(fwd_power=100, rev_power=30, settle_ms=0)
         self.wait_until(
             lambda: (self._u8(MAIN_TXB_ACTIVE) & 3) == 0,
             timeout_ms=11_000,

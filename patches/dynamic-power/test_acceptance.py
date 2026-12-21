@@ -465,6 +465,7 @@ class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
         "tx-bus",
         "profiles",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
         "dynamic-power",
     )

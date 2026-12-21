@@ -39,7 +39,27 @@ _qt_tool:
 	mov.w r0, @-er7
 	jsr @qt_settings:24         ; r1h watts, r1l seconds
 	mov.w @er7+, r0
-	jmp @tx_call:24
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Ldone_tool
+	; Band rejection also consumes the gesture. Only arm on ownership.
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lconsumed
+	sub.l er0, er0
+	mov.l er0, @qt_auto:24
+	mov.l er0, @qt_auto+4:24
+	mov.l er0, @qt_auto+8:24
+	mov.b @qt_cfg+3:24, r0l
+	cmp.b #6, r0l
+	bne .Lconsumed
+	mov.b #1, r0l
+	mov.b r0l, @qt_auto:24
+.Lconsumed:
+	mov.b #1, r0l
+.Ldone_tool:
+	rts
 .Lno:
 	sub.w r0, r0
 	rts

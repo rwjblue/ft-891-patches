@@ -288,7 +288,32 @@ static void test_settings(void) {
     }
 }
 
+static void test_stable_window(void) {
+    qt_window_t w = {0};
+    for (unsigned i = 0; i <= 100; ++i) {
+        /* 1.4 to 1.5 inclusive. Both endpoints and timer wrap matter. */
+        assert(qt_stable(&w, 1000-i, i*10, true, false, 2, 128, 120,
+                         i % 2 ? 20 : 24) == (i == 100));
+    }
+    assert(!qt_stable(&w, 899, 1010u % 256, true, false, 2, 128, 120, 0));
+    assert(w.low == 10 && !w.intervals);
+    assert(!qt_stable(&w, 898, 1020u % 256, true, false, 2, 128, 60, 0));
+    assert(!w.low); /* forward collapse */
+    assert(!qt_stable(&w, 897, 1030u % 256, true, false, 2, 255, 120, 0));
+    assert(!w.low);
+    assert(!qt_stable(&w, 896, 1040u % 256, true, true, 2, 128, 120, 0));
+    assert(!w.low);
+    assert(!qt_stable(&w, 895, 1060u % 256, true, false, 2, 128, 120, 0));
+    assert(!w.armed); /* stale scheduler even with adjacent countdown values */
+    for (unsigned i = 1; i < 100; ++i)
+        assert(!qt_stable(&w, 895-i, 1060+i*10, true, false, 2, 128, 120, 24));
+    assert(w.intervals == 49);
+    assert(!qt_stable(&w, 794, 2060u % 256, true, false, 2, 128, 120, 24));
+    assert(!w.armed); /* missed meter update at 490 ms */
+}
+
 int main(void) {
+    test_stable_window();
     test_settings();
     test_single_press();
     test_power_lock_survives_concurrent_tx_and_teardown();
@@ -297,6 +322,6 @@ int main(void) {
     test_modal_key_and_all_aborts();
     test_ten_second_auto_stop();
     test_non_operating_screen_guards();
-    printf("quick-tune host C tests: 8/8 passed\n");
+    printf("quick-tune host C tests: 9/9 passed\n");
     return 0;
 }

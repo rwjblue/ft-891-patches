@@ -51,6 +51,8 @@ _main:
 	bne .Lbad:16
 	; An external request cancels only our own request. Preserve stock
 	; DATA PTT even as the sequencer retains the power lock.
+	mov.w #0x0107, r0          ; pending stable stop must lose to DATA PTT
+	jsr @tx_call:24
 	mov.b #1, r0l
 	mov.b r0l, @stub_ext_ptt:24
 	mov.b r0l, @tx_rx_seq_state:24
@@ -95,7 +97,11 @@ _main:
 	bne .Lbad
 	mov.w @txb_ticks:24, r0
 	cmp.w #25, r0
-	bne .Lbad
+	bne .Lbad:16
+	mov.w #0x0107, r0          ; cannot stop Sweep
+	jsr @tx_call:24
+	mov.b @txb_stable:24, r0l
+	bne .Lbad:16
 	mov.w #0x0103, r0
 	jsr @tx_call:24
 	cmp.w #0, r0
@@ -197,6 +203,19 @@ _main:
 	mov.w #0x0102, r0
 	jsr @tx_call:24
 
+	jsr @_txb_seq_poll:24
+	mov.w #0x0101, r0
+	jsr @tx_call:24
+	mov.w #0x0107, r0
+	jsr @tx_call:24
+	mov.w #1, r0
+	mov.w r0, @txb_ticks:24
+	mov.b r0l, @dial_motion_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0103, r0
+	jsr @tx_call:24
+	cmp.w #-1, r0              ; expiry beats stability
+	bne .Lbad
 	sub.l er0, er0
 	rts
 .Lbad:

@@ -3,7 +3,46 @@
 #define FT891_QUICK_TUNE_H
 
 #include "../tx-bus/tx_bus.h"
+#include "include/swr_math.h"
 #define QT_METER_SWR 2u
+
+/* Zero on each accepted request. The first qualifying reading is the
+ * start of a window, not the first elapsed interval. */
+typedef struct {
+    uint16_t previous, ms;
+    uint8_t clock, intervals, armed, low, high, peak, group;
+} qt_window_t;
+
+static inline bool qt_stable(qt_window_t *w, uint16_t ticks, uint8_t now,
+                             bool transmitting, bool warning, uint8_t group,
+                             uint8_t scale, uint8_t fwd, uint8_t rev) {
+    uint8_t delta = (uint8_t)(now - w->clock);
+    if (!transmitting || w->previous != ticks + 1 || !delta || delta > 15) {
+        *w = (qt_window_t){.previous = transmitting ? ticks : 0, .clock = now};
+        return false;
+    }
+    w->previous = ticks;
+    w->clock = now;
+    w->ms += delta;
+    w->intervals++;
+    bool complete = w->intervals >= 50 && w->ms >= 500;
+    if (!w->armed && !complete) return false;
+    w->armed = 1;
+    struct swr_tenths s = swr_sample(fwd, rev, scale, !warning && group <= 4);
+    if (s.ceiling != SWR_INVALID && fwd > w->peak) w->peak = fwd;
+    if (s.ceiling > 15 || 5 * fwd < 4 * w->peak) {
+        s = (struct swr_tenths){0, 0};
+    } else if (w->low && group == w->group) {
+        if (s.floor < w->low) w->low = s.floor;
+        if (s.ceiling > w->high) w->high = s.ceiling;
+        if (w->high - w->low <= 1) return complete;
+    }
+    w->group = group;
+    w->low = s.floor;
+    w->high = s.ceiling;
+    w->ms = w->intervals = 0;
+    return false;
+}
 
 static inline void qt_run_rx(txb_state_t *s) {
     txb_run_rx(s, TXB_QUICK_TUNE);

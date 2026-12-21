@@ -1,6 +1,6 @@
 # Bench verification card: `quick-tune`
 
-## Version 2.4 · simulator only
+## Version 2.5 · simulator only
 
 The [December 13 wattmeter check](../../docs/bench-2026-12-13.md) was for
 **1.0**, not this version. The steps below are unverified hardware checks
@@ -23,7 +23,7 @@ for a future, separately authorized trial. Start with RadioSim:
 
 ## Pre-flight
 
-- [ ] Build Key Bus 1.1, Lifecycle Bus, Function Pages 0.5, Menu Bus, TX Bus 0.5, Display Bus 0.1 and Quick Tune 2.4 together against verified stock MAIN. Check the provisional allocations first.
+- [ ] Build Key Bus 1.1, Lifecycle Bus, Function Pages 0.5, Menu Bus, SWR Meter, TX Bus 0.6, Display Bus 0.1 and Quick Tune 2.5 together against verified stock MAIN. Check the provisional allocations first.
 - [ ] Connect a **50 Ω dummy load** and inline **external RF wattmeter**.
 - [ ] Flash MAIN via `891flash`, power-cycle the radio, and verify it boots cleanly into **RX** (no accidental TX on cold boot!).
 
@@ -54,6 +54,11 @@ for a future, separately authorized trial. Start with RadioSim:
 
 ### 4. High-SWR abort (simulator or controlled load only)
 - [ ] Confirm the stock alarm cancels the tune request at SWR ≥ 5.0:1 for six consecutive 10 ms ticks. Stock skips SWR calculation below `adc_fwd_power_raw = 10`. Do not test into an open port.
+
+### 5. AUTO (only after fixed-time and abort checks pass)
+- [ ] Reset 19-12 with CLAR. Confirm AUTO returns after power cycling. On the rated load, measure the time from RF onset to stop and the peak through teardown. Expect STABLE no earlier than about one second with a qualified low reading.
+- [ ] Check a controlled changing load with an external tuner rated for the selected drive. Compare the external SWR trace and relay activity to the stop. Record premature stops, invalid readings and timeouts. Do not infer a finished match from STABLE.
+- [ ] Verify a second request starts a fresh window. Restore the original test settings.
 
 ## Rollback
 

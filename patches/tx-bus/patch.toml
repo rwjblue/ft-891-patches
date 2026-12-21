@@ -1,5 +1,5 @@
 name = "FT-891 MAIN TX Bus"
-version = "0.5.0"
+version = "0.6.0"
 bus_abi = 1
 note = "Foreground TX request and power-lock service for Quick Tune and SWR Sweep. No standalone trigger. Does not override stock PTT or ATAS. Simulator only."
 
@@ -16,8 +16,8 @@ note = "6 B TX Bus state: guard, carrier/lock flags, timer and dial snapshot. Qu
 
 [[allocations.main_ram]]
 start = 0xff9578
-end = 0xff9579
-note = "Latched TX power ceiling in watts, retained through teardown."
+end = 0xff957a
+note = "Latched TX power ceiling in watts, retained through teardown, and pending Quick Tune stable stop."
 
 [target.main]
 release = "01-10"
@@ -32,13 +32,13 @@ size = 4
 address = 0x42504
 sources = ["entry.s"]
 over = "erased"
-size = 1012
+size = 956
 
 [[target.main.place]]
 address = 0x4e000
 sources = ["start-keys.s"]
 over = "erased"
-size = 44
+size = 152
 
 # tx_rx_sequencer_task: jsr tx_poll_data_ptt (0x02f0a6)
 [[target.main.hook]]
@@ -83,6 +83,7 @@ held_keys = 0xff2410
 debounced_key_matrix_1 = 0xff2411
 panel_enc1_raw = 0xff241f
 txb_ram_magic = 0xff9030
+txb_stable = 0xff9579
 txb_cap = 0xff9578
 txb_ticks = 0xff9032
 txb_active = 0xff9034
