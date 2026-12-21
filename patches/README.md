@@ -254,8 +254,8 @@ conflict is declared, not that every combination has been tested.
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
-| [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
-| [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 2956 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
+| [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.4.0` | Simulator tested | PANEL: 1930 | 0 | 0 | — | — |
+| [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 3612 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1188 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1060 | 7 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |

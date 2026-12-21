@@ -9,7 +9,8 @@ From the checkout root, run `mise -E h8 run verify-all swr-replay`.
   cursor bounds and discard at every sample count. Late samples and cursor
   changes are rejected until a fresh start. This is a host fixture, not firmware.
 - [H8SX test](test_sim.s): call the renderer on synthetic records and check
-  LCD bytes, markers, missing values, tie order, scales, unfinished and
+  LCD bytes for PLT1 and PLT2, span and frequency digits, invalid-step
+  fallback, RX rest and PAU labels, markers, gaps, tie order, unfinished and
   empty frames, edge cursors, register/stack balance and buffer guards.
 - With the [local simulator prerequisites](../../CONTRIBUTING.md), run
   `mise -E h8 run test-acceptance --zip "$ZIP" swr-replay`. The

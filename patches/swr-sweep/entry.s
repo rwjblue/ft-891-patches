@@ -1,9 +1,11 @@
 ; MAIN 01-10. All times count foreground pulses, never assume RX on timeout.
-; Scratch 0..43 trace, 44 lower kHz, 46 candidate, 47 consecutive count,
+; Scratch 0..40 trace, 41 progress, 42 step kHz, 43 initial cursor,
+; 44 lower kHz, 46 candidate, 47 consecutive count,
 ; 48 original Hz, 52 expected VFO Hz, 56 mode, 57 MODS cursor, 58 deadline.
 ; 60 repeat flag, 61 active VFO selector, 62 opening key mask.
 	.h8300sx
 	.include "include/rx_guards.inc"
+	.include "include/swr_math.inc"
 	.include "include/scratch_lease.inc"
 	.text
 	.global _scan_tool, _scan_key, _scan_turn, _scan_event
@@ -58,6 +60,8 @@ _scan_tool:
 	sub.w r0, r0
 	rts
 .Lplot:
+	mov.b @phase:24, r0l
+	beq .Lnotice:16
 	mov.l er1, er2
 	mov.l #.Lheader, er3
 	mov.b #63, r0l
@@ -86,6 +90,8 @@ _scan_tool:
 	inc.b r0l                    ; between passes, show completed LOW
 .Ltag:
 	mov.b r0l, @(-61,er2)
+	mov.b @(42,er1), r0l
+	bsr .Lformat:16
 	mov.w @(44,er1), r0
 	mov.w r0, @er2
 	adds #2, er2
@@ -104,6 +110,14 @@ _scan_tool:
 	mov.b #40, r0l
 	bra .Ltail
 .Lfrozen:
+	mov.b @dial:24, r0l          ; completed slot count in review
+	cmp.b #POINTS, r0l
+	beq .Lfull_graph
+	mov.b #0x57, r0l             ; PAU: prefix only
+	mov.b r0l, @(-61,er2)
+.Lfull_graph:
+	mov.b @ticks:24, r0l         ; no countdown while reviewing
+	bsr .Lformat:16
 	mov.w @frozen_c+10:24, r0
 	mov.w r0, @er2
 	adds #2, er2
@@ -125,6 +139,15 @@ _scan_tool:
 	mov.b r0h, @(3,er2)
 	sub.w r0, r0
 	rts
+; Keep fixed-step frames compatible. PLT2 requires an explicit step.
+.Lformat:
+	cmp.b #5, r0l
+	beq .Lformatted
+	mov.b r0l, @(-56,er2)
+	mov.b #0x32, r0l
+	mov.b r0l, @(-57,er2)
+.Lformatted:
+	rts
 .Lcopy16:
 	mov.b #4, r0l
 .Lwords:
@@ -134,6 +157,26 @@ _scan_tool:
 	dec.b r0l
 	bne .Lwords
 	rts
+; A refused start is a read-only Function Pages preview, not a result.
+; Phase stays idle: MULTI returns to MODS and cannot restart from here.
+.Lnotice:
+	mov.l er1, er2
+	mov.b #109, r0l
+	sub.b r0h, r0h
+.Lclear_notice:
+	mov.b r0h, @er2+
+	dec.b r0l
+	bne .Lclear_notice
+	mov.b #9, r0l
+	mov.b r0l, @(1,er1)
+	adds #2, er1
+	adds #1, er1
+	mov.l #frozen_a, er2
+	mov.b #16, r0l
+	bsr .Lcopy:16
+	mov.l #.Lback_cell, er2
+	mov.b #6, r0l
+	bra .Lcopy:16
 .Lback:
 	mov.w #0x424b, r0
 	rts
@@ -223,49 +266,42 @@ _scan_turn:
 	bne .Ldeny:16
 	mov.b @phase:24, r0l
 	bne .Ldeny:16
-	bsr .Lcommon:16
+	bsr .Lenvironment:16
 	beq .Ldeny:16
 	bsr .Lrx:16
 	beq .Ldeny:16
+	bsr .Lsimplex:16
+	beq .Lsetup_error:16
+	bsr .Lscale:16
+	beq .Lcal_error:16
 	; A full stock flush clears BOTH full-record flags. Never lose a
 	; pending save on the other VFO when both records need a full save.
 	mov.b @motion:24, r0l
 	and.b #0xa0, r0l
 	cmp.b #0xa0, r0l
-	beq .Ldeny:16
+	beq .Lbusy:16
 	bsr .Lvfo_record:16
 	mov.b @er2, r0l
 	cmp.b #9, r0l               ; simplex SSB, CW, AM, FM, RTTY or DATA
-	bhi .Ldeny:16
+	bhi .Lsetup_error:16
 	mov.l @(FREQ,er2), er0
 	mov.l @rx_hz:24, er1
 	cmp.l er1, er0
-	bne .Ldeny:16
+	bne .Lsetup_error:16
 	mov.l @tx_hz:24, er1
 	cmp.l er1, er0
-	bne .Ldeny:16
-	cmp.l #14350000, er0        ; don't overflow the 16-bit kHz quotient
-	bhi .Ldeny:16
-	; Bench windows only. Whole scan stays within a single band, with
-	; margin on both edges. The stock TX band check still runs per point.
-	add.l #500, er0
-	mov.w #1000, r2
-	divxu.w r2, er0
-	cmp.w #7101, r0
-	blo .Ldeny:16
-	cmp.w #7199, r0
-	bls .Lrange
-	cmp.w #14101, r0
-	blo .Ldeny:16
-	cmp.w #14249, r0
-	bhi .Ldeny:16
-.Lrange:
-	sub.w #100, r0
+	bne .Lsetup_error:16
+	bsr _scan_plan:16
+	cmp.w #0, r0
+	beq .Lrange_error:16
+	mov.w r1, @-er7
 	mov.w r0, @-er7
 	bsr .Lacquire_pass:16
 	mov.w @er7+, r2
+	mov.w @er7+, r3
 	cmp.l #2, er0
-	bne .Ldeny:16
+	bne .Lbusy:16
+	mov.w r3, @(42,er1)
 	mov.w r2, @(44,er1)
 	mov.b @held:24, r0l
 	mov.b r0l, @(62,er1)
@@ -306,6 +342,23 @@ _scan_turn:
 	ldm.l @er7+, er4-er6
 .Larmed:
 	rts
+.Lsetup_error:
+	mov.l #.Lsimplex_msg, er1
+	bra .Lreason
+.Lcal_error:
+	mov.l #.Lcal_msg, er1
+	bra .Lreason
+.Lrange_error:
+	mov.l #.Lrange_msg, er1
+	bra .Lreason
+.Lbusy:
+	mov.l #.Lbusy_msg, er1
+.Lreason:
+	mov.l #frozen_a, er2
+	bsr .Lcopy16:16
+	mov.b #4, r0l
+	mov.b r0l, @fp_active:24
+	bset #7, @popup:24
 .Ldeny:
 	stm.l er4-er6, @-er7
 	jsr @beep_error:24
@@ -339,15 +392,19 @@ _scan_turn:
 
 ; Simplex, no overlays, competing controls or warnings.
 .Lcommon:
-	; Both simulated windows use the groups 1..3 correction byte.
-	mov.b @power_group:24, r0l
+	bsr .Lscale:16
 	beq .Lunsafe:16
-	cmp.b #2, r0l
-	bhi .Lunsafe:16
-	mov.b @scale_mid:24, r0l
+	bsr .Lsimplex:16
 	beq .Lunsafe:16
-	cmp.b #255, r0l
+	bra .Lenvironment
+.Lscale:
+	bsr sweep_lookup_scale:16
 	beq .Lunsafe:16
+	cmp.b #0, r2l
+	beq .Lunsafe:16
+	cmp.b #255, r2l
+	rts
+.Lsimplex:
 	mov.b @memory:24, r0l
 	cmp.b #0x80, r0l
 	bne .Lunsafe:16
@@ -357,6 +414,9 @@ _scan_turn:
 	mov.b @(2,er2), r0l
 	btst #7, r0l
 	bne .Lunsafe:16
+	mov.b #1, r0l
+	rts
+.Lenvironment:
 	btst #7, @link_flags:24
 	beq .Lunsafe:16
 	btst #4, @link_flags:24
@@ -488,9 +548,7 @@ _scan_event:
 	cmp.b #POINTS, r0l
 	beq .Lrestore:16
 	bhi .Labort:16
-	mov.l @(52,er4), er0
-	add.l #5000, er0
-	bra .Lpoint
+	bra .Lpoint:16
 .Lrelease:
 	bsr .Lrx:16
 	beq .Labort:16
@@ -523,15 +581,36 @@ _scan_event:
 .Lnext:
 	bsr .Lhome:16
 	beq .Labort:16
-	sub.b r0l, r0l              ; retain the previous curve ahead of the marker
-	mov.b r0l, @(41,er4)
+	; Never join two passes or label a stale sample at the moving cursor.
+	mov.l er4, er1
+	mov.b #42, r0l
+	sub.b r0h, r0h
+.Lnew_trace:
+	mov.b r0h, @er1+
+	dec.b r0l
+	bne .Lnew_trace
 .Lfirst:
 	mov.w #PASS_TICKS, r0
 	mov.w r0, @(58,er4)
-	mov.w @(44,er4), r0
+.Lpoint:
+	; Revalidate the plan on each RX move, including after lease renewal.
+	mov.l @(48,er4), er0
+	bsr _scan_plan:16
+	cmp.w #0, r0
+	beq .Labort:16
+	mov.w @(44,er4), r2
+	cmp.w r2, r0
+	bne .Labort:16
+	mov.w @(42,er4), r2
+	cmp.w r2, r1
+	bne .Labort:16
+	mov.b @(41,er4), r1l
+	cmp.b #POINTS, r1l
+	bhs .Labort:16
+	mulxu.b r1h, r1
+	add.w r1, r0
 	mov.w #1000, r1
 	mulxu.w r1, er0
-.Lpoint:
 	mov.b #SETTLE, r1l
 	bra .Ltune
 .Lrestore:
@@ -662,7 +741,8 @@ _scan_event:
 
 ; Require three agreeing final readings. Do not interpolate detector gaps.
 .Lreading:
-	mov.b @scale_mid:24, r2l
+	bsr .Lscale:16
+	beq .Ltrip
 	cmp.b #0, r1l
 	beq .Linvalid
 	mov.b @forward:24, r0l
@@ -672,6 +752,7 @@ _scan_event:
 	beq .Linvalid
 	cmp.b #30, r0h              ; conservative simulated trip, including overrange
 	blo .Lcandidate
+.Ltrip:
 	bset #0, @abort_scan:24
 	rts
 .Lcandidate:
@@ -770,11 +851,17 @@ _scan_event:
 	bsr .Lwords:16
 	mov.b @er1, r0l
 	mov.b r0l, @er2
-	mov.b #20, r0l
+	mov.b @(43,er4), r0l
 	mov.b r0l, @frozen_c+9:24
 	mov.w @(44,er4), r0
 	mov.w r0, @frozen_c+10:24
+	mov.b @(42,er4), r0h
+	mov.b @(41,er4), r0l
+	mov.w r0, @-er7
 	bsr .Ldiscard:16             ; no scratch lease or deadline in review
+	mov.w @er7+, r0
+	mov.b r0h, @ticks:24
+	mov.b r0l, @dial:24
 	mov.b #RESULT, r0l
 	mov.b r0l, @phase:24
 	mov.b #4, r0l
@@ -792,6 +879,19 @@ _scan_event:
 	mov.b r0l, @phase:24
 	bset #0, @abort_scan:24
 .Lwithdraw:
+	; A pause is not a successful review if an independent PTT or warning
+	; intervenes while waiting for RX. Never shorten withdrawal or recovery.
+	btst #1, @abort_scan:24
+	beq .Lstop_tx
+	bsr .Lcommon:16
+	beq .Lcancel_pause
+	btst #0, @txb_active:24     ; allow our own request until withdrawn
+	bne .Lstop_tx
+	btst #1, @spot:24
+	beq .Lstop_tx
+.Lcancel_pause:
+	bclr #1, @abort_scan:24
+.Lstop_tx:
 	mov.w #0x0202, r0
 	jsr @tx_call:24
 	bsr .Lrx:16
@@ -902,6 +1002,115 @@ _scan_frame:
 .Lstock:
 	jmp @build_frame:24
 
+; Plan before acquiring scratch or touching the VFO. ER0 = exact home Hz.
+; Return R0 = lower kHz (zero refuses), R1H = step kHz, R1L = home cursor.
+; The MAIN 01-10 selector returns a count in R4 and Hz pairs at ER2.
+; It neither selects a VFO nor requests TX. Never join disjoint records.
+	.global _scan_plan
+_scan_plan:
+	cmp.l #54000000, er0       ; bound every kHz quotient before division
+	bhs .Lno_plan:16
+	mov.l er4, @-er7
+	mov.l er0, @-er7
+	jsr @tx_ranges:24
+	mov.l @er7+, er0
+	mov.w r4, r3
+	mov.l @er7+, er4
+	cmp.w #1, r3
+	blo .Lno_plan:16
+	cmp.w #11, r3
+	bhi .Lno_plan:16
+.Lregion:
+	mov.l @er2+, er1
+	cmp.l er1, er0
+	blo .Lno_plan:16
+	cmp.l @er2, er0
+	bls .Lsegment
+	adds #4, er2
+	dec.w #1, r3
+	bne .Lregion
+	bra .Lno_plan:16
+.Lsegment:
+	; Whole-kHz inner limits. Stock maxima are inclusive; keep the grid
+	; at least 1 kHz inside each half-open band, even on wide-TX radios.
+	mov.l @er2, er3
+	mov.w #1000, r2
+	add.l #999, er1
+	divxu.w r2, er1
+	inc.w #1, r1
+	adds #1, er3
+	divxu.w r2, er3
+	dec.w #1, r3
+	divxu.w r2, er0             ; test membership BEFORE rounding home
+	mov.l #.Lbands, er2
+.Lband:
+	mov.w @er2+, e1
+	cmp.w e1, r0
+	blo .Lno_plan:16
+	mov.w @er2+, e1
+	cmp.w e1, r0
+	bhs .Lband
+	mov.w @(-4,er2), e1
+	inc.w #1, e1
+	cmp.w e1, r1
+	bhs .Lupper
+	mov.w e1, r1
+.Lupper:
+	mov.w @(-2,er2), e1
+	dec.w #1, e1
+	cmp.w e1, r3
+	bls .Lrounded
+	mov.w e1, r3
+.Lrounded:
+	cmp.w #500, e0
+	blo .Lfit
+	inc.w #1, r0
+.Lfit:
+	; Largest centered 41-point grid up to +/-100 kHz. At the very
+	; edge, move only the minimum span inward and keep CUR near home.
+	mov.w r1, r2
+	add.w #40, r2
+	cmp.w r2, r3
+	blo .Lno_plan
+	mov.w r1, e1
+	mov.w #0x0514, r1          ; step, cursor 20
+.Ltry:
+	mov.b r1h, r2l
+	mulxu.b r1l, r2
+	mov.w r0, e0
+	sub.w r2, e0
+	cmp.w e1, e0
+	blo .Lsmaller
+	add.w r0, r2
+	cmp.w r3, r2
+	bhi .Lsmaller
+	mov.w e0, r0
+	rts
+.Lsmaller:
+	dec.b r1h
+	bne .Ltry
+	sub.w #40, r3
+	cmp.w e1, e0
+	bhs .Lright_edge
+	mov.w e1, r3
+.Lright_edge:
+	sub.w r3, r0
+	bhs .Linside
+	sub.w r0, r0
+.Linside:
+	cmp.w #40, r0
+	bls .Lcursor_ok
+	mov.w #40, r0
+.Lcursor_ok:
+	mov.b r0l, r1l
+	mov.b #1, r1h
+	mov.w r3, r0
+	rts
+.Lno_plan:
+	sub.w r0, r0
+	rts
+
+	SWR_DEFINE_LOOKUP_SCALE sweep_lookup_scale
 	RX_GUARD_DEFINE_WALKER sweep_rx_guard_walk
 
 	.section .rodata
@@ -935,6 +1144,18 @@ sweep_rx_guards:
 	RX_GUARD_ENTRY mox, 0xf8
 	RX_GUARD_ENTRY cat_flags, 0x80
 	RX_GUARD_END
+; Sweep policy in half-open kHz, independent of hardware expansion.
+; No general coverage, channelized 60 m or interpolation between bands.
+	.align 2
+.Lbands:
+	.word 1800,2000, 3500,4000, 7000,7300, 10100,10150, 14000,14350
+	.word 18068,18168, 21000,21450, 24890,24990, 28000,29700, 50000,54000
+.Lsimplex_msg: .ascii "USE SIMPLEX VFO "
+.Lcal_msg:     .ascii "CHECK SWR CAL   "
+.Lrange_msg:   .ascii "NO SWEEP RANGE  "
+.Lbusy_msg:    .ascii "SWEEP BUSY      "
+.Lback_cell:   .byte 4
+	.ascii "BACK "
 .Lname:
 	.byte 5
 	.ascii "SWEEP"

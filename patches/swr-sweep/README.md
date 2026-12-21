@@ -1,7 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.4 has been tested only in RadioSim.
+not a receive-only analyzer. Version 0.5 has been tested only in simulation.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
 not leave SWEEP unattended or use it on-air. Never adjust or touch an
 antenna during a sweep. See the [bench card](bench-card.md) for limits.
@@ -10,52 +10,91 @@ antenna during a sweep. See the [bench card](bench-card.md) for limits.
 
 - Open MODS with F and highlight SWEEP with MULTI. Click once for one
   left-to-right pass (RUN). Hold for about a second and release for repeat
-  (RPT). Each pass returns to the exact starting frequency for an RX rest,
-  then starts another pass until you stop it. A two-second hold cancels.
-- With [Soft-key pages 1.1](../function-pages/README.md#assign-mods-or-a-tool-to-a-plain-key),
+  (RPT). A two-second hold cancels. Each pass returns to the exact starting
+  frequency. **RPT with RX means a rest, not a stop.** The next pass
+  starts automatically and clears the old trace.
+- With [Soft-key pages](../function-pages/README.md#assign-mods-or-a-tool-to-a-plain-key),
   hold a letter on SWEEP to bind it. After exiting, tap the letter on RX for
-  **one pass**. The press arms the normal guarded scan. All keys must clear
-  within about one second or the request is cancelled. Only MULTI can repeat.
+  **one pass**. All keys must clear within about one second or the request
+  is cancelled. Only MULTI can repeat.
 - Click MULTI during a pass or its RX rest to stop and freeze the readings.
-  Turn MULTI on the frozen graph (AUT) to inspect. Click to start a new pass
-  or hold and release for repeat. Tap F to exit. The graph has no review timeout.
+  Turn MULTI on the frozen graph (AUT for a complete pass, PAU for a
+  partial pass) to inspect. Click for a new pass or hold and release for
+  repeat. Tap F to return to MODS or hold F to close. Review has no timeout.
 - A competing input, loss of RX or PANEL, warning, timeout or reset aborts
   repeat. It does not restart on its own. A separate stock TX source can keep
   the radio transmitting at a temporary frequency. The patch waits for RX
   before restoring and will not undo a separate VFO frequency change.
 
-## Reading the graph
-
-The 200 kHz span is centered on the starting frequency rounded to the nearest
-kHz. The cursor advances in 5 kHz steps. On repeat, the old trace remains
-ahead of the marker. Only compare completed passes. LOW is the lowest
-valid indication, not a calibrated resonance measurement. Weak forward,
-zero reflected, clipped forward and unstable readings can leave gaps.
-If the reflected detector hits full scale during a point, SWEEP stops
-and discards the trace rather than treating it as a gap. TNR ? means the
-antenna path is unknown. No tuner or antenna commands.
+## Where will it sweep?
 
 Use the active simplex VFO (A or B) in SSB, CW, AM, FM, RTTY or DATA.
-The starting RX and TX frequencies must match the VFO, with a rounded
-center of 7.101–7.199 or 14.101–14.249 MHz. These are test windows, not operating
-permissions. Factory checks still apply to each point. The 5 W limit is a
-setting, not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
+SWEEP checks the exact starting frequency against both the radio's own
+TX ranges and these bench limits. The lower boundary is included for
+starting, the upper boundary is excluded. The radio can narrow a range,
+never widen it. No 60 m (channels and special rules), general coverage,
+SPLIT or clarifier. These are **not** operating permissions.
+
+| Band | Bench range (MHz) | Band | Bench range (MHz) |
+| --- | --- | --- | --- |
+| 160 m | 1.800–2.000 | 17 m | 18.068–18.168 |
+| 80 m | 3.500–4.000 | 15 m | 21.000–21.450 |
+| 40 m | 7.000–7.300 | 12 m | 24.890–24.990 |
+| 30 m | 10.100–10.150 | 10 m | 28.000–29.700 |
+| 20 m | 14.000–14.350 | 6 m | 50.000–54.000 |
+
+SWEEP keeps 41 points at least 1 kHz inside both boundaries. It centers
+on the nearest whole kHz and picks the widest span that fits: 200, 160,
+120, 80 or 40 kHz (5, 4, 3, 2 or 1 kHz per step). Only if even 40 kHz
+won't center does it move that window inward. CUR starts at the point
+nearest the rounded dial frequency. The radio returns to the exact Hz.
+
+For example, on a unit covering the full ranges above, 14.200 MHz keeps
+14.100–14.300, 14.050 gets 14.010–14.090 and 7.000 gets 7.001–7.041.
+At 10.105 MHz the graph covers 10.101–10.141 with CUR four steps in.
+
+## If it won't start
+
+On a refusal screen press MULTI or tap F to go back, not to transmit.
+
+- **NO SWEEP RANGE**: the starting frequency is outside the supported
+  ranges or the continuous segment is too narrow for 41 guarded points.
+- **USE SIMPLEX VFO**: select a normal VFO with SPLIT and clarifier off.
+  The effective RX and TX frequencies must both match it.
+- **CHECK SWR CAL**: the selected detector correction is unavailable or
+  invalid. Stop here. Don't substitute simulator values on a radio.
+- **SWEEP BUSY**: another tool owns scratch or both VFOs need full saves.
+  Finish the other operation first.
+
+Stock warnings or competing inputs take priority. A beep or return to RX
+without a graph can also mean a release timeout, a lost link or a safety
+stop. Do not assume that no RF was produced.
+
+## Reading the graph
+
+Compare only complete passes. LOW is the lowest valid indication, not a
+calibrated resonance measurement. Weak forward, zero reflected, clipped
+forward and unstable readings can leave gaps. If the reflected detector
+hits full scale during a point, SWEEP stops and discards the trace rather
+than treating it as a gap. TNR ? means the antenna path is unknown. No
+tuner or antenna commands.
+
+Factory checks still apply to each point. The 5 W limit is a setting,
+not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
 
 A dial turn or a CW mode change can leave a frequency save pending.
 On the opening press, SWEEP lets stock MAIN save the active VFO at the
 original frequency before any pass. It never asks to save a sweep point.
-A new pending save interrupts the pass. SPLIT, clarifier and conflicting
-full saves on both VFOs still prevent startup.
+A new pending save interrupts the pass.
 
 ## Build
 
 Pair MAIN 01-10 with PANEL 01-01. Include Key Bus, Lifecycle Bus, Scratch
-Bus, Function Pages 0.5, TX Bus 0.4,
-SWR Meter and the SWR Plot Display 0.3
-provider. Quick Tune is optional. Never combine with a synthetic subscriber
-or overlay older provider versions. Not part of Recommended.
+Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
+is optional. Never combine with a synthetic subscriber or overlay older
+provider versions. Not part of Recommended.
 
-MAIN uses 3,035 bytes at 0x4C000, an 8-byte descriptor at 0x49E20, four dispatch pointers and one display
+MAIN uses 3,612 bytes at 0x4C000, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

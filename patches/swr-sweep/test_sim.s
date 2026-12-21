@@ -96,8 +96,10 @@ forward: .space 1
 reflected: .space 1
 	.global power_group
 power_group: .space 1
-	.global scale_mid
+	.global scale_low, scale_mid, scale_high
+scale_low: .space 1
 scale_mid: .space 1
+scale_high: .space 1
 	.align 2
 record: .space 64
 provider_token: .space 4
@@ -142,6 +144,14 @@ confirm:
 	mov.b r3l, @provider_phase:24
 	mov.l #1, er0
 	rts
+	.global tx_ranges
+tx_ranges:
+	mov.w #5, r4
+	mov.l #ranges, er2
+	rts
+ranges:
+	.long 1800000,1819999, 7000000,7199999, 10100000,10149999
+	.long 14000000,14349999, 18000000,55999999
 	.global load_rx, flush_vfo
 load_rx:
 	rts
@@ -161,8 +171,37 @@ beep_error:
 	mov.l #0xdead0005, er5
 	mov.l #0xdead0006, er6
 	rts
+	.macro plan hz, low, step=0, cursor=20
+	mov.l #\hz, er0
+	jsr @_scan_plan:24
+	cmp.w #\low, r0
+	bne .Lbad:16
+	.if \low
+	cmp.b #\step, r1h
+	bne .Lbad:16
+	cmp.b #\cursor, r1l
+	bne .Lbad:16
+	.endif
+	.endm
 _main:
 	mov.l er7, er6
+	; Narrow regional segment, band edges, wide hardware, raw Hz vs rounding.
+	plan 1810000, 0
+	plan 6999999, 0
+	plan 7000000, 7001, 1, 0
+	plan 7100000, 7020, 4
+	plan 7150000, 7110, 2
+	plan 7199999, 7159, 1, 40
+	plan 7200000, 0
+	plan 10118500, 10101, 1, 18
+	plan 14100499, 14020, 4
+	plan 14100500, 14001, 5
+	plan 18118000, 18078, 2
+	plan 24990000, 0
+	plan 30000000, 0
+	plan 53999999, 53959, 1, 40
+	plan 54000000, 0
+	plan 0xffffffff, 0
 	mov.b #0x80, r0l
 	mov.b r0l, @memory:24
 	mov.b r0l, @link_flags:24
@@ -192,10 +231,12 @@ _main:
 	mov.l er0, @provider_token:24
 	mov.b #7, r0l
 	jsr @_scan_tool:24
+	bsr .Ldismiss_busy:16
 	mov.b #4, r0l
 	mov.b r0l, @held:24
 	mov.b #8, r0l
 	jsr @_scan_tool:24
+	bsr .Ldismiss_busy:16
 	mov.b @phase:24, r0l
 	bne .Lbad:16
 	mov.l @lease:24, er0
@@ -295,6 +336,14 @@ _main:
 	cmp.l er6, er7
 	bne .Lbad
 	sub.l er0, er0
+	rts
+.Ldismiss_busy:
+	mov.b @fp_active:24, r0l
+	cmp.b #4, r0l
+	bne .Lbad
+	sub.b r0l, r0l
+	mov.b r0l, @fp_active:24
+	mov.b r0l, @popup:24
 	rts
 .Lbad_pop:
 	mov.l @er7+, er6

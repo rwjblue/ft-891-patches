@@ -1,5 +1,5 @@
 ; Shared PANEL renderer. Direct replay calls use the fixed synthetic grid.
-; Layout 10 also accepts a PLT1 grid with the lower edge in whole kHz.
+; Layout 10: PLT1 = fixed 5 kHz; PLT2 adds the step in whole kHz at +7.
 ; er0 = LCD, er1 = 44-byte record, er4..er6 preserved.
 	.h8300sx
 	.text
@@ -20,8 +20,17 @@ _swr_layout:
 	mov.l @grid+3:24, er0
 	cmp.l #0x53494d31, er0       ; SIM1
 	beq .Lsim_grid
+	mov.w #5, r3
 	cmp.l #0x504c5431, er0       ; PLT1
+	beq .Lcheck_base
+	cmp.l #0x504c5432, er0       ; PLT2
 	bne .Lstock
+	mov.b @grid+7:24, r3l
+	cmp.b #1, r3l
+	blo .Lstock
+	cmp.b #5, r3l
+	bhi .Lstock
+.Lcheck_base:
 	mov.w @grid+63:24, r2
 	cmp.w #1000, r2
 	blo .Lstock
@@ -36,24 +45,29 @@ _swr_layout:
 	mov.l #framebuffer, er0
 	mov.l #grid+65, er1
 _swr_render:
+	mov.w #5, r3
 	sub.w r2, r2
 .Lrender:
 	mov.l er4, @-er7
 	mov.l er5, @-er7
 	mov.l er6, @-er7
+	mov.w r3, @-er7            ; kHz per slot, also selects the span label
 	mov.w r2, @-er7            ; zero only for replay
 	mov.l er0, er6
 	mov.l er1, er5
 	sub.l er1, er1
-	mov.w #240, r2
+	; Keep the per-frame cost down so PANEL can service display ACKs
+	; while a sweep is updating the graph.
+	mov.b #60, r2l
 .Lclear:
-	mov.l er1, @er0
-	adds #4, er0
-	dec.w #1, r2
+	.rept 4
+	mov.l er1, @er0+
+	.endr
+	dec.b r2l
 	bne .Lclear
 	mov.w @er7, r0
 	beq .Lsim_header
-	; PLT1: grid+2 selects the source label
+	; grid+2 selects the source label
 	mov.b @grid+2:24, r0l
 	cmp.b #0x54, r0l
 	beq .Lrunning
@@ -61,6 +75,8 @@ _swr_render:
 	beq .Lloop
 	cmp.b #0x56, r0l
 	beq .Lloop
+	cmp.b #0x57, r0l
+	beq .Lpaused
 	cmp.b #0x53, r0l
 	bne .Lman_header
 	label 2, .Lauto
@@ -71,6 +87,9 @@ _swr_render:
 .Lloop:
 	label 2, .Lrpt
 	bra .Lheader
+.Lpaused:
+	label 2, .Lpause
+	bra .Lheader
 .Lman_header:
 	label 2, .Lmanual
 	bra .Lheader
@@ -80,7 +99,14 @@ _swr_render:
 	mov.l er6, er0
 	bsr .Linvert:16
 	label 25, .Lswr
-	label 49, .Lspan
+	mov.w @(2,er7), r1
+	mov.b #8, r1h
+	mulxu.b r1h, r1
+	extu.l er1
+	add.l #.Lspans-8, er1
+	mov.l er6, er0
+	add.l #49, er0
+	bsr .Ltext:16
 	label 117, .Ltuner
 	mov.b @(43,er5), r0l
 	cmp.b #1, r0l
@@ -150,6 +176,12 @@ _swr_render:
 	beq .Laxes
 	cmp.b #0x55, r2l
 	beq .Laxes
+	cmp.b #0x56, r2l
+	bne .Lnormal_status
+	label 91, .Lrx              ; still armed for repeat, not frozen
+	cmp.b #0xff, r3l
+	beq .Lempty:16
+	bra .Laxes
 .Lnormal_status:
 	cmp.b #41, r4l
 	bne .Lpartial
@@ -345,7 +377,7 @@ _swr_render:
 	cmp.b #40, r4l
 	bls .Lcursor_label:16
 .Ldone:
-	adds #2, er7
+	adds #4, er7
 	mov.l @er7+, er6
 	mov.l @er7+, er5
 	mov.l @er7+, er4
@@ -415,7 +447,7 @@ _swr_render:
 	extu.w r2
 	extu.l er2
 	add.l er5, er2
-	mov.b #5, r0h
+	mov.b @(23,er7), r0h       ; low byte of saved step word
 	mulxu.b r0h, r0
 	mov.w @(20,er7), r1       ; locals + saved dest + return PC
 	bne .Lbase
@@ -513,7 +545,14 @@ _swr_render:
 .Llow: .asciz "LOW"
 .Lsim:	.asciz "SIM"
 .Lswr:	.asciz "SWR"
-.Lspan:	.asciz "200KHZ"
+.Lrx:	.asciz "RX"
+.Lpause: .asciz "PAU"
+.Lspans:                         ; 8 bytes per label
+	.ascii "40KHZ\0\0\0"
+	.ascii "80KHZ\0\0\0"
+	.ascii "120KHZ\0\0"
+	.ascii "160KHZ\0\0"
+	.ascii "200KHZ\0\0"
 .Ltuner:	.asciz "TNR"
 .Lunknown:	.asciz "?"
 .Lbyp:	.asciz "BYP"

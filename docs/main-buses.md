@@ -150,9 +150,12 @@ calibration and detector inputs, not the answers or the next frequency.
   opening press never keys. Reject a hold of two seconds or more, busy
   scratch, erased scale, SPLIT or an unsupported setup. Either simplex VFO
   can be active in SSB, CW, AM, FM, RTTY or DATA. Both effective frequencies
-  must match the selected VFO. Centers rounded to the nearest kHz must be
-  7.101–7.199 or 14.101–14.249 MHz.
-  These are test cases, **not** permission to transmit. The same stock
+  must match the selected VFO. Before leasing scratch, intersect
+  the selected MAIN 01-10 TX interval (stock selector 0x026C8A) with the
+  [ten-band sweep policy](../patches/swr-sweep/README.md#where-will-it-sweep).
+  Test exact Hz before rounding. A wider radio cannot add channels or bridge
+  holes. Refuse a segment without room for the minimum guarded 40 kHz span.
+  This is **not** permission to transmit. The same stock
   band check runs for every point. No changes to transmit coverage.
 - **Save before moving:** MAIN can leave a frequency save pending after a
   single dial step. On a valid press with scratch acquired, load the active
@@ -162,14 +165,18 @@ calibration and detector inputs, not the answers or the next frequency.
   full-record bits together. Preserve an inactive frequency save. Every
   active tick checks the captured selector, mode and active dirty bits;
   a change aborts rather than saving a temporary point or starting again.
-- **Acquire:** 41 slots from −100 to +100 kHz, 5 kHz apart. Between points
+- **Acquire:** Recheck the plan before each move. Scratch bytes 42–45
+  hold step, initial cursor and lower kHz. For each of 41 slots calculate
+  the frequency from the base and index, not a running sum. Between points
   withdraw the request, wait for the sequencer, gate, TX indication and power
   lock to clear, then check the effective RX and TX frequencies. Never advance
   on a PANEL retry. A busy display can miss an ACK even in simulation.
   A single late ACK doesn't extend a point. Wait for stock retransmission
   in RX before proceeding. Stop on a repeated miss, loss of ready, a
   competing control or a warning. Don't resume after an interruption.
-- **Measure:** after observing the modeled gate, skip three pulses and
+- **Measure:** use the shared group 0, 1–3 or 4 Q7 correction for both
+  validation and sampling. Reject unknown groups and zero or erased scales.
+  After observing the modeled gate, skip three pulses and
   require three equal final indications from the [raw-pair helper](../patches/swr-meter/README.md).
   Weak forward or zero reflected input leaves a gap. A full-scale raw
   reflected byte while the gate is observed aborts and discards the trace,
@@ -177,8 +184,8 @@ calibration and detector inputs, not the answers or the next frequency.
   indication of 3.0 or above, including overrange, also stops the
   experiment. This is a test threshold, not a protection rating. Equal
   readings do not prove freshness, settling, calibration or lack of foldback.
-- **Repeat:** refresh left to right, retaining the previous trace ahead of
-  the marker. A gap replaces an old reading too. Hide LOW while refreshing.
+- **Repeat:** clear the old curve before the next pass so the moving
+  cursor never shows a previous reading. Hide LOW while refreshing.
   Return to the exact starting Hz and show LOW between passes. After all 41
   points and at least 150 foreground RX rest pulses, close the old scratch
   lease and acquire a fresh token. Recheck RX, PANEL, mode, frequency and
@@ -186,7 +193,7 @@ calibration and detector inputs, not the answers or the next frequency.
   until stopped, with no fixed pass count or session limit. It is not an
   unattended transmit mode; RX rests do not establish a safe thermal duty cycle.
 - **Pause and inspect:** click MULTI during acquisition to stop and restore
-  RX, or click during RX rest. Drop the unrefreshed tail. The frozen AUT graph has no timeout. Turn
+  RX, or click during RX rest. Drop the unrefreshed tail. The frozen graph (PAU if partial, AUT if complete) has no timeout. Turn
   MULTI to inspect, click for a new pass or hold for repeat. Tap F to exit.
   An interruption such as PTT isn't a pause: discard the partial record,
   wait out the competing source before restoring and don't undo an external
@@ -204,7 +211,8 @@ marker. It extends the original reservation by 100 bytes to 0x42860. Lifecycle s
 400-pulse rest budget and 4,000-pulse lease watchdog. It does not refresh
 an active lease or retry a denied grant. These are foreground limits, not
 hard deadlines. Review copies
-44 bytes to private RAM and releases the lease. Function Pages can still
+the 41 readings, cursor and lower kHz to private RAM, reuses the idle
+countdown and dial snapshot for step and progress, and releases the lease. Function Pages can still
 dismiss the graph on loss of RX focus. During acquisition the patch
 wraps the frame builder at 0x021FFC to present the graph only for the
 duration of that call, not as a persistent menu during TX.
