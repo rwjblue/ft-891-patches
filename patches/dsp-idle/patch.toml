@@ -1,0 +1,69 @@
+name = "FT-891 DSP Idle Sleep & SPI1 Throttle (DSP 02-05 / CS4270 only)"
+version = "0.1.0"
+note = "Offline prototype for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). Throttles SPI1/INT7 S-meter ADC polling from ~48 kHz to 250 Hz (once per 4 ms audio frame, with matching LED1 blink threshold and continuous AGC/S-meter averaging to prevent a 40-second freeze) and puts the TMS320C6746 CPU into megamodule power-down IDLE (PDCCMD.MEGPD = 1) between idle main-loop passes while keeping UART0, active TX, and DVS/NOR flash awake. Uses 192 B DSP L2 cave (0x1183E000), 0 B L2 RAM, and 0 MAIN/PANEL changes; stacks cleanly with ft891_scope under the 128 KiB 2-sector NOR ceiling."
+
+[testing]
+status = "untested"
+note = "Offline C674x assembly, static hazard audit, and AH065_V0205.dat solo + ft891_scope stacking verified; DSP dynamic simulation (C674xSysEmu) and physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+dsp_l2_ram = []
+
+[[allocations.dsp_l2_cave]]
+start = 0x1183e000
+end = 0x1183e0c0
+note = "dsp_idle_loop C674x main-loop idle wrapper (192 B, 6 non-compact fetch packets)"
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 192
+
+# 1. dsp_isr_int7 (0x11812ed0): CALLP.S2 dsp_scope_is_active, B3 with parallel p-bit cleared (0x1ff63992).
+[[target.dsp.bytes]]
+address = 0x11812ed0
+hex = "9239f61f"
+
+# 2. dsp_isr_int7 (0x11812ed4): NOP — stops 48 kHz SPIDAT0 = 0 self-retrigger.
+[[target.dsp.bytes]]
+address = 0x11812ed4
+hex = "00000000"
+
+# 3. dsp_isr_int7 (0x11812f00): MVK.S1 51, A1 || (0x008019a9) — keeps exact 208 ms LED1 blink at 250 Hz.
+[[target.dsp.bytes]]
+address = 0x11812f00
+hex = "a9198000"
+
+# 4. dsp_isr_int7 (0x11812f64): NOP — removes 50%-duty-cycle averaging skip (prevents 40 s AGC/S-meter freeze).
+[[target.dsp.bytes]]
+address = 0x11812f64
+hex = "00000000"
+
+# 5. dsp_isr_int7 (0x11812f68): unconditional MVK.L2 7, B0 (0x001ca35a) — initializes ILC = 7 for 8-pair SPLOOP.
+[[target.dsp.bytes]]
+address = 0x11812f68
+hex = "5aa31c00"
+
+# 6. dsp_main loop back-edge (0x11815170): B.S1 dsp_idle_loop (uses existing 0x11815174 NOP 5 delay slots).
+[[target.dsp.hook]]
+address = 0x11815170
+insn = "b"
+symbol = "dsp_idle_loop"
+
+[target.dsp.symbols]
+dsp_main_process_task = 0x11804a84
+dsp_scope_is_active = 0x1180e08c
+dsp_uart0_cmd_task = 0x1180eb20
+dsp_tx_active_flag = 0x11825c86
+dsp_audio_frame_ready = 0x11825c9c
+dsp_uart0_rx_count = 0x11833246
+dsp_dvs_stage = 0x11833310
+pdccmd = 0x01810000
+spidat0 = 0x01f0e038

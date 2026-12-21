@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+summary = "Add DSP Idle Sleep & SPI1 Throttle (dsp-idle) offline prototype for DSP 02-05 (CS4270 codec only — incompatible with V02-06 and rev-5 V02-08 radios); not yet simulator- or hardware-verified."
+mods = ["dsp-idle"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/228"]
