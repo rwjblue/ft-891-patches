@@ -1,0 +1,97 @@
+# Simulator overlay. No installer, bench kit, PANEL or DSP changes.
+name = "CW send decoder (RadioSim only)"
+version = "0.1.0"
+note = "Observe MAIN's live keyer output and display the last 15 characters."
+requires = ["menu-bus", "display-bus", "function-pages", "lifecycle-bus"]
+
+[[menu_items]]
+menu = "19-10"
+descriptor = "cw_decode_menu"
+title = "CW DECODE"
+kind = "enum"
+default = 0
+summary = "Choose a CW decode direction. Only live sending is connected in this experiment."
+options = [
+  { value = 0, label = "OFF" },
+  { value = 1, label = "SEND" },
+  { value = 2, label = "RECEIVE", description = "No receive input yet." },
+  { value = 3, label = "BOTH", description = "Only sending is available until RX is connected." },
+]
+
+[[actions]]
+type = "tool"
+id = "CWDEC"
+label = "CWDEC"
+assignable = false
+code = 0xa7
+callback = "_cw_tool"
+
+[lifecycle]
+abi = 1
+slot = 4
+
+[[allocations.main_ram]]
+start = 0xff955c
+end = 0xff9578
+note = "Setting, notice, key timing, Morse path and 15-byte sub-line."
+
+[[allocations.fram]]
+start = 0x5b74
+end = 0x5b76
+note = "Signature and direction only. Never save sent text."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x52800
+sources = ["entry.s"]
+over = "erased"
+size = 1208
+
+# Final CW scheduler call: observe the completed keyer decision after stock.
+[[target.main.hook]]
+address = 0x02a91e
+insn = "jsr"
+symbol = "_cw_observe"
+
+[[target.main.ptr]]
+address = 0x48210
+symbol = "_cw_event"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x4430c
+symbol = "_cw_display"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x49000
+symbol = "_cw_tool"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51024
+symbol = "cw_decode_menu"
+over = "erased"
+
+[target.main.symbols]
+state = 0xff955c
+cw_keying_task = 0x020760
+cw_calc_dot_ticks = 0x020ece
+tick_elapsed_delta = 0xff23c6
+operating_mode = 0xff2070
+radio_mode_flags = 0xff2023
+cw_keyer_ctrl_flags = 0xff2020
+cw_mem_play_rec_flags = 0xff202e
+vox_and_keyer_flags = 0xff8cd4
+menu_cw_keyer_type = 0xff8d6d
+active_cw_speed_wpm = 0xff8a28
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+wait_display_flags = 0xff2011
+tx_rx_seq_state = 0xff23fc
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+cat_control_flags = 0xff2034
+io_phdr = 0xfffba4

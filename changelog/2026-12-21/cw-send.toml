@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Decode live paddle and straight-key sending on emulated MAIN 01-10. The RadioSim prototype displays the last 15 characters on stock PANEL, including sidetone practice with break-in off."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/252"]

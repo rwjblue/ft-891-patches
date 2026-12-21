@@ -15,7 +15,8 @@ class AllocationCheckTests(unittest.TestCase):
         # badge-probe is a synthetic Badge Bus client fixture tested only
         # without real badge-bus clients (it occupies Badge Bus slots 2 & 3
         # and Lifecycle Bus slot 7); swr-session is a synthetic Lifecycle Bus
-        # slot 3 fixture tested only without eco-dim.
+        # slot 3 fixture tested only without eco-dim. The send decoder uses
+        # lifecycle slot 4 like swr-stop, but never in the same image.
         root = Path(__file__).parents[1]
         patch_paths = sorted((root / "patches").glob("*/patch.toml"))
         validate_allocations(patch_paths)
@@ -24,9 +25,12 @@ class AllocationCheckTests(unittest.TestCase):
         non_exclusive_fixtures = [
             p
             for p in fixture_paths
-            if p.parent.name not in {"badge-probe", "swr-session"}
+            if p.parent.name not in {"badge-probe", "swr-session", "cw-decode"}
         ]
         validate_allocations([*patch_paths, *non_exclusive_fixtures])
+
+        cw_decode = root / "tests/acceptance/cw-decode/fixture.toml"
+        validate_allocations([*patch_paths, cw_decode])
 
         swr_session = root / "tests/acceptance/swr-session/fixture.toml"
         non_eco_patches = [p for p in patch_paths if p.parent.name != "eco-dim"]

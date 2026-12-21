@@ -19,7 +19,8 @@ The tools here never connect to a radio.
 - **I want to build or test one.** Start with the [local checks](#local-checks-and-toolchain),
   then [authoring and test setup](CONTRIBUTING.md). The [firmware study](https://github.com/rwjblue/ft-891-firmware-study)
   owns the processor maps, simulator and research notes. This repo has its
-  own [patch builder](tools/patchbuild.py).
+  own [patch builder](tools/patchbuild.py). See the [CW send decoder](docs/cw-send.md)
+  for a simulator-only experiment with paddles and straight keys.
 - **I'm looking for the updater.** [891flash](https://github.com/fventuri/891flash)
   maintains the community catalog and programming tools. A reservation in
   its allocation ledger doesn't mean a prototype is included or tested.
