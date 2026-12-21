@@ -79,6 +79,43 @@ def key_bus_table(specs):
     return "\n".join(rows)
 
 
+def menu_bus_table(specs):
+    entries = sorted(
+        (
+            (item.menu, slug, item)
+            for slug, spec in specs.items()
+            for item in spec.menu_items
+        ),
+        key=lambda row: row[0],
+    )
+    if not entries:
+        return "_No shipping patches register Menu 19 items yet._"
+    rows = [
+        "| Menu | CAT | Consumer | Title | Kind | Default | Values |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for menu, slug, item in entries:
+        if item.kind == "bool":
+            default_str = "ON" if item.default else "OFF"
+            values_str = "OFF, ON"
+        elif item.kind == "enum":
+            default_str = item.options[item.default].label
+            values_str = ", ".join(o.label for o in item.options)
+        else:
+            suffix = f" {item.unit}" if item.unit else ""
+            default_str = f"{item.default}{suffix}"
+            if item.options:
+                values_str = ", ".join(f"{o.value}={o.label}" for o in item.options)
+            else:
+                step_note = f" (step {item.step})" if item.step > 1 else ""
+                values_str = f"{item.min}–{item.max}{suffix}{step_note}"
+        kind_str = f"{item.kind} (ro)" if item.read_only else item.kind
+        rows.append(
+            f"| `{menu}` | `{item.cat}` | [`{slug}`]({slug}/patch.toml) | `{item.title}` | `{kind_str}` | `{default_str}` | {values_str} |"
+        )
+    return "\n".join(rows)
+
+
 def render_catalog(text):
     specs = {p.name: read_spec(p / "patch.toml") for p in discover_patch_dirs()}
     start = "<!-- catalog:start -->"
@@ -88,6 +125,9 @@ def render_catalog(text):
     return (
         f"{before}{start}\n\n{stacking_table(specs)}\n\n"
         f"### MAIN bus consumers\n\n{bus_table(specs)}\n\n"
+        f"### Menu bus items\n\n"
+        f"Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/menu-bus.md)).\n\n"
+        f"{menu_bus_table(specs)}\n\n"
         f"### Key bus consumers\n\n"
         f"Zero-based indexes in each [key table](key-bus/README.md).\n\n"
         f"{key_bus_table(specs)}\n\n{end}{after}"

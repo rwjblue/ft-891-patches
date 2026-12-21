@@ -9,6 +9,7 @@ from pathlib import Path
 
 from tools.patchbuild import (
     LIFECYCLE_TABLE,
+    MENU_BUS_TABLE,
     MODS_TOOLS,
     PTR_SIZE,
     SEMVER,
@@ -327,7 +328,85 @@ def audit_hook_disassembly(listing, *, expected_insn, known_addrs, label="<hook>
         )
 
 
-MENU_BUS_TABLE = range(0x51000, 0x51180)
+def _read_placed_bytes(place_regions, address, length):
+    for region in place_regions:
+        lo = region.address
+        hi = lo + len(region.data)
+        if lo <= address and address + length <= hi:
+            off = address - lo
+            return region.data[off : off + length]
+    return None
+
+
+def audit_menu_item_descriptors(
+    menu_items, *, ptr_regions, place_regions, known_addrs, label="<menu_items>"
+):
+    """Cross-check linked 32-byte MENU_BUS_DESC (and enum labels) against [[menu_items]]."""
+    if not menu_items:
+        return
+    ptrs_by_addr = {r.address: int.from_bytes(r.data, "big") for r in ptr_regions}
+    for item in menu_items:
+        desc_addr = ptrs_by_addr.get(item.ptr_address)
+        if desc_addr is None:
+            raise ValueError(
+                f"{label}: {item.menu} ({item.descriptor}) missing linked ptr at {item.ptr_address:#x}"
+            )
+        raw = _read_placed_bytes(place_regions, desc_addr, 32)
+        if raw is None:
+            raise ValueError(
+                f"{label}: {item.menu} descriptor at {desc_addr:#x} does not fit inside a placed cave"
+            )
+        abi, kind_flags, default_val, min_val, max_val, step_val, group_id, reserved = (
+            raw[:8]
+        )
+        options_ptr = int.from_bytes(raw[8:12], "big")
+        ops_ptr = int.from_bytes(raw[12:16], "big")
+        title_bytes = raw[16:31]
+        if abi != 1:
+            raise ValueError(f"{label}: {item.menu} descriptor ABI {abi} != 1")
+        if kind_flags != item.kind_flags_byte:
+            raise ValueError(
+                f"{label}: {item.menu} kind_flags {kind_flags:#x} != declared {item.kind_flags_byte:#x}"
+            )
+        if (default_val, min_val, max_val, step_val) != (
+            item.default,
+            item.min,
+            item.max,
+            item.step,
+        ):
+            raise ValueError(
+                f"{label}: {item.menu} descriptor (default,min,max,step) "
+                f"{(default_val, min_val, max_val, step_val)} != declared "
+                f"{(item.default, item.min, item.max, item.step)}"
+            )
+        if (group_id, reserved) != (0, 0):
+            raise ValueError(
+                f"{label}: {item.menu} descriptor group_id/reserved must be (0, 0)"
+            )
+        if ops_ptr not in range(0x40000, 0x60000, 2) or ops_ptr not in known_addrs:
+            raise ValueError(
+                f"{label}: {item.menu} ops_ptr {ops_ptr:#x} must be an even instruction entry in [0x40000, 0x60000)"
+            )
+        expected_title = item.title.encode("ascii").ljust(15)
+        if title_bytes != expected_title:
+            raise ValueError(
+                f"{label}: {item.menu} descriptor title {title_bytes!r} != declared {expected_title!r}"
+            )
+        if item.kind == "enum":
+            if options_ptr not in range(0x40000, 0x60000, 2):
+                raise ValueError(
+                    f"{label}: {item.menu} options_ptr {options_ptr:#x} must be even in [0x40000, 0x60000)"
+                )
+            expected_opts = b"".join(
+                opt.label.encode("ascii").ljust(10) for opt in item.options
+            )
+            actual_opts = _read_placed_bytes(
+                place_regions, options_ptr, len(expected_opts)
+            )
+            if actual_opts != expected_opts:
+                raise ValueError(
+                    f"{label}: {item.menu} enum labels at {options_ptr:#x} do not match [[menu_items]] options"
+                )
 
 
 def audit_ptr_region(region, *, board, known_addrs, place_bounds=None, label="<ptr>"):
@@ -466,6 +545,14 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
                     known_addrs=all_insn_addrs,
                     place_bounds=place_bounds,
                     label=f"patches/{patch_dir.name} ({board} .ptr{i})",
+                )
+            if board == "main" and spec.menu_items:
+                audit_menu_item_descriptors(
+                    spec.menu_items,
+                    ptr_regions=ptr_regions,
+                    place_regions=place_regions,
+                    known_addrs=all_insn_addrs,
+                    label=f"patches/{patch_dir.name} (main menu_items)",
                 )
     return total_insns
 

@@ -678,6 +678,156 @@ note = "redundant"
             with self.assertRaisesRegex(ValueError, "overlaps own allocations.fram"):
                 validate_allocations([bad], upstream=load_upstream())
 
+    def test_menu_items_require_parity_and_unique_numbers(self):
+        def make_provider(root):
+            pdir = root / "menu-bus"
+            pdir.mkdir()
+            (pdir / "entry.s").write_text(".h8300sx\n.text\n.global _e\n_e:\n\trts\n")
+            spec = pdir / "patch.toml"
+            spec.write_text(
+                """name = "menu-bus"
+version = "0.1.0"
+bus_abi = 1
+note = "provider"
+
+[[allocations.main_slots]]
+start = 0x51000
+end = 0x51180
+note = "slots"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x51184
+sources = ["entry.s"]
+over = "erased"
+size = 2
+""",
+                encoding="utf-8",
+            )
+            return spec
+
+        def make_consumer(root, slug, cave, extra_toml):
+            pdir = root / slug
+            pdir.mkdir()
+            (pdir / "entry.s").write_text(".h8300sx\n.text\n.global _e\n_e:\n\trts\n")
+            spec = pdir / "patch.toml"
+            spec.write_text(
+                f"""name = "{slug}"
+version = "0.1.0"
+note = "consumer"
+requires = ["menu-bus"]
+{extra_toml}
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = {cave:#x}
+sources = ["entry.s"]
+over = "erased"
+size = 2
+""",
+                encoding="utf-8",
+            )
+            return spec
+
+        # Valid consumer passes.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bus = make_provider(root)
+            c = make_consumer(
+                root,
+                "mod-a",
+                0x52000,
+                """
+[[menu_items]]
+menu = "19-01"
+descriptor = "_e"
+title = "MOD A"
+kind = "bool"
+default = 0
+summary = "Toggle mod A."
+
+[[target.main.ptr]]
+address = 0x51000
+symbol = "_e"
+over = "erased"
+""",
+            )
+            validate_allocations([bus, c], upstream=load_upstream())
+
+        # Missing [[menu_items]] for an erased ptr in 0x51000..0x51180 fails.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bus = make_provider(root)
+            c = make_consumer(
+                root,
+                "mod-a",
+                0x52000,
+                """
+[[target.main.ptr]]
+address = 0x51000
+symbol = "_e"
+over = "erased"
+""",
+            )
+            with self.assertRaisesRegex(
+                ValueError, "requires matching \\[\\[menu_items\\]\\]"
+            ):
+                validate_allocations([bus, c], upstream=load_upstream())
+
+        # Mismatched menu number vs ptr address fails.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bus = make_provider(root)
+            c = make_consumer(
+                root,
+                "mod-a",
+                0x52000,
+                """
+[[menu_items]]
+menu = "19-02"
+descriptor = "_e"
+title = "MOD A"
+kind = "bool"
+default = 0
+summary = "Wrong slot."
+
+[[target.main.ptr]]
+address = 0x51000
+symbol = "_e"
+over = "erased"
+""",
+            )
+            with self.assertRaisesRegex(ValueError, "must match erased"):
+                validate_allocations([bus, c], upstream=load_upstream())
+
+        # Duplicate menu number across two patches fails.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bus = make_provider(root)
+            body = """
+[[menu_items]]
+menu = "19-01"
+descriptor = "_e"
+title = "DUP"
+kind = "bool"
+default = 0
+summary = "Duplicate."
+
+[[target.main.ptr]]
+address = 0x51000
+symbol = "_e"
+over = "erased"
+"""
+            a = make_consumer(root, "mod-a", 0x52000, body)
+            b = make_consumer(root, "mod-b", 0x52100, body)
+            with self.assertRaisesRegex(
+                ValueError, "duplicate Menu Bus item number: 19-01"
+            ):
+                validate_allocations([bus, a, b], upstream=load_upstream())
+
 
 if __name__ == "__main__":
     unittest.main()

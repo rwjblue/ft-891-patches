@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add declarative [[menu_items]] manifest schema and docs/menu-bus.md specification using explicit 19-01..19-96 menu numbers, with parity validation in check_allocations.py, linked binary MENU_BUS_DESC / enum-label cross-checking in verify_patches.py, and an auto-generated Menu bus items table in patches/README.md."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/242", "https://github.com/rwjblue/ft-891-firmware-study/issues/714"]

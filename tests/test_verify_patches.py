@@ -4,10 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.patchbuild import Region
+from tools.patchbuild import MenuItem, MenuOption, Region
 from tools.verify_patches import (
     audit_disassembly,
     audit_hook_disassembly,
+    audit_menu_item_descriptors,
     audit_ptr_region,
     parse_place_text_ends,
     verify_patch_build_and_audit,
@@ -166,6 +167,55 @@ Disassembly of section .place0:
                     known_addrs=set(),
                     place_bounds=[(0x30000, 0x61000)],
                 )
+
+    def test_audit_menu_item_descriptors_verifies_binary_parity(self):
+        item = MenuItem(
+            menu="19-03",
+            descriptor="my_desc",
+            title="BAND KEY",
+            kind="enum",
+            default=1,
+            min=0,
+            max=1,
+            step=1,
+            summary="Band key mode.",
+            options=(MenuOption(0, "PICKER"), MenuOption(1, "UP-DN")),
+            vfo_refresh=True,
+        )
+        ops_addr = 0x52000
+        desc_addr = 0x52020
+        opts_addr = 0x52040
+        good_desc = (
+            bytes([1, 0x21, 1, 0, 1, 1, 0, 0])
+            + opts_addr.to_bytes(4, "big")
+            + ops_addr.to_bytes(4, "big")
+            + b"BAND KEY       "
+            + b"\x00"
+        )
+        good_opts = b"PICKER    UP-DN     "
+        cave = bytearray(0x60)
+        cave[0x20:0x40] = good_desc
+        cave[0x40:0x54] = good_opts
+        ptr_regions = [Region(0x51008, desc_addr.to_bytes(4, "big"), erased=True)]
+        place_regions = [Region(0x52000, bytes(cave), erased=True)]
+
+        audit_menu_item_descriptors(
+            (item,),
+            ptr_regions=ptr_regions,
+            place_regions=place_regions,
+            known_addrs={ops_addr},
+        )
+
+        # Drift in title or enum label fails closed.
+        bad_cave = bytearray(cave)
+        bad_cave[0x40:0x46] = b"BROKEN"
+        with self.assertRaisesRegex(ValueError, "enum labels"):
+            audit_menu_item_descriptors(
+                (item,),
+                ptr_regions=ptr_regions,
+                place_regions=[Region(0x52000, bytes(bad_cave), erased=True)],
+                known_addrs={ops_addr},
+            )
 
     def test_lifecycle_range_does_not_apply_to_other_tables(self):
         for board, slot in (("main", 0x40008), ("panel", 0x48208)):
