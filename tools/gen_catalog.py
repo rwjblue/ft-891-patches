@@ -15,8 +15,15 @@ def stacking_table(specs):
         for board, target in spec.targets.items():
             sizes = [p.size for p in target.places if p.over == "erased"]
             size = "unsized" if None in sizes else str(sum(sizes))
-            boards.append(f"{board.upper()}: {size}")
-        ram = sum(c.end - c.start for c in spec.allocations.main_ram)
+            if board == "dsp" and target.hardware_guard is not None:
+                boards.append(
+                    f"DSP ({target.release} {target.hardware_guard.codec}): {size}"
+                )
+            else:
+                boards.append(f"{board.upper()}: {size}")
+        ram = sum(c.end - c.start for c in spec.allocations.main_ram) + sum(
+            c.end - c.start for c in spec.allocations.dsp_l2_ram
+        )
         fram = sum(c.end - c.start for c in spec.allocations.fram)
         cells = [
             f"[`{name}`]({name}/patch.toml) · [test]({name}/bench-card.md)",

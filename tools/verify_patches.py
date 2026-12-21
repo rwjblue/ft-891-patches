@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from tools.c674x import audit_dsp_target
 from tools.patchbuild import (
     LIFECYCLE_TABLE,
     MENU_BUS_TABLE,
@@ -30,6 +31,13 @@ REQUIRED_FILES = (
     "test_host.c",
     "test_sim.s",
     "test_acceptance.py",
+)
+
+DSP_REQUIRED_FILES = (
+    "patch.toml",
+    "README.md",
+    "bench-card.md",
+    "test_dsp.py",
 )
 
 INSN_RE = re.compile(
@@ -164,55 +172,76 @@ def verify_patch_structure(
     )
     errors = []
     for patch_dir in dirs:
-        for req in REQUIRED_FILES:
-            if not (patch_dir / req).is_file():
-                errors.append(f"patches/{patch_dir.name}: missing required file {req}")
         spec_path = patch_dir / "patch.toml"
+        spec = None
         if spec_path.is_file():
             try:
                 spec = read_spec(spec_path)
             except ValueError as exc:
                 errors.append(f"patches/{patch_dir.name}/patch.toml: {exc}")
+
+        if spec is not None and set(spec.targets) == {"dsp"}:
+            required = DSP_REQUIRED_FILES
+        elif spec is not None and "dsp" in spec.targets:
+            required = (*REQUIRED_FILES, "test_dsp.py")
+        else:
+            required = REQUIRED_FILES
+
+        for req in required:
+            if not (patch_dir / req).is_file():
+                errors.append(f"patches/{patch_dir.name}: missing required file {req}")
+
+        if spec is not None:
+            main = spec.targets.get("main")
+            if main:
+                callbacks = {p.symbol for p in main.ptrs if p.address in MODS_TOOLS}
+                declared = {a.callback for a in spec.actions if a.type == "tool"}
+                if callbacks != declared or (
+                    patch_dir.name == "function-pages"
+                    and not any(a.type == "page" for a in spec.actions)
+                ):
+                    errors.append(
+                        f"{patch_dir.name}: every MODS registration needs an explicit action policy"
+                    )
+                errors.extend(audit_radio_mode_guard_sources(patch_dir, main))
+            dsp = spec.targets.get("dsp")
+            if dsp:
+                try:
+                    audit_dsp_target(
+                        dsp,
+                        patch_dir,
+                        patch_name=patch_dir.name,
+                        conflicts_with_scope="scope" in spec.conflicts,
+                    )
+                except ValueError as exc:
+                    errors.append(f"patches/{patch_dir.name}: {exc}")
+            if not SEMVER.fullmatch(spec.version):
+                errors.append(
+                    f"patches/{patch_dir.name}/patch.toml: version must be SemVer MAJOR.MINOR.PATCH, got {spec.version!r}"
+                )
+            if spec.testing is None:
+                errors.append(
+                    f"patches/{patch_dir.name}/patch.toml: missing required [testing] table"
+                )
             else:
-                main = spec.targets.get("main")
-                if main:
-                    callbacks = {p.symbol for p in main.ptrs if p.address in MODS_TOOLS}
-                    declared = {a.callback for a in spec.actions if a.type == "tool"}
-                    if callbacks != declared or (
-                        patch_dir.name == "function-pages"
-                        and not any(a.type == "page" for a in spec.actions)
-                    ):
-                        errors.append(
-                            f"{patch_dir.name}: every MODS registration needs an explicit action policy"
-                        )
-                    errors.extend(audit_radio_mode_guard_sources(patch_dir, main))
-                if not SEMVER.fullmatch(spec.version):
+                eff_status, _ = effective_testing(spec)
+                major = (
+                    int(spec.version.split(".")[0])
+                    if SEMVER.fullmatch(spec.version)
+                    else 0
+                )
+                if eff_status == "bench" and major < 1:
                     errors.append(
-                        f"patches/{patch_dir.name}/patch.toml: version must be SemVer MAJOR.MINOR.PATCH, got {spec.version!r}"
+                        f"patches/{patch_dir.name}/patch.toml: radio-tested patches must be >= 1.0.0, got {spec.version!r}"
                     )
-                if spec.testing is None:
+                if (
+                    spec.testing.status == "bench"
+                    and spec.testing.tested_version is not None
+                    and int(spec.testing.tested_version.split(".")[0]) < 1
+                ):
                     errors.append(
-                        f"patches/{patch_dir.name}/patch.toml: missing required [testing] table"
+                        f"patches/{patch_dir.name}/patch.toml: testing.tested_version for bench must be >= 1.0, got {spec.testing.tested_version!r}"
                     )
-                else:
-                    eff_status, _ = effective_testing(spec)
-                    major = (
-                        int(spec.version.split(".")[0])
-                        if SEMVER.fullmatch(spec.version)
-                        else 0
-                    )
-                    if eff_status == "bench" and major < 1:
-                        errors.append(
-                            f"patches/{patch_dir.name}/patch.toml: radio-tested patches must be >= 1.0.0, got {spec.version!r}"
-                        )
-                    if (
-                        spec.testing.status == "bench"
-                        and spec.testing.tested_version is not None
-                        and int(spec.testing.tested_version.split(".")[0]) < 1
-                    ):
-                        errors.append(
-                            f"patches/{patch_dir.name}/patch.toml: testing.tested_version for bench must be >= 1.0, got {spec.testing.tested_version!r}"
-                        )
         if catalog_path.is_file() and f"{patch_dir.name}/README.md" not in catalog_text:
             errors.append(
                 f"patches/README.md: missing catalog entry for {patch_dir.name}"
@@ -473,12 +502,20 @@ def parse_place_text_ends(symtab_listing):
 
 def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
     spec = read_spec(patch_dir / "patch.toml")
-    objdump = bindir / "h8300-elf-objdump"
+    objdump = bindir / "h8300-elf-objdump" if bindir is not None else None
     total_insns = 0
 
     with tempfile.TemporaryDirectory(prefix=f"ft891-verify-{patch_dir.name}-") as tmp:
         tmp_path = Path(tmp)
         for board, target in spec.targets.items():
+            if board == "dsp":
+                total_insns += audit_dsp_target(
+                    target,
+                    spec.root,
+                    patch_name=f"patches/{patch_dir.name} (dsp)",
+                    conflicts_with_scope="scope" in spec.conflicts,
+                )
+                continue
             work = tmp_path / board
             regions = link_target(target, spec.root, bindir, gcc_image, work)
             if not (target.places or target.hooks or target.ptrs):
@@ -579,13 +616,18 @@ def main():
         if args.structure_only:
             print(f"Patch structure check passed ({len(dirs)} patch dirs)")
             return 0
-        bindir = binutils_dir()
+        needs_h8 = any(
+            any(b != "dsp" for b in read_spec(d / "patch.toml").targets) for d in dirs
+        )
+        bindir = binutils_dir() if needs_h8 else None
         for patch_dir in dirs:
+            spec = read_spec(patch_dir / "patch.toml")
             insns = verify_patch_build_and_audit(
                 patch_dir, bindir, gcc_image=args.gcc_image
             )
+            arch = "C674x" if set(spec.targets) == {"dsp"} else "H8SX"
             print(
-                f"PASS H8SX build & static audit: patches/{patch_dir.name} "
+                f"PASS {arch} build & static audit: patches/{patch_dir.name} "
                 f"({insns} instructions verified)"
             )
     except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:

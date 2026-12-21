@@ -4,6 +4,11 @@ import sys
 import tomllib
 from pathlib import Path
 
+from tools.c674x import (
+    DSP_TWO_SECTOR_CEILING,
+    FT891_SCOPE_DAT_SIZE,
+    STOCK_DSP_DAT_SIZE,
+)
 from tools.patchbuild import (
     HOOK_SIZE,
     LIFECYCLE_TABLE,
@@ -215,6 +220,76 @@ MODEKEYS_INPUTS = {
 }
 
 
+def _max_compatible_overhead(
+    dsp_overheads: list[tuple[str, int]],
+    allowed_conflicts: set[tuple[str, str]],
+) -> tuple[int, list[str]]:
+    best_overhead = 0
+    best_subset: list[str] = []
+
+    def search(idx: int, chosen: list[str], total: int) -> None:
+        nonlocal best_overhead, best_subset
+        if total > best_overhead:
+            best_overhead = total
+            best_subset = list(chosen)
+        if idx == len(dsp_overheads):
+            return
+        remaining = sum(ov for _, ov in dsp_overheads[idx:])
+        if total + remaining <= best_overhead:
+            return
+        slug, overhead = dsp_overheads[idx]
+        if all((slug, other) not in allowed_conflicts for other in chosen):
+            chosen.append(slug)
+            search(idx + 1, chosen, total + overhead)
+            chosen.pop()
+        search(idx + 1, chosen, total)
+
+    search(0, [], 0)
+    return best_overhead, best_subset
+
+
+def _check_dsp_stacked_dat_budget(specs_by_slug, allowed_conflicts):
+    """Verify co-installable DSP sections fit the 131,072 B (2-sector NOR) ceiling."""
+    scope_compatible: list[tuple[str, int]] = []
+    all_dsp: list[tuple[str, int]] = []
+    for slug, spec in sorted(specs_by_slug.items()):
+        dsp = spec.targets.get("dsp")
+        if dsp is None:
+            continue
+        overhead = sum(8 + p.size for p in dsp.places if p.over == "erased" and p.size)
+        if not overhead:
+            continue
+        all_dsp.append((slug, overhead))
+        if "scope" not in spec.conflicts:
+            scope_compatible.append((slug, overhead))
+
+    if scope_compatible:
+        best_overhead, best_subset = _max_compatible_overhead(
+            scope_compatible, allowed_conflicts
+        )
+        stacked_size = FT891_SCOPE_DAT_SIZE + best_overhead
+        if stacked_size > DSP_TWO_SECTOR_CEILING:
+            names = ", ".join(best_subset)
+            raise ValueError(
+                f"dsp_dat_budget: co-installable DSP patches ({names}) stacked with ft891_scope "
+                f"require {stacked_size} bytes ({FT891_SCOPE_DAT_SIZE} + {best_overhead}), "
+                f"exceeding {DSP_TWO_SECTOR_CEILING}-byte (2-sector NOR) ceiling"
+            )
+
+    if all_dsp:
+        best_overhead, best_subset = _max_compatible_overhead(
+            all_dsp, allowed_conflicts
+        )
+        solo_stacked_size = STOCK_DSP_DAT_SIZE + best_overhead
+        if solo_stacked_size > DSP_TWO_SECTOR_CEILING:
+            names = ", ".join(best_subset)
+            raise ValueError(
+                f"dsp_dat_budget: co-installable DSP patches ({names}) on stock DSP image "
+                f"require {solo_stacked_size} bytes ({STOCK_DSP_DAT_SIZE} + {best_overhead}), "
+                f"exceeding {DSP_TWO_SECTOR_CEILING}-byte (2-sector NOR) ceiling"
+            )
+
+
 def validate_allocations(patch_specs, upstream=None):
     if upstream is None:
         upstream = load_upstream()
@@ -240,9 +315,19 @@ def validate_allocations(patch_specs, upstream=None):
 
     buckets = {
         kind: upstream_spans(kind)
-        for kind in ("main_cave", "panel_cave", "main_ram", "fram")
+        for kind in (
+            "main_cave",
+            "panel_cave",
+            "main_ram",
+            "fram",
+            "dsp_l2_cave",
+            "dsp_l2_ram",
+        )
     }
-    flash_hooks = {kind: upstream_spans(kind) for kind in ("main_hooks", "panel_hooks")}
+    flash_hooks = {
+        kind: upstream_spans(kind)
+        for kind in ("main_hooks", "panel_hooks", "dsp_hooks")
+    }
     slot_tables: dict[str, list[tuple[int, int, str]]] = {
         "main": [],
         "panel": [],
@@ -270,9 +355,21 @@ def validate_allocations(patch_specs, upstream=None):
                 slot_tables[board].append((claim.start, claim.end, slug))
 
         for board, target in spec.targets.items():
-            key = f"{board}_cave"
+            key = "dsp_l2_cave" if board == "dsp" else f"{board}_cave"
             hook_key = f"{board}_hooks"
-            lo, hi = arenas[key]
+            lo, hi = (
+                arenas["experimental_dsp_l2_cave"] if board == "dsp" else arenas[key]
+            )
+            if board == "dsp":
+                exp_ram_lo, exp_ram_hi = arenas["experimental_dsp_l2_ram"]
+                for symbol, address in target.symbols.items():
+                    if exp_ram_lo <= address < exp_ram_hi and not any(
+                        c.start <= address < c.end for c in spec.allocations.dsp_l2_ram
+                    ):
+                        raise ValueError(
+                            f"{label}: DSP scratch symbol {symbol} at {address:#x} "
+                            "is not declared in allocations.dsp_l2_ram"
+                        )
             if board == "main":
                 for symbol, address in target.symbols.items():
                     # FKA1 reads this byte only after checking FPA1. The grid
@@ -332,7 +429,17 @@ def validate_allocations(patch_specs, upstream=None):
                             f"{key}: {label} cave [{place.address:#x}, {end:#x}) "
                             f"outside arena [{lo:#x}, {hi:#x})"
                         )
-                    buckets[key].append((place.address, end, label))
+                    if board == "dsp" and spec.allocations.dsp_l2_cave:
+                        if not any(
+                            c.start <= place.address and end <= c.end
+                            for c in spec.allocations.dsp_l2_cave
+                        ):
+                            raise ValueError(
+                                f"{key}: {label} cave [{place.address:#x}, {end:#x}) "
+                                "is not covered by declared allocations.dsp_l2_cave"
+                            )
+                    else:
+                        buckets[key].append((place.address, end, label))
                 elif place.size is not None:
                     flash_hooks[hook_key].append(
                         (place.address, place.address + place.size, label)
@@ -376,6 +483,10 @@ def validate_allocations(patch_specs, upstream=None):
             buckets["main_ram"].append((claim.start, claim.end, label))
         for claim in spec.allocations.fram:
             buckets["fram"].append((claim.start, claim.end, label))
+        for claim in spec.allocations.dsp_l2_cave:
+            buckets["dsp_l2_cave"].append((claim.start, claim.end, label))
+        for claim in spec.allocations.dsp_l2_ram:
+            buckets["dsp_l2_ram"].append((claim.start, claim.end, label))
 
     for kind, items in buckets.items():
         check_no_overlaps(items, kind, allowed_conflicts=allowed_conflicts)
@@ -384,7 +495,16 @@ def validate_allocations(patch_specs, upstream=None):
             items, kind, allowed_conflicts=allowed_conflicts, include_upstream=True
         )
 
-    for kind in ("main_ram", "fram"):
+    # DSP L2 SRAM is a single unified address space: caves, scratch RAM, and hooks must not collide.
+    check_no_overlaps(
+        [*buckets["dsp_l2_cave"], *buckets["dsp_l2_ram"], *flash_hooks["dsp_hooks"]],
+        "dsp_l2",
+        allowed_conflicts=allowed_conflicts,
+        include_upstream=True,
+    )
+    _check_dsp_stacked_dat_budget(specs_by_slug, allowed_conflicts)
+
+    for kind in ("main_ram", "fram", "dsp_l2_cave", "dsp_l2_ram"):
         lo, hi = arenas[f"experimental_{kind}"]
         for start, end, owner in buckets[kind]:
             if owner.startswith("patch:") and (start < lo or end > hi):

@@ -32,7 +32,7 @@ import tomllib
 import unittest
 import zipfile
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -490,6 +490,124 @@ def load_stock_images(
     )
 
 
+def load_stock_dsp_dat(
+    *,
+    zip_path: Path | None = None,
+    dsp_path: Path | None = None,
+    profile_path: Path = PROFILE_PATH,
+) -> bytes | None:
+    """Load and SHA-256-verify stock DSP 02-05 (`AH065_V0205.dat`) if available."""
+    profile = load_profile(profile_path)
+    by_board = {str(c["board"]).lower(): c for c in profile["component"]}
+    dsp_meta = by_board["dsp"]
+
+    if dsp_path is not None:
+        if not dsp_path.is_file():
+            raise AcceptanceConfigError(f"DSP firmware file not found: {dsp_path}")
+        return _verify_board_image(
+            dsp_path.read_bytes(),
+            dsp_meta["bytes"],
+            dsp_meta["sha256"],
+            str(dsp_path),
+        )
+
+    if zip_path is not None:
+        if not zip_path.is_file():
+            raise AcceptanceConfigError(f"stock firmware zip not found: {zip_path}")
+        dsp_raw: bytes | None = None
+        with zipfile.ZipFile(zip_path) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                if Path(info.filename).name.upper() == dsp_meta["name"].upper():
+                    dsp_raw = zf.read(info)
+                    break
+        if dsp_raw is None:
+            raise ValueError(f"{zip_path}: archive missing {dsp_meta['name']}")
+        return _verify_board_image(
+            dsp_raw,
+            dsp_meta["bytes"],
+            dsp_meta["sha256"],
+            "DSP 02-05 (from zip)",
+        )
+
+    return None
+
+
+def verify_dsp_patch_composition(
+    patch_name: str,
+    stock_dat: bytes,
+    *,
+    scope_patch_path: Path | None = None,
+) -> dict[str, Any]:
+    """Verify solo and ft891_scope-stacked `.dat` composition for a local DSP patch."""
+    from tools.c674x import (
+        DSP_TWO_SECTOR_CEILING,
+        compose_dsp_dat,
+        decode_dsp_l2_image,
+        link_dsp_target,
+        parse_dsp_dat,
+    )
+    from tools.patchbuild import patch_document
+
+    spec_path = ROOT / "patches" / patch_name / "patch.toml"
+    spec = read_spec(spec_path)
+    if "dsp" not in spec.targets:
+        raise ValueError(f"{patch_name}: patch has no [target.dsp]")
+    dsp_spec = replace(spec, targets={"dsp": spec.targets["dsp"]})
+    linked_regions, _, _ = link_dsp_target(dsp_spec.targets["dsp"], dsp_spec.root)
+    solo_doc = patch_document(
+        dsp_spec, {"dsp": linked_regions}, {"dsp": stock_dat}, stackable=False
+    )
+    stack_doc = patch_document(
+        dsp_spec, {"dsp": linked_regions}, {"dsp": stock_dat}, stackable=True
+    )
+    solo_dat = compose_dsp_dat(stock_dat, [stack_doc])
+    solo_table = parse_dsp_dat(solo_dat)
+    if (
+        hashlib.sha256(solo_dat).hexdigest()
+        != solo_doc["targets"]["dsp"]["result_sha256"]
+    ):
+        raise ValueError(f"{patch_name}: solo composed .dat SHA-256 mismatch")
+
+    conflicts_with_scope = "scope" in spec.conflicts
+    summary: dict[str, Any] = {
+        "patch": patch_name,
+        "solo_bytes": len(solo_dat),
+        "solo_sections": len(solo_table.sections),
+        "solo_sha256": hashlib.sha256(solo_dat).hexdigest(),
+        "conflicts_with_scope": conflicts_with_scope,
+    }
+
+    if scope_patch_path is not None and not conflicts_with_scope:
+        scope_doc = json.loads(scope_patch_path.read_text(encoding="utf-8"))
+        scope_solo = compose_dsp_dat(stock_dat, [scope_doc])
+        expected_scope_sha = scope_doc["targets"]["dsp"].get("result_sha256")
+        if (
+            expected_scope_sha
+            and hashlib.sha256(scope_solo).hexdigest() != expected_scope_sha
+        ):
+            raise ValueError("ft891_scope solo lift SHA-256 mismatch")
+
+        ab_dat = compose_dsp_dat(stock_dat, [scope_doc, stack_doc])
+        ba_dat = compose_dsp_dat(stock_dat, [stack_doc, scope_doc])
+        if len(ab_dat) > DSP_TWO_SECTOR_CEILING or len(ba_dat) > DSP_TWO_SECTOR_CEILING:
+            raise ValueError(
+                f"{patch_name}: stacked .dat exceeds {DSP_TWO_SECTOR_CEILING}-byte 2-sector ceiling"
+            )
+        _, ab_l2 = decode_dsp_l2_image(ab_dat)
+        _, ba_l2 = decode_dsp_l2_image(ba_dat)
+        if ab_l2 != ba_l2:
+            raise ValueError(
+                f"{patch_name}: ft891_scope + {patch_name} and {patch_name} + ft891_scope produced different L2 images"
+            )
+        summary["stacked_scope_first_bytes"] = len(ab_dat)
+        summary["stacked_patch_first_bytes"] = len(ba_dat)
+        summary["stacked_l2_sha256"] = hashlib.sha256(ab_l2).hexdigest()
+
+    return summary
+
+
 def decode_softkeys(payload: bytes) -> list[SoftKey]:
     """Decode the 4 bottom soft-key boxes from a 0x20 operating payload buffer."""
     out: list[SoftKey] = []
@@ -802,9 +920,11 @@ class AcceptanceSession:
         snapshot_cache_dir: Path | None = None,
         compiled_patches: dict[str, dict[str, list[Region]]] | None = None,
         assert_contracts: Sequence[str] = (),
+        stock_dsp: bytes | None = None,
     ) -> None:
         self.stock_main = stock_main
         self.stock_panel = stock_panel
+        self.stock_dsp = stock_dsp
         self.radiosim = radiosim_mod
         self.study_dir = study_dir
         self.gcc_image = gcc_image
@@ -862,12 +982,16 @@ class AcceptanceSession:
         if not spec_path.is_file():
             raise ValueError(f"unknown local patch {name!r} (missing {spec_path})")
         spec = read_spec(spec_path)
+        compiled: dict[str, list[Region]] = {}
+        h8_targets = {b: t for b, t in spec.targets.items() if b != "dsp"}
+        if not h8_targets:
+            self._compiled_patches[name] = compiled
+            return compiled
         if self._bindir is None:
             self._bindir = binutils_dir()
-        compiled: dict[str, list[Region]] = {}
         with tempfile.TemporaryDirectory(prefix=f"ft891-accept-{name}-") as tmp:
             tmp_path = Path(tmp)
-            for board, target in spec.targets.items():
+            for board, target in h8_targets.items():
                 work = tmp_path / board
                 linked = link_target(
                     target, spec.root, self._bindir, self.gcc_image, work
@@ -900,6 +1024,8 @@ class AcceptanceSession:
                         _apply_region_checked(
                             panel_buf, panel_written, reg, board="panel", owner=owner
                         )
+                elif board == "dsp":
+                    continue
                 else:
                     raise ValueError(f"{owner}: unsupported board target {board!r}")
 
@@ -1093,10 +1219,16 @@ def get_active_session() -> AcceptanceSession:
     zip_env = os.environ.get("FT891_STOCK_ZIP")
     main_env = os.environ.get("FT891_MAIN_BIN")
     panel_env = os.environ.get("FT891_PANEL_BIN")
+    dsp_env = os.environ.get("FT891_DSP_DAT")
+    zip_path = Path(zip_env).expanduser() if zip_env else None
     stock_main, stock_panel = load_stock_images(
-        zip_path=Path(zip_env).expanduser() if zip_env else None,
+        zip_path=zip_path,
         main_path=Path(main_env).expanduser() if main_env else None,
         panel_path=Path(panel_env).expanduser() if panel_env else None,
+    )
+    stock_dsp = load_stock_dsp_dat(
+        zip_path=zip_path,
+        dsp_path=Path(dsp_env).expanduser() if dsp_env else None,
     )
     resolved_study_dir = discover_study_dir()
     radiosim_mod = import_radiosim(resolved_study_dir)
@@ -1107,6 +1239,7 @@ def get_active_session() -> AcceptanceSession:
         study_dir=resolved_study_dir,
         gcc_image=os.environ.get("FT891_GCC_IMAGE") or None,
         flash_patches_dir=discover_flash_patches_dir(),
+        stock_dsp=stock_dsp,
     )
     _ACTIVE_SESSION = session
     return session
@@ -2769,10 +2902,13 @@ def _precompile_local_patches(
             if not patch_dir.is_dir() or not spec_path.is_file():
                 continue
             spec = read_spec(spec_path)
+            h8_targets = {b: t for b, t in spec.targets.items() if b != "dsp"}
+            if not h8_targets:
+                continue
             if (
                 any(
                     src.endswith(".c")
-                    for target in spec.targets.values()
+                    for target in h8_targets.values()
                     for place in target.places
                     for src in place.sources
                 )
@@ -2780,7 +2916,7 @@ def _precompile_local_patches(
             ):
                 continue
             board_map: dict[str, list[Region]] = {}
-            for board, target in spec.targets.items():
+            for board, target in h8_targets.items():
                 work = tmp_path / f"{patch_dir.name}-{board}"
                 linked = link_target(target, spec.root, bindir, gcc_image, work)
                 board_map[board] = sorted(
@@ -2801,6 +2937,7 @@ def _run_work_items_parallel(
     gcc_image: str | None,
     verbosity: int,
     assert_contracts: Sequence[str] = (),
+    stock_dsp: bytes | None = None,
 ) -> int:
     if not items:
         if assert_contracts:
@@ -2843,6 +2980,7 @@ def _run_work_items_parallel(
                 Path(snap_dir),
                 compiled_patches,
                 tuple(assert_contracts),
+                stock_dsp,
             ),
         ) as pool,
     ):
@@ -2943,6 +3081,7 @@ def _init_worker(
     snapshot_cache_dir: Path | None = None,
     compiled_patches: dict[str, dict[str, list[Region]]] | None = None,
     assert_contracts: Sequence[str] = (),
+    stock_dsp: bytes | None = None,
 ) -> None:
     global _WORKER_SESSION
     radiosim_mod = import_radiosim(study_dir)
@@ -2956,6 +3095,7 @@ def _init_worker(
         snapshot_cache_dir=snapshot_cache_dir,
         compiled_patches=compiled_patches,
         assert_contracts=assert_contracts,
+        stock_dsp=stock_dsp,
     )
     set_active_session(_WORKER_SESSION)
     atexit.register(_close_worker_session)
@@ -3112,6 +3252,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Path to AH065_P_V0101.bin/.SFL (or set FT891_PANEL_BIN).",
     )
     cli.add_argument(
+        "--dsp",
+        type=Path,
+        default=None,
+        help="Path to AH065_V0205.dat (or set FT891_DSP_DAT).",
+    )
+    cli.add_argument(
         "--study-dir",
         type=Path,
         default=None,
@@ -3206,6 +3352,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if os.environ.get("FT891_PANEL_BIN")
         else None
     )
+    dsp_path = args.dsp or (
+        Path(os.environ["FT891_DSP_DAT"]).expanduser()
+        if os.environ.get("FT891_DSP_DAT")
+        else None
+    )
 
     try:
         if args.contracts is not None:
@@ -3219,6 +3370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         stock_main, stock_panel = load_stock_images(
             zip_path=zip_path, main_path=main_path, panel_path=panel_path
         )
+        stock_dsp = load_stock_dsp_dat(zip_path=zip_path, dsp_path=dsp_path)
         resolved_study_dir = discover_study_dir(args.study_dir)
         radiosim_mod = import_radiosim(resolved_study_dir)
         if assert_contracts:
@@ -3250,6 +3402,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             gcc_image=args.gcc_image,
             verbosity=verbosity,
             assert_contracts=assert_contracts,
+            stock_dsp=stock_dsp,
         )
 
     session = AcceptanceSession(
@@ -3260,6 +3413,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         gcc_image=args.gcc_image,
         flash_patches_dir=flash_patches_dir,
         assert_contracts=assert_contracts,
+        stock_dsp=stock_dsp,
     )
     set_active_session(session)
     try:

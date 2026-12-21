@@ -273,6 +273,29 @@ class BenchKitTests(unittest.TestCase):
         self.assertIn(f"rwjblue/891flash@{FLASH_REVISION}", md_no_up)
         self.assertNotIn("--panel", md_no_up)
         self.assertIn("Stage 2D (16-mod Recommended Pack) was omitted", md_no_up)
+        self.assertNotIn("Optional DSP 02-05", md_no_up)
+
+        md_dsp = _format_bench_commands(
+            Path("/tmp/ft891-bench-kit"),
+            BENCH_STAGES[:1],
+            has_upstream=False,
+            flash_sums={},
+            dsp_0205_patches=("dsp-idle",),
+            dsp_sha256s={"stock": "a" * 64, "dsp-idle": "b" * 64},
+        )
+        self.assertIn("Optional DSP 02-05 (CS4270-only) stages", md_dsp)
+        self.assertIn("Menu 18-02 == 02-05", md_dsp)
+        self.assertIn('ft891flash --check-versions "$PORT"', md_dsp)
+        self.assertIn(
+            f'--dsp --installed-version 02-05 --expect-sha256 "dsp:{"b" * 64}"',
+            md_dsp,
+        )
+        self.assertIn(
+            f'--dsp --installed-version 02-05 --expect-sha256 "dsp:{"a" * 64}"',
+            md_dsp,
+        )
+        self.assertIn("stages/dsp-0205-dsp-idle/AH065_V0205.dat", md_dsp)
+        self.assertIn("stock/AH065_V0205.dat", md_dsp)
 
     def test_clean_managed_outputs_and_reject_descendant_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
