@@ -7,9 +7,11 @@ from pathlib import Path
 from tools.patchbuild import (
     HOOK_SIZE,
     LIFECYCLE_TABLE,
+    MENU_BUS_TABLE,
     PTR_SIZE,
     read_spec,
     validate_actions,
+    validate_menu_items,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -168,6 +170,29 @@ def _validate_bus_clients(specs):
         elif "scratch-bus" in spec.requires:
             raise ValueError(f"{slug}: missing workspace declaration")
 
+        menu_ptrs = (
+            {
+                p.address: p.symbol
+                for p in main.ptrs
+                if p.over == "erased" and p.address in MENU_BUS_TABLE
+            }
+            if main
+            else {}
+        )
+        if spec.menu_items:
+            if "menu-bus" not in spec.requires:
+                raise ValueError(f"{slug}: menu_items require 'menu-bus' in requires")
+            declared = {m.ptr_address: m.descriptor for m in spec.menu_items}
+            if menu_ptrs != declared:
+                raise ValueError(
+                    f"{slug}: [[menu_items]] entries must match erased [[target.main.ptr]] "
+                    f"registrations in menu-bus slots (0x51000..0x51180)"
+                )
+        elif menu_ptrs:
+            raise ValueError(
+                f"{slug}: erased ptr in menu-bus slots requires matching [[menu_items]] declaration"
+            )
+
 
 # Explicitly shared words, by consumer and exporting dependency. Never
 # treat every byte of a required provider's scratch space as public.
@@ -205,6 +230,7 @@ def validate_allocations(patch_specs, upstream=None):
     allowed_conflicts = _validate_dependencies(specs_by_slug)
     _validate_bus_clients(specs_by_slug)
     validate_actions(a for spec in specs_by_slug.values() for a in spec.actions)
+    validate_menu_items(m for spec in specs_by_slug.values() for m in spec.menu_items)
 
     def upstream_spans(kind):
         return [

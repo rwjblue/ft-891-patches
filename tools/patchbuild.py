@@ -21,6 +21,14 @@ PTR_SIZE = 4
 LIFECYCLE_TABLE = range(0x48200, 0x48220)  # MAIN ABI 1, byte addresses
 MODS_TOOLS = range(0x49000, 0x49018, PTR_SIZE)
 MODS_DESCRIPTORS = 0x49E00
+MENU_BUS_SLOTS_START = 0x51000
+MENU_BUS_MAX_SLOTS = 96
+MENU_BUS_TABLE = range(
+    MENU_BUS_SLOTS_START, MENU_BUS_SLOTS_START + MENU_BUS_MAX_SLOTS * PTR_SIZE, PTR_SIZE
+)
+MENU_BUS_KINDS = ("bool", "enum", "int", "callback")
+MENU_NUMBER = re.compile(r"^19-(0[1-9]|[1-8][0-9]|9[0-6])$")
+PRINTABLE_ASCII = re.compile(r"^[\x20-\x7e]+$")
 ROM_SECTIONS = (".text", ".rodata")
 SYMBOL = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 PATCH_ID = re.compile(r"[a-z][a-z0-9_-]{1,39}")
@@ -179,6 +187,59 @@ class Action:
 
 
 @dataclass(frozen=True)
+class MenuOption:
+    value: int
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class MenuItem:
+    menu: str
+    descriptor: str
+    title: str
+    kind: str
+    default: int
+    min: int
+    max: int
+    step: int
+    summary: str
+    options: tuple[MenuOption, ...] = ()
+    unit: str | None = None
+    read_only: bool = False
+    vfo_refresh: bool = False
+
+    @property
+    def slot(self) -> int:
+        return int(self.menu[3:]) - 1
+
+    @property
+    def ptr_address(self) -> int:
+        return MENU_BUS_SLOTS_START + PTR_SIZE * self.slot
+
+    @property
+    def cat(self) -> str:
+        return f"EX19{self.menu[3:]}"
+
+    @property
+    def cat_digits(self) -> int:
+        if self.max <= 9:
+            return 1
+        if self.max <= 99:
+            return 2
+        return 3
+
+    @property
+    def kind_flags_byte(self) -> int:
+        code = MENU_BUS_KINDS.index(self.kind)
+        if self.read_only:
+            code |= 0x10
+        if self.vfo_refresh:
+            code |= 0x20
+        return code
+
+
+@dataclass(frozen=True)
 class Spec:
     root: Path
     name: str
@@ -194,6 +255,7 @@ class Spec:
     bus_abi: int | None = None
     actions: tuple[Action, ...] = ()
     aliases: tuple[str, ...] = ()
+    menu_items: tuple[MenuItem, ...] = ()
 
 
 def major_minor(version):
@@ -460,6 +522,140 @@ def validate_actions(actions):
         codes.add(action.code)
 
 
+def _u8_field(value, where):
+    if type(value) is not int or not 0 <= value <= 255:
+        raise ValueError(f"{where}: expected integer 0..255")
+    return value
+
+
+def _menu_option(entry, where):
+    _table(entry, "value label description", where)
+    val = _u8_field(entry.get("value"), f"{where}.value")
+    label = _text(entry.get("label"), f"{where}.label")
+    if len(label) > 10 or not PRINTABLE_ASCII.fullmatch(label):
+        raise ValueError(f"{where}.label: expected 1..10 printable ASCII chars")
+    desc = entry.get("description", "")
+    if desc != "":
+        desc = _text(desc, f"{where}.description")
+    return MenuOption(val, label, desc)
+
+
+def _menu_item(entry, where):
+    _table(
+        entry,
+        "menu descriptor title kind default min max step unit read_only vfo_refresh summary options",
+        where,
+    )
+    menu = _text(entry.get("menu"), f"{where}.menu")
+    if not MENU_NUMBER.fullmatch(menu):
+        raise ValueError(f"{where}.menu: expected '19-01'..'19-96', got {menu!r}")
+    descriptor = _symbol(entry.get("descriptor"), f"{where}.descriptor")
+    title = _text(entry.get("title"), f"{where}.title")
+    if len(title) > 15 or not PRINTABLE_ASCII.fullmatch(title):
+        raise ValueError(f"{where}.title: expected 1..15 printable ASCII chars")
+    kind = entry.get("kind")
+    if kind not in MENU_BUS_KINDS:
+        raise ValueError(
+            f"{where}.kind: expected one of {', '.join(MENU_BUS_KINDS)}, got {kind!r}"
+        )
+    summary = _text(entry.get("summary"), f"{where}.summary")
+    default = _u8_field(entry.get("default"), f"{where}.default")
+    read_only = entry.get("read_only", False)
+    if type(read_only) is not bool:
+        raise ValueError(f"{where}.read_only: expected boolean")
+    vfo_refresh = entry.get("vfo_refresh", False)
+    if type(vfo_refresh) is not bool:
+        raise ValueError(f"{where}.vfo_refresh: expected boolean")
+    unit = entry.get("unit")
+    if unit is not None:
+        unit = _text(unit, f"{where}.unit")
+    raw_opts = _array(entry.get("options", []), f"{where}.options")
+    options = tuple(
+        _menu_option(opt, f"{where}.options[{i}]") for i, opt in enumerate(raw_opts)
+    )
+
+    if kind == "bool":
+        lo = _u8_field(entry.get("min", 0), f"{where}.min")
+        hi = _u8_field(entry.get("max", 1), f"{where}.max")
+        step = _u8_field(entry.get("step", 1), f"{where}.step")
+        if (lo, hi, step) != (0, 1, 1):
+            raise ValueError(f"{where}: bool items must have min=0, max=1, step=1")
+        if default not in (0, 1):
+            raise ValueError(f"{where}.default: bool default must be 0 or 1")
+        if options:
+            if [o.value for o in options] != [0, 1] or [o.label for o in options] != [
+                "OFF",
+                "ON",
+            ]:
+                raise ValueError(
+                    f"{where}.options: bool options must be values [0, 1] with labels ['OFF', 'ON']"
+                )
+    elif kind == "enum":
+        if len(options) < 2:
+            raise ValueError(f"{where}.options: enum items require at least 2 options")
+        if [o.value for o in options] != list(range(len(options))):
+            raise ValueError(
+                f"{where}.options: enum option values must be contiguous 0..{len(options) - 1}"
+            )
+        lo = _u8_field(entry.get("min", 0), f"{where}.min")
+        hi = _u8_field(entry.get("max", len(options) - 1), f"{where}.max")
+        step = _u8_field(entry.get("step", 1), f"{where}.step")
+        if lo != 0 or hi != len(options) - 1 or step != 1:
+            raise ValueError(
+                f"{where}: enum items must have min=0, max={len(options) - 1}, step=1"
+            )
+        if not lo <= default <= hi:
+            raise ValueError(f"{where}.default: {default} outside [{lo}, {hi}]")
+    else:
+        if "min" not in entry or "max" not in entry:
+            raise ValueError(f"{where}: {kind} items require explicit min and max")
+        lo = _u8_field(entry["min"], f"{where}.min")
+        hi = _u8_field(entry["max"], f"{where}.max")
+        step = _u8_field(entry.get("step", 1), f"{where}.step")
+        if step < 1:
+            raise ValueError(f"{where}.step: must be >= 1")
+        if not lo <= default <= hi:
+            raise ValueError(f"{where}.default: {default} outside [{lo}, {hi}]")
+        if kind == "int" and options:
+            raise ValueError(f"{where}.options: int items cannot declare options")
+        if kind == "callback" and options:
+            seen = set()
+            for opt in options:
+                if not lo <= opt.value <= hi:
+                    raise ValueError(
+                        f"{where}.options: value {opt.value} outside [{lo}, {hi}]"
+                    )
+                if opt.value in seen:
+                    raise ValueError(
+                        f"{where}.options: duplicate option value {opt.value}"
+                    )
+                seen.add(opt.value)
+
+    return MenuItem(
+        menu=menu,
+        descriptor=descriptor,
+        title=title,
+        kind=kind,
+        default=default,
+        min=lo,
+        max=hi,
+        step=step,
+        summary=summary,
+        options=options,
+        unit=unit,
+        read_only=read_only,
+        vfo_refresh=vfo_refresh,
+    )
+
+
+def validate_menu_items(items):
+    seen = set()
+    for item in items:
+        if item.menu in seen:
+            raise ValueError(f"duplicate Menu Bus item number: {item.menu}")
+        seen.add(item.menu)
+
+
 def _target(root, board, value, profile, actions):
     where = f"target.{board}"
     if board not in ("main", "panel"):
@@ -567,7 +763,7 @@ def read_spec(path, *, profile=None):
         value = tomllib.load(f)
     _table(
         value,
-        "name version note target allocations requires conflicts aliases testing lifecycle workspace bus_abi actions",
+        "name version note target allocations requires conflicts aliases testing lifecycle workspace bus_abi actions menu_items",
         "spec",
     )
     targets = value.get("target")
@@ -593,6 +789,13 @@ def read_spec(path, *, profile=None):
         raise ValueError("actions: require MAIN")
     if any(a.type == "page" for a in actions) and slug != "function-pages":
         raise ValueError("actions: only function-pages owns the MODS page")
+    menu_items = tuple(
+        _menu_item(m, f"menu_items[{i}]")
+        for i, m in enumerate(_array(value.get("menu_items", []), "menu_items"))
+    )
+    validate_menu_items(menu_items)
+    if menu_items and "main" not in targets:
+        raise ValueError("menu_items: require MAIN")
     if profile is None:
         profile = load_profile()
     return Spec(
@@ -608,6 +811,7 @@ def read_spec(path, *, profile=None):
         _address(value["bus_abi"], "bus_abi") if "bus_abi" in value else None,
         actions,
         aliases,
+        menu_items,
     )
 
 

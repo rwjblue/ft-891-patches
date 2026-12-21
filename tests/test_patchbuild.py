@@ -584,6 +584,96 @@ hex = "bb"
                     pb.read_spec(bad_spec_path), {"main": [], "panel": []}, {}
                 )
 
+    def test_parses_and_validates_menu_items(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = self._write_fixture(
+                Path(tmp),
+                """
+[[menu_items]]
+menu = "19-01"
+descriptor = "my_enum_desc"
+title = "BAND KEY"
+kind = "enum"
+default = 1
+vfo_refresh = true
+summary = "Choose BAND key behavior."
+options = [
+  { value = 0, label = "PICKER", description = "Stock/mode-select BAND SELECT." },
+  { value = 1, label = "UP-DN", description = "One-press band stepping." },
+]
+
+[[menu_items]]
+menu = "19-96"
+descriptor = "my_int_desc"
+title = "WAIT DEFER"
+kind = "int"
+default = 10
+min = 0
+max = 30
+step = 5
+unit = "fr"
+read_only = true
+summary = "WAIT hold-off frames."
+""",
+            )
+            spec = pb.read_spec(spec_path)
+            self.assertEqual(len(spec.menu_items), 2)
+            first, second = spec.menu_items
+            self.assertEqual(
+                (first.menu, first.slot, first.cat), ("19-01", 0, "EX1901")
+            )
+            self.assertEqual(first.ptr_address, 0x51000)
+            self.assertEqual(first.kind_flags_byte, 0x21)
+            self.assertEqual(first.cat_digits, 1)
+            self.assertEqual(
+                (second.menu, second.slot, second.cat), ("19-96", 95, "EX1996")
+            )
+            self.assertEqual(second.ptr_address, 0x5117C)
+            self.assertEqual(second.kind_flags_byte, 0x12)
+            self.assertEqual(second.cat_digits, 2)
+
+        # Reject bad menu numbers, non-contiguous enum values, and int options.
+        bad_cases = [
+            ('menu = "18-01"', "19-01"),
+            ('menu = "19-00"', "19-01"),
+            ('menu = "19-97"', "19-01"),
+        ]
+        for menu_line, pattern in bad_cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                spec_path = self._write_fixture(
+                    Path(tmp),
+                    f"""
+[[menu_items]]
+{menu_line}
+descriptor = "d"
+title = "BAD"
+kind = "bool"
+default = 0
+summary = "Bad menu."
+""",
+                )
+                with self.assertRaisesRegex(ValueError, pattern):
+                    pb.read_spec(spec_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec_path = self._write_fixture(
+                Path(tmp),
+                """
+[[menu_items]]
+menu = "19-02"
+descriptor = "d"
+title = "BAD INT"
+kind = "int"
+default = 1
+min = 0
+max = 2
+summary = "Bad int."
+options = [{ value = 0, label = "ZERO" }]
+""",
+            )
+            with self.assertRaisesRegex(ValueError, "int items cannot declare options"):
+                pb.read_spec(spec_path)
+
 
 if __name__ == "__main__":
     unittest.main()

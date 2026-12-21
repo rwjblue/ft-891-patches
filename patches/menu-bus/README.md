@@ -34,6 +34,9 @@ patch.
 
 ## ABI 1 for consumers
 
+See [`docs/menu-bus.md`](../../docs/menu-bus.md) for the full `[[menu_items]]`
+manifest schema, binary verification rules, and CAT `EX19XX` specification.
+
 Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
 [`include/menu_bus.h`](../../include/menu_bus.h)), declare
 `requires = ["menu-bus"]`, place a 32-byte `MENU_BUS_DESC` in `.rodata`

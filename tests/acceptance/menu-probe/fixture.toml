@@ -3,6 +3,55 @@ version = "0.1.0"
 note = "Registers 4 synthetic descriptors in non-contiguous slots 0, 2, 5, 7 (19-01 BOOL, 19-03 ENUM+VFO_REFRESH, 19-06 CALLBACK, 19-08 READ_ONLY INT) backed by test-only RAM and FRAM."
 requires = ["menu-bus"]
 
+[[menu_items]]
+menu = "19-01"
+descriptor = "probe_desc_bool"
+title = "PROBE BOOL"
+kind = "bool"
+default = 0
+summary = "Synthetic RadioSim boolean Menu Bus probe."
+
+[[menu_items]]
+menu = "19-03"
+descriptor = "probe_desc_enum"
+title = "PROBE ENUM"
+kind = "enum"
+default = 1
+vfo_refresh = true
+summary = "Synthetic RadioSim enum Menu Bus probe."
+options = [
+  { value = 0, label = "PICKER" },
+  { value = 1, label = "UP-DN" },
+  { value = 2, label = "HYBRID" },
+]
+
+[[menu_items]]
+menu = "19-06"
+descriptor = "probe_desc_cb"
+title = "PROBE CB"
+kind = "callback"
+default = 0
+min = 0
+max = 3
+summary = "Synthetic RadioSim callback Menu Bus probe."
+options = [
+  { value = 0, label = "<=1.5" },
+  { value = 1, label = "<=1.8" },
+  { value = 2, label = "<=2.0" },
+  { value = 3, label = "MIN DIP" },
+]
+
+[[menu_items]]
+menu = "19-08"
+descriptor = "probe_desc_ro"
+title = "PROBE RO"
+kind = "int"
+default = 42
+min = 0
+max = 255
+read_only = true
+summary = "Synthetic RadioSim read-only integer Menu Bus probe."
+
 [[allocations.main_ram]]
 start = 0xff8ffc
 end = 0xff9000

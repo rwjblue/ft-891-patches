@@ -252,6 +252,12 @@ conflict is declared, not that every combination has been tested.
 | [`swr-sweep`](swr-sweep/patch.toml) | 1 | 6 | 1 | 5 | 64 |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | 1 | 1 | — | — | — |
 
+### Menu bus items
+
+Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/menu-bus.md)).
+
+_No shipping patches register Menu 19 items yet._
+
 ### Key bus consumers
 
 Zero-based indexes in each [key table](key-bus/README.md).
