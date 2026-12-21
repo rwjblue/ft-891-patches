@@ -228,6 +228,7 @@ class StackedStop(StalledForeground):
         "menu-favorites",
         "shift-multi",
         "dual-tx-meter",
+        "menu-bus",
         "band-filters",
         "softkey-pages",
         "profiles",
@@ -237,4 +238,4 @@ class StackedStop(StalledForeground):
 
 class StackedClear(OneShotClear):
     upstream_patches = UPSTREAM_RECOMMENDED
-    patches = (*StackedStop.patches, "menu-bus", "atas-tune")
+    patches = (*StackedStop.patches, "atas-tune")

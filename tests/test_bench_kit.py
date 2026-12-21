@@ -215,8 +215,8 @@ class BenchKitTests(unittest.TestCase):
         self.assertEqual(
             [s.main_patches for s in BENCH_STAGES[:-1]],
             [
-                ("band-filters",),
-                ("data-wide-default",),
+                ("menu-bus", "band-filters"),
+                ("menu-bus", "data-wide-default"),
                 (
                     "key-bus",
                     "display-bus",

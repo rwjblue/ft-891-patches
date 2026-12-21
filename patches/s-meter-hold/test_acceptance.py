@@ -2,7 +2,7 @@
 
 from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase
 
-BASE = ("display-bus", "badge-bus", "s-meter-hold")
+BASE = ("display-bus", "badge-bus", "menu-bus", "s-meter-hold")
 STATE = 0xFF8F50
 
 
@@ -56,6 +56,34 @@ class ReceivePeak(RadioTestCase):
         self.ptt(True)
         self.assertIn(b"\xe0PK \xe0S0 ", self.badges())
         self.assertNotIn(b"+60", self.badges())
+        self.assert_wdt_healthy()
+
+    def test_menu_1909_off_3s_and_fram_persistence(self):
+        # Default 2 (5s)
+        self.assertEqual(self.cat("EX1909;"), "EX19092;")
+        self.assertEqual(self.cat("EX19094;"), "?;")
+
+        # Set 1 (3s) -> persists across power cycle and expires after ~3 s during TX
+        self.assertEqual(self.cat("EX19091;"), "")
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1909;"), "EX19091;")
+        self.cat("FA014200000;MD02;", wait_ms=150)
+        self.set_meters(smeter=32, settle_ms=300)
+        self.ptt(True)
+        self.assertIn(b"\xe0S9 \xc0+60", self.badges())
+        self.advance(2500)
+        self.assertIn(b"\xe0S9 \xc0+60", self.badges())
+        self.advance(600)
+        self.assertNotIn(b"+60", self.badges())
+        self.ptt(False)
+
+        # Set 0 (OFF) -> no TX badge
+        self.assertEqual(self.cat("EX19090;"), "")
+        self.set_meters(smeter=32, settle_ms=300)
+        self.ptt(True)
+        self.assertNotIn(b"+60", self.badges())
+        self.assertNotIn(b"PK ", self.badges())
+        self.ptt(False)
         self.assert_wdt_healthy()
 
 

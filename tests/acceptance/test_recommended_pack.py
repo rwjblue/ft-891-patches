@@ -317,7 +317,7 @@ class RecommendedWithAtasTests(RecommendedLayeredStack, RadioTestCase):
 class RecommendedWithBadges(RecommendedLayeredStack, RadioTestCase):
     # The two badge clients can land independently. Exercise whichever are
     # present together on top of the latest Recommended stack.
-    _badge_extras: list[str] = ["badge-bus"]
+    _badge_extras: list[str] = ["badge-bus", "menu-bus"]
     if (ROOT / "patches/swr-hold/patch.toml").is_file():
         _badge_extras.extend(("swr-meter", "swr-hold"))
     if (ROOT / "patches/s-meter-hold/patch.toml").is_file():

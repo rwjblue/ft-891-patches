@@ -154,6 +154,7 @@ class BandUpDownBandBadgeTests(RadioTestCase):
         "softkey-pages",
         "dual-tx-meter",
         "swr-meter",
+        "menu-bus",
         "swr-hold",
         "s-meter-hold",
     )

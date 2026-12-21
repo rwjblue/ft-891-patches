@@ -2,7 +2,7 @@
 
 from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase
 
-BASE = ("display-bus", "badge-bus", "swr-meter", "swr-hold")
+BASE = ("display-bus", "badge-bus", "swr-meter", "menu-bus", "swr-hold")
 STATE = 0xFF8F44
 
 
@@ -92,6 +92,34 @@ class Hold(RadioTestCase):
         self.ptt(False)
         self.assertNotIn(b"SWR", self.badges())
         self.assert_ram(STATE, bytes(4))
+
+    def test_menu_1908_off_3s_and_fram_persistence(self):
+        self.prepare()
+        # Default 3 (10s)
+        self.assertEqual(self.cat("EX1908;"), "EX19083;")
+        self.assertEqual(self.cat("EX19085;"), "?;")
+
+        # Set 1 (3s) via CAT -> persists across power cycle & expires after ~3 s
+        self.assertEqual(self.cat("EX19081;"), "")
+        self.assertEqual(self.cat("EX1908;"), "EX19081;")
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1908;"), "EX19081;")
+        self.cat("FA014200000;MD02;", wait_ms=200)
+        self.set_meters(fwd_power=128, rev_power=0)
+        self.ptt(True)
+        self.ptt(False)
+        self.assertIn(b"\xc0SWR\xc01.0", self.badges())
+        self.advance(2500)
+        self.assertIn(b"1.0", self.badges())
+        self.advance(600)
+        self.assertNotIn(b"SWR", self.badges())
+
+        # Set 0 (OFF) -> no badge appears after TX, and active badge clears immediately
+        self.assertEqual(self.cat("EX19080;"), "")
+        self.ptt(True)
+        self.ptt(False)
+        self.assertNotIn(b"SWR", self.badges())
+        self.assert_wdt_healthy()
 
 
 class StackedHold(Hold):

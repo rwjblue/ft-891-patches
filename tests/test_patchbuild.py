@@ -280,7 +280,20 @@ expect = "00001234"
             root = Path(tmp)
             repo = root / "repo"
             (repo / ".git").mkdir(parents=True)
-            spec = pb.ROOT / "patches/data-wide-default/patch.toml"
+            spec_dir = root / "bytes-only"
+            spec_dir.mkdir()
+            spec = spec_dir / "patch.toml"
+            spec.write_text(
+                'name = "Bytes Only"\n'
+                'version = "0.1.0"\n'
+                'note = "Single-byte test fixture."\n'
+                "[target.main]\n"
+                'release = "01-10"\n'
+                "[[target.main.bytes]]\n"
+                "address = 0x001e75\n"
+                'hex = "10"\n',
+                encoding="utf-8",
+            )
             for kwargs in ({"stackable": True}, {"images": (root / "not-read.bin",)}):
                 with self.assertRaisesRegex(ValueError, "inside VCS"):
                     pb.build_patch(spec, repo / "patch.json", **kwargs)

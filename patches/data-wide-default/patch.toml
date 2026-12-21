@@ -1,40 +1,104 @@
-name = "FT-891 DATA Mode 3000 Hz Default Width"
-version = "0.1.0"
-note = "Changes the stock DATA-U / DATA-L default IF filter width from 500 Hz (table index 9) to 3000 Hz (table index 16 / 0x10) across data_width_selector (WDH-off normal fallback at 0x01f62d), filter_reset (0x0033f9), function_reset_to_default (0x004867), CAT SH0000; (0x01ccb7), and the factory-reset VFO template (0x001e75), while keeping NAR narrow fallback at stock 300 Hz (index 5) and preserving manual WDH adjustment (500..3000 Hz normal, 50..500 Hz narrow). Uses 0 B code cave, 0 B RAM, and 0 B FRAM; stacks cleanly with band-filters and all other mods."
+name = "FT-891 DATA Mode Default IF Width"
+version = "0.2.0"
+note = "Makes the DATA-U / DATA-L default normal IF filter width runtime-configurable via Menu 19-07 / CAT EX1907 (500/800/1200/1400/1700/2000/2400/3000 Hz, default 3000 Hz) across data_width_selector (0x01f62c), filter_reset (0x0033f6), function_reset_to_default (0x004864), and CAT SH0000; (0x01ccce), plus factory-reset template default 3000 Hz (0x001e75), while keeping NAR narrow fallback at stock 300 Hz (index 5) and preserving manual WDH adjustments. Triggers live VFO/DSP refresh on commit."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-07"
+descriptor = "dw_menu_desc"
+title = "DATA WIDTH"
+kind = "enum"
+default = 7
+vfo_refresh = true
+summary = "Default normal IF filter width in DATA-U and DATA-L when WDH is off (NAR remains 300 Hz)."
+options = [
+  { value = 0, label = "500Hz", description = "Stock 500 Hz DATA default width." },
+  { value = 1, label = "800Hz" },
+  { value = 2, label = "1200Hz" },
+  { value = 3, label = "1400Hz" },
+  { value = 4, label = "1700Hz" },
+  { value = 5, label = "2000Hz" },
+  { value = 6, label = "2400Hz" },
+  { value = 7, label = "3000Hz", description = "Full 3000 Hz passband for FT8/JS8/Winlink (default)." },
+]
 
 [testing]
 status = "cpu"
 
 [allocations]
-main_ram = []
-fram = []
+[[allocations.main_ram]]
+start = 0xff9550
+end = 0xff9554
+note = "4 B DATA Width Menu 19-07 cache (2 B cold-boot magic + preset 0..7 + pad)."
+
+[[allocations.fram]]
+start = 0x5b6e
+end = 0x5b70
+note = "2 B persisted DATA Width preset (magic 0xA6 + preset 0..7: 500..3000 Hz)."
 
 [target.main]
 release = "01-10"
+
+[[target.main.place]]
+address = 0x51d00
+sources = ["entry.s"]
+over = "erased"
+size = 428
+
+# menu-bus slot 6 (Menu 19-07 / CAT EX1907)
+[[target.main.ptr]]
+address = 0x51018
+symbol = "dw_menu_desc"
+over = "erased"
 
 # Factory-reset VFO template: DATA normal width code (0x001e50 + 0x25 -> 0x001e75: 500 Hz -> 3000 Hz).
 [[target.main.bytes]]
 address = 0x001e75
 hex = "10"
 
-# Stock filter_reset (0x00324a): DATA normal width immediate (0x0033f9: 500 Hz -> 3000 Hz).
-# Disjoint from band-filters (0x00324a..0x00324b).
-[[target.main.bytes]]
-address = 0x0033f9
-hex = "10"
+# Stock filter_reset (0x0033f6..0x0033fd): replace 8-byte `mov.b #9, @0xff209f:32`.
+[[target.main.hook]]
+address = 0x0033f6
+insn = "jsr"
+symbol = "_dw_store_normal"
 
-# Stock function_reset_to_default (0x004646): DATA WDH long-press reset immediate (0x004867).
 [[target.main.bytes]]
-address = 0x004867
-hex = "10"
+address = 0x0033fa
+hex = "00000000"
+expect = "00ff209f"
 
-# CAT SH0000;: restore the saved normal DATA width when WDH turns off.
-[[target.main.bytes]]
-address = 0x01ccb7
-hex = "10"
+# Stock function_reset_to_default (0x004864..0x00486b): replace 8-byte `mov.b #9, @0xff209f:32`.
+[[target.main.hook]]
+address = 0x004864
+insn = "jsr"
+symbol = "_dw_store_normal"
 
-# Stock data_width_selector (0x01f5fe): WDH-off non-narrow fallback immediate (0x01f62d).
-# NAR fallback at 0x01f639 remains stock 0x05 (300 Hz).
 [[target.main.bytes]]
-address = 0x01f62d
-hex = "10"
+address = 0x004868
+hex = "00000000"
+expect = "00ff209f"
+
+# Stock CAT SH handler (0x01ccce..0x01ccdd): replace 16-byte RMW of data_normal_width.
+[[target.main.hook]]
+address = 0x01ccce
+insn = "jsr"
+symbol = "_dw_cat_sh_store"
+
+[[target.main.bytes]]
+address = 0x01ccd2
+hex = "000000000000000000000000"
+expect = "209fe0e014086aa800ff209f"
+
+# Stock data_width_selector WDH-off branch (0x01f62c): dynamic default normal width, NAR=5 (300 Hz).
+[[target.main.hook]]
+address = 0x01f62c
+insn = "jmp"
+symbol = "_dw_wdh_off"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+cw_narrow_flags = 0xff2075
+data_filter_flags = 0xff2099
+data_normal_width = 0xff209f
+dw_cfg = 0xff9550

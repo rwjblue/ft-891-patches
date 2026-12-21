@@ -1,6 +1,6 @@
-# DATA Mode 3000 Hz Default Width (`data-wide-default`)
+# DATA Mode Default IF Width (`data-wide-default`)
 
-Fixes the FT-891's **500 Hz `DATA-U` / `DATA-L` default filter width**, making `DATA` mode open at a full **3000 Hz** waterfall passband out of the box for FT8, FT4, JS8Call, Winlink, and VARA HF — without needing to manually enable `WDH` and crank it to 3000 Hz on every band.
+Fixes the FT-891's **500 Hz `DATA-U` / `DATA-L` default filter width** and makes it runtime-configurable via **Menu `19-07 DATA WIDTH`** (or CAT **`EX1907`**) across all 8 stock normal DATA steps (`500Hz`, `800Hz`, `1200Hz`, `1400Hz`, `1700Hz`, `2000Hz`, `2400Hz`, `3000Hz` — defaulting to **3000 Hz** out of the box for FT8, FT4, JS8Call, Winlink, and VARA HF). Committing `19-07` or writing `EX1907x;` refreshes the live DSP passband immediately.
 
 > **Simulator-tested (`cpu`). No functional radio test** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `cc31a1bc1333…` only). Installed but DATA width was not exercised. See the [open bench checks](bench-card.md).
 
@@ -23,7 +23,7 @@ All other modes (`SSB`, `CW`, `RTTY`, `AM`, `FM`) are completely untouched.
 ## Stacking & compatibility
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).
-- **Requires:** None (standalone).
+- **Requires:** [`menu-bus`](../menu-bus/README.md) (`19-07` / `0x51018`).
 - **Conflicts:** None.
 - **Stacks cleanly with:** [`band-filters`](../band-filters/README.md) (disjoint offsets: `band-filters` writes `0x00324A`–`0x00324B`, while `data-wide-default` writes `0x0033F9`), [`profiles`](../profiles/README.md), [`key-bus`](../key-bus/README.md), [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`shift-multi`](../shift-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), and all published `891flash` mods (`voltmeter`, `bandupdown`, `modekeys`, `quickdial_fine`, `waitdefer`, `ifshift_preserve`, `scope`).
 
@@ -39,10 +39,11 @@ Changing those five 1-byte immediate constants from `0x09` (`500 Hz`) to `0x10` 
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN in-place edits | 5 × 1 B (`0x001E75`, `0x0033F9`, `0x004867`, `0x01CCB7`, `0x01F62D`) | Single-byte immediate updates (`0x09` → `0x10`). |
-| MAIN flash cave | `0 B` | No cave needed. |
-| MAIN scratch RAM | `0 B` | — |
-| External SPI FRAM | `0 B` | — |
+| MAIN hooks / edits | `0x01F62C`, `0x0033F6`, `0x004864`, `0x01CCCE` + `0x001E75 = 0x10` | Dynamic selector/reset/CAT `SH0000;` hooks; factory template stays `3000 Hz` (matching default `19-07`). |
+| MAIN flash cave | `0x51D00` (428 B) | Dynamic DATA width helper and `19-07` descriptor (`MB_FLAG_VFO_REFRESH`). |
+| Bus slot | `0x51018` (`menu-bus` slot 6 / `19-07`) | — |
+| MAIN scratch RAM | `0xFF9550..0xFF9553` (4 B) | Cold-boot magic + cached preset `0..7`. |
+| External SPI FRAM | `0x5B6E..0x5B6F` (2 B) | Magic `0xA6` + preset `0..7` (`500Hz`..`3000Hz`). |
 
 ### Build & verify
 

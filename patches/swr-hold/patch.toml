@@ -1,7 +1,22 @@
 name = "FT-891 SWR Hold"
-version = "0.1.2"
-note = "See the highest valid indicated SWR for ten seconds after returning to receive, regardless of the selected meter. Simulator tested only."
-requires = ["badge-bus", "swr-meter"]
+version = "0.2.0"
+note = "See the highest valid indicated SWR for a configurable hold time (OFF / 3s / 5s / 10s / 15s via Menu 19-08 / CAT EX1908, default 10s) after returning to receive, regardless of the selected meter. Simulator tested only."
+requires = ["badge-bus", "swr-meter", "menu-bus"]
+
+[[menu_items]]
+menu = "19-08"
+descriptor = "swr_hold_menu_desc"
+title = "SWR HOLD"
+kind = "enum"
+default = 3
+summary = "How long the peak TX SWR badge remains visible after returning to receive."
+options = [
+  { value = 0, label = "OFF", description = "Disable the post-TX SWR hold badge." },
+  { value = 1, label = "3s", description = "Hold peak SWR badge for 3 seconds." },
+  { value = 2, label = "5s", description = "Hold peak SWR badge for 5 seconds." },
+  { value = 3, label = "10s", description = "Hold peak SWR badge for 10 seconds (default)." },
+  { value = 4, label = "15s", description = "Hold peak SWR badge for 15 seconds." },
+]
 
 [testing]
 status = "cpu"
@@ -11,6 +26,16 @@ start = 0xff8f44
 end = 0xff8f4e
 note = "Volatile SWR Hold history, identity and time remaining."
 
+[[allocations.main_ram]]
+start = 0xff9554
+end = 0xff9558
+note = "4 B SWR Hold Menu 19-08 cache (2 B cold-boot magic + preset 0..4 + pad)."
+
+[[allocations.fram]]
+start = 0x5b70
+end = 0x5b72
+note = "2 B persisted SWR Hold preset (magic 0xA3 + preset 0..4: OFF/3s/5s/10s/15s)."
+
 [target.main]
 release = "01-10"
 
@@ -18,7 +43,13 @@ release = "01-10"
 address = 0x4d200
 sources = ["entry.s"]
 over = "erased"
-size = 540
+size = 552
+
+[[target.main.place]]
+address = 0x52400
+sources = ["menu.s"]
+over = "erased"
+size = 316
 
 [[target.main.hook]]
 address = 0x2b3f6
@@ -35,8 +66,17 @@ address = 0x4d000
 symbol = "_badge"
 over = "erased"
 
+# menu-bus slot 7 (Menu 19-08 / CAT EX1908)
+[[target.main.ptr]]
+address = 0x5101c
+symbol = "swr_hold_menu_desc"
+over = "erased"
+
 [target.main.symbols]
 state = 0xff8f44
+sh_cfg = 0xff9554
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
 stock_meter = 0x2b904
 stock_task = 0x2e64e
 elapsed_ms = 0xff23c6

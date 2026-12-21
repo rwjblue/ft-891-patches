@@ -339,6 +339,7 @@ class StackedSmartQuickDialAcceptance(RadioTestCase):
         "softkey-pages",
         "mode-select",
         "dynamic-power",
+        "menu-bus",
         "band-filters",
         "data-wide-default",
         "profiles",

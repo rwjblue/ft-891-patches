@@ -11,7 +11,7 @@ MAIN_DATA_WIDTH_NORM = 0xFF209F
 
 
 class DataWideDefaultAcceptanceTests(RadioTestCase):
-    patches = ("data-wide-default",)
+    patches = ("menu-bus", "data-wide-default")
 
     def test_data_u_and_data_l_default_to_3000hz_with_wdh_off(self) -> None:
         self.assert_on_operating_screen()
@@ -74,4 +74,36 @@ class DataWideDefaultAcceptanceTests(RadioTestCase):
         self.cat("FA014085000;MD06;", wait_ms=150)
         self.assertEqual(self.dsp().width_code[3], 9)
 
+        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
+
+    def test_menu_1907_live_vfo_refresh_cat_reset_and_persistence(self) -> None:
+        # Default 7 (3000Hz)
+        self.assertEqual(self.cat("EX1907;"), "EX19077;")
+        self.assertEqual(self.cat("EX19078;"), "?;")
+
+        self.cat("FA014074000;MD0C;NA00;", wait_ms=150)
+        self.assertEqual(self.dsp().width_code[4], 16)  # 3000 Hz
+
+        # Switch to 3 (1400Hz -> code 12) via CAT EX19073; -> live VFO refresh updates DSP immediately!
+        self.assertEqual(self.cat("EX19073;", wait_ms=200), "")
+        self.assertEqual(self.cat("EX1907;"), "EX19073;")
+        self.assertEqual(self.dsp().width_code[4], 12)
+        self.assertEqual(self.cat("SH0;"), "SH0013;")
+
+        # Manual WDH=ON override (SH0110; = 500 Hz) + SH0000; reset restores 1400 Hz (12), NAR still 300 Hz (5)
+        self.cat("SH0110;", wait_ms=150)
+        self.assertEqual(self.dsp().width_code[4], 9)
+        self.assert_ram(MAIN_DATA_WIDTH_NORM, bytes([9]))
+        self.cat("SH0000;", wait_ms=150)
+        self.assertEqual(self.dsp().width_code[4], 12)
+        self.assert_ram(MAIN_DATA_WIDTH_NORM, bytes([12]))
+        self.cat("NA01;", wait_ms=150)
+        self.assertEqual(self.dsp().width_code[4], 5)
+        self.cat("NA00;", wait_ms=150)
+        self.assertEqual(self.dsp().width_code[4], 12)
+
+        # Survives power cycle
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1907;"), "EX19073;")
+        self.assertEqual(self.dsp().width_code[4], 12)
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)

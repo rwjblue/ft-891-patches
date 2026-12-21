@@ -1,8 +1,8 @@
 # S-Meter Hold (MAIN 01-10)
 
-When you transmit, see the peak S-meter reading from the last five seconds of receive for up to five seconds. No controls, PANEL changes or FRAM. Simulator only.
+When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. Simulator only.
 
-Build with [Badge Bus](../badge-bus/README.md) and Display Bus 0.2.
+Build with [Badge Bus](../badge-bus/README.md), Display Bus 0.2, and [Menu Bus](../menu-bus/README.md).
 Client slot 1 asks for PK over S7, or S9 over +10. With room for only
 one label you see S7 or +10. If there is no space or no sample, nothing
 is shown. This is a reminder of the indicated peak, not a signal report.
@@ -16,6 +16,6 @@ operating screen. The 0x15C6 observer uses the stock elapsed delta and
 freezes the peak on display TX, including split. A hidden badge still
 expires. Returning to RX starts a new history.
 
-MAIN code: 608 bytes at `0x4D500`. Volatile state: 64 bytes at `0xFF8F50`.
+MAIN code: 932 bytes at `0x4D500`. Volatile state: 64 bytes at `0xFF8F50` + 4-byte Menu cache at `0xFF9558`. FRAM: 2 bytes at `0x5B72..0x5B73`. Menu slot 8 (`19-09` / `0x51020`).
 
 Suggested by Sebastián Delmont (KI2D). [Issue #144](https://github.com/rwjblue/ft-891-patches/issues/144) · [Checks](bench-card.md)

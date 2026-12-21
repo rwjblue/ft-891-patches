@@ -695,6 +695,7 @@ class StackedVoiceMemoryRepeatAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         "tx-bus",
         "quick-tune",
         "swr-meter",
+        "menu-bus",
         "swr-hold",
         "s-meter-hold",
         "cat-atas-tune",

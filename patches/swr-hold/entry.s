@@ -14,7 +14,6 @@ _observe:
 	.equ HZ, 4
 	.equ MODE, 8
 	.equ VFO_ID, 9
-	.equ HOLD_MS, 10000
 	.equ SETTLE_MS, 30
 
 ; At the normal TX meter call only. The scheduler acquired AN1 and AN2
@@ -56,6 +55,9 @@ _observe:
 ; After the sequencer. Consume the scheduler's wrap-safe 1 ms delta
 ; exactly once per pass, including when the display isn't operating.
 .Ltick:
+	jsr @sh_ensure_loaded:24
+	mov.b @sh_cfg+2:24, r0l
+	beq .Lclear:16
 	mov.b @er3, r0l
 	btst #7, @wait_flags:24
 	beq .Lrx:16
@@ -105,7 +107,7 @@ _observe:
 	beq .Lholding
 	mov.b #3, r0l
 	mov.b r0l, @er3
-	mov.w #HOLD_MS, r0
+	jsr @sh_get_hold_ms:24
 	bra .Lsave
 .Lholding:
 	mov.w @(TIME,er3), r0

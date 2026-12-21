@@ -9,8 +9,9 @@ panel_cave = [0x0C637, 0x60000]
 experimental_main_cave = [0x40000, 0x60000]
 experimental_panel_cave = [0x10000, 0x60000]
 # Extend down into the cleared scratch gap above the community reservations
-# (last one ends at 0xFF8F2B). Scope still owns 0xFF9100..0xFF9547.
-experimental_main_ram = [0xFF8F40, 0xFF9400]
+# (last one ends at 0xFF8F2B) and up above relocated scope (0xFF9100..0xFF9548)
+# while preserving 4 KiB of main stack headroom below 0xFFC000.
+experimental_main_ram = [0xFF8F40, 0xFFB000]
 experimental_fram = [0x5800, 0x6000]
 
 [[main_hooks]]
