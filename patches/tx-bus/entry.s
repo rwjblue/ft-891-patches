@@ -5,7 +5,6 @@
 ; callee-saved ER4-6 across stock band-check calls. Never defer a denied request
 ; or cancel a stock TX source.
 	.h8300sx
-	.include "include/rx_guards.inc"
 	.text
 	.align 2
 	.global tx_call, _txb_seq_poll, _txb_power_cap
@@ -13,6 +12,7 @@
 	.equ QT_CANCEL, -2
 	.equ QT_INTERRUPT, -3
 	.equ QT_STOPPED, -4
+	.equ QT_STABLE, -5
 	.equ QT_REPORT_TAG, 0x8000
 	.equ QT_REPORT_TICKS, 150
 
@@ -20,10 +20,10 @@ tx_call:
 	cmp.b #1, r0h
 	beq .Lknown
 	cmp.b #2, r0h
-	bne .Ldeny
+	bne .Ldeny:16
 .Lknown:
 	cmp.b #3, r0l
-	beq .Lqt_query
+	beq .Lqt_query:16
 	mov.w r0, @-er7
 	bsr txb_ensure_init:16
 	mov.w @er7+, r0
@@ -46,6 +46,16 @@ tx_call:
 .Lowned:
 	cmp.b #0, r0l
 	beq .Lstatus
+	cmp.w #0x0107, r0
+	bne .Lcancel_request
+	; The meter runs before the sequencer. Defer until all interlocks
+	; and expiry have had a chance to override a stable sample.
+	btst #0, @txb_active:24
+	beq .Ldeny
+	mov.b #1, r0l
+	mov.b r0l, @txb_stable:24
+	rts
+.Lcancel_request:
 	cmp.b #2, r0l
 	bne .Ldeny
 	btst #0, @txb_active:24
@@ -217,6 +227,11 @@ _txb_seq_poll:
 	beq	.Lsp_timeout
 
 .Lsp_key:
+	mov.b @txb_stable:24, r0l
+	beq .Lsp_carrier
+	mov.b #QT_STABLE, r0l
+	bra .Lsp_stop
+.Lsp_carrier:
 	mov.b	@cw_spot_flags:24, r0l
 	or.b	#0x02, r0l
 	mov.b	r0l, @cw_spot_flags:24
@@ -349,7 +364,7 @@ _txb_power_cap:
 	cmp.b #0x80, r0l
 	bne .Lno:16
 	mov.l #txb_start_guards, er2
-	bsr txb_rx_guard_walk:16
+	jsr @txb_rx_guard_walk:24
 	beq .Lno:16
 
 	; Enforce stock TX band limits before starting carrier.
@@ -375,6 +390,8 @@ _txb_power_cap:
 	mov.b #7, r1l
 .Lpublish:
 	mov.w	r0, @txb_ticks:24
+	sub.b r0l, r0l
+	mov.b r0l, @txb_stable:24
 	mov.b r1l, r0l
 	mov.b	r0l, @txb_active:24
 	mov.b	#1, r0l
@@ -392,21 +409,3 @@ _txb_power_cap:
 	sub.w r0, r0
 	rts
 
-	RX_GUARD_DEFINE_WALKER txb_rx_guard_walk
-
-	.section .rodata
-	.align 2
-txb_start_guards:
-	RX_GUARDS_TX_IDLE
-	RX_GUARDS_CHORD_BASE
-	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
-	RX_GUARD_ENTRY panel_tx_trigger_flags, 0x80
-	RX_GUARD_ENTRY swr_display_flags, 0x50
-	RX_GUARD_ENTRY radio_mode_flags, 0x89
-	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
-	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
-	RX_GUARD_ENTRY wait_tuner_flags, 0x80
-	RX_GUARD_ENTRY scan_status_flags, 0x80
-	RX_GUARD_ENTRY quick_dial_rounding_flags, 0x80
-	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x41
-	RX_GUARD_END

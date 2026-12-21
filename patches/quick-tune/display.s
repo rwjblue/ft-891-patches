@@ -23,10 +23,17 @@ _qt_operating_text:
 	blt .Lstopped
 
 	; Round up the bus's real timer: 1..100 ticks -> 1s, never show 0s.
+	mov.b @qt_auto:24, r2l
+	beq .Lfixed
+	mov.l #0x20415554, er2 ; " AUT"
+	mov.w #0x4f20, r3     ; "O "
+	bra .Lprefix
+.Lfixed:
 	mov.l #0x2054554e, er2 ; " TUN"
+	mov.w #0x4520, r3     ; "E "
+.Lprefix:
 	mov.l er2, @(TOP_CENTER:16, er1)
-	mov.w #0x4520, r2     ; "E "
-	mov.w r2, @(TOP_CENTER+4:16, er1)
+	mov.w r3, @(TOP_CENTER+4:16, er1)
 	mov.b #'0', r2l
 .Lsecond:
 	inc.b r2l
@@ -63,6 +70,9 @@ _qt_operating_text:
 	mov.l #text_interrupt, er2
 	cmp.w #-3, r0
 	beq .Lcopy
+	mov.l #text_stable, er2
+	cmp.w #-5, r0
+	beq .Lcopy
 	mov.l #text_stopped, er2
 .Lcopy:
 	mov.l er1, er3
@@ -84,4 +94,5 @@ _qt_operating_text:
 text_timeout:   .ascii " TIMEOUT  "
 text_cancel:    .ascii "  CANCEL  "
 text_interrupt: .ascii "INTERRUPT "
+text_stable:    .ascii "  STABLE  "
 text_stopped:   .ascii " STOPPED  "

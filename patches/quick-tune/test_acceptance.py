@@ -31,6 +31,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         "menu-bus",
         "tx-bus",
         "display-bus",
+        "swr-meter",
         "quick-tune",
     )
 
@@ -152,8 +153,8 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.power_cycle()
 
     def test_settings_menu_cat_and_corrupt_record(self):
-        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
-        for invalid in ("EX19115;", "EX191104;", "EX191111;", "EX19126;"):
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19126;")
+        for invalid in ("EX19115;", "EX191104;", "EX191111;", "EX19127;"):
             self.assert_cat(invalid, "?;")
         self.assert_cat("EX191110;EX19125;", "")
         fram = bytearray(self.sim.fram_bytes())
@@ -165,7 +166,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.assert_in_menu("18-03", editing=False)
         for number, title, reset in (
             (b"19-11", b"QTUNE PWR (W)", b"5"),
-            (b"19-12", b"QTUNE TIME", b"10s"),
+            (b"19-12", b"QTUNE TIME", b"AUTO"),
         ):
             self.turn_multi(1)
             row = 0xFF2A8C + 50 * self.ram(0xFF8CD7)[0]
@@ -180,12 +181,27 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.tap("F")
         self.assertFalse(self.dsp().tx_active)
         self.power_cycle()
-        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19126;")
         fram[0x5B7B] ^= 1
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
-        self.assert_cat("EX1911;EX1912;", "EX191105;EX19123;")
+        self.assert_cat("EX1911;EX1912;", "EX191105;EX19126;")
         self.assert_fram(0x5B78, bytes(fram[0x5B78:0x5B7C]))
+
+    def test_fixed_setting_from_previous_version_survives_upgrade(self):
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x5B78:0x5B7C] = bytes([0xA6, 8, 3, 0x7C])  # 2.4: 8 W, 10 s
+        fram[0xE3] = 128
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assert_cat("EX1911;EX1912;", "EX191108;EX19123;")
+        self.cat("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=0)
+        self.start_quick_tune()
+        self.advance(1500)
+        self.assert_ram(MAIN_QT_ACTIVE, b"\x03")
+        self.assertTrue(top_center(self).startswith("TUNE "))
+        self.tap("MULTI")
 
     def test_configured_request_latches_both_limits(self):
         self._seed_calibration()
@@ -333,7 +349,7 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.assertEqual(self.panel_ram(0xFF2967)[0] & 15, 2)
         self.assertEqual(self.panel_ram(0xFF2965)[0], popup)
         self.assert_dual_tx_meter("PO", min_bar=1)
-        self.assertEqual(top_center(self), "TUNE 10s")
+        self.assertEqual(top_center(self), "AUTO 10s")
 
         # Tap any front-panel key ([F]) -> instant abort with NO F-LIST popup!
         self.tap("F", settle_ms=350)
@@ -378,9 +394,9 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.advance(5000)
         self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 3)
         self.assertTrue(self.dsp().tx_active)
-        self.assertEqual(top_center(self), "TUNE 5s")
+        self.assertEqual(top_center(self), "AUTO 5s")
         self.advance(4000)
-        self.assertEqual(top_center(self), "TUNE 1s")
+        self.assertEqual(top_center(self), "AUTO 1s")
         self.assertTrue(self.dsp().tx_active)
         self.advance(850)
         self.assertEqual(self._main_u8(MAIN_QT_ACTIVE), 0)
@@ -452,6 +468,7 @@ class QuickTuneStockPanelTests(RadioTestCase):
         "menu-bus",
         "tx-bus",
         "display-bus",
+        "swr-meter",
         "quick-tune",
     )
 
@@ -459,6 +476,7 @@ class QuickTuneStockPanelTests(RadioTestCase):
         self,
     ):
         self.cat("FA014200000;MD02;MS0;")
+        self.assert_cat("EX19123;", "")  # fixed 10 s
         idle_lcd = self.lcd()
         self.set_meters(fwd_power=100, rev_power=18)
         self.highlight_mod(b"QTUNE")
@@ -491,6 +509,76 @@ class QuickTuneStockPanelTests(RadioTestCase):
         self.assertIsNone(top_center(self))
 
 
+class QuickTuneAutoTests(RadioTestCase):
+    patches = QuickTuneStockPanelTests.patches
+    auto = 0xFF9580
+
+    @classmethod
+    def stack_fram_setup(cls):
+        def unity(fram):
+            fram[0xE3] = 128  # synthetic unity correction on 20 m
+
+        return unity, "qtune-auto-unity"
+
+    def start_auto(self, reverse=20):
+        self.cat("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=reverse)
+        self.start_quick_tune()
+        self.assertEqual(top_center(self), "AUTO 10s")
+        self.assert_ram(0xFF243B, bytes([100, reverse]))
+        self.assert_ram(self.auto, b"\x01")
+
+    def test_startup_then_fifty_full_low_intervals_on_two_requests(self):
+        self.start_auto()
+        for attempt in range(2):
+            if attempt:
+                self.start_quick_tune()
+            self.assert_ram(self.auto + 7, b"\0")  # still in startup
+            writes = self.sim.status().fram_write_count
+            self.wait_until(
+                lambda: self.ram(self.auto + 7) == b"\1", poll_ms=1, timeout_ms=700
+            )
+            self.assert_ram(self.auto + 8, bytes([15, 15]))
+            self.advance(490)
+            self.assert_ram(MAIN_QT_ACTIVE, b"\x03")
+            self.advance(160)
+            self.assertFalse(self.dsp().tx_active)
+            self.assertEqual(top_center(self), "STABLE")
+            self.assertEqual(self.sim.status().fram_write_count, writes)
+
+    def test_fresh_pairs_and_gaps_not_meter_zeros(self):
+        self.start_auto(50)  # flat 3:1
+        self.advance(1100)
+        self.assert_ram(MAIN_QT_ACTIVE, b"\x03")
+        self.assert_ram(self.auto + 8, bytes(2))
+        for forward, reverse in ((9, 0), (255, 0), (100, 21), (60, 0)):
+            # A good dip, followed by a weak, clipped, >1.5 or collapsed pair.
+            self.set_meters(fwd_power=100, rev_power=20, settle_ms=450)
+            self.assert_ram(self.auto + 8, bytes([15, 15]))
+            self.set_meters(fwd_power=forward, rev_power=reverse, settle_ms=60)
+            self.assert_ram(0xFF243B, bytes([forward, reverse]))
+            self.assert_ram(self.auto + 8, bytes(2))
+            self.assert_ram(MAIN_QT_ACTIVE, b"\x03")
+        # Zero reflected is legitimate with fresh, strong forward input.
+        self.set_meters(fwd_power=100, rev_power=0, settle_ms=650)
+        self.assertEqual(top_center(self), "STABLE")
+
+    def test_drift_restarts_window_and_cat_edit_applies_next_time(self):
+        self.start_auto(50)
+        self.assert_cat("EX19123;", "")
+        self.advance(500)
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=350)
+        self.set_meters(fwd_power=100, rev_power=0, settle_ms=300)
+        self.assert_ram(MAIN_QT_ACTIVE, b"\x03")
+        self.assert_ram(self.auto + 8, bytes([10, 10]))
+        self.advance(350)
+        self.assertEqual(top_center(self), "STABLE")
+        self.start_quick_tune()
+        self.advance(1200)
+        self.assertTrue(top_center(self).startswith("TUNE "))
+        self.tap("MULTI")
+
+
 class QuickTuneSweepStackTests(RadioTestCase):
     patches = (
         *QuickTuneStockPanelTests.patches,
@@ -498,7 +586,6 @@ class QuickTuneSweepStackTests(RadioTestCase):
         "profiles",
         "dual-tx-meter",
         "scratch-bus",
-        "swr-meter",
         "swr-replay",
         "swr-sweep",
     )
@@ -520,7 +607,7 @@ class QuickTuneSweepStackTests(RadioTestCase):
         self.assertEqual(self.cat("FA;"), "FA014200000;")
         self.set_meters(fwd_power=100, rev_power=18)
         self.start_quick_tune()
-        self.assertEqual(top_center(self), "TUNE 10s")
+        self.assertEqual(top_center(self), "AUTO 10s")
         self.assert_dual_tx_meter("PO", min_bar=1)
         self.tap("CLAR", settle_ms=180)
         self.assertEqual(top_center(self), "CANCEL")

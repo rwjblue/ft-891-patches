@@ -232,6 +232,7 @@ class BenchKitTests(unittest.TestCase):
                     "tx-bus",
                     "display-bus",
                     "menu-bus",
+                    "swr-meter",
                     "quick-tune",
                 ),
                 ("key-bus", "menu-bus", "atas-tune"),

@@ -1828,6 +1828,7 @@ class MixedModeKeysCATTests(MultiLayout, ModeKeysStack, RadioTestCase):
         "lifecycle-bus",
         "tx-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
         "mode-select",
     )
@@ -1910,6 +1911,7 @@ class FavoritesCATBusTests(RadioTestCase):
         "function-pages",
         "tx-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
     )
 

@@ -31,6 +31,7 @@ class SyntheticLease(RadioTestCase):
         "function-pages",
         "profiles",
         "tx-bus",
+        "swr-meter",
         "quick-tune",
         "menu-bus",
         "atas-tune",

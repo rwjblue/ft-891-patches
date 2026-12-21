@@ -522,6 +522,7 @@ class VoiceMemoryRepeatTxBusAcceptance(_VoiceRepeatHelpers, RadioTestCase):
         "softkey-pages",
         "tx-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
         "voice-memory-repeat",
     )

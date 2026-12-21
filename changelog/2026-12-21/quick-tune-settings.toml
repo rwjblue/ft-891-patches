@@ -1,4 +1,4 @@
 audience = "operator"
 section = "Added"
 mods = ["quick-tune"]
-summary = "Set Quick Tune’s power ceiling (5–10 W) and duration (2–20 seconds) in Menu 19-11 and 19-12 or by CAT EX1911 and EX1912. Defaults remain 5 W and 10 seconds. A lower operating limit still wins. Simulator tested only."
+summary = "Set Quick Tune’s power ceiling (5–10 W) and duration (AUTO or 2–20 seconds) in Menu 19-11 and 19-12 or by CAT EX1911 and EX1912. Defaults are 5 W and AUTO. AUTO stops on steady low indicated SWR or after 10 seconds. Saved fixed times stay fixed. A lower operating limit still wins. Simulator tested only."

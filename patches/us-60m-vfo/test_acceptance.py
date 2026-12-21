@@ -375,6 +375,7 @@ class StackedUs60mWithTxBus(RadioTestCase):
         "function-pages",
         "tx-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
     )
     upstream_patches = UPSTREAM_RECOMMENDED

@@ -44,6 +44,7 @@ class StopProbe(RadioTestCase):
         "tx-bus",
         "display-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
     )
     stall_ms = 0

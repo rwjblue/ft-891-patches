@@ -1,4 +1,4 @@
-# TX Bus 0.5 · simulator only
+# TX Bus 0.6 · simulator only
 
 No independent hardware trial. The Quick Tune 1.0 evidence does not cover
 these hooks. Don't flash the provider by itself or overlay it on an old build.

@@ -7,8 +7,8 @@
 	.equ CACHE_MAGIC, 0x514d
 	.equ RECORD, 0x5b78
 	.equ VERSION, 0xa6
-	.equ DEFAULT_TIME, 3
-	.equ LAST_TIME, 5
+	.equ DEFAULT_TIME, 6
+	.equ LAST_TIME, 6
 
 ; Integrity byte covers both nibbles uniquely for all legal pairs.
 ; r0h = watts, r0l = preset, result in r1l.
@@ -114,6 +114,6 @@ qt_time_ops:
 	MENU_BUS_DESC qt_power_desc, MB_KIND_INT, 5, 5, 10, 1, 0, qt_power_ops, "QTUNE PWR (W)  "
 	MENU_BUS_DESC qt_time_desc, MB_KIND_ENUM, DEFAULT_TIME, 0, LAST_TIME, 1, qt_labels, qt_time_ops, "QTUNE TIME     "
 qt_labels:
-	.ascii "2s        3s        5s        10s       15s       20s       "
+	.ascii "2s        3s        5s        10s       15s       20s       AUTO      "
 qt_seconds:
-	.byte 2, 3, 5, 10, 15, 20
+	.byte 2, 3, 5, 10, 15, 20, 10, 0  ; AUTO has a 10 s limit; pad to even size

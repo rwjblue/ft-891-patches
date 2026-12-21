@@ -49,6 +49,12 @@ _qt_meter_bar:
 	cmp.b	#3, r0l
 	bne	.Lmb_stock:8
 
+	mov.b @qt_auto:24, r0l
+	beq .Lbar
+	stm.l er2-er3, @-er7
+	jsr @qt_observe:24
+	ldm.l @er7+, er2-er3
+.Lbar:
 	mov.b	@tx_meter_swr_bar:24, r0l
 	mov.b	@tx_meter_swr:24, r1l
 	rts

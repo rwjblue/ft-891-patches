@@ -1,6 +1,6 @@
 # Quick Tune (`quick-tune`)
 
-**Quick Tune 2.4 is simulator-only.** Menu 19 now controls the carrier for
+**Quick Tune 2.5 is simulator-only.** Menu 19 now controls the carrier for
 **MODS → QTUNE** (which replaced **F + A/B**). The [2026-12-13 radio
 check](../../docs/bench-2026-12-13.md) covered 1.0 only. It does not qualify
 this version or the new display.
@@ -14,10 +14,23 @@ TX. Settings are global and apply to the next request, including assigned keys.
 | Menu | Choices | CAT read / write example |
 | --- | --- | --- |
 | 19-11 QTUNE PWR (W) | 5–10 W in 1 W steps (default 5) | `EX1911;` / `EX191108;` sets 8 W |
-| 19-12 QTUNE TIME | 2s, 3s, 5s, 10s (default), 15s, 20s | `EX1912;` / `EX19124;` selects 15s (indices 0–5) |
+| 19-12 QTUNE TIME | 2s, 3s, 5s, 10s, 15s, 20s, AUTO (default) | `EX1912;` / `EX19126;` selects AUTO (indices 0–6) |
 
 The power setting is a ceiling, not measured output. A lower operating or
 band limit still wins. Check the tuner's input limits before increasing it.
+
+### AUTO or fixed time?
+
+**AUTO** gives an external tuner up to 10 seconds. It ignores the first half
+second of indicated TX, then looks for at least half a second of steady low
+SWR (no higher than 1.5:1, spread at most 0.1). `AUTO 7s` shows the time
+left before timeout, not an estimate of when the tuner will finish.
+`STABLE` means Quick Tune withdrew its request early. It does not mean the
+tuner finished, the match is verified or the radio is back in RX.
+
+Use a **fixed time** to tune by hand through a dip, or if your tuner can
+pause at a good reading before finishing. A saved fixed time from 2.4 stays
+fixed after upgrading. Select AUTO or reset 19-12 with CLAR to change it.
 
 ## Requesting a carrier
 
@@ -41,7 +54,7 @@ setting and leaves the operating mode alone. `TUNE 7s`, for example, shows
 whole seconds remaining, rounded up from the existing carrier timeout. The
 banner temporarily covers part of the main frequency readout, not the SWR bar.
 Holding or releasing the opening press does not restart the timer. Press
-MULTI again to stop. A low SWR reading does not stop the request early.
+MULTI again to stop. Fixed times ignore low SWR.
 
 ## How to cancel a tune
 
@@ -71,7 +84,7 @@ matched, or how much power is coming out.
 
 ## Stacking & compatibility
 
-- **Requires:** MAIN 01-10, [Function Pages](../function-pages/README.md) 0.5, [Key Bus](../key-bus/README.md) 1.1, [Menu Bus](../menu-bus/README.md), [TX Bus](../tx-bus/README.md) 0.5, [Display Bus](../display-bus/README.md) 0.1 and [Lifecycle Bus](../lifecycle-bus/README.md). The countdown and stop feedback use the stock PANEL. No PANEL patch or scratch lease. Build together from stock, never over an earlier Quick Tune.
+- **Requires:** MAIN 01-10, [Function Pages](../function-pages/README.md) 0.5, [Key Bus](../key-bus/README.md) 1.1, [Menu Bus](../menu-bus/README.md), [SWR Meter](../swr-meter/README.md), [TX Bus](../tx-bus/README.md) 0.6, [Display Bus](../display-bus/README.md) 0.1 and [Lifecycle Bus](../lifecycle-bus/README.md). The countdown and stop feedback use the stock PANEL. No PANEL patch or scratch lease. Build together from stock, never over an earlier Quick Tune.
 - With [`dual-tx-meter`](../dual-tx-meter/README.md), Quick Tune sets `panel_meter_mode_byte` (`0xFF2C2E`) to SWR before the meter routine runs at `0x022F94`. The top meter shows SWR and Page 4 shows PO. Check actual power with an external meter.
 - `bandupdown` 1.1 intercepts FAST and short BAND releases at `0xCE82` but lets the stock dispatcher time a BAND hold. Quick Tune checks both keys in the debounced matrix. Test the exact combination separately.
 
@@ -79,13 +92,26 @@ matched, or how much power is coming out.
 
 | Resource | Address / Size | Purpose |
 | --- | --- | --- |
-| MAIN code and labels | 844 B at `0x4A000` + 8 B descriptor at `0x49E08` | [Modal key and meter hooks](entry.s), [MODS selection](tool.s), [operating text](display.s), [menu settings](menu.s). |
+| MAIN code and labels | 1,372 B at `0x4A000` + 8 B descriptor at `0x49E08` | [Modal key and meter hooks](entry.s), [MODS selection](tool.s), [operating text](display.s), [menu settings](menu.s). |
 | Function Pages | `0x49004` (tool 1) | SELECT closes F-LIST before RUN_RX checks whether to start. |
 | Key Bus | `0x402A4` (modal 1) | Cancel on a new press or chord. Soft-key pages handles assigned keys. |
 | MAIN stock hooks | `0x02B3FA`, `0x022F5A` | SWR bar and badge. Display Bus slot 1 (`0x44304`) adds the top-center banner after stock and Favorites overlays. |
-| MAIN scratch RAM | 4 B at `0xFF957C` | Settings cache. [TX Bus](../tx-bus/README.md) owns the request and notice state, sequencer and power hooks. |
+| MAIN scratch RAM | 16 B at `0xFF957C` | Settings cache and AUTO window. [TX Bus](../tx-bus/README.md) owns the request and notice state, sequencer and power hooks. |
 | External SPI FRAM | 4 B at `0x5B78` | Signature, watts, time index and check byte. Invalid records use defaults without writeback. |
+
+### Which readings count?
+
+[The observer](auto.s) runs at the TX meter hook, not on CAT reads. On MAIN
+01-10 the scheduler samples reflected then forward power before that hook.
+Use the raw pair and band correction: [a zero bar can be misleading](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/studies/tx-meters.md#when-a-zero-is-not-a-match).
+Each half second requires 50 consecutive intervals and at least 500 scheduler
+milliseconds. Missed pulses or gaps over 15 ms restart qualification. Weak,
+clipped, uncalibrated, high or warning readings cannot complete a window.
+The spread uses the lowest floor and highest ceiling in tenths. A drop below
+80% of peak valid forward counts after startup also blocks completion. That
+is a conservative check for falling power, not a calibrated foldback detector.
+Without a qualifying window the normal timeout and interlocks still apply.
 
 ## Build & verify
 
-After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all function-pages menu-bus tx-bus quick-tune` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).
+After [toolchain setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator), run `mise -E h8 run verify-all function-pages menu-bus swr-meter tx-bus quick-tune` from the repo root. See [private builds](../../CONTRIBUTING.md#build-one-patch) and [the bench card](bench-card.md).

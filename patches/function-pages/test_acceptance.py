@@ -245,6 +245,7 @@ class TwoTools(Assignments, RadioTestCase):
         *BASE,
         "scratch-bus",
         "tx-bus",
+        "swr-meter",
         "quick-tune",
         "menu-bus",
         "atas-tune",
@@ -457,6 +458,7 @@ class QuickShortcut(Assignments, RadioTestCase):
         "tx-bus",
         "display-bus",
         "menu-bus",
+        "swr-meter",
         "quick-tune",
     )
 
@@ -516,7 +518,6 @@ class StackedAssignments(Assignments, RadioTestCase):
     patches = (
         *TwoTools.patches,
         "profiles",
-        "swr-meter",
         "swr-replay",
         "swr-plot",
         "swr-sweep",
@@ -780,7 +781,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
 
     def test_fk_dynamic_incompatible_owners_and_malformed_rows(self):
         main, panel = self._session.build_stack(
-            (*self.patches, "tx-bus", "menu-bus", "quick-tune", "profiles")
+            (*self.patches, "tx-bus", "menu-bus", "swr-meter", "quick-tune", "profiles")
         )
         installed = [("PAGE:MODS", "Y"), ("TOOL:PROFL", "N")]
         for address, change, rows in (

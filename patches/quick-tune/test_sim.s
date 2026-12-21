@@ -5,7 +5,22 @@
 	.include "patches/tx-bus/entry.s"
 	.include "patches/tx-bus/start-keys.s"
 
+	.text
+	.global swr_sample
+swr_sample:
+	.include "patches/swr-meter/meter.s"
 	.bss
+	.align 2
+	.global qt_auto, power_group, scale_low, scale_mid, scale_high
+	.global forward, reflected, tick_prev_isr_count
+qt_auto: .space 12
+power_group: .space 1
+scale_low: .space 1
+scale_mid: .space 1
+scale_high: .space 1
+forward: .space 1
+reflected: .space 1
+tick_prev_isr_count: .space 1
 	.align 2
 	.global qt_cfg, fram_read_block, fram_write_block
 qt_cfg: .space 4
@@ -236,7 +251,9 @@ _main:
 	sub.b	r0l, r0l
 	mov.b	r0l, @debounced_key_matrix_1:24
 
-	; Render boundary values from the live provider, even on irregular calls.
+	; Render fixed times from the live provider, even on irregular calls.
+	mov.b #3, r0l
+	mov.b r0l, @qt_cfg+3:24
 	select_tool
 	countdown 2000, 0x32307320 ; "20s "
 	countdown 1900, 0x31397320 ; "19s "
@@ -317,9 +334,56 @@ _main:
 	jsr @_txb_seq_poll:24
 	mov.b @txb_active:24, r0l
 	bne .Lbad_select:16
-	sub.b	r0l, r0l
-	rts
 
+	; Synthetic meter ticks, including ISR byte wrap. A skipped meter
+	; update must discard a nearly complete window, not reuse the pair.
+	mov.w #0x0506, r0
+	mov.w r0, @qt_cfg+2:24
+	shortcut 0x04000000, 3
+	mov.b #3, r0l
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b #4, r0l
+	mov.b r0l, @io_phdr:24
+	mov.b #128, r0l
+	mov.b r0l, @wait_display_flags:24
+	mov.b r0l, @scale_low:24
+	mov.b #100, r0l
+	mov.b r0l, @forward:24
+	mov.b #20, r0l
+	mov.b r0l, @reflected:24
+	mov.b #100, r4l
+	bsr .Lmeters:16
+	mov.b @qt_auto+6:24, r0l
+	cmp.b #49, r0l
+	bne .Lbad_auto:16
+	jsr @_txb_seq_poll:24
+	mov.b #1, r4l
+	bsr .Lmeters:16
+	mov.b @qt_auto+7:24, r0l
+	bne .Lbad_auto:16
+	mov.b #100, r4l
+	bsr .Lmeters:16
+	mov.w #0x0103, r0
+	jsr @tx_call:24
+	cmp.w #-5, r0
+	bne .Lbad_auto:16
+	mov.b @txb_active:24, r0l
+	cmp.b #2, r0l
+	bne .Lbad_auto:16
+	sub.b r0l, r0l
+	rts
+.Lmeters:
+	mov.b @tick_prev_isr_count:24, r0l
+	add.b #10, r0l
+	mov.b r0l, @tick_prev_isr_count:24
+	jsr @_qt_meter_bar:24
+	jsr @_txb_seq_poll:24
+	dec.b r4l
+	bne .Lmeters
+	rts
+.Lbad_auto:
+	mov.b #10, r0l
+	rts
 .Lbad_select: mov.b #9, r0l
 	rts
 .Lfail1: mov.b #1, r0l
