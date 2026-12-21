@@ -27,6 +27,7 @@ DSP_TWO_SECTOR_CEILING = 0x20000  # 131,072 B (2 x 64 KiB NOR sectors)
 STOCK_DSP_DAT_SIZE = 124260  # Stock AH065_V0205.dat length (data/stock-2022-12.toml)
 FT891_SCOPE_DAT_SIZE = 127988  # Hardware-proven ft891_scope AH065_V0205.dat length
 EMIFA_CS2_START = 0x60000000
+EMIFA_DVS_NOR_START = 0x60180000  # SBL boot flash occupies [0x60000000, 0x60180000)
 EMIFA_CS2_END = 0x60400000
 DSP_DVS_NOR_WRITERS: frozenset[int] = frozenset({0x1180AC34, 0x1180AB28, 0x1180AA78})
 DSP_DVS_STATE_START = 0x11833300
@@ -304,6 +305,8 @@ def _encode_alu_l(
     pbit: int,
     symbols: Mapping[str, int],
     where: str,
+    *,
+    unsigned_imm: bool = False,
 ) -> int:
     if len(operands) != 3:
         raise ValueError(f"{where}: expected 3 operands")
@@ -339,15 +342,72 @@ def _encode_alu_l(
             | pbit
         )
     val = _eval_expr(operands[0], symbols, where)
-    scst5 = _check_signed(val, 5, where)
+    cst5 = (
+        _check_unsigned(val, 5, where) if unsigned_imm else _check_signed(val, 5, where)
+    )
     base = (op_imm << 5) | 0x18
     return (
         _encode_pred(pred)
         | (dst << 23)
         | (s2 << 18)
-        | (scst5 << 13)
+        | (cst5 << 13)
         | (xbit << 12)
         | base
+        | (u_side << 1)
+        | pbit
+    )
+
+
+def _encode_shift_s(
+    op_reg: int,
+    op_imm: int,
+    operands: list[str],
+    unit: str | None,
+    pred: tuple[int, int] | None,
+    pbit: int,
+    symbols: Mapping[str, int],
+    where: str,
+) -> int:
+    """Encode C674x .S unit 32-bit shift (SHL/SHR/SHRU src2, src1/ucst5, dst)."""
+    if len(operands) != 3:
+        raise ValueError(f"{where}: expected 3 operands")
+    dst_side, dst = _parse_reg(operands[2], where)
+    if unit is not None:
+        if unit not in ("S1", "S2", "S1X", "S2X"):
+            raise ValueError(f"{where}: invalid .S unit {unit!r}")
+        u_side = 0 if unit.startswith("S1") else 1
+        if dst_side != u_side:
+            raise ValueError(
+                f"{where}: destination {operands[2]} mismatches unit .{unit}"
+            )
+    else:
+        u_side = dst_side
+    s2_side, s2 = _parse_reg(operands[0], where)
+    xbit = 1 if s2_side != u_side else 0
+    if unit is not None and unit.endswith("X") and xbit == 0:
+        raise ValueError(f"{where}: .{unit} specified but src2 is on the same side")
+    if _is_reg(operands[1]):
+        s1_side, s1 = _parse_reg(operands[1], where)
+        if s1_side != u_side:
+            raise ValueError(f"{where}: shift count {operands[1]} must be on unit side")
+        return (
+            _encode_pred(pred)
+            | (dst << 23)
+            | (s2 << 18)
+            | (s1 << 13)
+            | (xbit << 12)
+            | op_reg
+            | (u_side << 1)
+            | pbit
+        )
+    ucst5 = _check_unsigned(_eval_expr(operands[1], symbols, where), 5, where)
+    return (
+        _encode_pred(pred)
+        | (dst << 23)
+        | (s2 << 18)
+        | (ucst5 << 13)
+        | (xbit << 12)
+        | op_imm
         | (u_side << 1)
         | pbit
     )
@@ -421,9 +481,11 @@ def _encode_alu_d(
     if dst_side != u_side:
         raise ValueError(f"{where}: destination {operands[2]} mismatches unit .{unit}")
 
-    if op == "OR":
+    if op in ("OR", "AND"):
         s2_side, s2 = _parse_reg(operands[1], where)
         xbit = 1 if s2_side != u_side else 0
+        op_reg_d = 0x08B0 if op == "OR" else 0x09B0
+        op_imm_d = 0x08F0 if op == "OR" else 0x09F0
         if _is_reg(operands[0]):
             s1_side, s1 = _parse_reg(operands[0], where)
             if s1_side != u_side:
@@ -434,7 +496,7 @@ def _encode_alu_d(
                 | (s2 << 18)
                 | (s1 << 13)
                 | (xbit << 12)
-                | 0x08B0
+                | op_reg_d
                 | (u_side << 1)
                 | pbit
             )
@@ -445,7 +507,7 @@ def _encode_alu_d(
             | (s2 << 18)
             | (scst5 << 13)
             | (xbit << 12)
-            | 0x08F0
+            | op_imm_d
             | (u_side << 1)
             | pbit
         )
@@ -528,6 +590,7 @@ def _encode_mem(
         "LDHU": 0x04,
         "LDBU": 0x14,
         "STB": 0x34,
+        "LDH": 0x44,
         "STH": 0x54,
         "LDW": 0x64,
         "STW": 0x74,
@@ -820,8 +883,39 @@ def assemble_c674x(
                 | pbit
             )
 
-        elif op in ("LDHU", "LDW", "LDBU", "STW", "STH", "STB"):
+        elif op in ("LDHU", "LDH", "LDW", "LDBU", "STW", "STH", "STB"):
             word = _encode_mem(op, operands, unit, pred, pbit, all_symbols, where)
+
+        elif op == "AND":
+            if unit is None or unit.startswith("L"):
+                word = _encode_alu_l(
+                    0x7B, 0x7A, operands, unit, pred, pbit, all_symbols, where
+                )
+            elif unit.startswith("S"):
+                word = _encode_alu_s(
+                    0x1F, 0x1E, operands, unit, pred, pbit, all_symbols, where
+                )
+            elif unit.startswith("D"):
+                word = _encode_alu_d(
+                    "AND", operands, unit, pred, pbit, all_symbols, where
+                )
+            else:
+                raise ValueError(f"{where}: unsupported unit .{unit} for AND")
+
+        elif op == "SHL":
+            word = _encode_shift_s(
+                0x0CE0, 0x0CA0, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op == "SHR":
+            word = _encode_shift_s(
+                0x0DE0, 0x0DA0, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op == "SHRU":
+            word = _encode_shift_s(
+                0x09E0, 0x09A0, operands, unit, pred, pbit, all_symbols, where
+            )
 
         elif op == "OR":
             if unit is None or unit.startswith("L"):
@@ -876,6 +970,114 @@ def assemble_c674x(
                 raise ValueError(f"{where}: CMPEQ requires .L1 or .L2, got .{unit}")
             word = _encode_alu_l(
                 0x53, 0x52, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op == "CMPGT":
+            if unit is not None and not unit.startswith("L"):
+                raise ValueError(f"{where}: CMPGT requires .L1 or .L2, got .{unit}")
+            word = _encode_alu_l(
+                0x47, 0x46, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op == "CMPGTU":
+            if unit is not None and not unit.startswith("L"):
+                raise ValueError(f"{where}: CMPGTU requires .L1 or .L2, got .{unit}")
+            word = _encode_alu_l(
+                0x4F,
+                0x4E,
+                operands,
+                unit,
+                pred,
+                pbit,
+                all_symbols,
+                where,
+                unsigned_imm=True,
+            )
+
+        elif op == "CMPLT":
+            if unit is not None and not unit.startswith("L"):
+                raise ValueError(f"{where}: CMPLT requires .L1 or .L2, got .{unit}")
+            word = _encode_alu_l(
+                0x57, 0x56, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op == "CMPLTU":
+            if unit is not None and not unit.startswith("L"):
+                raise ValueError(f"{where}: CMPLTU requires .L1 or .L2, got .{unit}")
+            word = _encode_alu_l(
+                0x5F,
+                0x5E,
+                operands,
+                unit,
+                pred,
+                pbit,
+                all_symbols,
+                where,
+                unsigned_imm=True,
+            )
+
+        elif op == "INTSP":
+            if len(operands) != 2 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: INTSP expects 2 register operands")
+            s2_side, s2 = _parse_reg(operands[0], where)
+            dst_side, dst = _parse_reg(operands[1], where)
+            if unit is not None:
+                if unit not in ("L1", "L2", "L1X", "L2X"):
+                    raise ValueError(f"{where}: INTSP requires .L1/.L2, got .{unit}")
+                u_side = 0 if unit.startswith("L1") else 1
+                if u_side != dst_side:
+                    raise ValueError(
+                        f"{where}: destination {operands[1]} mismatches .{unit}"
+                    )
+            else:
+                u_side = dst_side
+            xbit = 1 if s2_side != u_side else 0
+            if unit is not None and unit.endswith("X") and xbit == 0:
+                raise ValueError(
+                    f"{where}: .{unit} specified but src2 is on the same side"
+                )
+            word = (
+                _encode_pred(pred)
+                | (dst << 23)
+                | (s2 << 18)
+                | (xbit << 12)
+                | 0x0958
+                | (u_side << 1)
+                | pbit
+            )
+
+        elif op == "MPYSP":
+            if len(operands) != 3 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: MPYSP expects 3 register operands")
+            s1_side, s1 = _parse_reg(operands[0], where)
+            s2_side, s2 = _parse_reg(operands[1], where)
+            dst_side, dst = _parse_reg(operands[2], where)
+            if unit is not None:
+                if unit not in ("M1", "M2", "M1X", "M2X"):
+                    raise ValueError(f"{where}: MPYSP requires .M1/.M2, got .{unit}")
+                u_side = 0 if unit.startswith("M1") else 1
+                if u_side != dst_side:
+                    raise ValueError(
+                        f"{where}: destination {operands[2]} mismatches .{unit}"
+                    )
+            else:
+                u_side = dst_side
+            if s1_side != u_side:
+                raise ValueError(f"{where}: src1 {operands[0]} must be on .M unit side")
+            xbit = 1 if s2_side != u_side else 0
+            if unit is not None and unit.endswith("X") and xbit == 0:
+                raise ValueError(
+                    f"{where}: .{unit} specified but src2 is on the same side"
+                )
+            word = (
+                _encode_pred(pred)
+                | (dst << 23)
+                | (s2 << 18)
+                | (s1 << 13)
+                | (xbit << 12)
+                | 0x0E00
+                | (u_side << 1)
+                | pbit
             )
 
         elif op in ("CMPGTSP", "CMPLTSP"):
@@ -1410,9 +1612,21 @@ def compose_dsp_dat(
     return out
 
 
-def find_emifa_references(assembled: AssembledObject) -> list[tuple[int, int]]:
-    """Detect any MVKL+MVKH pair constructing an EMIFA CS2 NOR flash address."""
+def find_emifa_references(
+    assembled: AssembledObject,
+    *,
+    allow_dvs_nor_reads: bool = False,
+) -> list[tuple[int, int]]:
+    """Detect any MVKL+MVKH pair constructing a forbidden EMIFA CS2 NOR flash address.
+
+    When `allow_dvs_nor_reads` is False (default), the entire EMIFA CS2 range
+    `[0x60000000, 0x60400000)` is rejected. When True, the SBL region
+    `[0x60000000, 0x60180000)` remains unconditionally forbidden while read-only
+    references into DVS NOR `[0x60180000, 0x60400000)` are permitted (all EMIFA
+    stores and indirect branches remain rejected by `_audit_dsp_cfg`).
+    """
     hits: list[tuple[int, int]] = []
+    limit = EMIFA_DVS_NOR_START if allow_dvs_nor_reads else EMIFA_CS2_END
     lows: dict[tuple[int, int], tuple[int, int]] = {}  # (side, reg) -> (addr, low16)
     for insn in assembled.instructions:
         if insn.is_data:
@@ -1427,7 +1641,7 @@ def find_emifa_references(assembled: AssembledObject) -> list[tuple[int, int]]:
             hi16 = (w >> 7) & 0xFFFF
             lo16 = lows.get((side, dst), (insn.address, 0))[1]
             full = (hi16 << 16) | lo16
-            if EMIFA_CS2_START <= full < EMIFA_CS2_END:
+            if EMIFA_CS2_START <= full < limit:
                 hits.append((insn.address, full))
     return hits
 
@@ -1470,7 +1684,8 @@ _PRED_CREG_TO_REG: dict[int, tuple[int, int]] = {
     6: (0, 0),  # A0
 }
 
-_LOAD_MNEMONICS = ("LDW", "LDHU", "LDBU")
+_LOAD_MNEMONICS = ("LDW", "LDHU", "LDH", "LDBU")
+_FP4_MNEMONICS = ("INTSP", "MPYSP")
 
 
 def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
@@ -1486,10 +1701,21 @@ def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
         "ADD",
         "SUB",
         "OR",
+        "AND",
+        "SHL",
+        "SHR",
+        "SHRU",
         "CMPEQ",
+        "CMPGT",
+        "CMPGTU",
+        "CMPLT",
+        "CMPLTU",
         "CMPGTSP",
         "CMPLTSP",
+        "INTSP",
+        "MPYSP",
         "LDHU",
+        "LDH",
         "LDW",
         "LDBU",
     ):
@@ -1518,7 +1744,36 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
         regs.add(((w >> 7) & 1, (w >> 18) & 0x1F))
     elif insn.branch_kind in ("b_reg", "bnop_reg"):
         regs.add((0 if ((w >> 12) & 1) else 1, (w >> 18) & 0x1F))
-    elif op in ("ADD", "SUB", "OR", "CMPEQ", "CMPGTSP", "CMPLTSP"):
+    elif op == "INTSP":
+        s2 = (w >> 18) & 0x1F
+        xbit = (w >> 12) & 1
+        regs.add((side ^ xbit, s2))
+    elif op == "MPYSP":
+        s2 = (w >> 18) & 0x1F
+        s1 = (w >> 13) & 0x1F
+        xbit = (w >> 12) & 1
+        regs.add((side ^ xbit, s2))
+        regs.add((side, s1))
+    elif op in ("SHL", "SHR", "SHRU"):
+        s2 = (w >> 18) & 0x1F
+        s1 = (w >> 13) & 0x1F
+        xbit = (w >> 12) & 1
+        regs.add((side ^ xbit, s2))
+        if (w & 0x0FFC) in (0x09E0, 0x0CE0, 0x0DE0):  # reg shift count
+            regs.add((side, s1))
+    elif op in (
+        "ADD",
+        "SUB",
+        "OR",
+        "AND",
+        "CMPEQ",
+        "CMPGT",
+        "CMPGTU",
+        "CMPLT",
+        "CMPLTU",
+        "CMPGTSP",
+        "CMPLTSP",
+    ):
         s2 = (w >> 18) & 0x1F
         s1 = (w >> 13) & 0x1F
         xbit = (w >> 12) & 1
@@ -1528,18 +1783,28 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
         elif (w & 0x1FFC) in (0x0840, 0x08C0):  # ADD.D / SUB.D reg
             regs.add((side, s2))
             regs.add((side, s1))
-        elif (w & 0x0FFC) == 0x08B0:  # OR.D reg
+        elif (w & 0x0FFC) in (0x08B0, 0x09B0):  # OR.D / AND.D reg
             regs.add((s2_side, s2))
             regs.add((side, s1))
-        elif (w & 0x0FFC) == 0x08F0:  # OR.D imm
+        elif (w & 0x0FFC) in (0x08F0, 0x09F0):  # OR.D / AND.D imm
             regs.add((s2_side, s2))
         elif (w & 0x1C) == 0x18:  # .L unit
             regs.add((s2_side, s2))
-            if ((w >> 5) & 0x7F) in (0x03, 0x07, 0x7F, 0x53):  # reg forms
+            if ((w >> 5) & 0x7F) in (
+                0x03,
+                0x07,
+                0x47,
+                0x4F,
+                0x53,
+                0x57,
+                0x5F,
+                0x7B,
+                0x7F,
+            ):  # reg forms
                 regs.add((side, s1))
         elif (w & 0x3C) == 0x20:  # .S unit
             regs.add((s2_side, s2))
-            if ((w >> 6) & 0x3F) in (0x07, 0x17, 0x1B, 0x39, 0x3A):  # reg forms
+            if ((w >> 6) & 0x3F) in (0x07, 0x17, 0x1B, 0x1F, 0x39, 0x3A):  # reg forms
                 regs.add((side, s1))
     return regs
 
@@ -1550,47 +1815,53 @@ def _check_load_delay_hazards(
     *,
     patch_name: str,
 ) -> list[str]:
-    """Verify every C674x load's 4 delay slots have no overlapping dst access or control flow."""
+    """Verify C674x load (4 delay slots) and 4-cycle FP (3 delay slots) hazards."""
     errors: list[str] = []
     for p_idx, pkt in enumerate(packets):
         for load_pos, insn in enumerate(pkt):
-            if insn.mnemonic not in _LOAD_MNEMONICS:
+            if insn.mnemonic in _LOAD_MNEMONICS:
+                delay_slots = 4
+                kind_label = "load"
+            elif insn.mnemonic in _FP4_MNEMONICS:
+                delay_slots = 3
+                kind_label = "4-cycle FP"
+            else:
                 continue
             dst = _insn_dst_reg(insn)
             if dst is None:
                 continue
             reg_label = f"{'A' if dst[0] == 0 else 'B'}{dst[1]}"
-            # Reject another write to the same load destination in the same execute packet.
+            # Reject another write to the same destination in the same execute packet.
             for other_pos, other in enumerate(pkt):
                 if other_pos != load_pos and _insn_dst_reg(other) == dst:
                     errors.append(
-                        f"{patch_name} @ {insn.address:#x}: {other.mnemonic} writes load destination "
+                        f"{patch_name} @ {insn.address:#x}: {other.mnemonic} writes {kind_label} destination "
                         f"{reg_label} in same execute packet as {insn.mnemonic}"
                     )
             k = fallthrough_next[p_idx]
             cycles = 0
-            while k is not None and cycles < 4:
+            while k is not None and cycles < delay_slots:
                 slot_pkt = packets[k]
                 hazard = False
                 for slot in slot_pkt:
                     if slot.mnemonic in ("B", "BNOP", "CALLP", "IDLE"):
                         errors.append(
                             f"{patch_name} @ {insn.address:#x}: {slot.mnemonic} at {slot.address:#x} "
-                            f"inside {insn.mnemonic}'s 4 load delay slots"
+                            f"inside {insn.mnemonic}'s {delay_slots} {kind_label} delay slots"
                         )
                         hazard = True
                         break
                     if _insn_dst_reg(slot) == dst:
                         errors.append(
                             f"{patch_name} @ {insn.address:#x}: {slot.mnemonic} at {slot.address:#x} "
-                            f"overwrites load destination {reg_label} inside {insn.mnemonic}'s 4 load delay slots"
+                            f"overwrites {kind_label} destination {reg_label} inside {insn.mnemonic}'s {delay_slots} {kind_label} delay slots"
                         )
                         hazard = True
                         break
                     if dst in _insn_src_regs(slot):
                         errors.append(
                             f"{patch_name} @ {insn.address:#x}: {slot.mnemonic} at {slot.address:#x} "
-                            f"reads load destination {reg_label} inside {insn.mnemonic}'s 4 load delay slots"
+                            f"reads {kind_label} destination {reg_label} inside {insn.mnemonic}'s {delay_slots} {kind_label} delay slots"
                         )
                         hazard = True
                         break
@@ -1599,10 +1870,10 @@ def _check_load_delay_hazards(
                 cycles += max(s.nop_cycles for s in slot_pkt)
                 k = fallthrough_next[k]
             else:
-                if cycles < 4:
+                if cycles < delay_slots:
                     errors.append(
-                        f"{patch_name} @ {insn.address:#x}: {insn.mnemonic} has only {cycles}/4 "
-                        "load delay-slot cycles before end of cave"
+                        f"{patch_name} @ {insn.address:#x}: {insn.mnemonic} has only {cycles}/{delay_slots} "
+                        f"{kind_label} delay-slot cycles before end of cave"
                     )
     return errors
 
@@ -1620,9 +1891,17 @@ class _ArgBufSentinel:
         return "<ARG_BUF>"
 
 
+@dataclass(frozen=True)
+class _AddrRange:
+    """Inclusive unsigned 32-bit interval [lo, hi] for sound bounded-offset store proofs."""
+
+    lo: int
+    hi: int
+
+
 _RETURN_ADDR = _ReturnAddrSentinel()
 _ARG_BUF = _ArgBufSentinel()
-_RegVal = int | _ReturnAddrSentinel | _ArgBufSentinel
+_RegVal = int | _AddrRange | _ReturnAddrSentinel | _ArgBufSentinel
 _ALLOWED_WRITABLE_ARG_REGS: dict[str, tuple[int, int]] = {
     "A4": (0, 4),
     "B4": (1, 4),
@@ -1647,11 +1926,18 @@ def _join_val_sets(
     return merged
 
 
+def _bit_cover(hi: int) -> int:
+    if hi <= 0:
+        return 0
+    return (1 << hi.bit_length()) - 1
+
+
 def _binop_sets(
     lhs: frozenset[_RegVal] | None,
     rhs: frozenset[_RegVal] | None,
     fn: Any,
     *,
+    op_kind: str | None = None,
     preserve_identity_zero: bool = False,
     arg_buf_stride_rhs: bool = False,
     arg_buf_stride_lhs: bool = False,
@@ -1661,6 +1947,17 @@ def _binop_sets(
             return rhs
         if rhs == frozenset({0}) and lhs is not None:
             return lhs
+    if op_kind == "and":
+        if lhs is None and rhs is not None and all(isinstance(b, int) for b in rhs):
+            masks = [b for b in rhs if isinstance(b, int)]
+            if masks and all(0 <= m <= 0xFFFF for m in masks):
+                return frozenset({_AddrRange(0, max(masks))})
+            return None
+        if rhs is None and lhs is not None and all(isinstance(a, int) for a in lhs):
+            masks = [a for a in lhs if isinstance(a, int)]
+            if masks and all(0 <= m <= 0xFFFF for m in masks):
+                return frozenset({_AddrRange(0, max(masks))})
+            return None
     if lhs is None or rhs is None or _RETURN_ADDR in lhs or _RETURN_ADDR in rhs:
         return None
     out: set[_RegVal] = set()
@@ -1681,12 +1978,61 @@ def _binop_sets(
             return None
         out.add(_ARG_BUF)
     for a in lhs:
-        if not isinstance(a, int):
+        if a is _ARG_BUF:
             continue
         for b in rhs:
-            if not isinstance(b, int):
+            if b is _ARG_BUF:
                 continue
-            out.add(fn(a, b) & 0xFFFFFFFF)
+            if isinstance(a, int) and isinstance(b, int):
+                out.add(fn(a, b) & 0xFFFFFFFF)
+            elif isinstance(a, _AddrRange) and isinstance(b, int):
+                if op_kind == "add":
+                    lo, hi = a.lo + b, a.hi + b
+                    if not (0 <= lo <= hi <= 0xFFFFFFFF):
+                        return None
+                    out.add(_AddrRange(lo, hi))
+                elif op_kind == "or":
+                    if (b & _bit_cover(a.hi)) == 0:
+                        out.add(_AddrRange(b | a.lo, b | a.hi))
+                    else:
+                        return None
+                elif op_kind == "and":
+                    if 0 <= b <= 0xFFFF:
+                        out.add(_AddrRange(0, min(a.hi, b)))
+                    else:
+                        return None
+                elif op_kind == "shl":
+                    if 0 <= b <= 16 and (a.hi << b) <= 0xFFFFFFFF:
+                        out.add(_AddrRange(a.lo << b, a.hi << b))
+                    else:
+                        return None
+                elif op_kind == "shru":
+                    if 0 <= b <= 31:
+                        out.add(_AddrRange(a.lo >> b, a.hi >> b))
+                    else:
+                        return None
+                else:
+                    return None
+            elif isinstance(a, int) and isinstance(b, _AddrRange):
+                if op_kind == "add":
+                    lo, hi = a + b.lo, a + b.hi
+                    if not (0 <= lo <= hi <= 0xFFFFFFFF):
+                        return None
+                    out.add(_AddrRange(lo, hi))
+                elif op_kind == "or":
+                    if (a & _bit_cover(b.hi)) == 0:
+                        out.add(_AddrRange(a | b.lo, a | b.hi))
+                    else:
+                        return None
+                elif op_kind == "and":
+                    if 0 <= a <= 0xFFFF:
+                        out.add(_AddrRange(0, min(b.hi, a)))
+                    else:
+                        return None
+                else:
+                    return None
+            else:
+                return None
             if len(out) > _MAX_TRACKED_REG_VALUES:
                 return None
     return frozenset(out)
@@ -1743,6 +2089,24 @@ def _step_dvs_packet(
                         eff_start < DSP_DVS_STATE_END and eff_end > DSP_DVS_STATE_START
                     ) or (eff_start < EMIFA_CS2_END and eff_end > EMIFA_CS2_START):
                         hits.append((insn.address, eff_start))
+                for rng in (v for v in base_vals if isinstance(v, _AddrRange)):
+                    if mode in (0xA, 0xB):
+                        delta = 0
+                    else:
+                        delta = offset * scale if (mode & 1) else -(offset * scale)
+                    eff_lo = rng.lo + delta
+                    eff_hi = rng.hi + delta + scale
+                    if eff_lo < 0 or eff_hi > 0x100000000:
+                        hits.append((insn.address, None))
+                    elif (
+                        eff_lo < DSP_DVS_STATE_END and eff_hi > DSP_DVS_STATE_START
+                    ) or (eff_lo < EMIFA_CS2_END and eff_hi > EMIFA_CS2_START):
+                        hit_addr = (
+                            max(eff_lo, EMIFA_CS2_START)
+                            if (eff_lo < EMIFA_CS2_END and eff_hi > EMIFA_CS2_START)
+                            else max(eff_lo, DSP_DVS_STATE_START)
+                        )
+                        hits.append((insn.address, hit_addr))
             continue
 
         if op in ("MVK", "MVKL"):
@@ -1763,7 +2127,12 @@ def _step_dvs_packet(
         if op == "MVKH":
             hi16 = (w >> 7) & 0xFFFF
             cur_vals = pre_state.get((side, dst))
-            if cur_vals is None or _RETURN_ADDR in cur_vals or _ARG_BUF in cur_vals:
+            if (
+                cur_vals is None
+                or _RETURN_ADDR in cur_vals
+                or _ARG_BUF in cur_vals
+                or any(isinstance(v, _AddrRange) for v in cur_vals)
+            ):
                 new_val = None
             else:
                 new_val = frozenset(
@@ -1780,7 +2149,46 @@ def _step_dvs_packet(
             )
             continue
 
-        if op in ("ADD", "SUB", "OR"):
+        if op in ("SHL", "SHR", "SHRU"):
+            s2 = (w >> 18) & 0x1F
+            s1 = (w >> 13) & 0x1F
+            xbit = (w >> 12) & 1
+            s2_side = side ^ xbit
+            s2_vals = pre_state.get((s2_side, s2))
+            if (w & 0x0FFC) == 0x0CA0:  # SHL imm
+                new_val = _binop_sets(
+                    s2_vals, frozenset({s1}), lambda a, b: a << b, op_kind="shl"
+                )
+            elif (w & 0x0FFC) == 0x0CE0:  # SHL reg
+                new_val = _binop_sets(
+                    s2_vals,
+                    pre_state.get((side, s1)),
+                    lambda a, b: 0 if (b & 63) >= 32 else (a << (b & 31)),
+                    op_kind="shl",
+                )
+            elif (w & 0x0FFC) == 0x09A0:  # SHRU imm
+                new_val = _binop_sets(
+                    s2_vals, frozenset({s1}), lambda a, b: a >> b, op_kind="shru"
+                )
+            elif (w & 0x0FFC) == 0x09E0:  # SHRU reg
+                new_val = _binop_sets(
+                    s2_vals,
+                    pre_state.get((side, s1)),
+                    lambda a, b: 0 if (b & 63) >= 32 else (a >> (b & 31)),
+                    op_kind="shru",
+                )
+            elif (w & 0x0FFC) == 0x0DA0:  # SHR imm
+                new_val = _binop_sets(
+                    s2_vals,
+                    frozenset({s1}),
+                    lambda a, b: _sign_extend(a, 32) >> b,
+                )
+            else:
+                new_val = None
+            pending_writes.setdefault((side, dst), []).append((new_val, predicated))
+            continue
+
+        if op in ("ADD", "SUB", "OR", "AND"):
             s2 = (w >> 18) & 0x1F
             s1 = (w >> 13) & 0x1F
             xbit = (w >> 12) & 1
@@ -1793,6 +2201,7 @@ def _step_dvs_packet(
                     pre_state.get((side, s2)),
                     frozenset({s1}),
                     lambda a, b: a + b,
+                    op_kind="add",
                     preserve_identity_zero=True,
                     arg_buf_stride_rhs=True,
                 )
@@ -1805,6 +2214,7 @@ def _step_dvs_packet(
                     pre_state.get((side, s2)),
                     pre_state.get((side, s1)),
                     lambda a, b: a + b,
+                    op_kind="add",
                     preserve_identity_zero=True,
                 )
             elif (w & 0x1FFC) == 0x08C0:  # SUB.D s2, s1, dst
@@ -1818,6 +2228,7 @@ def _step_dvs_packet(
                     pre_state.get((s1_side, s1)),
                     pre_state.get((s2_side, s2)),
                     lambda a, b: a | b,
+                    op_kind="or",
                     preserve_identity_zero=True,
                 )
             elif (w & 0x0FFC) == 0x08F0:  # OR.D scst5, s2, dst
@@ -1826,7 +2237,23 @@ def _step_dvs_packet(
                     frozenset({imm}),
                     pre_state.get((s2_side, s2)),
                     lambda a, b: a | b,
+                    op_kind="or",
                     preserve_identity_zero=True,
+                )
+            elif (w & 0x0FFC) == 0x09B0:  # AND.D s1, s2, dst
+                new_val = _binop_sets(
+                    pre_state.get((s1_side, s1)),
+                    pre_state.get((s2_side, s2)),
+                    lambda a, b: a & b,
+                    op_kind="and",
+                )
+            elif (w & 0x0FFC) == 0x09F0:  # AND.D scst5, s2, dst
+                imm = _sign_extend(s1, 5) & 0xFFFFFFFF
+                new_val = _binop_sets(
+                    frozenset({imm}),
+                    pre_state.get((s2_side, s2)),
+                    lambda a, b: a & b,
+                    op_kind="and",
                 )
             elif (w & 0x1C) == 0x18:  # .L unit
                 l_op = (w >> 5) & 0x7F
@@ -1838,6 +2265,7 @@ def _step_dvs_packet(
                         s1_vals,
                         s2_vals,
                         lambda a, b: a + b,
+                        op_kind="add",
                         preserve_identity_zero=True,
                     )
                 elif l_op == 0x02:  # ADD.L imm
@@ -1845,6 +2273,7 @@ def _step_dvs_packet(
                         frozenset({scst5}),
                         s2_vals,
                         lambda a, b: a + b,
+                        op_kind="add",
                         preserve_identity_zero=True,
                         arg_buf_stride_lhs=True,
                     )
@@ -1862,6 +2291,7 @@ def _step_dvs_packet(
                         s1_vals,
                         s2_vals,
                         lambda a, b: a | b,
+                        op_kind="or",
                         preserve_identity_zero=True,
                     )
                 elif l_op == 0x7E:  # OR.L imm
@@ -1869,7 +2299,22 @@ def _step_dvs_packet(
                         frozenset({scst5}),
                         s2_vals,
                         lambda a, b: a | b,
+                        op_kind="or",
                         preserve_identity_zero=True,
+                    )
+                elif l_op == 0x7B:  # AND.L reg
+                    new_val = _binop_sets(
+                        s1_vals,
+                        s2_vals,
+                        lambda a, b: a & b,
+                        op_kind="and",
+                    )
+                elif l_op == 0x7A:  # AND.L imm
+                    new_val = _binop_sets(
+                        frozenset({scst5}),
+                        s2_vals,
+                        lambda a, b: a & b,
+                        op_kind="and",
                     )
             elif (w & 0x3C) == 0x20:  # .S unit
                 s_op = (w >> 6) & 0x3F
@@ -1881,6 +2326,7 @@ def _step_dvs_packet(
                         s1_vals,
                         s2_vals,
                         lambda a, b: a + b,
+                        op_kind="add",
                         preserve_identity_zero=True,
                     )
                 elif s_op == 0x06:  # ADD.S imm
@@ -1888,6 +2334,7 @@ def _step_dvs_packet(
                         frozenset({scst5}),
                         s2_vals,
                         lambda a, b: a + b,
+                        op_kind="add",
                         preserve_identity_zero=True,
                         arg_buf_stride_lhs=True,
                     )
@@ -1905,6 +2352,7 @@ def _step_dvs_packet(
                         s1_vals,
                         s2_vals,
                         lambda a, b: a | b,
+                        op_kind="or",
                         preserve_identity_zero=True,
                     )
                 elif s_op == 0x1A:  # OR.S imm
@@ -1912,18 +2360,41 @@ def _step_dvs_packet(
                         frozenset({scst5}),
                         s2_vals,
                         lambda a, b: a | b,
+                        op_kind="or",
                         preserve_identity_zero=True,
+                    )
+                elif s_op == 0x1F:  # AND.S reg
+                    new_val = _binop_sets(
+                        s1_vals,
+                        s2_vals,
+                        lambda a, b: a & b,
+                        op_kind="and",
+                    )
+                elif s_op == 0x1E:  # AND.S imm
+                    new_val = _binop_sets(
+                        frozenset({scst5}),
+                        s2_vals,
+                        lambda a, b: a & b,
+                        op_kind="and",
                     )
             pending_writes.setdefault((side, dst), []).append((new_val, predicated))
             continue
 
-        if op in ("CMPEQ", "CMPGTSP", "CMPLTSP"):
+        if op in (
+            "CMPEQ",
+            "CMPGT",
+            "CMPGTU",
+            "CMPLT",
+            "CMPLTU",
+            "CMPGTSP",
+            "CMPLTSP",
+        ):
             pending_writes.setdefault((side, dst), []).append(
                 (frozenset({0, 1}), predicated)
             )
             continue
 
-        if op in ("LDHU", "LDW", "LDBU"):
+        if op in ("LDHU", "LDH", "LDW", "LDBU", "INTSP", "MPYSP"):
             pending_writes.setdefault((side, dst), []).append((None, predicated))
             continue
 
@@ -2135,12 +2606,20 @@ def _audit_dsp_cfg(
                     for tgt in sorted(
                         reg_targets,
                         key=lambda v: (
-                            -2 if v is _RETURN_ADDR else (-1 if v is _ARG_BUF else v)
+                            (-3, 0)
+                            if v is _RETURN_ADDR
+                            else (
+                                (-2, 0)
+                                if v is _ARG_BUF
+                                else (
+                                    (-1, v.lo) if isinstance(v, _AddrRange) else (0, v)
+                                )
+                            )
                         ),
                     ):
                         if tgt is _RETURN_ADDR:
                             continue
-                        if tgt is _ARG_BUF:
+                        if tgt is _ARG_BUF or isinstance(tgt, _AddrRange):
                             reg_branch_hits.add((branch.address, None))
                             continue
                         assert isinstance(tgt, int)
@@ -2350,7 +2829,10 @@ def audit_dsp_target(
                 )
 
         # 3. Check no EMIFA CS2 NOR flash address references or DVS NOR writer calls
-        for addr, full in find_emifa_references(obj):
+        allow_dvs_nor_reads = bool(getattr(target, "allow_dvs_nor_reads", False))
+        for addr, full in find_emifa_references(
+            obj, allow_dvs_nor_reads=allow_dvs_nor_reads
+        ):
             errors.append(
                 f"{patch_name} @ {addr:#x}: constructs EMIFA NOR flash address {full:#x}"
             )

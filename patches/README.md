@@ -142,6 +142,15 @@ in the client manifest, not as overlapping physical RAM allocations. The
   megamodule `IDLE` (`PDCCMD.MEGPD = 1`) between idle main-loop passes.
   **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
   `V02-08` (`TLV320AIC3204`) radios; untested offline prototype.**
+- [USB CAT DVS Voice-Memory Upload & Readback](cat-dvs-upload/README.md) uploads
+  standard `.wav` clips to DVS voice memories `CH1`–`CH5` and reads channels back
+  over the existing single-cable USB CAT port (`DS01` protocol, 4-bit IMA-ADPCM
+  over uppercase hex). Defaults to Processed mode (`P`) through the stock TX
+  Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically
+  to hand-mic recording, with optional Raw mode (`R`) for bit-exact uploads and
+  clamped read-only flash readback (`[0x60180000, 0x60400000)`). **MAIN `01-10` +
+  DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
+  `V02-08` (`TLV320AIC3204`) radios; simulator tested only.**
 - [Eco backlight dimming](eco-dim/README.md) adds two-stage inactivity
   auto-dim and true `0%` PWM backlight off (configured via Menu `19-04 ECO DIM`
   or CAT `EX1904`: `OFF`, `15 SEC`, `30 SEC`, `60 SEC`, `3 MIN`), a smart wake
@@ -217,6 +226,7 @@ conflict is declared, not that every combination has been tested.
 | [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
+| [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1376 | 1176 | 0 | — | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
