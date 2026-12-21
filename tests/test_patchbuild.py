@@ -758,6 +758,188 @@ symbol = "dsp_entry"
             self.assertNotIn("result_sha256", stackable["targets"]["dsp"])
             self.assertNotIn("result_size", stackable["targets"]["dsp"])
 
+    def test_hook_parallel_dsp_only_and_validation(self):
+        import struct
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "par-dsp"
+            root.mkdir()
+            (root / "dsp_entry.s").write_text(
+                "dsp_gate:\n  B.S2 B3\n  NOP 5\n  .align 32\n",
+                encoding="utf-8",
+            )
+            spec_path = root / "patch.toml"
+            spec_path.write_text(
+                """name = "Parallel Hook DSP"
+version = "0.1.0"
+note = "Parallel hook test."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+
+[[target.dsp.hook]]
+address = 0x1180928c
+insn = "callp"
+symbol = "dsp_gate"
+parallel = true
+
+[[target.dsp.hook]]
+address = 0x11815170
+insn = "b"
+symbol = "dsp_gate"
+""",
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path)
+            hooks = spec.targets["dsp"].hooks
+            self.assertTrue(hooks[0].parallel)
+            self.assertIsNone(hooks[1].parallel)
+            regions = pb.link_target(spec.targets["dsp"], spec.root, None, None, root)
+            by_addr = {r.address: struct.unpack("<I", r.data)[0] for r in regions[1:]}
+            self.assertEqual(by_addr[0x1180928C] & 1, 1)
+            self.assertEqual(by_addr[0x11815170] & 1, 0)
+
+            # Non-boolean parallel rejected
+            spec_path.write_text(
+                spec_path.read_text(encoding="utf-8").replace(
+                    "parallel = true", "parallel = 1"
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "parallel: expected a boolean"):
+                pb.read_spec(spec_path)
+
+            # parallel rejected on non-DSP target in TOML
+            main_root = Path(tmp) / "par-main"
+            main_root.mkdir()
+            (main_root / "entry.s").write_text(
+                ".h8300sx\n.text\n.global foo\nfoo:\n  rts\n", encoding="utf-8"
+            )
+            main_spec_path = main_root / "patch.toml"
+            main_spec_path.write_text(
+                """name = "Bad Main Parallel"
+version = "0.1.0"
+note = "Invalid parallel hook on MAIN."
+
+[target.main]
+release = "01-10"
+[[target.main.place]]
+address = 0x5c000
+sources = ["entry.s"]
+[[target.main.hook]]
+address = 0x1000
+insn = "jsr"
+symbol = "foo"
+parallel = true
+""",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                ValueError, "parallel: only supported on DSP targets"
+            ):
+                pb.read_spec(main_spec_path)
+
+            # Programmatic Hook(parallel=True) on non-DSP target fails loudly in link_target
+            main_spec_path.write_text(
+                main_spec_path.read_text(encoding="utf-8").replace(
+                    "parallel = true\n", ""
+                ),
+                encoding="utf-8",
+            )
+            main_spec = pb.read_spec(main_spec_path)
+            t = main_spec.targets["main"]
+            bad_target = pb.Target(
+                t.base_name,
+                t.base_size,
+                t.base_sha256,
+                t.places,
+                (pb.Hook(0x1000, "jsr", "foo", parallel=True),),
+                t.ptrs,
+                t.edits,
+                t.symbols,
+                release=t.release,
+                image_format=t.image_format,
+            )
+            with self.assertRaisesRegex(
+                ValueError, "parallel is only supported on DSP targets"
+            ):
+                pb.link_target(
+                    bad_target,
+                    main_spec.root,
+                    Path(tmp),
+                    None,
+                    Path(tmp) / "work",
+                )
+
+            # writable_args validation on DSP and non-DSP targets
+            spec_path.write_text(
+                spec_path.read_text(encoding="utf-8").replace(
+                    "parallel = 1", 'parallel = true\nwritable_args = ["A4"]'
+                ),
+                encoding="utf-8",
+            )
+            spec = pb.read_spec(spec_path)
+            self.assertEqual(spec.targets["dsp"].hooks[0].writable_args, ("A4",))
+
+            spec_path.write_text(
+                spec_path.read_text(encoding="utf-8").replace(
+                    'writable_args = ["A4"]', 'writable_args = ["B3"]'
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "writable_args: expected one of"):
+                pb.read_spec(spec_path)
+
+            spec_path.write_text(
+                spec_path.read_text(encoding="utf-8").replace(
+                    'writable_args = ["B3"]', 'writable_args = ["A4", "A4"]'
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate register"):
+                pb.read_spec(spec_path)
+
+            main_spec_path.write_text(
+                main_spec_path.read_text(encoding="utf-8") + 'writable_args = ["A4"]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(
+                ValueError, "writable_args: only supported on DSP targets"
+            ):
+                pb.read_spec(main_spec_path)
+
+            bad_wa_target = pb.Target(
+                t.base_name,
+                t.base_size,
+                t.base_sha256,
+                t.places,
+                (pb.Hook(0x1000, "jsr", "foo", writable_args=("A4",)),),
+                t.ptrs,
+                t.edits,
+                t.symbols,
+                release=t.release,
+                image_format=t.image_format,
+            )
+            with self.assertRaisesRegex(
+                ValueError, "writable_args is only supported on DSP targets"
+            ):
+                pb.link_target(
+                    bad_wa_target,
+                    main_spec.root,
+                    Path(tmp),
+                    None,
+                    Path(tmp) / "work",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

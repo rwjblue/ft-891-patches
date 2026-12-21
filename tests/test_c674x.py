@@ -1239,6 +1239,194 @@ symbol = "dsp_entry"
             hook_hex = doc["targets"]["dsp"]["regions"][0]["hex"]
             self.assertEqual(bytes.fromhex(hook_hex)[0] & 1, 1)
 
+    def test_sth_cmpgtsp_cmpltsp_assembly_and_audit(self) -> None:
+        asm = """
+entry:
+    STH.D1T1   A0, *A1
+    STH.D2T2   B2, *+B4[3]
+    CMPGTSP.S1 A7, A5, A1
+    CMPLTSP.S1 A7, A6, A2
+    CMPGTSP.S2X B7, A5, B1
+    CMPLTSP.S2 B7, B6, B2
+    B.S2       B3
+    NOP        5
+"""
+        obj = c674x.assemble_c674x(asm, 0x1183E000)
+        words = struct.unpack(f"<{len(obj.data) // 4}I", obj.data)
+        # STH.D1T1 A0, *A1 -> reg=0, base=1, off=0, mode=1, y=0, op=0x54, s=0
+        self.assertEqual(words[0], 0x00040254)
+        # STH.D2T2 B2, *+B4[3] -> reg=2, base=4, off=3, mode=1, y=1, op=0x54, s=1
+        self.assertEqual(
+            words[1], (2 << 23) | (4 << 18) | (3 << 13) | (1 << 9) | (1 << 7) | 0x54 | 2
+        )
+        # CMPGTSP.S1 A7, A5, A1 -> dst=1, s2=5, s1=7, x=0, op=0x0e60, s=0
+        self.assertEqual(words[2], 0x0094EE60)
+        # CMPLTSP.S1 A7, A6, A2 -> dst=2, s2=6, s1=7, x=0, op=0x0ea0, s=0
+        self.assertEqual(words[3], 0x0118EEA0)
+        # CMPGTSP.S2X B7, A5, B1 -> dst=1, s2=5, s1=7, x=1, op=0x0e60, s=1
+        self.assertEqual(words[4], 0x0094FE62)
+        # CMPLTSP.S2 B7, B6, B2 -> dst=2, s2=6, s1=7, x=0, op=0x0ea0, s=1
+        self.assertEqual(words[5], 0x0118EEA2)
+
+        # Reject immediate operand and wrong unit on CMPGTSP / CMPLTSP
+        with self.assertRaisesRegex(ValueError, "3 register operands"):
+            c674x.assemble_c674x("CMPGTSP.S1 1, A5, A1", 0x1183E000)
+        with self.assertRaisesRegex(ValueError, "requires .S1 or .S2"):
+            c674x.assemble_c674x("CMPLTSP.L1 A7, A6, A2", 0x1183E000)
+
+        # STH writing into dsp_dvs_state (0x11833300..0x11833327) must be caught
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_sth = (
+                "dsp_entry:\n"
+                "  MVKL.S1 0x11833310, A1\n"
+                "  MVKH.S1 0x11833310, A1\n"
+                "  ZERO.L1 A0\n"
+                "  STH.D1T1 A0, *A1\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(self._write_dsp_spec(root, bad_sth))
+            with self.assertRaisesRegex(ValueError, "dsp_dvs_state.*0x11833310"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # CMPGTSP reading a freshly loaded register inside 4 load delay slots must fail
+            bad_cmp_hazard = (
+                "dsp_entry:\n"
+                "  MVKL.S1 0x11832000, A4\n"
+                "  MVKH.S1 0x11832000, A4\n"
+                "  LDW.D1T1 *A4, A7\n"
+                "  NOP 3\n"
+                "  CMPGTSP.S1 A7, A5, A1\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(self._write_dsp_spec(root, bad_cmp_hazard))
+            with self.assertRaisesRegex(ValueError, "A7.*load delay slots"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+    def test_writable_args_hook_contract_soundness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def write_arg_spec(asm: str, extra_hook: str = "") -> Path:
+                (root / "entry.s").write_text(asm, encoding="utf-8")
+                spec_path = root / "patch.toml"
+                spec_path.write_text(
+                    f"""name = "Writable Arg Test"
+version = "0.1.0"
+note = "Test writable_args audit."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["entry.s"]
+over = "erased"
+
+[[target.dsp.hook]]
+address = 0x1180928c
+insn = "callp"
+symbol = "dsp_entry"
+writable_args = ["A4"]
+{extra_hook}
+[target.dsp.symbols]
+helper = 0x1180d800
+""",
+                    encoding="utf-8",
+                )
+                return spec_path
+
+            # Positive-stride loop over declared writable_args = ["A4"] passes
+            good_loop = (
+                "dsp_entry:\n"
+                "  MVK.S2 48, B0\n"
+                "  ZERO.L1 A5\n"
+                "loop:\n"
+                "  STW.D1T1 A5, *A4\n"
+                "  ADD.L2 -1, B0, B0\n"
+                "  [B0] B.S2 loop\n"
+                "  ADD.D1 A4, 4, A4\n"
+                "  NOP 4\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(write_arg_spec(good_loop))
+            c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Second hook targeting same symbol WITHOUT writable_args fails closed
+            spec = pb.read_spec(
+                write_arg_spec(
+                    good_loop,
+                    extra_hook=(
+                        "\n[[target.dsp.hook]]\n"
+                        "address = 0x11809294\n"
+                        'insn = "callp"\n'
+                        'symbol = "dsp_entry"\n'
+                    ),
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Negative-stride arithmetic on A4 fails closed
+            bad_neg_stride = (
+                "dsp_entry:\n"
+                "  ZERO.L1 A5\n"
+                "  ADD.L1 -4, A4, A4\n"
+                "  STW.D1T1 A5, *A4\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(write_arg_spec(bad_neg_stride))
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Negative pre-offset store *-A4[1] fails closed
+            bad_neg_offset = (
+                "dsp_entry:\n  ZERO.L1 A5\n  STW.D1T1 A5, *-A4[1]\n  B.S2 B3\n  NOP 5\n"
+            )
+            spec = pb.read_spec(write_arg_spec(bad_neg_offset))
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Register-register addition on A4 fails closed
+            bad_reg_add = (
+                "dsp_entry:\n"
+                "  ZERO.L1 A5\n"
+                "  MVK.S1 4, A1\n"
+                "  ADD.D1 A4, A1, A4\n"
+                "  STW.D1T1 A5, *A4\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(write_arg_spec(bad_reg_add))
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Indirect branch through A4 fails closed (buffer ptr is not code/return addr)
+            bad_branch_arg = "dsp_entry:\n  B.S2X A4\n  NOP 5\n"
+            spec = pb.read_spec(write_arg_spec(bad_branch_arg))
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic target"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
+            # Store through *A4 after CALLP clobbers caller-saved A4 fails closed
+            bad_after_callp = (
+                "dsp_entry:\n"
+                "  CALLP.S2 helper, B3\n"
+                "  ZERO.L1 A5\n"
+                "  STW.D1T1 A5, *A4\n"
+                "  B.S2 B3\n"
+                "  NOP 5\n"
+            )
+            spec = pb.read_spec(write_arg_spec(bad_after_callp))
+            with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
+                c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
+
 
 if __name__ == "__main__":
     unittest.main()

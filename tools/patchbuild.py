@@ -79,6 +79,9 @@ class Place:
         return Region(self.address, data, self.over == "erased", expect)
 
 
+DSP_WRITABLE_ARG_REGS = ("A4", "B4", "A6", "B6", "A8", "B8")
+
+
 @dataclass(frozen=True)
 class Hook:
     address: int
@@ -86,6 +89,7 @@ class Hook:
     symbol: str
     expect: bytes | None = None
     parallel: bool | None = None
+    writable_args: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -398,12 +402,11 @@ def _symbol(value, where):
 
 
 def _hook(value, where, *, board="main"):
-    fields_str = (
-        "address insn symbol expect parallel"
-        if board == "dsp"
-        else "address insn symbol expect"
-    )
-    _table(value, fields_str, where)
+    _table(value, "address insn symbol expect parallel writable_args", where)
+    if board != "dsp" and "parallel" in value:
+        raise ValueError(f"{where}.parallel: only supported on DSP targets")
+    if board != "dsp" and "writable_args" in value:
+        raise ValueError(f"{where}.writable_args: only supported on DSP targets")
     address = _address(value.get("address"), where, even=True)
     if board == "dsp" and address % 4:
         raise ValueError(f"{where}: DSP hook address must be 4-byte aligned")
@@ -422,7 +425,31 @@ def _hook(value, where, *, board="main"):
             raise ValueError(
                 f"{where}: parallel={parallel} conflicts with expect word parallel bit ({bool(expect[0] & 1)})"
             )
-    return Hook(address, insn, _symbol(value.get("symbol"), where), expect, parallel)
+    writable_args_raw = value.get("writable_args")
+    writable_args: list[str] = []
+    if writable_args_raw is not None:
+        if not isinstance(writable_args_raw, list) or not writable_args_raw:
+            raise ValueError(
+                f"{where}.writable_args: expected a non-empty list of DSP argument registers"
+            )
+        seen_regs: set[str] = set()
+        for reg in writable_args_raw:
+            if not isinstance(reg, str) or reg not in DSP_WRITABLE_ARG_REGS:
+                raise ValueError(
+                    f"{where}.writable_args: expected one of {', '.join(DSP_WRITABLE_ARG_REGS)}, got {reg!r}"
+                )
+            if reg in seen_regs:
+                raise ValueError(f"{where}.writable_args: duplicate register {reg!r}")
+            seen_regs.add(reg)
+            writable_args.append(reg)
+    return Hook(
+        address,
+        insn,
+        _symbol(value.get("symbol"), where),
+        expect,
+        parallel,
+        tuple(writable_args),
+    )
 
 
 def _ptr(value, where):
@@ -1097,6 +1124,15 @@ def link_target(target, root, bindir, gcc_image, work):
         return regions
     if not (target.places or target.hooks or target.ptrs):
         return []
+    for hook in target.hooks:
+        if hook.parallel:
+            raise ValueError(
+                f"hook {hook.address:#x}: parallel is only supported on DSP targets"
+            )
+        if hook.writable_args:
+            raise ValueError(
+                f"hook {hook.address:#x}: writable_args is only supported on DSP targets"
+            )
     work.mkdir()
 
     def tool(name):

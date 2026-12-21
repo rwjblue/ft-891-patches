@@ -1,18 +1,18 @@
-name = "FT-891 DSP Idle Sleep & SPI1 Throttle (DSP 02-05 / CS4270 only)"
-version = "0.1.0"
-note = "Offline prototype for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). Throttles SPI1/INT7 S-meter ADC polling from ~48 kHz to 250 Hz (once per 4 ms audio frame, with matching LED1 blink threshold and continuous AGC/S-meter averaging to prevent a 40-second freeze) and puts the TMS320C6746 CPU into megamodule power-down IDLE (PDCCMD.MEGPD = 1) between idle main-loop passes while keeping UART0, active TX, and DVS/NOR flash awake. Uses 192 B DSP L2 cave (0x1183E000), 0 B L2 RAM, and 0 MAIN/PANEL changes; stacks cleanly with ft891_scope under the 128 KiB 2-sector NOR ceiling."
+name = "FT-891 DSP Idle Sleep, SPI1 Throttle & DNR/DNF Gating (DSP 02-05 / CS4270 only)"
+version = "0.2.0"
+note = "Simulator-verified DSP power-reduction mod for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). Throttles SPI1/INT7 S-meter ADC polling from ~48 kHz to 250 Hz (with matching LED1 blink threshold and continuous AGC/S-meter averaging), gates dsp_dnr_update and dsp_auto_notch_run off when DNR/DNF are disabled (with click-free state resets on disable and an in-place [-0.9f, +0.9f] audio limiter matching stock DNF-OFF behavior), and puts the TMS320C6746 CPU into megamodule power-down IDLE (PDCCMD.MEGPD = 1) between idle main-loop passes while keeping UART0, active TX, and DVS/NOR flash awake. Uses 352 B DSP L2 cave (0x1183E000), 0 B L2 RAM, and 0 MAIN/PANEL changes; stacks cleanly with ft891_scope under the 128 KiB 2-sector NOR ceiling."
 
 [testing]
-status = "untested"
-note = "Offline C674x assembly, static hazard audit, and AH065_V0205.dat solo + ft891_scope stacking verified; DSP dynamic simulation (C674xSysEmu) and physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+status = "cpu"
+note = "Verified offline (C674x assembly, static hazard audit, AH065_V0205.dat solo + ft891_scope stacking) and on the native C99 C674x system emulator (bit-exact TX audio checksum, MEGPD sleep, 250 Hz SPI1, DNR/DNF toggle resets, and [-0.9f, +0.9f] clamp). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
 
 [allocations]
 dsp_l2_ram = []
 
 [[allocations.dsp_l2_cave]]
 start = 0x1183e000
-end = 0x1183e0c0
-note = "dsp_idle_loop C674x main-loop idle wrapper (192 B, 6 non-compact fetch packets)"
+end = 0x1183e160
+note = "dsp_idle_loop + dsp_dnr_gate + dsp_auto_notch_gate C674x cave (352 B, 11 non-compact fetch packets)"
 
 [target.dsp]
 release = "02-05"
@@ -24,7 +24,7 @@ incompatible_dsp_versions = ["02-06", "02-08"]
 address = 0x1183e000
 sources = ["dsp_entry.s"]
 over = "erased"
-size = 192
+size = 352
 
 # 1. dsp_isr_int7 (0x11812ed0): CALLP.S2 dsp_scope_is_active, B3 with parallel p-bit cleared (0x1ff63992).
 [[target.dsp.bytes]]
@@ -51,7 +51,22 @@ hex = "00000000"
 address = 0x11812f68
 hex = "5aa31c00"
 
-# 6. dsp_main loop back-edge (0x11815170): B.S1 dsp_idle_loop (uses existing 0x11815174 NOP 5 delay slots).
+# 6. dsp_af_filter_chain_run (0x1180928c): CALLP.S2 dsp_auto_notch_gate, B3 || (preserves p=1 in non-compact FP 0x11809280).
+[[target.dsp.hook]]
+address = 0x1180928c
+insn = "callp"
+symbol = "dsp_auto_notch_gate"
+parallel = true
+writable_args = ["A4"]
+
+# 7. dsp_af_filter_chain_run (0x11809294): CALLP.S2 dsp_dnr_gate, B3 || (preserves p=1 in non-compact FP 0x11809280).
+[[target.dsp.hook]]
+address = 0x11809294
+insn = "callp"
+symbol = "dsp_dnr_gate"
+parallel = true
+
+# 8. dsp_main loop back-edge (0x11815170): B.S1 dsp_idle_loop (uses existing 0x11815174 NOP 5 delay slots).
 [[target.dsp.hook]]
 address = 0x11815170
 insn = "b"
@@ -59,10 +74,17 @@ symbol = "dsp_idle_loop"
 
 [target.dsp.symbols]
 dsp_main_process_task = 0x11804a84
+dsp_auto_notch_run = 0x118072c0
+dsp_dnr_init = 0x1180d800
+dsp_dnr_update = 0x1180da0c
 dsp_scope_is_active = 0x1180e08c
 dsp_uart0_cmd_task = 0x1180eb20
+dsp_auto_notch_cached_command = 0x11822006
 dsp_tx_active_flag = 0x11825c86
 dsp_audio_frame_ready = 0x11825c9c
+dsp_dnr_prev_level = 0x1182f5c6
+dsp_reg_dnr_level = 0x11832096
+dsp_reg_auto_notch = 0x11832098
 dsp_uart0_rx_count = 0x11833246
 dsp_dvs_stage = 0x11833310
 pdccmd = 0x01810000
