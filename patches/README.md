@@ -201,7 +201,7 @@ conflict is declared, not that every combination has been tested.
 
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
-| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 1524 | 10 | 2 | key-bus | — |
+| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1688 | 10 | 2 | key-bus, menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | ifshift_preserve |
@@ -212,7 +212,7 @@ conflict is declared, not that every combination has been tested.
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
-| [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1476, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages | — |
+| [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1644, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages, menu-bus | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 248, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
@@ -224,7 +224,7 @@ conflict is declared, not that every combination has been tested.
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.3` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.3.0` | Simulator tested | MAIN: 466 | 0 | 0 | key-bus, function-pages, tx-bus, display-bus | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 616 | 64 | 0 | badge-bus | — |
-| [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 632 | 4 | 2 | — | — |
+| [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.6.2` | Simulator tested | MAIN: 2472 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
@@ -234,7 +234,7 @@ conflict is declared, not that every combination has been tested.
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 2956 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
-| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 1504 | 8 | 2 | key-bus, tx-bus, swr-meter, display-bus | — |
+| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1592 | 8 | 2 | key-bus, tx-bus, swr-meter, display-bus, menu-bus | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 956 | 6 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
@@ -256,7 +256,12 @@ conflict is declared, not that every combination has been tested.
 
 Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/menu-bus.md)).
 
-_No shipping patches register Menu 19 items yet._
+| Menu | CAT | Consumer | Title | Kind | Default | Values |
+| --- | --- | --- | --- | --- | --- | --- |
+| `19-01` | `EX1901` | [`atas-tune`](atas-tune/patch.toml) | `ATAS TARGET` | `enum` | `<=1.5` | <=1.5, <=1.8, <=2.0, MIN DIP, <=1.3 |
+| `19-02` | `EX1902` | [`swr-tone`](swr-tone/patch.toml) | `SWR TONE` | `bool` | `OFF` | OFF, ON |
+| `19-03` | `EX1903` | [`scope-auto-level`](scope-auto-level/patch.toml) | `SCOPE AUTO LVL` | `bool` | `ON` | OFF, ON |
+| `19-04` | `EX1904` | [`eco-dim`](eco-dim/patch.toml) | `ECO DIM` | `enum` | `OFF` | OFF, 15 SEC, 30 SEC, 60 SEC, 3 MIN |
 
 ### Key bus consumers
 

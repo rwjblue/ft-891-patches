@@ -32,6 +32,7 @@ class SyntheticLease(RadioTestCase):
         "profiles",
         "tx-bus",
         "quick-tune",
+        "menu-bus",
         "atas-tune",
     )
     patches = (*existing, "scratch-bus")

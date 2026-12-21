@@ -705,6 +705,7 @@ class MixedScan(ScanStack):
         "quick-tune",
         "profiles",
         "dual-tx-meter",
+        "menu-bus",
         "atas-tune",
     )
 

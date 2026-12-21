@@ -1,7 +1,19 @@
 name = "FT-891 Band Scope Auto Level"
-version = "0.1.0"
-note = "Adds automatic noise-floor tracking and contrast scaling (AUT) to the built-in LCD band scope as a 4th [C] softkey mode (LV1 -> LV2 -> LV3 -> AUT -> LV1). Defaults ON on fresh flash, persists across power cycles in 2 B FRAM (0x5B62..0x5B63), keeps stock scope_and_panel_flags (0xFF8D04 / FRAM 0x0184) strictly within 0..2 (LV3 fallback) for clean stock rollback, and rescales outgoing 0x21 / 0x70 scope frames non-destructively without modifying scope_bins_buf (0xFF8A59) so tapping [C] A/B compares instantly on a frozen trace. Standalone MAIN 01-10 mod (0 B PANEL flash, no key-bus dependency, disjoint from ft891_scope). Simulator tested only."
-requires = []
+version = "0.2.0"
+note = "Adds automatic noise-floor tracking and contrast scaling (AUT) to the built-in LCD band scope as a 4th [C] softkey mode (LV1 -> LV2 -> LV3 -> AUT -> LV1) and Menu 19-03 / CAT EX1903 toggle. Defaults ON on fresh flash, persists across power cycles in 2 B FRAM (0x5B62..0x5B63), keeps stock scope_and_panel_flags (0xFF8D04 / FRAM 0x0184) strictly within 0..2 (LV3 fallback) for clean stock rollback, and rescales outgoing 0x21 / 0x70 scope frames non-destructively without modifying scope_bins_buf (0xFF8A59) so tapping [C] A/B compares instantly on a frozen trace. MAIN 01-10 mod (0 B PANEL flash, requires menu-bus, no key-bus dependency, disjoint from ft891_scope). Simulator tested only."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-03"
+descriptor = "sal_menu_desc"
+title = "SCOPE AUTO LVL"
+kind = "bool"
+default = 1
+summary = "Enable automatic noise-floor tracking and contrast scaling (AUT) on the LCD band scope."
+options = [
+  { value = 0, label = "OFF", description = "Use manual LV1/LV2/LV3 scope levels." },
+  { value = 1, label = "ON", description = "Auto-scale scope noise floor and contrast (default)." },
+]
 
 [testing]
 status = "cpu"
@@ -25,7 +37,7 @@ release = "01-10"
 address = 0x4fc00
 sources = ["entry.s"]
 over = "erased"
-size = 632
+size = 720
 
 # panel_tx_send_scope (0x022354): jsr panel_build_scope_frame (0x025D96)
 [[target.main.hook]]
@@ -44,6 +56,12 @@ symbol = "_sal_startup_scope"
 address = 0x005222
 insn = "jsr"
 symbol = "_sal_key_c"
+
+# menu-bus slot 2 (Menu 19-03 / CAT EX1903)
+[[target.main.ptr]]
+address = 0x51008
+symbol = "sal_menu_desc"
+over = "erased"
 
 [target.main.symbols]
 fram_save_setting_184 = 0x0027d0

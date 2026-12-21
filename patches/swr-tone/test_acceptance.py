@@ -33,6 +33,7 @@ QT_SWEEP_STACK = (
     "swr-replay",
     "quick-tune",
     "swr-sweep",
+    "menu-bus",
     "swr-tone",
 )
 
@@ -49,6 +50,7 @@ FULL_LOCAL_STACK = (
     "swr-replay",
     "quick-tune",
     "swr-sweep",
+    "menu-bus",
     "scope-auto-level",
     "swr-tone",
 )
@@ -475,6 +477,47 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self.assert_ram(MAIN_ST_STATE, b"\x00")
         self.cw_key(dot=False, settle_ms=500)
         self.assertEqual(self.sim.status().sidetone_hz, 0)
+        self.assert_wdt_healthy()
+
+    def test_menu_1902_and_cat_ex1902_sync_with_chord_and_persist(self) -> None:
+        self.assertEqual(self.cat("EX1902;"), "EX19020;")
+        self.assertEqual(self.cat("EX19022;"), "?;")
+
+        # Enable via CAT EX19021; -> persists across power cycle
+        self.assertEqual(self.cat("EX19021;"), "")
+        self.assertEqual(self.cat("EX1902;"), "EX19021;")
+        self.assert_ram(MAIN_ST_ENABLED, b"\x01")
+        self.assert_fram(FRAM_ST_BASE, bytes([ST_FRAM_MAGIC, 1]))
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1902;"), "EX19021;")
+
+        # [F]+[A>M] toggles OFF, immediately reflected in CAT EX1902;
+        self._toggle_swr_tone(expect_enabled=0)
+        self.assertEqual(self.cat("EX1902;"), "EX19020;")
+
+        # Open Menu 19-02, toggle ON via Menu UI, commit, and verify persistence
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.long_hold("F", hold_ms=2250)
+        self.turn_multi(1)  # 19-02
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-02")
+        self.assertEqual(raw[5:15], b"MODS      ")
+        self.assertEqual(raw[15:30], b"SWR TONE       ")
+        self.assertEqual(raw[35:45], b"OFF       ")
+        self.tap("MULTI")
+        self.turn_multi(1)
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"ON        ")
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1902;"), "EX19021;")
+        self.assert_ram(MAIN_ST_ENABLED, b"\x01")
         self.assert_wdt_healthy()
 
 

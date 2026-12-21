@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["atas-tune", "swr-tone", "scope-auto-level", "eco-dim"]
+summary = "Add Menu Bus Group 19 (`MODS`) settings and CAT `EX19XX` control for Wave 1 patches: `19-01 ATAS TARGET` (`atas-tune` `0.3.0`), `19-02 SWR TONE` (`swr-tone` `0.2.0`), `19-03 SCOPE AUTO LVL` (`scope-auto-level` `0.2.0`), and `19-04 ECO DIM` (`eco-dim` `0.2.0`), staying in sync with existing shortcuts and persisted FRAM storage."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/242"]

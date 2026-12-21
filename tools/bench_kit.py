@@ -62,6 +62,7 @@ LOCAL_PATCH_ORDER: tuple[str, ...] = (
     "profiles",
     "tx-bus",
     "quick-tune",
+    "menu-bus",
     "atas-tune",
     "dual-tx-meter",
 )
@@ -110,7 +111,11 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
             "quick-tune",
         ),
     ),
-    BenchStage("stage-2b-atas-tune", "Stage 2B — ATAS", ("key-bus", "atas-tune")),
+    BenchStage(
+        "stage-2b-atas-tune",
+        "Stage 2B — ATAS",
+        ("key-bus", "menu-bus", "atas-tune"),
+    ),
     BenchStage(
         "stage-2c-dual-tx-meter",
         "Stage 2C — Dual TX meter",

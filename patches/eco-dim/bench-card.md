@@ -1,6 +1,6 @@
 # Bench Card: Eco Backlight Dimming (`eco-dim`)
 
-Target build: MAIN `01-10` + PANEL `01-01` with `key-bus`, `lifecycle-bus`, `function-pages`, and `eco-dim` (optionally stacked with `softkey-pages`, `menu-favorites`, `quick-tune`).
+Target build: MAIN `01-10` + PANEL `01-01` with `key-bus`, `lifecycle-bus`, `function-pages`, `menu-bus`, and `eco-dim` (optionally stacked with `softkey-pages`, `menu-favorites`, `quick-tune`).
 
 ## Pre-flight
 
@@ -12,8 +12,9 @@ Target build: MAIN `01-10` + PANEL `01-01` with `key-bus`, `lifecycle-bus`, `fun
 
 1. **Fresh boot default (`OFF`)**
    - Power on the radio. Confirm display starts awake at configured `02-02`–`02-04` levels and does not auto-dim after 30 s.
-2. **`F → MODS → ECO` picker & FRAM persistence**
+2. **Menu `19-04 ECO DIM` / CAT `EX1904` & `F → MODS → ECO` picker & FRAM persistence**
    - Open `F → MODS → ECO`, verify 5-cell picker (`OFF`, `15S`, `30S`, `60S`, `3M`), turn `MULTI` to `15S`, tap `MULTI` (confirmation beep).
+   - Confirm **Menu `19-04 ECO DIM`** and CAT `EX1904;` report `15 SEC` (`1`), and that editing `19-04` or sending `EX19040;` while dimmed wakes the display immediately and persists across reboot.
    - Wait 15 s idle: confirm LCD & Key step smoothly to level `1` (Stage 1) with zero flicker.
    - Wait another 15 s (30 s total): confirm LCD & Key backlights shut off completely (`0%` PWM) while the reflective LCD glass remains readable in room light / sunlight (Stage 2).
    - Record inline RX current in Stage 2 and compare against max and level `1` (expect ~35–50 mA saved vs. max, ~5–15 mA vs. level `1`).

@@ -73,6 +73,7 @@ class MenuBusProbe(RadioTestCase):
     # row's 10-byte group header right after Menu open; unselected 19-xx rows
     # always retain "MODS      ".
     selected_group_headers = (b"MODS      ",)
+    leading_items: tuple[tuple[bytes, bytes, bytes], ...] = ()
     contract_overlays = (
         ContractOverlaySpec(
             name="menu-bus:probe",
@@ -108,13 +109,19 @@ class MenuBusProbe(RadioTestCase):
     def test_scroll_render_edit_reset_commit_and_rollback_safe_cursor(self):
         self.open_menu_at(0x9E, row=3)  # Start on 18-03 LCD VERSION
 
-        # Scroll CW through non-contiguous slots: 19-01 -> 19-03 -> 19-06 -> 19-08, then clamp
+        # Scroll CW through any leading real items + ceiling probe slots:
+        # 19-91 -> 19-93 -> 19-95 -> 19-96, then clamp.
+        probe_items = (
+            (b"19-91", b"PROBE BOOL     ", b"OFF       "),
+            (b"19-93", b"PROBE ENUM     ", b"UP-DN     "),
+            (b"19-95", b"PROBE CB       ", b"<=1.5     "),
+            (b"19-96", b"PROBE RO       ", b"42        "),
+        )
         expected = [
-            (159, b"19-01", b"PROBE BOOL     ", b"OFF       "),
-            (160, b"19-03", b"PROBE ENUM     ", b"UP-DN     "),
-            (161, b"19-06", b"PROBE CB       ", b"<=1.5     "),
-            (162, b"19-08", b"PROBE RO       ", b"42        "),
+            (159 + i, num, title, val)
+            for i, (num, title, val) in enumerate((*self.leading_items, *probe_items))
         ]
+        probe_base = 159 + len(self.leading_items)
         for idx, num, title, val in expected:
             self.turn_multi(1)
             self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], idx)
@@ -127,11 +134,12 @@ class MenuBusProbe(RadioTestCase):
         # Once 4 custom items fill the window, unselected rows still carry "MODS      ".
         self.assertEqual(_read_panel_menu_row(self, 0)[1], b"MODS      ")
 
-        # Extra CW turn clamps cleanly at 162 (19-08)
+        # Extra CW turn clamps cleanly at last item (19-96)
+        last_idx = probe_base + 3
         self.turn_multi(1)
-        self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], 162)
+        self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], last_idx)
 
-        # READ_ONLY item (19-08): MULTI edit + turn + CLAR leaves value 42 unchanged
+        # READ_ONLY item (19-96): MULTI edit + turn + CLAR leaves value 42 unchanged
         self.tap("MULTI")
         self.assertTrue(bool(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x04))
         self.turn_multi(1)
@@ -141,10 +149,10 @@ class MenuBusProbe(RadioTestCase):
         self.tap("MULTI")
         self.assertFalse(bool(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x04))
 
-        # Step back to 19-03 (idx 160), edit -> CW to HYBRID -> CLAR reset to UP-DN -> CW to HYBRID -> MULTI commit
-        self.turn_multi(-1)  # 19-06
-        self.turn_multi(-1)  # 19-03
-        self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], 160)
+        # Step back to 19-93 (probe_base + 1), edit -> CW to HYBRID -> CLAR reset to UP-DN -> CW to HYBRID -> MULTI commit
+        self.turn_multi(-1)  # 19-95
+        self.turn_multi(-1)  # 19-93
+        self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], probe_base + 1)
         self.tap("MULTI")
         self.assertTrue(bool(self.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x04))
 
@@ -164,52 +172,54 @@ class MenuBusProbe(RadioTestCase):
         # Custom edit must NOT set stock's sticky bit 1 (0x02) dirty flag
         self.assertFalse(bool(flags & 0x02))
 
-        # Exit Menu with [F] while on 19-03: FRAM 0x0156 must clamp <= 0x9e (rollback safety)
+        # Exit Menu with [F] while on 19-93: FRAM 0x0156 must clamp <= 0x9e (rollback safety)
         self.tap("F")
         self.assert_on_operating_screen()
         fram = self.sim.fram_bytes()
         self.assertLessEqual(fram[0x0156], 0x9E)
         self.assertEqual(fram[0x5BF0:0x5BF4], bytes([0x4D, 0x00, 0x02, 0x00]))
 
-        # Power cycle and confirm persisted HYBRID value via CAT EX1903;
+        # Power cycle and confirm persisted HYBRID value via CAT EX1993;
         self.power_cycle()
-        self.assertEqual(self.cat("EX1903;"), "EX19032;")
+        self.assertEqual(self.cat("EX1993;"), "EX19932;")
         self.assert_wdt_healthy()
 
     def test_cat_ex19_read_write_errors_and_live_menu_refresh(self):
         # Initial reads across populated, uninstalled, and out-of-range slots
-        self.assertEqual(self.cat("EX1901;"), "EX19010;")
-        self.assertEqual(self.cat("EX1903;"), "EX19031;")
-        self.assertEqual(self.cat("EX1906;"), "EX19060;")
-        self.assertEqual(self.cat("EX1908;"), "EX1908042;")
-        self.assertEqual(self.cat("EX1902;"), "?;")  # uninstalled slot 1
+        self.assertEqual(self.cat("EX1991;"), "EX19910;")
+        self.assertEqual(self.cat("EX1993;"), "EX19931;")
+        self.assertEqual(self.cat("EX1995;"), "EX19950;")
+        self.assertEqual(self.cat("EX1996;"), "EX1996042;")
+        self.assertEqual(self.cat("EX1992;"), "?;")  # uninstalled gap slot 91
         self.assertEqual(self.cat("EX1900;"), "?;")
         self.assertEqual(self.cat("EX1997;"), "?;")
 
         # Reject invalid writes (out of range, wrong width, READ_ONLY)
-        self.assertEqual(self.cat("EX19012;"), "?;")
-        self.assertEqual(self.cat("EX190302;"), "?;")
-        self.assertEqual(self.cat("EX1908050;"), "?;")
-        self.assertEqual(self.cat("EX1908;"), "EX1908042;")
+        self.assertEqual(self.cat("EX19912;"), "?;")
+        self.assertEqual(self.cat("EX199302;"), "?;")
+        self.assertEqual(self.cat("EX1996050;"), "?;")
+        self.assertEqual(self.cat("EX1996;"), "EX1996042;")
 
         # Stock EX passes through untouched
         self.assertTrue(self.cat("EX1107;").startswith("EX1107"))
 
         # Valid CAT writes persist immediately across power cycle
-        self.assertEqual(self.cat("EX19011;"), "")
-        self.assertEqual(self.cat("EX19063;"), "")
-        self.assertEqual(self.cat("EX1901;"), "EX19011;")
-        self.assertEqual(self.cat("EX1906;"), "EX19063;")
+        self.assertEqual(self.cat("EX19911;"), "")
+        self.assertEqual(self.cat("EX19953;"), "")
+        self.assertEqual(self.cat("EX1991;"), "EX19911;")
+        self.assertEqual(self.cat("EX1995;"), "EX19953;")
         self.power_cycle()
-        self.assertEqual(self.cat("EX1901;"), "EX19011;")
-        self.assertEqual(self.cat("EX1906;"), "EX19063;")
+        self.assertEqual(self.cat("EX1991;"), "EX19911;")
+        self.assertEqual(self.cat("EX1995;"), "EX19953;")
 
-        # Live LCD Menu screen refreshes when CAT EX19010; arrives while Menu is open
+        # Live LCD Menu screen refreshes when CAT EX19910; arrives while Menu is open
         self.open_menu_at(0x9E, row=3)
-        self.turn_multi(1)  # 19-01 (currently ON)
+        for _ in range(1 + len(self.leading_items)):
+            self.turn_multi(1)  # advance to 19-91 (currently ON)
         row = self.ram(MAIN_MENU_CURSOR_ROW)[0]
+        self.assertEqual(_read_panel_menu_row(self, row)[0], b"19-91")
         self.assertEqual(_read_panel_menu_row(self, row)[3], b"ON        ")
-        self.assertEqual(self.cat("EX19010;", wait_ms=250), "")
+        self.assertEqual(self.cat("EX19910;", wait_ms=250), "")
         self.assertEqual(_read_panel_menu_row(self, row)[3], b"OFF       ")
         self.assert_wdt_healthy()
 
@@ -231,9 +241,10 @@ class StackedMenuBusProbe(MenuBusProbe):
     upstream_patches = UPSTREAM_RECOMMENDED
     menu_hold_ms = 2250  # key-bus extends [F] Menu hold to 2.0 s
     selected_group_headers = (b"MODS      ", b"SSB: A B C")
+    leading_items = ((b"19-04", b"ECO DIM        ", b"OFF       "),)
 
     def test_build_version_1801_and_menu_mods_coexist_with_19xx(self):
-        # Open at 18-03 (row 3) -> turn CW once -> 4-row screen shows 18-01, 18-02, 18-03, 19-01
+        # Open at 18-03 (row 3) -> turn CW once -> 4-row screen shows 18-01, 18-02, 18-03, 19-04 (eco-dim)
         self.open_menu_at(0x9E, row=3)
         self.turn_multi(1)
         self.assertEqual(self.ram(MAIN_MENU_SELECTED_INDEX)[0], 159)
@@ -246,17 +257,17 @@ class StackedMenuBusProbe(MenuBusProbe):
         self.assertNotEqual(val0[:6], b"V01-10")
         self.assertEqual(val0[3:4], b"-")
 
-        # Row 3 is 19-01
+        # Row 3 is 19-04 ECO DIM
         num3, _, title3, _ = _read_panel_menu_row(self, 3)
-        self.assertEqual(num3, b"19-01")
-        self.assertEqual(title3, b"PROBE BOOL     ")
+        self.assertEqual(num3, b"19-04")
+        self.assertEqual(title3, b"ECO DIM        ")
 
-        # Holding A/B/C on 19-01 must not corrupt menu-favorites FRAM (0x5800..0x5804)
+        # Holding A/B/C on 19-04 must not corrupt menu-favorites FRAM (0x5800..0x5804)
         fav_before = self.sim.fram_bytes()[0x5800:0x5804]
         self.long_hold("A", hold_ms=1100)
         self.assertEqual(self.sim.fram_bytes()[0x5800:0x5804], fav_before)
 
-        # Edit 19-01, commit, exit Menu, and verify MODE SELECT (long hold BAND) still opens cleanly
+        # Edit 19-04, commit, exit Menu, and verify MODE SELECT (long hold BAND) still opens cleanly
         self.tap("MULTI")
         self.turn_multi(1)
         self.tap("MULTI")

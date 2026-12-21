@@ -25,6 +25,7 @@ class TxArbitrationAndDisplayCoexistenceJourneys(
         "swr-hold",
         "s-meter-hold",
         "voice-memory-repeat",
+        "menu-bus",
         "atas-tune",
         "cat-atas-tune",
     )

@@ -469,7 +469,7 @@ class IdleSleepMainOnlyAcceptanceTests(RadioTestCase):
 class IdleSleepRecommendedStackAcceptanceTests(RecommendedLayeredStack, RadioTestCase):
     """Full Recommended Pack + eco-dim + idle-sleep coexistence (and contract assertions)."""
 
-    extra_patches = ("eco-dim", "idle-sleep")
+    extra_patches = ("menu-bus", "eco-dim", "idle-sleep")
 
     def test_stacks_with_recommended_pack_and_eco_dim_cleanly(self) -> None:
         self.assert_on_operating_screen()

@@ -237,4 +237,4 @@ class StackedStop(StalledForeground):
 
 class StackedClear(OneShotClear):
     upstream_patches = UPSTREAM_RECOMMENDED
-    patches = (*StackedStop.patches, "atas-tune")
+    patches = (*StackedStop.patches, "menu-bus", "atas-tune")

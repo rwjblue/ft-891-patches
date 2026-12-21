@@ -5,7 +5,7 @@ Adds automatic noise-floor tracking and contrast scaling (**`AUT`**) to the FT-8
 On stock firmware, the LCD scope only offers three fixed manual level shifts (**`LV1`**, **`LV2`**, **`LV3`** — shifting the 25-pixel bars down by 16, 8, or 0 pixels). On noisy low bands (40 m / 80 m) signals can get lost in mid-scale grass or disappear completely if you step down a full `LV` notch. `scope-auto-level` tracks each sweep's ambient noise floor automatically and stretches real signals cleanly across the full 25-pixel bar height while clamping quiet bands (10 m / 6 m) so random receiver noise is not blown up into full-height bars.
 
 - **Target:** `MAIN 01-10` only (`0 B` PANEL flash, `DSP` untouched)
-- **Dependencies:** None (standalone; no `key-bus` dependency; completely disjoint from upstream `ft891_scope`)
+- **Dependencies:** [`menu-bus`](../menu-bus/README.md) (`19-03` / `0x51008`; no `key-bus` dependency; completely disjoint from upstream `ft891_scope`)
 - **Status:** Simulator tested only (requires physical radio bench verification before 1.0)
 
 ## Operator Controls & Behavior
@@ -13,6 +13,7 @@ On stock firmware, the LCD scope only offers three fixed manual level shifts (**
 - **4-way `[C]` softkey cycle** on the Band Scope screen:
   `LV1` → `LV2` → `LV3` → **`AUT`** → `LV1`.
 - **`AUT` indicator:** When Auto Level is active, softkey **`[C]`** shows **`AUT`** inverted (dark text on a solid highlight box, non-blinking) so you can tell at a glance that automatic scaling is engaged.
+- **Menu & CAT control:** Toggle **Menu `19-03 SCOPE AUTO LVL`** (`OFF` / `ON`, default `ON`) or send CAT **`EX19030;`** / **`EX19031;`** in sync with the `[C]` softkey.
 - **Default & persistence:** Defaults to **ON (`AUT`)** on a fresh flash and persists across power cycles in a dedicated 2-byte FRAM record (`0x5B62..0x5B63`).
 - **Instant A/B comparison:** Rescaling runs non-destructively on the outgoing `0x21` / `0x70` scope frame without modifying `scope_bins_buf` (`0xFF8A59`). Tapping `[C]` switches instantly between **`AUT`** and stock **`LV1`/`LV2`/`LV3`** on a frozen trace without waiting for a new sweep, and mid-sweep updates are never double-scaled.
 - **Clean stock rollback:** Stock `scope_and_panel_flags` (`0xFF8D04` / FRAM `0x0184`) bits `1..0` remain strictly within `0..2` (`LV3` fallback while in `AUT`), so flashing back to stock firmware leaves the scope on a valid stock level.
@@ -34,6 +35,7 @@ Stateless, pure unsigned integer math per outgoing 151-bin frame:
 ## Allocations
 
 - **MAIN flash cave:** `0x4FC00` (see `patch.toml` for exact byte size)
+- **Bus pointer slot:** `0x51008` (`menu-bus` Slot 2 / `19-03`)
 - **MAIN scratch RAM:** `0xFF8FF0..0xFF8FF3` (`4 B`: 2-byte cold-boot cache magic + enabled flag + pad)
 - **External FRAM:** `0x5B62..0x5B63` (`2 B`: magic `0xA9` + enabled flag `0|1`)
 - **MAIN hooks:**

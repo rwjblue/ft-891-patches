@@ -300,7 +300,7 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
 class RecommendedWithAtasTests(RecommendedLayeredStack, RadioTestCase):
     """Latest Recommended stack plus optional Smart ATAS Tune."""
 
-    extra_patches = ("atas-tune",)
+    extra_patches = ("menu-bus", "atas-tune")
 
     def test_atas_preset_cycle_coexists_with_recommended_stack(self) -> None:
         self.cold_boot_erased_fram()

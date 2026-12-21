@@ -96,6 +96,7 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         "display-bus",
         "swr-meter",
         "quick-tune",
+        "menu-bus",
         "eco-dim",
     )
 
@@ -365,16 +366,60 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.assertEqual(self.cat("EX020407;", wait_ms=150), "")
         self.assert_cat("EX0204;", "EX020407;")
 
+    def test_menu_1904_and_cat_ex1904_sync_wake_and_persist(self) -> None:
+        self._set_active_levels(contrast=8, key=6, lcd=10, led=7)
+        self.assertEqual(self.cat("EX1904;"), "EX19040;")
+        self.assertEqual(self.cat("EX19045;"), "?;")
+
+        # Set 30 SEC (2) via CAT EX19042; -> persists immediately in FRAM
+        self.assertEqual(self.cat("EX19042;"), "")
+        self.assertEqual(self.cat("EX1904;"), "EX19042;")
+        self.assertEqual(self._u8(MAIN_ECO_PRESET), 2)
+        self.assert_fram(FRAM_ECO_BASE, bytes([0x45, 0x02, 0x00, 0xFD]))
+
+        # Open Menu 19-04, verify 30 SEC, edit CCW to 15 SEC, commit, and verify persistence
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(0x9E, editing=False)
+        self.turn_multi(1)  # 19-04
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-04")
+        self.assertEqual(raw[15:30], b"ECO DIM        ")
+        self.assertEqual(raw[35:45], b"30 SEC    ")
+        self.tap("MULTI")
+        self.turn_multi(-1)  # 15 SEC
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"15 SEC    ")
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1904;"), "EX19041;")
+        self.assertEqual(self._u8(MAIN_ECO_PRESET), 1)
+
+        # Dim to Stage 1 after 16 s, then write EX19040; (OFF) -> immediately wakes display!
+        self.sim.step_ms(16000)
+        self.assertEqual(self._u8(MAIN_ECO_STAGE), 1)
+        self.assertEqual(self.cat("EX19040;", wait_ms=200), "")
+        self.assertEqual(self._u8(MAIN_ECO_PRESET), 0)
+        self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
+        self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 10)
+
+        # Change via MODS -> ECO picker (+1 step to 15 SEC = 1) -> reflected in CAT EX1904;
+        self._select_eco_preset(1)
+        self.assertEqual(self.cat("EX1904;"), "EX19041;")
+        self.assert_wdt_healthy()
+
 
 class EcoDimMainOnlyMixedFlashTests(_EcoDimHelpers):
     """Patched MAIN + Stock PANEL: zero ROM underflow, safe level 1 minimum dim."""
 
-    patches = ("key-bus", "lifecycle-bus", "function-pages", "eco-dim")
-
-    @classmethod
-    def stack_images(cls, session):
-        main, _ = session.build_stack(cls.patches, cls.upstream_patches)
-        return main, session.stock_panel
+    patches = ("key-bus", "lifecycle-bus", "function-pages", "menu-bus", "eco-dim")
+    stock_panel = True
 
     def test_patched_main_with_stock_panel_renders_level_1_without_underflow(
         self,
@@ -400,7 +445,7 @@ class EcoDimPanelOnlyMixedFlashTests(_EcoDimHelpers):
     @classmethod
     def stack_images(cls, session):
         _, panel = session.build_stack(
-            ("key-bus", "lifecycle-bus", "function-pages", "eco-dim"), ()
+            ("key-bus", "lifecycle-bus", "function-pages", "menu-bus", "eco-dim"), ()
         )
         return session.stock_main, panel
 

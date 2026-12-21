@@ -10,7 +10,7 @@ Adds two-stage inactivity auto-dim and true `0%` backlight off, an instant manua
 
 ## How it works on the radio
 
-- **Configure timeout via `F → MODS → ECO`:** Opens a 5-cell picker (`OFF`, `15S`, `30S`, `60S`, `3M`). Fresh boot defaults to `OFF`; saving writes 4 bytes to FRAM `0x5B66..0x5B69` (outside `profiles` snapshots).
+- **Configure timeout via Menu `19-04 ECO DIM` (CAT `EX1904`) or `F → MODS → ECO`:** Selects from 5 presets (`OFF`, `15 SEC`, `30 SEC`, `60 SEC`, `3 MIN`). Fresh boot defaults to `OFF`; saving wakes the display and writes 4 bytes to FRAM `0x5B66..0x5B69` (outside `profiles` snapshots).
 - **Two-stage inactivity curve:**
   - After **`T`** idle → **Stage 1 (Dim):** LCD (`02-03`) and Key (`02-02`) step to `min(user_level, 1)`. Zero key-swallow; still readable.
   - After **`2×T`** idle → **Stage 2 (Off):** LCD and Key step to **true `0%` off** (with PANEL companion; safely stays at level `1` on stock PANEL). TX/BUSY LED (`02-04`) stays at your full configured level during TX and gently dims to `min(user_level, 1)` during RX idle.
@@ -43,12 +43,12 @@ Stock PANEL's PWM updaters (`0x83D6`, `0x844E`, `0x84C2`) index `table[(byte)(ni
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN flash cave | `0x50A00`–`0x50FC3` (1476 B) | High erased arena; clear of `idle-sleep` (`0x50800`). |
+| MAIN flash caves | `0x50A00`–`0x50FCB` (1484 B) + `0x52300`–`0x5239F` (160 B) | High erased arena; clear of `idle-sleep` (`0x50800`) and `menu-bus` (`0x51000`). |
 | PANEL flash cave | `0x10B00`–`0x10B97` (152 B) | Clear of `idle-sleep` (`0x10A00`), `voltmeter`, and `dual-tx-meter`. |
 | MAIN scratch RAM | `0xFF9058`–`0xFF905C` (5 B) + `0xFF908A`–`0xFF908E` (5 B) | 10 B total in free gaps inside `experimental_main_ram`. |
 | PANEL RAM | `0 B` | — |
 | External SPI FRAM | `0x5B66`–`0x5B69` (4 B) | `'E'`, preset (`0..4`), flags (`0`), `~preset`; outside `profiles`. |
-| Bus slots | `lifecycle-bus` Slot 3 (`0x4820C`), `function-pages` MODS Slot 0 (`0x49000`, `TOOL:ECO` `0xa6`), `key-bus` `modal_key[7]` (`0x402BC`), `f_chord[12]` (`0x40230`) | All conflict-free on `main`. |
+| Bus slots | `lifecycle-bus` Slot 3 (`0x4820C`), `function-pages` MODS Slot 0 (`0x49000`, `TOOL:ECO` `0xa6`), `key-bus` `modal_key[7]` (`0x402BC`), `f_chord[12]` (`0x40230`), `menu-bus` Slot 3 (`0x5100C` / `19-04`) | All conflict-free on `main`. |
 | MAIN hooks / edits | `0x022F00`, `0x00CF10`, `0x01A3C0`, `0x010D44`, `0x015EE4` + 5 lower-bound clamp edits (`02-02`–`02-04`) | `02-01` LCD Contrast remains strictly `1..15`. |
 | PANEL hooks | `0x005AB0`, `0x005AB4`, `0x005AB8` (inside `lcd_flush`) | Disjoint from `voltmeter` (`0x005A72`) and `dual-tx-meter` (`0x0024C6`). |
 

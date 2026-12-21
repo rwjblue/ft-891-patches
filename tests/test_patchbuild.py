@@ -452,15 +452,16 @@ note = "Legacy migration read"
                 )
 
     def test_multi_target_emits_per_target_requires(self):
-        # Real eco-dim spec: MAIN requires three MAIN-only buses; PANEL requires none.
+        # Real eco-dim spec: MAIN requires four MAIN-only buses; PANEL requires none.
         eco_spec = pb.read_spec(pb.ROOT / "patches" / "eco-dim" / "patch.toml")
         eco_doc = pb.patch_document(eco_spec, {"main": [], "panel": []}, {})
         self.assertEqual(
-            eco_doc["requires"], ["key-bus", "lifecycle-bus", "function-pages"]
+            eco_doc["requires"],
+            ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"],
         )
         self.assertEqual(
             eco_doc["targets"]["main"]["requires"],
-            ["key-bus", "lifecycle-bus", "function-pages"],
+            ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"],
         )
         self.assertEqual(eco_doc["targets"]["panel"]["requires"], [])
 

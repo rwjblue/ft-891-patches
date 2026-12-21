@@ -115,6 +115,7 @@ class QuickTunePlot(PlotStack):
         "quick-tune",
         "dual-tx-meter",
         "profiles",
+        "menu-bus",
         "atas-tune",
     )
 

@@ -29,6 +29,7 @@
 ;   0xFF903F            at_flat_cnt    (uint8_t: consecutive equal-SWR samples)
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.include "include/rx_guards.inc"
 	.include "include/sub_text_line.inc"
 	.include "include/swr_math.inc"
@@ -45,6 +46,8 @@
 	.global _at_f_chord
 	.global _at_seq_step
 	.global _at_toast_overlay
+	.global _at_menu_ops
+	.global atas_menu_desc
 
 ; ---------------------------------------------------------------------------
 ; Helper: at_reset_fine
@@ -146,15 +149,7 @@ _at_f_chord:
 	mov.b	r0l, @at_target_idx:24
 
 	; Persist 2 B [0xA7, target_idx] to FRAM 0x5B60
-	sub.l	#4, er7
-	mov.b	#0xa7, r1l
-	mov.b	r1l, @er7
-	mov.b	r0l, @(1:16, er7)
-	mov.w	#0x5b60, r1
-	mov.w	#2, r2
-	mov.l	er7, er3
-	jsr	@fram_write_block:24
-	add.l	#4, er7
+	bsr	at_save_fram:16
 
 	mov.b	#35, r0l		; ~1.75 s live banner (~20 Hz payload frames)
 	mov.b	r0l, @at_toast_ticks:24
@@ -562,9 +557,69 @@ at_settled_sample:
 	RX_GUARD_DEFINE_WALKER at_rx_guard_walk
 
 ; ---------------------------------------------------------------------------
+; Helper: at_save_fram
+;   Persists [0xA7, @at_target_idx] to FRAM 0x5B60..0x5B61.
+;   Preserves: er2, er4-er6. Clobbers: er0, er1, er3.
+; ---------------------------------------------------------------------------
+at_save_fram:
+	mov.l	er2, @-er7
+	sub.l	#4, er7
+	mov.b	#0xa7, r0l
+	mov.b	r0l, @er7
+	mov.b	@at_target_idx:24, r0l
+	mov.b	r0l, @(1:16, er7)
+	mov.w	#0x5b60, r1
+	mov.w	#2, r2
+	mov.l	er7, er3
+	jsr	@fram_write_block:24
+	add.l	#4, er7
+	mov.l	@er7+, er2
+	rts
+
+; ---------------------------------------------------------------------------
+; menu-bus slot 0 (Menu 19-01 / CAT EX1901): _at_menu_ops
+;   In:  r0l = op (MB_OP_GET=0, MB_OP_SET=1, MB_OP_COMMIT=2), r0h = val
+;   Out: r0l = current target preset (0..4). Preserves ER4..ER6.
+; ---------------------------------------------------------------------------
+_at_menu_ops:
+	mov.l	er2, @-er7
+	mov.l	er3, @-er7
+	mov.w	r0, @-er7
+	jsr	@at_ensure_loaded:24
+	mov.w	@er7+, r0
+	cmp.b	#MB_OP_GET, r0l
+	beq	.Lmo_get:8
+	cmp.b	#MB_OP_SET, r0l
+	beq	.Lmo_set:8
+	cmp.b	#MB_OP_COMMIT, r0l
+	bne	.Lmo_get:8
+	bsr	at_save_fram:16
+	bra	.Lmo_get:8
+.Lmo_set:
+	cmp.b	#5, r0h
+	bhs	.Lmo_get:8
+	mov.b	r0h, @at_target_idx:24
+.Lmo_get:
+	mov.b	@at_target_idx:24, r0l
+	mov.l	@er7+, er3
+	mov.l	@er7+, er2
+	rts
+
+; ---------------------------------------------------------------------------
 ; Read-only preset tables (.rodata so verify-patches skips disassembling data)
 ; ---------------------------------------------------------------------------
 	.section .rodata
+	.align 2
+	MENU_BUS_DESC atas_menu_desc, MB_KIND_ENUM, 0, 0, 4, 1, at_menu_labels, _at_menu_ops, "ATAS TARGET    "
+
+	.align 2
+at_menu_labels:
+	.ascii	"<=1.5     "
+	.ascii	"<=1.8     "
+	.ascii	"<=2.0     "
+	.ascii	"MIN DIP   "
+	.ascii	"<=1.3     "
+
 	.align 2
 at_f_chord_guards:
 	RX_GUARD_ENTRY wait_display_flags, 0x80

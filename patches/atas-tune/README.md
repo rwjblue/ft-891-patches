@@ -24,8 +24,7 @@ The patch slows the final approach and lets you choose a target SWR.
 
 ## Choose a target
 
-Press **F + V/M** to cycle through five presets. The selection appears for
-1.5 seconds and occupies two FRAM bytes (`0x5B60..0x5B61`):
+Select one of five presets via **Menu `19-01 ATAS TARGET`** (or CAT **`EX1901`**) or by pressing **F + V/M** on the operating screen (which also shows a 1.5 s banner). Both paths share the same two FRAM bytes (`0x5B60..0x5B61`):
 
   - `0` (default): `<= 1.5:1` (`ATAS SWR<=1.5`)
   - `1`: `<= 1.8:1` (`ATAS SWR<=1.8`)
@@ -61,8 +60,8 @@ separates the dummy-load checks from motor operation on a real antenna.
 
 ## Allocations
 
-- **Requires:** [`key-bus`](../key-bus/README.md) (`f_chord[9]` at `0x40224`)
-- **MAIN flash cave:** `0x42900` (1,464 B)
+- **Requires:** [`key-bus`](../key-bus/README.md) (`f_chord[9]` at `0x40224`), [`menu-bus`](../menu-bus/README.md) (`19-01` / `0x51000`)
+- **MAIN flash cave:** `0x42900` (1,688 B)
 - **MAIN hooks:** `0x01DF50` (`atas_tuner_task` → `atas_sequencer_step`), `0x022F4E` (`panel_build_operating_payload` banner overlay)
 - **MAIN RAM:** `0xFF9036..0xFF903F` (10 B)
 - **External FRAM:** `0x5B60..0x5B61` (2 B: magic `0xA7` + preset index `0..4`)

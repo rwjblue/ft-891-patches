@@ -951,6 +951,7 @@ def build_composed_contract_plan(
     overlays: Sequence[ContractOverlaySpec] = (),
     ignored_byte_spans: Sequence[tuple[int, int]] = (),
     keybus_version_override: str | None = None,
+    stock_panel: bool = False,
 ) -> ComposedContractPlan | None:
     """Derive a verified contract plan from the actual composed images.
 
@@ -1036,7 +1037,7 @@ def build_composed_contract_plan(
                 scenario=scenario,
                 ignored_spans=ignored_byte_spans,
             )
-        if panel_regions:
+        if panel_regions and not stock_panel:
             _verify_regions_in_image(
                 panel_image,
                 panel_regions,
