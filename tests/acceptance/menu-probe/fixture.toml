@@ -1,0 +1,52 @@
+name = "Menu Bus non-contiguous slot & CAT probe (RadioSim only)"
+version = "0.1.0"
+note = "Registers 4 synthetic descriptors in non-contiguous slots 0, 2, 5, 7 (19-01 BOOL, 19-03 ENUM+VFO_REFRESH, 19-06 CALLBACK, 19-08 READ_ONLY INT) backed by test-only RAM and FRAM."
+requires = ["menu-bus"]
+
+[[allocations.main_ram]]
+start = 0xff8ffc
+end = 0xff9000
+note = "Fixture RAM mirror: magic 0x4d + 3 writable values (19-01, 19-03, 19-06)."
+
+[[allocations.fram]]
+start = 0x5bf0
+end = 0x5bf4
+note = "Fixture FRAM store: magic 0x4d + 3 persisted values."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x52000
+sources = ["probe.s"]
+size = 440
+over = "erased"
+
+# Slot 0 -> Menu 19-01 / CAT EX1901 (BOOL)
+[[target.main.ptr]]
+address = 0x51000
+symbol = "probe_desc_bool"
+over = "erased"
+
+# Slot 2 -> Menu 19-03 / CAT EX1903 (ENUM + VFO_REFRESH)
+[[target.main.ptr]]
+address = 0x51008
+symbol = "probe_desc_enum"
+over = "erased"
+
+# Slot 5 -> Menu 19-06 / CAT EX1906 (CALLBACK)
+[[target.main.ptr]]
+address = 0x51014
+symbol = "probe_desc_cb"
+over = "erased"
+
+# Slot 7 -> Menu 19-08 / CAT EX1908 (READ_ONLY INT)
+[[target.main.ptr]]
+address = 0x5101c
+symbol = "probe_desc_ro"
+over = "erased"
+
+[target.main.symbols]
+probe_ram = 0xff8ffc
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c

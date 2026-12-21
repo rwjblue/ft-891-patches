@@ -1,0 +1,114 @@
+name = "FT-891 MAIN Menu Bus"
+version = "0.1.0"
+bus_abi = 1
+note = "Shared MAIN-only custom Menu group (19-01..19-96, header MODS) with 96 erased descriptor slots (0x51000..0x51180) and native CAT EX1901..EX1996 forwarding. Hidden with zero behavior change when no consumer registers a slot. Zero PANEL changes, zero RAM, zero FRAM, zero key-bus dependency. Simulator tested only."
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim (empty-bus stock equivalence, non-contiguous slot scrolling/editing/CLAR reset/commit, rollback-safe FRAM 0x0156 clamping, CAT EX19XX read/write/error/stock-passthrough, and full Recommended stack coexistence including build-version 18-01)."
+
+[allocations]
+main_ram = []
+fram = []
+
+[[allocations.main_slots]]
+start = 0x51000
+end = 0x51180
+note = "Menu Bus ABI 1: 96 erased 4-byte descriptor pointers (slots 0..95 -> Menu 19-01..19-96 and CAT EX1901..EX1996)."
+
+[[allocations.fram_access]]
+start = 0x0156
+end = 0x0158
+access = "write"
+note = "Pass through displaced stock fram_save_setting_156 with menu_selected_index clamped <= 0x9e for stock-firmware rollback safety."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x51180
+sources = ["abi.s"]
+over = "erased"
+size = 4
+
+[[target.main.place]]
+address = 0x51184
+sources = ["entry.s"]
+over = "erased"
+size = 1876
+
+# multi_knob_route_dispatch: jsr menu_scroll_item (0x00fdcc)
+[[target.main.hook]]
+address = 0x00b9ae
+insn = "jsr"
+symbol = "_mb_scroll_item"
+
+# multi_knob_route_dispatch: jsr menu_edit_step (0x00fe20)
+[[target.main.hook]]
+address = 0x00b9b4
+insn = "jsr"
+symbol = "_mb_edit_step"
+
+# panel_build_menu_screen: jsr panel_buf_clear_183 (0x02256a)
+[[target.main.hook]]
+address = 0x0252f8
+insn = "jmp"
+symbol = "_mb_build_menu_screen"
+
+# key_press_dispatch (CLAR in edit mode): jsr menu_item_reset_default (0x011fca)
+[[target.main.hook]]
+address = 0x005da8
+insn = "jsr"
+symbol = "_mb_reset_default"
+
+# key_press_dispatch (MULTI commit): jsr menu_exit_edit_mode (0x0043d0)
+[[target.main.hook]]
+address = 0x0043a6
+insn = "jsr"
+symbol = "_mb_exit_edit_mode"
+
+# panel_popup_close_all_and_save: jsr fram_save_setting_156 (0x00269a)
+[[target.main.hook]]
+address = 0x004146
+insn = "jsr"
+symbol = "_mb_save_cursor_safe"
+
+# key_press_dispatch ([F] Menu exit): jsr fram_save_setting_156 (0x00269a)
+[[target.main.hook]]
+address = 0x004e1a
+insn = "jsr"
+symbol = "_mb_save_cursor_safe"
+
+# cat_handler_table[32] (CAT EX -> cat_cmd_ex 0x01a558)
+[[target.main.ptr]]
+address = 0x019434
+symbol = "_mb_cat_ex"
+over = "stock"
+
+[target.main.symbols]
+menu_bus_slots = 0x51000
+menu_selected_index = 0xff8cd6
+menu_cursor_row = 0xff8cd7
+radio_mode_flags = 0xff2023
+band_step_flags = 0xff2016
+menu_labels = 0x0138f0
+menu_scroll_item = 0x00fdcc
+menu_edit_step = 0x00fe20
+menu_item_is_default = 0x011598
+menu_item_reset_default = 0x011fca
+menu_exit_edit_mode = 0x0043d0
+fram_save_setting_156 = 0x00269a
+vfo_mark_full_refresh = 0x003b90
+panel_buf_clear_183 = 0x02256a
+panel_tx_buf_clear_500 = 0x022576
+panel_build_operating_payload = 0x0225b0
+panel_build_menu_screen_cont = 0x0252fc
+menu_fmt_call_site = 0x0253a2
+memcpy_bytes = 0x02a7d6
+panel_operating_stage_payload = 0xff2494
+panel_screen_stage_buf = 0xff254a
+cat_cmd_buffer = 0xff81c8
+cat_cmd_param_len = 0xff8204
+cat_send_error = 0x019358
+cat_send_reply = 0x01936a
+cat_cmd_ex = 0x01a558
