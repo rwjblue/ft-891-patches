@@ -7,9 +7,11 @@ composed-image verification, named exceptions, and CLI fail-closed behavior.
 
 from __future__ import annotations
 
+import ast
 import types
 import unittest
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from tools.acceptance_contracts import (
@@ -42,7 +44,7 @@ from tools.acceptance_contracts import (
     parse_assert_contracts,
     verify_radiosim_observer_support,
 )
-from tools.patchbuild import Region
+from tools.patchbuild import ROOT, Region
 from tools.sim_contracts import (
     DIAL_MOTION_FLAGS,
     HOOK_ADDR,
@@ -5265,6 +5267,668 @@ class AcceptanceContractsTests(unittest.TestCase):
         with self.assertRaises(ContractFailure) as ctx_wren:
             mon_bad_wren.feed_all(bwren.events)
         self.assertEqual(ctx_wren.exception.rule, "fram.unauthorized")
+
+    def test_poke_main_ram_observed_safe_and_bounds_checked(self) -> None:
+        """RadioTestCase.poke_main_ram performs a single-shot observed-safe RAM poke."""
+        from tools.acceptance import RadioTestCase
+
+        class _ObsErr(RuntimeError):
+            pass
+
+        class _FakeStatus:
+            def __init__(self, epoch: int) -> None:
+                self.epoch = epoch
+                self.dropped = 0
+                self.capacity = 1024
+                self.total_matched = 0
+
+        class _FakeRamSim:
+            def __init__(self, main_img: bytes, panel_img: bytes) -> None:
+                self._epoch = 1
+                self._header = b"HDR!"
+                # Distinct 0x600-byte prefix so snapshot.count(block) == 1
+                self._ram = bytearray(
+                    ((i * 37) ^ ((i >> 8) * 19) ^ 13) & 0xFF for i in range(0xA000)
+                )
+
+            def enable_observer(
+                self, rules: Any, *, max_events: int = 0, observe_fram: bool = True
+            ) -> None:
+                return None
+
+            def disable_observer(self) -> None:
+                return None
+
+            def drain_observer_events(self) -> list[Any]:
+                return []
+
+            def observer_status(self) -> _FakeStatus:
+                return _FakeStatus(self._epoch)
+
+            def read_main_ram(self, addr: int) -> int:
+                return self._ram[addr - 0xFF2000]
+
+            def read_main_ram_bytes(self, addr: int, length: int) -> bytes:
+                off = addr - 0xFF2000
+                return bytes(self._ram[off : off + length])
+
+            def step_ms(self, ms: int) -> None:
+                return None
+
+            def snapshot(self) -> bytes:
+                return self._header + bytes(self._ram)
+
+            def restore(self, snapshot: bytes) -> None:
+                raise _ObsErr("plain restore rejected")
+
+            def restore_observed_checkpoint(self, snapshot: bytes) -> None:
+                if not snapshot.startswith(self._header):
+                    raise _ObsErr("bad snapshot header")
+                self._ram[:] = snapshot[len(self._header) :]
+                self._epoch += 1
+
+        fake_mod = types.SimpleNamespace(
+            RadioSim=_FakeRamSim,
+            SimObserverError=_ObsErr,
+            ObsRule=lambda *a, **k: (a, k),
+            OBS_ABI_VERSION=OBSERVER_ABI_VERSION,
+            OBS_BOARD_MAIN=1,
+            OBS_BOARD_PANEL=2,
+            OBS_WATCH_READ=1,
+            OBS_WATCH_WRITE=2,
+            OBS_WATCH_CONTROL=16,
+            OBS_WATCH_ORIGIN=32,
+            OBS_WATCH_DEST=64,
+        )
+        plan = _make_plan()
+        mon = AcceptanceContractMonitor(plan)
+        sim = create_observed_sim(fake_mod, b"\xff" * 16, b"\xff" * 16, plan, mon)
+
+        class _Harness(RadioTestCase):
+            def runTest(self) -> None:
+                return None
+
+        case = _Harness()
+        case.sim = sim
+
+        clean = sim.snapshot()
+        sim.step_ms(50)
+        case.poke_main_ram(0xFF2023, b"\x82")
+        self.assertEqual(case.ram(0xFF2023), b"\x82")
+        sim.step_ms(80)
+        sim.restore(clean)
+        self.assertNotEqual(case.ram(0xFF2023), b"\x82")
+
+        # Empty write is a safe no-op; out-of-range addresses fail fast.
+        case.poke_main_ram(0xFF2023, b"")
+        with self.assertRaises(ValueError):
+            case.poke_main_ram(0xFF1FFF, b"\x00")
+        with self.assertRaises(ValueError):
+            case.poke_main_ram(0xFFBFFF, b"\x00\x01")
+
+
+# ----------------------------------------------------------------------
+# Static AST guard against post-step mutated-snapshot sim.restore() calls
+# ----------------------------------------------------------------------
+
+# Taint state per local variable: (mutated, stale_after_step)
+# - (False, False): unmodified snapshot captured with no intervening step
+# - (False, True):  unmodified snapshot checkpoint (always safe to restore)
+# - (True, False):  mutated snapshot captured with no intervening step (safe 1-shot poke)
+# - (True, True):   mutated snapshot after a step or from a non-fresh source (REJECTED)
+_SnapTaint = tuple[bool, bool]
+
+_PURE_SELF_METHODS = frozenset(
+    {
+        "assertAlmostEqual",
+        "assertEqual",
+        "assertFalse",
+        "assertGreater",
+        "assertGreaterEqual",
+        "assertIn",
+        "assertIs",
+        "assertIsInstance",
+        "assertIsNone",
+        "assertIsNot",
+        "assertIsNotNone",
+        "assertLess",
+        "assertLessEqual",
+        "assertNotAlmostEqual",
+        "assertNotEqual",
+        "assertNotIn",
+        "assertRaises",
+        "assertRegex",
+        "assertTrue",
+        "assert_dual_tx_meter",
+        "assert_fram",
+        "assert_in_flist",
+        "assert_in_menu",
+        "assert_lcd_changed",
+        "assert_lcd_unchanged",
+        "assert_no_toast",
+        "assert_on_operating_screen",
+        "assert_ram",
+        "assert_softkey",
+        "assert_softkeys",
+        "assert_sub_line",
+        "assert_toast",
+        "assert_wdt_healthy",
+        "dsp",
+        "dual_tx_meter",
+        "fail",
+        "flist_selected_label",
+        "focused_softkey",
+        "format_screen_debug",
+        "fram",
+        "in_flist",
+        "lcd",
+        "menu_index",
+        "menu_state",
+        "mods_selected_label",
+        "on_operating_screen",
+        "operating_payload",
+        "panel_ram",
+        "ram",
+        "softkeys",
+        "subTest",
+        "sub_line",
+        "toast",
+        "toast_timer",
+    }
+)
+
+_PURE_SIM_METHODS = frozenset(
+    {
+        "dsp_rt_status",
+        "dsp_summary",
+        "fram_bytes",
+        "lcd_bytes",
+        "main_io_shadow",
+        "observer_status",
+        "read_dsp_dvs_nor",
+        "read_dsp_l2",
+        "read_main_ram",
+        "read_main_ram_bytes",
+        "read_panel_ram",
+        "status",
+    }
+)
+
+_PURE_BUILTINS = frozenset(
+    {
+        "abs",
+        "bool",
+        "bytearray",
+        "bytes",
+        "chr",
+        "dict",
+        "enumerate",
+        "getattr",
+        "hasattr",
+        "hex",
+        "int",
+        "isinstance",
+        "len",
+        "list",
+        "max",
+        "memoryview",
+        "min",
+        "ord",
+        "range",
+        "repr",
+        "set",
+        "slice",
+        "str",
+        "sum",
+        "tuple",
+        "zip",
+    }
+)
+
+_PURE_VALUE_METHODS = frozenset(
+    {
+        "append",
+        "clear",
+        "copy",
+        "count",
+        "decode",
+        "encode",
+        "endswith",
+        "extend",
+        "find",
+        "from_bytes",
+        "fromhex",
+        "hex",
+        "index",
+        "insert",
+        "lstrip",
+        "pop",
+        "replace",
+        "rstrip",
+        "startswith",
+        "strip",
+        "to_bytes",
+    }
+)
+
+_MUTATING_SEQ_METHODS = frozenset({"append", "clear", "extend", "insert", "pop"})
+
+
+def _join_taint(a: _SnapTaint | None, b: _SnapTaint | None) -> _SnapTaint | None:
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return (a[0] or b[0], a[1] or b[1])
+
+
+def _join_envs(
+    a: dict[str, _SnapTaint], b: dict[str, _SnapTaint]
+) -> dict[str, _SnapTaint]:
+    merged: dict[str, _SnapTaint] = {}
+    for key in set(a) | set(b):
+        joined = _join_taint(a.get(key), b.get(key))
+        if joined is not None:
+            merged[key] = joined
+    return merged
+
+
+def _mark_stepped(env: dict[str, _SnapTaint]) -> None:
+    for name, (mutated, _stale) in list(env.items()):
+        env[name] = (mutated, True)
+
+
+def _is_sim_expr(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in ("sim", "obs_sim")
+    return isinstance(node, ast.Attribute) and node.attr == "sim"
+
+
+def _is_snapshot_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "snapshot"
+        and _is_sim_expr(node.func.value)
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _is_restore_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "restore"
+        and _is_sim_expr(node.func.value)
+        and bool(node.args)
+    )
+
+
+def _is_pure_call(call: ast.Call) -> bool:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id in _PURE_BUILTINS
+    if isinstance(func, ast.Attribute):
+        if isinstance(func.value, ast.Name) and func.value.id == "self":
+            return func.attr in _PURE_SELF_METHODS
+        if _is_sim_expr(func.value):
+            return func.attr in _PURE_SIM_METHODS
+        return func.attr in _PURE_VALUE_METHODS
+    return False
+
+
+def _find_post_step_mutated_restores(
+    source: str, filename: str = "<input>"
+) -> list[str]:
+    """Return lint violations for post-step mutated-snapshot sim.restore() calls."""
+    tree = ast.parse(source, filename=filename)
+    violations: list[tuple[int, str]] = []
+    seen_lines: set[int] = set()
+
+    def _record(lineno: int, msg: str) -> None:
+        if lineno not in seen_lines:
+            seen_lines.add(lineno)
+            violations.append((lineno, f"{filename}:{lineno}: {msg}"))
+
+    def _eval_expr(node: ast.AST, env: dict[str, _SnapTaint]) -> _SnapTaint | None:
+        if isinstance(node, ast.Name):
+            return env.get(node.id)
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, (bytes, bytearray)):
+                return (True, True)
+            return None
+        if isinstance(node, ast.Call):
+            if _is_snapshot_call(node):
+                return (False, False)
+            if _is_restore_call(node):
+                arg_node = node.args[0]
+                arg_taint = _eval_expr(arg_node, env)
+                for extra in node.args[1:]:
+                    _eval_expr(extra, env)
+                for kw in node.keywords:
+                    _eval_expr(kw.value, env)
+                if arg_taint == (True, True):
+                    _record(
+                        node.lineno,
+                        "post-step mutated-snapshot sim.restore() fails under --assert-contracts "
+                        "(use self.poke_main_ram() for 1-shot RAM pokes and restore an unmodified snapshot checkpoint)",
+                    )
+                elif arg_taint != (True, False):
+                    # Restoring an unmodified checkpoint invalidates any prior fresh-snapshot pokes.
+                    _mark_stepped(env)
+                    if isinstance(arg_node, ast.Name) and arg_node.id in env:
+                        env[arg_node.id] = (False, False)
+                return None
+
+            arg_taints = [_eval_expr(a, env) for a in node.args]
+            for kw in node.keywords:
+                _eval_expr(kw.value, env)
+
+            if isinstance(node.func, ast.Name) and node.func.id == "bytearray":
+                src = arg_taints[0] if arg_taints else None
+                if src is not None:
+                    return (True, src[1])
+                return (True, True)
+
+            if isinstance(node.func, ast.Name) and node.func.id in (
+                "bytes",
+                "memoryview",
+            ):
+                if arg_taints and arg_taints[0] is not None:
+                    return arg_taints[0]
+                return (True, True)
+
+            if isinstance(node.func, ast.Attribute):
+                recv_taint = _eval_expr(node.func.value, env)
+                if node.func.attr in _MUTATING_SEQ_METHODS and isinstance(
+                    node.func.value, ast.Name
+                ):
+                    cur = env.get(node.func.value.id)
+                    env[node.func.value.id] = (True, cur[1] if cur else True)
+                if not _is_pure_call(node):
+                    _mark_stepped(env)
+                elif node.func.attr in ("copy", "replace") and recv_taint is not None:
+                    return (True, recv_taint[1])
+                return None
+
+            _eval_expr(node.func, env)
+            if not _is_pure_call(node):
+                _mark_stepped(env)
+            return None
+
+        if isinstance(node, ast.Subscript):
+            val_taint = _eval_expr(node.value, env)
+            _eval_expr(node.slice, env)
+            if val_taint is not None and isinstance(node.slice, ast.Slice):
+                return (True, val_taint[1])
+            return None
+
+        if isinstance(node, ast.BinOp):
+            left = _eval_expr(node.left, env)
+            right = _eval_expr(node.right, env)
+            joined = _join_taint(left, right)
+            if joined is not None and isinstance(node.op, ast.Add):
+                return (True, joined[1])
+            return None
+
+        if isinstance(node, ast.IfExp):
+            _eval_expr(node.test, env)
+            return _join_taint(_eval_expr(node.body, env), _eval_expr(node.orelse, env))
+
+        if isinstance(node, ast.NamedExpr):
+            val = _eval_expr(node.value, env)
+            if val is not None:
+                env[node.target.id] = val
+            else:
+                env.pop(node.target.id, None)
+            return val
+
+        # Walk remaining child expressions for nested calls/steps.
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.expr):
+                _eval_expr(child, env)
+        return None
+
+    def _assign_target(
+        target: ast.AST, taint: _SnapTaint | None, env: dict[str, _SnapTaint]
+    ) -> None:
+        if isinstance(target, ast.Name):
+            if taint is not None:
+                env[target.id] = taint
+            else:
+                env.pop(target.id, None)
+        elif isinstance(target, ast.Subscript):
+            _eval_expr(target.slice, env)
+            if isinstance(target.value, ast.Name):
+                cur = env.get(target.value.id)
+                env[target.value.id] = (True, cur[1] if cur else True)
+            else:
+                _eval_expr(target.value, env)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                _assign_target(elt, None, env)
+        elif isinstance(target, ast.Starred):
+            _assign_target(target.value, None, env)
+
+    def _walk_block(
+        stmts: list[ast.stmt], env: dict[str, _SnapTaint]
+    ) -> dict[str, _SnapTaint]:
+        cur = dict(env)
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                # Analyzed separately in its own scope.
+                continue
+            if isinstance(stmt, ast.Expr):
+                _eval_expr(stmt.value, cur)
+            elif isinstance(stmt, ast.Assign):
+                val = _eval_expr(stmt.value, cur)
+                for target in stmt.targets:
+                    _assign_target(target, val, cur)
+            elif isinstance(stmt, ast.AnnAssign):
+                val = _eval_expr(stmt.value, cur) if stmt.value is not None else None
+                _assign_target(stmt.target, val, cur)
+            elif isinstance(stmt, ast.AugAssign):
+                val = _eval_expr(stmt.value, cur)
+                if isinstance(stmt.target, ast.Subscript):
+                    _assign_target(stmt.target, val, cur)
+                elif isinstance(stmt.target, ast.Name):
+                    prev = cur.get(stmt.target.id)
+                    joined = _join_taint(prev, val)
+                    if joined is not None:
+                        cur[stmt.target.id] = (True, joined[1])
+            elif isinstance(stmt, ast.If):
+                _eval_expr(stmt.test, cur)
+                then_env = _walk_block(stmt.body, cur)
+                else_env = _walk_block(stmt.orelse, cur)
+                cur = _join_envs(then_env, else_env)
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                _eval_expr(stmt.iter, cur)
+                loop_env = dict(cur)
+                for _ in range(3):
+                    iter_env = dict(loop_env)
+                    _assign_target(stmt.target, None, iter_env)
+                    after = _walk_block(stmt.body, iter_env)
+                    joined = _join_envs(loop_env, after)
+                    if joined == loop_env:
+                        break
+                    loop_env = joined
+                cur = _join_envs(loop_env, _walk_block(stmt.orelse, loop_env))
+            elif isinstance(stmt, ast.While):
+                loop_env = dict(cur)
+                for _ in range(3):
+                    iter_env = dict(loop_env)
+                    _eval_expr(stmt.test, iter_env)
+                    after = _walk_block(stmt.body, iter_env)
+                    joined = _join_envs(loop_env, after)
+                    if joined == loop_env:
+                        break
+                    loop_env = joined
+                cur = _join_envs(loop_env, _walk_block(stmt.orelse, loop_env))
+            elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+                exit_steps = False
+                for item in stmt.items:
+                    ctx_taint = _eval_expr(item.context_expr, cur)
+                    if not (
+                        isinstance(item.context_expr, ast.Call)
+                        and _is_pure_call(item.context_expr)
+                    ):
+                        exit_steps = True
+                    if item.optional_vars is not None:
+                        _assign_target(item.optional_vars, ctx_taint, cur)
+                cur = _walk_block(stmt.body, cur)
+                if exit_steps:
+                    _mark_stepped(cur)
+            elif isinstance(stmt, ast.Try):
+                pre = dict(cur)
+                after_body = _walk_block(stmt.body, pre)
+                branches = [_walk_block(stmt.orelse, after_body)]
+                handler_entry = _join_envs(pre, after_body)
+                for handler in stmt.handlers:
+                    h_env = dict(handler_entry)
+                    if handler.name:
+                        h_env.pop(handler.name, None)
+                    branches.append(_walk_block(handler.body, h_env))
+                merged = branches[0]
+                for br in branches[1:]:
+                    merged = _join_envs(merged, br)
+                cur = _walk_block(stmt.finalbody, merged)
+            elif isinstance(stmt, ast.Return):
+                if stmt.value is not None:
+                    _eval_expr(stmt.value, cur)
+            elif isinstance(stmt, ast.Assert):
+                _eval_expr(stmt.test, cur)
+                if stmt.msg is not None:
+                    _eval_expr(stmt.msg, cur)
+            elif isinstance(stmt, ast.Raise):
+                if stmt.exc is not None:
+                    _eval_expr(stmt.exc, cur)
+                if stmt.cause is not None:
+                    _eval_expr(stmt.cause, cur)
+            elif isinstance(stmt, ast.Delete):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        cur.pop(target.id, None)
+        return cur
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _walk_block(node.body, {})
+
+    return [msg for _, msg in sorted(violations)]
+
+
+class AcceptanceRestoreLintTests(unittest.TestCase):
+    """Fast static AST guard catching post-step mutated-snapshot sim.restore() bugs."""
+
+    def test_lint_accepts_safe_patterns_and_rejects_post_step_mutated_restores(
+        self,
+    ) -> None:
+        safe_src = """
+class SafeTest:
+    def test_ok(self):
+        clean = self.sim.snapshot()
+        for flag in (0x80, 0x01):
+            self.mode()
+            self.poke_main_ram(0xFF2023, bytes([flag | 0x02]))
+            self.advance(80)
+            self.sim.restore(clean)
+
+    def _one_shot_poke(self, addr, data):
+        snap = bytearray(self.sim.snapshot())
+        block = self.ram(0xFF2000, 0x600)
+        self.assertEqual(snap.count(block), 1)
+        pos = snap.index(block) + addr - 0xFF2000
+        snap[pos : pos + len(data)] = data
+        self.sim.restore(bytes(snap))
+        self.assert_ram(addr, data)
+
+    def test_loop_resnapshot_ok(self, offset):
+        for _ in range(10):
+            snap = bytearray(self.sim.snapshot())
+            snap[offset] |= 0x10
+            self.sim.restore(bytes(snap))
+            self.advance(1)
+"""
+        self.assertEqual(_find_post_step_mutated_restores(safe_src, "safe.py"), [])
+
+        # Counterexample 1: issue #260 pattern (reuse mutated snapshot after advance)
+        bad_reuse = """
+class BadReuse:
+    def test_bug(self):
+        snap = bytearray(self.sim.snapshot())
+        pos = snap.index(self.ram(0xFF2000, 0x600)) + 0x23
+        snap[pos] = 0x82
+        self.sim.restore(bytes(snap))
+        self.advance(80)
+        snap[pos] = 0x02
+        self.sim.restore(bytes(snap))
+"""
+        hits = _find_post_step_mutated_restores(bad_reuse, "bad_reuse.py")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bad_reuse.py:10:", hits[0])
+
+        # Counterexample 2: mutate an older unmodified checkpoint after a step
+        bad_mutate_stale = """
+class BadMutateStale:
+    def test_bug(self):
+        clean = self.sim.snapshot()
+        self.advance(50)
+        snap = bytearray(clean)
+        snap[0] = 1
+        self.sim.restore(bytes(snap))
+"""
+        hits = _find_post_step_mutated_restores(bad_mutate_stale, "bad_stale.py")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bad_stale.py:8:", hits[0])
+
+        # Counterexample 3: mutated snapshot captured outside loop that steps
+        bad_loop = """
+class BadLoop:
+    def test_bug(self):
+        snap = bytearray(self.sim.snapshot())
+        for flag in (0x80, 0x01):
+            snap[0] = flag
+            self.sim.restore(bytes(snap))
+            self.advance(80)
+"""
+        hits = _find_post_step_mutated_restores(bad_loop, "bad_loop.py")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bad_loop.py:7:", hits[0])
+
+        # Counterexample 4: step via assert_cat before restoring mutated snapshot
+        bad_assert_cat = """
+class BadAssertCat:
+    def test_bug(self):
+        snap = bytearray(self.sim.snapshot())
+        self.assert_cat("FA;", "FA007000000;")
+        snap[0] = 1
+        self.sim.restore(bytes(snap))
+"""
+        hits = _find_post_step_mutated_restores(bad_assert_cat, "bad_cat.py")
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bad_cat.py:7:", hits[0])
+
+    def test_acceptance_suites_have_no_post_step_mutated_restores(self) -> None:
+        files = sorted(
+            [
+                *Path(ROOT / "patches").glob("*/test_acceptance.py"),
+                *Path(ROOT / "tests" / "acceptance").glob("*.py"),
+            ]
+        )
+        self.assertGreater(len(files), 0)
+        violations: list[str] = []
+        for path in files:
+            rel = path.relative_to(ROOT).as_posix()
+            violations.extend(
+                _find_post_step_mutated_restores(path.read_text(encoding="utf-8"), rel)
+            )
+        self.assertEqual(
+            violations,
+            [],
+            "Found post-step mutated-snapshot sim.restore() calls:\n"
+            + "\n".join(violations),
+        )
 
 
 if __name__ == "__main__":

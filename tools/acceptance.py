@@ -2154,6 +2154,31 @@ class RadioTestCase(unittest.TestCase):
     def ram(self, addr: int, length: int = 1) -> bytes:
         return bytes(self.sim.read_main_ram_bytes(addr, length))
 
+    def poke_main_ram(self, addr: int, data: bytes) -> None:
+        """Mutate MAIN RAM via a single-shot observed-safe snapshot restore.
+
+        RadioSim has no direct RAM setter. Locates MAIN RAM by unique content inside
+        a fresh snapshot, patches ``data`` at ``addr``, and immediately restores with
+        no intervening simulator step so ``--assert-contracts`` keeps observer state.
+        """
+        payload = bytes(data)
+        base = 0xFF2000
+        ram_end = 0xFFC000
+        if addr < base or addr + len(payload) > ram_end:
+            raise ValueError(
+                f"MAIN RAM poke {addr:#x}..{addr + len(payload):#x} out of range "
+                f"({base:#x}..{ram_end:#x})"
+            )
+        if not payload:
+            return
+        snapshot = bytearray(self.sim.snapshot())
+        block = self.ram(base, 0x600)
+        self.assertEqual(snapshot.count(block), 1)
+        pos = snapshot.index(block) + (addr - base)
+        snapshot[pos : pos + len(payload)] = payload
+        self.sim.restore(bytes(snapshot))
+        self.assert_ram(addr, payload)
+
     def panel_ram(self, addr: int, length: int = 1) -> bytes:
         return bytes(self.sim.read_panel_ram(addr + i) for i in range(length))
 
