@@ -1,14 +1,14 @@
 # Band Key Mode (`band-key`) · MAIN 01-10 · simulator only
 
-Lets you switch the `[BAND]` key at runtime via **Menu `19-05 BAND KEY`** (or CAT **`EX1905`**) between one-press band stepping (**`UP-DN`**, default) and the stock Band Select picker (**`PICKER`**, automatically enhanced if `mode-select` is also installed) — without reflashing to swap between `bandupdown` and `mode-select`'s picker.
+Tap `[BAND]` to open Band Select by default. For one-press band stepping, choose **`UP-DN`** in **Menu `19-05 BAND KEY`** or send `EX19051;` over CAT. Upgrading keeps your saved choice. To restore **`PICKER`**, press `[CLAR]` while editing `19-05` and click `[MULTI]` to save, or send `EX19050;`.
 
 > **Simulator-tested (`cpu`).** Verified in host C, H8SX CPU simulation, and full dual-MCU `RadioSim` (including stacking with `mode-select`). Not yet hardware-qualified on a physical FT-891; see [bench-card.md](bench-card.md).
 
 ## Operator Controls & Behavior
 
 - **Menu `19-05 BAND KEY` / CAT `EX1905`:**
-  - `0` (`PICKER`): Stock `[BAND]` press opens the Band Select popup (and uses `mode-select`'s per-band picker enhancements when `mode-select` is installed).
-  - `1` (`UP-DN`, default):
+  - `0` (`PICKER`, default): Stock `[BAND]` press opens the Band Select popup (and uses `mode-select`'s per-band picker enhancements when `mode-select` is installed).
+  - `1` (`UP-DN`):
     - Short press `[BAND]` steps up one band.
     - `[FAST] + [BAND]` steps down one band (either press/release order, repeatable while `[FAST]` stays held, without toggling `FAST`).
     - Long press `[BAND]` opens stock/enhanced `MODE SELECT`.

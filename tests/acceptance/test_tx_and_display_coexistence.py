@@ -89,8 +89,9 @@ class TxArbitrationAndDisplayCoexistenceJourneys(
 
     def test_quick_tune_mid_tx_interruptions_with_bandupdown_mox_and_cat(self) -> None:
         # Verify Quick Tune cleanly tears down carrier and restores mode/power/frequency
-        # across real-world interrupts: BAND (with bandupdown!), FAST, MOX (MX1;),
+        # across real-world interrupts: BAND (in UP-DN), FAST, MOX (MX1;),
         # CAT TX1;, CW paddle, DATA PTT, and VFO spin.
+        self.assert_cat("EX19051;", "")  # UP-DN
         interrupts = (
             ("band_with_bandupdown", lambda: self.tap("BAND", settle_ms=350)),
             ("fast_with_bandupdown", lambda: self.tap("FAST", settle_ms=350)),
@@ -135,7 +136,7 @@ class TxArbitrationAndDisplayCoexistenceJourneys(
                 )
                 self.assert_cat("PC;", "PC050;")
                 self.assert_cat("MD0;", "MD02;")
-                # With bandupdown, pressing BAND during Quick Tune must abort Quick Tune
+                # In UP-DN, pressing BAND during Quick Tune must abort Quick Tune
                 # cleanly without leaving a stuck band-change / stuck TX.
                 self.assert_on_operating_screen()
         self.assert_wdt_healthy()

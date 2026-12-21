@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+mods = ["band-key"]
+summary = "Tap [BAND] to open Band Select by default. For one-press band stepping, choose UP-DN in Menu 19-05 BAND KEY or send EX19051; over CAT. Choose PICKER or send EX19050; to switch back without reflashing. Upgrading keeps saved choices. Simulator tested only."

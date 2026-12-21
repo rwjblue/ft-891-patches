@@ -515,6 +515,7 @@ class IdleSleepRecommendedStackAcceptanceTests(RecommendedLayeredStack, RadioTes
         with self.hold("F", hold_ms=560):
             self.assert_softkey(3, "PG2", inverted=True, board="panel")
             self.assert_sub_line("MLT:HF SSB PWR", board="panel")
+        self.assert_cat("EX19051;", "")  # UP-DN
         self.tap("BAND")
         self.assert_cat("FA;", "FA010100000;")
         self.assert_cat("EX1904;", "EX19040;")

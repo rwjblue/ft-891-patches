@@ -2,7 +2,7 @@
  * H8SX CPU simulator test for patches/band-key (MAIN 01-10, key-bus).
  *
  * Verifies:
- *   1. Default mode 1 (UP-DN): _bk_band_release steps UP and returns 1.
+ *   1. Default PICKER passes through; selecting UP-DN enables band stepping.
  *   2. _bk_fast_press + _bk_chord_multi (twice) + _bk_fast_release steps DOWN
  *      twice, re-arms State 1 / key 12, and does not toggle FAST on release.
  *   3. _bk_fast_press + _bk_fast_long + _bk_fast_release toggles FAST once.
@@ -63,8 +63,18 @@ _main:
 	mov.l	#0x22225555, er5
 	mov.l	#0x33336666, er6
 
-	; Test 1: Cold-boot default = 1 (UP-DN). _bk_band_release -> UP, returns 1,
-	; and preserves callee-saved ER4..ER6 across stock band_step_worker.
+	; Test 1: Erased FRAM defaults to PICKER. Pass BAND through without stepping.
+	mov.b	#11, r0l
+	jsr	@_bk_band_release:24
+	cmp.b	#0, r0l
+	bne	.Lfail_1:16
+	mov.b	@up_calls:24, r0l
+	bne	.Lfail_1:16
+
+	; Select UP-DN. BAND steps UP and preserves ER4..ER6 across band_step_worker.
+	mov.b	#MB_OP_SET, r0l
+	mov.b	#1, r0h
+	jsr	@_bk_menu_ops:24
 	mov.b	#11, r0l
 	jsr	@_bk_band_release:24
 	cmp.b	#1, r0l

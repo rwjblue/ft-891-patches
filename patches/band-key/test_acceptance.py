@@ -16,10 +16,17 @@ class BandKeyAcceptanceTests(RadioTestCase):
     def _popup(self) -> int:
         return self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_OR_MODE
 
-    def test_default_updn_step_chord_repeat_mode_select_and_tx_lockout(self) -> None:
-        # Cold-boot default: 1 (UP-DN)
-        self.assertEqual(self.cat("EX1905;"), "EX19051;")
+    def test_default_picker(self) -> None:
+        self.assertEqual(self.cat("EX1905;"), "EX19050;")
         self.assertEqual(self.cat("EX19052;"), "?;")
+        self.tap("BAND")
+        self.assertEqual(self._popup(), BAND_PICKER)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+    def test_updn_step_chord_repeat_mode_select_and_tx_lockout(self) -> None:
+        self.assertEqual(self.cat("EX19051;"), "")
+        self.assertEqual(self.cat("EX1905;"), "EX19051;")
 
         # Short tap BAND -> step UP; FAST alone -> toggle FAST on release
         self.tap("BAND", hold_ms=100)
@@ -72,19 +79,7 @@ class BandKeyAcceptanceTests(RadioTestCase):
         self.assert_wdt_healthy()
 
     def test_menu_1905_picker_mode_toggle_and_persistence(self) -> None:
-        # Switch to 0 (PICKER) via CAT EX19050; -> persists across power cycle
-        self.assertEqual(self.cat("EX19050;"), "")
-        self.assertEqual(self.cat("EX1905;"), "EX19050;")
-        self.power_cycle()
-        self.assertEqual(self.cat("EX1905;"), "EX19050;")
-
-        # Tapping BAND now opens stock BAND SELECT popup (bit 6) instead of stepping
-        self.tap("BAND")
-        self.assertEqual(self._popup(), BAND_PICKER)
-        self.tap("F")
-        self.assert_on_operating_screen()
-
-        # Switch back to UP-DN via Menu 19-05 UI, commit, and verify persistence
+        # Check the edit-mode reset before saving UP-DN via Menu 19-05.
         fram = bytearray(self.sim.fram_bytes())
         fram[0x0156] = 0x9E  # 18-03
         fram[0x0157] = 3
@@ -100,7 +95,11 @@ class BandKeyAcceptanceTests(RadioTestCase):
         self.assertEqual(raw[35:45], b"PICKER    ")
         self.tap("MULTI")
         self.turn_multi(1)
-        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"UP-DN     ")
+        value_addr = 0xFF2A8C + row * 50 + 35
+        self.assertEqual(self.panel_ram(value_addr, 10), b"UP-DN     ")
+        self.tap("CLAR")
+        self.assertEqual(self.panel_ram(value_addr, 10), b"PICKER    ")
+        self.turn_multi(1)
         self.tap("MULTI")
         self.tap("F")
         self.assert_on_operating_screen()
@@ -109,6 +108,11 @@ class BandKeyAcceptanceTests(RadioTestCase):
         self.tap("BAND")
         self.assert_on_operating_screen()
         self.assert_cat("FA;", "FA010100000;")
+
+        # Switching back to PICKER via CAT must replace the saved UP-DN choice.
+        self.assertEqual(self.cat("EX19050;"), "")
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1905;"), "EX19050;")
         self.assert_wdt_healthy()
 
 
@@ -118,7 +122,8 @@ class BandKeyWithModeSelectTests(RadioTestCase):
     patches = ("key-bus", "menu-bus", "mode-select", "band-key")
 
     def test_mode_select_works_in_both_updn_and_picker_modes(self) -> None:
-        # UP-DN default: tap BAND steps up, long-hold BAND opens enhanced MODE SELECT
+        # UP-DN: tap BAND steps up, long-hold BAND opens enhanced MODE SELECT
+        self.assertEqual(self.cat("EX19051;"), "")
         self.tap("BAND")
         self.assert_cat("FA;", "FA010100000;")
         self.press("BAND", settle_ms=1200)
@@ -144,6 +149,7 @@ class BandKeyWithEcoDimTests(RadioTestCase):
     def test_fast_and_fast_band_wake_eco_dim_without_blind_action(self) -> None:
         self.assert_cat("FA;", "FA007000000;")
         self.assert_cat("FS;", "FS0;")
+        self.assertEqual(self.cat("EX19051;"), "")  # UP-DN enables FAST+BAND
         self.assertEqual(self.cat("EX19041;", wait_ms=150), "")  # 15 s eco-dim
         self.sim.step_ms(31000)
         self.assertEqual(self.ram(MAIN_ECO_STAGE, 1)[0], 2)

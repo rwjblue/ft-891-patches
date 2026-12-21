@@ -1,6 +1,6 @@
 name = "FT-891 Band Key Mode (Picker / Up-Down)"
-version = "0.2.0"
-note = "Runtime-selectable [BAND] key behavior via Menu 19-05 / CAT EX1905: UP-DN (default — short press steps band up, [FAST]+[BAND] steps band down with repeat while [FAST] held, long press opens MODE SELECT, [FAST] alone toggles FAST on release) or PICKER (stock BAND SELECT picker, enhanced automatically if mode-select is installed). Runs on key-bus slots 11/12 with normal-screen guards so [FAST] and [BAND] cleanly respect eco-dim Stage 2 wake/swallow and menus/popups. Replaces upstream bandupdown; requires key-bus and menu-bus, conflicts with bandupdown."
+version = "0.3.0"
+note = "Runtime-selectable [BAND] key behavior via Menu 19-05 / CAT EX1905: PICKER (default — stock BAND SELECT picker, enhanced automatically if mode-select is installed) or UP-DN (short press steps band up, [FAST]+[BAND] steps band down with repeat while [FAST] held, long press opens MODE SELECT, [FAST] alone toggles FAST on release). Runs on key-bus slots 11/12 with normal-screen guards so [FAST] and [BAND] cleanly respect eco-dim Stage 2 wake/swallow and menus/popups. Replaces upstream bandupdown; requires key-bus and menu-bus, conflicts with bandupdown."
 requires = ["key-bus", "menu-bus"]
 conflicts = ["bandupdown"]
 
@@ -9,11 +9,11 @@ menu = "19-05"
 descriptor = "bk_menu_desc"
 title = "BAND KEY"
 kind = "enum"
-default = 1
+default = 0
 summary = "Choose whether tapping [BAND] opens the stock Band Select picker or steps bands Up/Down."
 options = [
   { value = 0, label = "PICKER", description = "Stock [BAND] Band Select picker (enhanced if mode-select is installed)." },
-  { value = 1, label = "UP-DN", description = "Tap [BAND] for band up, [FAST]+[BAND] for band down, hold [BAND] for Mode Select (default)." },
+  { value = 1, label = "UP-DN", description = "Tap [BAND] for band up, [FAST]+[BAND] for band down, hold [BAND] for Mode Select." },
 ]
 
 [testing]

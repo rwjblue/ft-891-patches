@@ -1,8 +1,8 @@
 ; FT-891 MAIN 01-10: Runtime-Selectable [BAND] Key on Key Bus (patches/band-key).
 ;
 ; Menu 19-05 BAND KEY (CAT EX1905):
-;   0 = PICKER  Stock BAND SELECT popup (enhanced if mode-select is installed)
-;   1 = UP-DN   (default) Tap [BAND] = Band Up, [FAST]+[BAND] = Band Down
+;   0 = PICKER  (default) Stock BAND SELECT popup (enhanced if mode-select is installed)
+;   1 = UP-DN   Tap [BAND] = Band Up, [FAST]+[BAND] = Band Down
 ;               (repeatable while [FAST] held, either press/release order),
 ;               hold [BAND] = MODE SELECT, tap [FAST] alone = FAST toggle.
 ;
@@ -22,7 +22,7 @@
 	.equ BK_RAM_MAGIC, 0x424b      ; 'BK'
 	.equ BK_FRAM_ADDR, 0x5b6a
 	.equ BK_FRAM_MAGIC, 0xa8
-	.equ BK_DEFAULT_MODE, 1        ; UP-DN
+	.equ BK_DEFAULT_MODE, 0        ; PICKER
 
 ; Load persisted mode (0=PICKER, 1=UP-DN) into bk_cfg+2 once per cold boot.
 ; Preserves er3..er6. Clobbers er0..er2.
@@ -206,7 +206,7 @@ _bk_menu_ops:
 
 	.section .rodata
 	.align 2
-	MENU_BUS_DESC bk_menu_desc, MB_KIND_ENUM, 1, 0, 1, 1, bk_menu_labels, _bk_menu_ops, "BAND KEY       "
+	MENU_BUS_DESC bk_menu_desc, MB_KIND_ENUM, BK_DEFAULT_MODE, 0, 1, 1, bk_menu_labels, _bk_menu_ops, "BAND KEY       "
 	.align 2
 bk_menu_labels:
 	.ascii	"PICKER    "
