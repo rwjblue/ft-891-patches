@@ -28,6 +28,10 @@ is a thorough QA checklist for deeper verification and upstreaming.
 
 - [Lifecycle bus](lifecycle-bus/README.md) calls registered clients after
   the normal scheduler. It does not replace time-sensitive feature hooks.
+- [Menu bus](menu-bus/README.md) appends a custom numbered Menu group
+  (`19-01`..`19-96`, header `MODS`) with 96 erased descriptor slots and native
+  CAT `EX1901`..`EX1996` forwarding. Hidden when no consumer registers a slot.
+  Zero PANEL changes, RAM, FRAM, or `key-bus` dependency. Tested only in simulation.
 - [Badge bus](badge-bus/README.md) fits temporary readings into free side
   slots. It runs after the existing Display Bus clients.
 - [Display bus](display-bus/README.md) is included in MAIN firmware builds
@@ -213,6 +217,7 @@ conflict is declared, not that every combination has been tested.
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 248, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
+| [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1880 | 0 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.12.2` | Simulator tested | MAIN: 5794 | 10 | 4 | key-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.3.1` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |

@@ -110,6 +110,7 @@ def _validate_bus_clients(specs):
             "badge-bus",
             "display-bus",
             "lifecycle-bus",
+            "menu-bus",
             "scratch-bus",
             "tx-bus",
         ):

@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add shared MAIN Menu Bus provider (menu-bus, bus_abi = 1) with 96 erased descriptor slots (0x51000..0x51180 -> Menus 19-01..19-96, header MODS), native CAT EX1901..EX1996 forwarding, rollback-safe FRAM 0x0156 cursor clamping, shared include/menu_bus.{h,inc} ABI headers, and full host/H8SX/RadioSim acceptance tests."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/242"]

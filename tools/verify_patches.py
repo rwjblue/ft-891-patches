@@ -327,12 +327,33 @@ def audit_hook_disassembly(listing, *, expected_insn, known_addrs, label="<hook>
         )
 
 
-def audit_ptr_region(region, *, board, known_addrs, label="<ptr>"):
+MENU_BUS_TABLE = range(0x51000, 0x51180)
+
+
+def audit_ptr_region(region, *, board, known_addrs, place_bounds=None, label="<ptr>"):
     if len(region.data) != PTR_SIZE:
         raise ValueError(
             f"{label}: expected {PTR_SIZE}-byte pointer, got {len(region.data)}"
         )
     target = int.from_bytes(region.data, "big")
+    if board == "main" and region.address in MENU_BUS_TABLE:
+        if target not in range(0x40000, 0x60000, 2):
+            raise ValueError(
+                f"{label} @ {region.address:#x}: menu-bus descriptor {target:#x} "
+                "must be an even address in [0x40000, 0x60000)"
+            )
+        if place_bounds is not None:
+            if not any(lo <= target < hi for lo, hi in place_bounds):
+                raise ValueError(
+                    f"{label} @ {region.address:#x}: menu-bus descriptor {target:#x} "
+                    "does not lie inside a placed cave"
+                )
+        elif target not in known_addrs:
+            raise ValueError(
+                f"{label} @ {region.address:#x}: pointer target {target:#x} is not an "
+                f"instruction entry inside a placed cave"
+            )
+        return
     # Match the runtime checks before indirect calls through these MAIN tables.
     for name, slots in (
         ("lifecycle", LIFECYCLE_TABLE),
@@ -437,11 +458,13 @@ def verify_patch_build_and_audit(patch_dir, bindir, *, gcc_image=None):
                     label=f"patches/{patch_dir.name} ({board} .hook{i})",
                 )
             ptr_regions = regions[len(target.places) + len(target.hooks) :]
+            place_bounds = [(r.address, r.address + len(r.data)) for r in place_regions]
             for i, ptr_region in enumerate(ptr_regions):
                 audit_ptr_region(
                     ptr_region,
                     board=board,
                     known_addrs=all_insn_addrs,
+                    place_bounds=place_bounds,
                     label=f"patches/{patch_dir.name} ({board} .ptr{i})",
                 )
     return total_insns

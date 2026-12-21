@@ -137,6 +137,36 @@ Disassembly of section .place0:
                         known_addrs={target},
                     )
 
+    def test_menu_bus_descriptor_pointer_allows_rodata_inside_place_bounds(self):
+        # Even pointer inside placed cave (not an instruction entry) passes.
+        ptr = Region(0x51008, (0x52100).to_bytes(4, "big"), erased=True)
+        audit_ptr_region(
+            ptr,
+            board="main",
+            known_addrs={0x52000},
+            place_bounds=[(0x52000, 0x52140)],
+        )
+        # Pointer outside placed cave fails.
+        with self.assertRaisesRegex(ValueError, "does not lie inside a placed cave"):
+            audit_ptr_region(
+                ptr,
+                board="main",
+                known_addrs={0x52000},
+                place_bounds=[(0x52000, 0x52080)],
+            )
+        # Odd or out-of-range descriptor pointers fail.
+        for bad in (0x3FFFE, 0x52001, 0x60000):
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "menu-bus descriptor"),
+            ):
+                audit_ptr_region(
+                    Region(0x51000, bad.to_bytes(4, "big"), erased=True),
+                    board="main",
+                    known_addrs=set(),
+                    place_bounds=[(0x30000, 0x61000)],
+                )
+
     def test_lifecycle_range_does_not_apply_to_other_tables(self):
         for board, slot in (("main", 0x40008), ("panel", 0x48208)):
             with self.subTest(board=board, slot=slot):
