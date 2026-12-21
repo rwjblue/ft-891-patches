@@ -6,9 +6,7 @@
 ;
 ; Operator behavior:
 ;   - Opt-in, default OFF on fresh flash (2 B FRAM 0x5B64..0x5B65: [0x53, 0|1]).
-;   - Hold [F] + tap [A>M] (key-bus f_chord[8] at 0x40220) in normal RX to
-;     toggle ON/OFF, persist FRAM, play key beep, and show a 1.5 s center toast
-;     ("SWR TONE" / "ON" or "OFF") via display-bus Slot 3 (0x4430C).
+;   - Configure via Menu 19-02 SWR TONE / CAT EX1902 (persisted in FRAM).
 ;   - Volume follows stock Menu 05-04 GENERAL BEEP LEVEL across all VFO modes
 ;     even with MONI = OFF, by setting only sidetone_active_flags bit 5 via
 ;     stock sidetone_pwm_enable (0x01EA30) and calling stock
@@ -20,22 +18,21 @@
 ; Scratch RAM (0xFF900C..0xFF9013, 8 B):
 ;   0xFF900C..0xFF900D  st_ram_magic   (uint16_t: 0x5354 'ST' cold-boot guard)
 ;   0xFF900E            st_enabled     (uint8_t: 0 = OFF, 1 = ON)
-;   0xFF900F            st_toast_ticks (uint8_t: 0..150, 10 ms countdown)
+;   0xFF900F            reserved pad
 ;   0xFF9010            st_state       (uint8_t: 0=IDLE 1=SETTLING 2=PLAYING 3=STOPPING)
 ;   0xFF9011            st_timer_ms    (uint8_t: ms accumulator for settle / stop)
 ;   0xFF9012..0xFF9013  st_cur_step    (uint16_t: current slewed TPU3 phase step)
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.include "include/rx_guards.inc"
 	.include "include/swr_math.inc"
-	.include "include/tx_bus_probe.inc"
 	.section .text
 	.align 2
 
 	.equ ST_FRAM_ADDR, 0x5b64
 	.equ ST_FRAM_MAGIC, 0x53
 	.equ ST_RAM_MAGIC, 0x5354
-	.equ ST_TOAST_TICKS, 150
 	.equ ST_SETTLE_MS, 30
 	.equ ST_STALE_MS, 150
 	.equ ST_STOP_FAILSAFE_MS, 8
@@ -43,14 +40,10 @@
 	.equ ST_STATE_SETTLING, 1
 	.equ ST_STATE_PLAYING, 2
 	.equ ST_STATE_STOPPING, 3
-	.equ OP_FLAGS_OFF, 8
-	.equ OP_TOAST_OFF, 125
 
 	.global _st_tick
-	.global _st_f_chord
-	.global _st_toast_frame
-	.global st_ensure_loaded
-	.global st_save_fram
+	.global _st_menu_ops
+	.global swr_tone_menu_desc
 
 ; ---------------------------------------------------------------------------
 ; Helper: st_ensure_loaded
@@ -83,8 +76,6 @@ st_ensure_loaded:
 	add.l	#4, er7
 	mov.l	@er7+, er2
 
-	sub.b	r0l, r0l
-	mov.b	r0l, @st_toast_ticks:24
 	bsr	st_reset_idle:16
 	mov.w	#ST_RAM_MAGIC, r0
 	mov.w	r0, @st_ram_magic:24
@@ -245,23 +236,6 @@ _st_tick:
 ; ---------------------------------------------------------------------------
 st_tick_body:
 	bsr	st_ensure_loaded:16
-
-	; Toast countdown runs on 10 ms pulses even when st_enabled == 0.
-	mov.b	@st_toast_ticks:24, r0l
-	beq	.Ltoast_done:8
-	btst	#7, @wait_display_flags:24
-	bne	.Ltoast_clear:8
-	mov.b	@tx_rx_seq_state:24, r0h
-	bne	.Ltoast_clear:8
-	btst	#0, @dial_motion_flags:24
-	beq	.Ltoast_done:8
-	dec.b	r0l
-	bra	.Ltoast_store:8
-.Ltoast_clear:
-	sub.b	r0l, r0l
-.Ltoast_store:
-	mov.b	r0l, @st_toast_ticks:24
-.Ltoast_done:
 
 	; Service STOPPING release failsafe before checking enable/owner gates.
 	mov.b	@st_state:24, r0l
@@ -467,76 +441,36 @@ st_tick_body:
 	rts
 
 ; ---------------------------------------------------------------------------
-; key-bus f_chord[8] (0x40220): _st_f_chord ([F] + [A>M])
-;   Toggles SWR Tone ON/OFF in normal RX, persists FRAM 0x5B64..0x5B65, plays
-;   stock key click, and arms a 1.5 s center toast.
-;   Output: r0l = 1 (consumed) or 0 (fall through to stock).
-;   Preserves: er4..er6.
+; Menu Bus slot 1 (19-02 SWR TONE, EX1902): _st_menu_ops
+;   Preserves ER4..ER6 and ER7.
 ; ---------------------------------------------------------------------------
-_st_f_chord:
-	RX_GUARD_CALL_PRESERVE_ER23 st_f_chord_guards, st_rx_guard_walk
-	beq	.Lfc_pass:8
-	bsr	st_tx_bus_is_busy:16
-	bne	.Lfc_pass:8
-
+_st_menu_ops:
+	mov.w	r0, @-er7
 	bsr	st_ensure_loaded:16
+	mov.w	@er7+, r0
+	cmp.b	#MB_OP_GET, r0l
+	beq	.Lmo_get:8
+	cmp.b	#MB_OP_SET, r0l
+	beq	.Lmo_set:8
+	cmp.b	#MB_OP_COMMIT, r0l
+	beq	.Lmo_commit:8
+	rts
+.Lmo_get:
 	mov.b	@st_enabled:24, r0l
-	xor.b	#1, r0l
-	and.b	#1, r0l
-	mov.b	r0l, @st_enabled:24
-	bsr	st_save_fram:16
-	mov.b	#ST_TOAST_TICKS, r0l
-	mov.b	r0l, @st_toast_ticks:24
-	jsr	@beep_key_click:24
+	rts
+.Lmo_set:
+	mov.b	r0h, r0l
+	beq	.Lmo_store:8
 	mov.b	#1, r0l
+.Lmo_store:
+	mov.b	r0l, @st_enabled:24
 	rts
-.Lfc_pass:
-	sub.b	r0l, r0l
-	rts
-
-; ---------------------------------------------------------------------------
-; display-bus Slot 3 (0x4430C): _st_toast_frame
-;   Writes 28-byte center toast ("SWR TONE" / "ON" or "OFF") when armed and no
-;   stock or earlier Display Bus overlay/warning is active. Issues no FRAM I/O.
-;   Input: er1 = pointer to 0x20 opcode byte. Preserves: er4..er7.
-; ---------------------------------------------------------------------------
-_st_toast_frame:
-	mov.w	@st_ram_magic:24, r0
-	cmp.w	#ST_RAM_MAGIC, r0
-	bne	.Ltf_done:8
-	mov.b	@st_toast_ticks:24, r0l
-	beq	.Ltf_done:8
-	mov.b	@(OP_FLAGS_OFF:16, er1), r0l
-	and.b	#0x67, r0l
-	bne	.Ltf_done:8
-	mov.b	@swr_display_flags:24, r0l
-	and.b	#0x58, r0l
-	bne	.Ltf_done:8
-	btst	#7, @wait_display_flags:24
-	bne	.Ltf_done:8
-
-	mov.l	#st_toast_off, er2
+.Lmo_commit:
 	mov.b	@st_enabled:24, r0l
-	beq	.Ltf_copy:8
-	mov.l	#st_toast_on, er2
-.Ltf_copy:
-	mov.l	er1, er3
-	add.l	#OP_TOAST_OFF, er3
-	mov.b	#28, r0h
-.Ltf_loop:
-	mov.b	@er2+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Ltf_loop:8
-	mov.b	@(OP_FLAGS_OFF:16, er1), r0l
-	or.b	#1, r0l
-	mov.b	r0l, @(OP_FLAGS_OFF:16, er1)
-.Ltf_done:
-	rts
+	bra	st_save_fram:16
 
 	RX_GUARD_DEFINE_WALKER st_rx_guard_walk
 	SWR_DEFINE_LOOKUP_SCALE st_lookup_scale
-	TX_BUS_DEFINE_IS_BUSY st_tx_bus_is_busy
 
 ; ---------------------------------------------------------------------------
 ; Read-only tables (.rodata so verify-patches skips disassembling data)
@@ -563,19 +497,4 @@ st_tx_fault_guards:
 	RX_GUARD_END
 
 	.align 2
-st_f_chord_guards:
-	RX_GUARDS_TX_IDLE
-	RX_GUARDS_SCREEN_BASE
-	RX_GUARD_ENTRY radio_mode_flags, 0x89
-	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
-	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
-	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
-	RX_GUARD_ENTRY wait_tuner_flags, 0x80
-	RX_GUARD_END
-
-st_toast_on:
-	.ascii	"   SWR TONE   "
-	.ascii	"      ON      "
-st_toast_off:
-	.ascii	"   SWR TONE   "
-	.ascii	"     OFF      "
+	MENU_BUS_DESC swr_tone_menu_desc, MB_KIND_BOOL, 0, 0, 1, 1, 0, _st_menu_ops, "SWR TONE       "

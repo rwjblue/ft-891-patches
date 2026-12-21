@@ -1,11 +1,12 @@
 ; H8SX CPU simulator test harness for patches/swr-tone/entry.s.
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.data
 	.align 2
-	.global st_ram_magic, st_enabled, st_toast_ticks, st_state, st_timer_ms, st_cur_step
+	.global st_ram_magic, st_enabled, st_state, st_timer_ms, st_cur_step
 st_ram_magic:		.word 0
 st_enabled:		.byte 0
-st_toast_ticks:		.byte 0
+			.byte 0
 st_state:		.byte 0
 st_timer_ms:		.byte 0
 st_cur_step:		.word 0
@@ -18,12 +19,10 @@ sim_sw_status:		.byte 0
 
 	.align 2
 	.global dial_motion_flags, wait_display_flags, swr_display_flags
-	.global rx_busy_flags, mox_flags, cw_spot_flags, vfo_temp_and_tx_flags
-	.global radio_mode_flags, cw_edit_and_list_flags, wait_tuner_flags
-	.global tuner_active_flags, panel_popup_screen_flags
-	.global panel_list_screen_flags, panel_test_mode_flags
+	.global rx_busy_flags, mox_flags
+	.global radio_mode_flags, wait_tuner_flags
 	.global cat_control_flags, sidetone_active_flags, beep_playback_flags
-	.global sidetone_1750_flags, panel_special_mode_flags
+	.global sidetone_1750_flags
 	.global atas_active_and_tx_flags, power_group, tick_elapsed_delta
 	.global tx_rx_seq_state, forward, reflected
 	.global sidetone_phase_accum, sidetone_phase_step
@@ -36,20 +35,12 @@ wait_display_flags:	.byte 0
 swr_display_flags:	.byte 0
 rx_busy_flags:		.byte 0
 mox_flags:		.byte 0
-cw_spot_flags:		.byte 0
-vfo_temp_and_tx_flags:	.byte 0
 radio_mode_flags:	.byte 0
-cw_edit_and_list_flags:	.byte 0
 wait_tuner_flags:	.byte 0
-tuner_active_flags:	.byte 0
-panel_popup_screen_flags: .byte 0
-panel_list_screen_flags: .byte 0
-panel_test_mode_flags:	.byte 0
 cat_control_flags:	.byte 0
 sidetone_active_flags:	.byte 0
 beep_playback_flags:	.byte 0
 sidetone_1750_flags:	.byte 0
-panel_special_mode_flags: .byte 0
 atas_active_and_tx_flags: .byte 0
 power_group:		.byte 2
 tick_elapsed_delta:	.byte 10
@@ -75,11 +66,8 @@ sim_fram:		.byte 0xff, 0xff
 sim_pwm_calls:		.byte 0
 sim_stop_calls:		.byte 0
 sim_dac_calls:		.byte 0
-sim_beep_calls:		.byte 0
 sim_fram_writes:	.byte 0
 sim_loop_cnt:		.byte 0
-	.align 2
-op_frame:		.space 184
 
 	.text
 	.align 2
@@ -91,7 +79,7 @@ swr_sample:
 	.align 2
 	.global _main
 	.global af_rf_sql_control_task, fram_read_block, fram_write_block
-	.global beep_key_click, sidetone_pwm_enable, sidetone_stop
+	.global sidetone_pwm_enable, sidetone_stop
 	.global audio_dac_ch8_beep_moni_vol, tx_call
 
 af_rf_sql_control_task:
@@ -131,12 +119,6 @@ fram_write_block:
 	inc.b	r0l
 	mov.b	r0l, @sim_fram_writes:24
 .Lfw_done:
-	rts
-
-beep_key_click:
-	mov.b	@sim_beep_calls:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @sim_beep_calls:24
 	rts
 
 sidetone_pwm_enable:
@@ -247,12 +229,20 @@ _main:
 	assertw	st_ram_magic, 0x5354, 1
 	assertb	st_enabled, 0, 2
 
-	; 2. [F]+[A>M] in normal RX toggles ON, persists FRAM, beeps, arms toast.
+	; 2. Menu 19-02 (_st_menu_ops) GET/SET/COMMIT enables SWR tone and persists FRAM.
 	mov.l	#0x44444444, er4
 	mov.l	#0x55555555, er5
-	jsr	@_st_f_chord:24
+	mov.b	#MB_OP_GET, r0l
+	jsr	@_st_menu_ops:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	mov.b	#MB_OP_SET, r0l
+	mov.b	#1, r0h
+	jsr	@_st_menu_ops:24
 	cmp.b	#1, r0l
 	bne	.Lfail:16
+	mov.b	#MB_OP_COMMIT, r0l
+	jsr	@_st_menu_ops:24
 	cmp.l	#0x44444444, er4
 	bne	.Lfail:16
 	cmp.l	#0x55555555, er5
@@ -262,72 +252,9 @@ _main:
 	assertb	st_enabled, 1, 3
 	assertb	sim_fram, 0x53, 4
 	assertb	sim_fram+1, 1, 5
-	assertb	sim_beep_calls, 1, 6
-	assertb	st_toast_ticks, 150, 7
-
-	; 3. Display Bus Slot 3 renders ON toast when clear, yields when flag set.
-	putb	op_frame, 0x20
-	putb	op_frame+8, 0x00
-	mov.l	#op_frame, er1
-	mov.l	#0x44444444, er4
-	mov.l	#0x55555555, er5
-	jsr	@_st_toast_frame:24
-	cmp.l	#0x44444444, er4
-	bne	.Lfail:16
-	cmp.l	#0x55555555, er5
-	bne	.Lfail:16
-	assertb	op_frame+8, 0x01, 8
-	assertb	op_frame+128, 'S', 9
-	assertb	op_frame+145, 'O', 10
-	assertb	op_frame+146, 'N', 11
-
-	; Yield when stock/earlier overlay bit is set.
-	putb	op_frame+8, 0x02
-	putb	op_frame+128, 0
-	mov.l	#op_frame, er1
-	jsr	@_st_toast_frame:24
-	assertb	op_frame+8, 0x02, 12
-	assertb	op_frame+128, 0, 13
-
-	; 4. Chord blocked when TX-Bus is busy or guarded radio_mode_flags bits set;
-	;    sticky/stale post-Menu-edit bits (0x02/0x04/0x06) still allow toggling.
-	.irp allowed,0x02,0x04,0x06
-	putb	radio_mode_flags, \allowed
-	jsr	@_st_f_chord:24
-	cmp.b	#1, r0l
-	bne	.Lfail:16
-	assertb	st_enabled, 0, 14
-	jsr	@_st_f_chord:24
-	cmp.b	#1, r0l
-	bne	.Lfail:16
-	assertb	st_enabled, 1, 14
-	.endr
-	.irp blocked,0x01,0x08,0x0c,0x80
-	putb	radio_mode_flags, \blocked
-	jsr	@_st_f_chord:24
-	cmp.b	#0, r0l
-	bne	.Lfail:16
-	.endr
-	putb	radio_mode_flags, 0
-	putb	wait_tuner_flags, 0x40		; stale FC-50 bit 6 allowed
-	jsr	@_st_f_chord:24
-	cmp.b	#1, r0l
-	bne	.Lfail:16
-	jsr	@_st_f_chord:24
-	cmp.b	#1, r0l
-	bne	.Lfail:16
-	putb	wait_tuner_flags, 0x80		; active FC-50 bit 7 blocked
-	jsr	@_st_f_chord:24
-	cmp.b	#0, r0l
-	bne	.Lfail:16
-	putb	wait_tuner_flags, 0
 	putb	sim_qt_status, 3
-	jsr	@_st_f_chord:24
-	cmp.b	#0, r0l
-	bne	.Lfail:16
-	assertb	st_enabled, 1, 14
 
-	; 5. Quick Tune settle (30 ms) -> fresh start at 1.0:1 (reflected=0 -> 0x0b56).
+	; 3. Quick Tune settle (30 ms) -> fresh start at 1.0:1 (reflected=0 -> 0x0b56).
 	putb	tx_rx_seq_state, 3
 	putb	wait_display_flags, 0x80
 	putb	io_phdr, 0x04
@@ -336,8 +263,7 @@ _main:
 	putb	dial_motion_flags, 0x01
 	putb	tick_elapsed_delta, 10
 
-	call_tick			; IDLE -> SETTLING (and clears toast_ticks on TX)
-	assertb	st_toast_ticks, 0, 15
+	call_tick			; IDLE -> SETTLING
 	assertb	st_state, 1, 16
 	assertb	sim_pwm_calls, 0, 17
 	call_tick			; 10 ms

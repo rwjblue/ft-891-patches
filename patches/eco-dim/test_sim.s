@@ -2,12 +2,13 @@
 ; (exercises BOTH main_entry.s and panel_entry.s end-to-end in h8sx_elf_run).
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.section .data
 	.align 2
 
-; MAIN RAM state (two 5 B blocks matching patch.toml)
+; MAIN RAM state (5 B + 4 B matching patch.toml)
 	.global eco_idle_ticks, eco_magic, eco_preset, eco_stage
-	.global eco_flags, eco_prev_enc1, eco_prev_enc2, eco_prev_enc3, eco_cursor
+	.global eco_flags, eco_prev_enc1, eco_prev_enc2, eco_prev_enc3
 	.align 2
 eco_idle_ticks:		.word 0
 eco_magic:		.byte 0
@@ -18,14 +19,13 @@ eco_flags:		.byte 0
 eco_prev_enc1:		.byte 0
 eco_prev_enc2:		.byte 0
 eco_prev_enc3:		.byte 0
-eco_cursor:		.byte 0
 
 ; Stock MAIN RAM symbols
 	.align 2
 	.global key_event_flags, wait_display_flags, swr_display_flags
 	.global rx_busy_flags, mox_flags, radio_mode_flags
 	.global apo_and_mem_banner_flags, panel_test_mode_flags
-	.global operating_mode, tx_rx_seq_state, key_dispatch_state
+	.global operating_mode, tx_rx_seq_state
 	.global active_key_code, new_key_code
 	.global panel_enc1_raw, panel_enc2_raw, panel_enc3_raw
 	.global dimmer_tx_and_backlit, contrast_and_lcd_dimmer
@@ -40,7 +40,6 @@ apo_and_mem_banner_flags: .byte 0
 panel_test_mode_flags:	.byte 0
 operating_mode:		.byte 0
 tx_rx_seq_state:	.byte 0
-key_dispatch_state:	.byte 0
 active_key_code:	.byte 0
 new_key_code:		.byte 0
 panel_enc1_raw:		.byte 0
@@ -74,10 +73,6 @@ io_tcorb_1:		.byte 80
 	.align 2
 sim_fram:		.byte 0xff, 0xff, 0xff, 0xff
 sim_payload:		.space 184
-sim_grid:		.space 112
-sim_tile:		.space 8
-sim_beep_clicks:	.byte 0
-sim_beep_confirms:	.byte 0
 sim_fram_writes:	.byte 0
 sim_da_saved:		.byte 0
 sim_ex_stored:		.byte 0
@@ -96,7 +91,7 @@ sim_fm_mode_calls:	.byte 0
 	.global _main
 	.global fram_read_block, fram_write_byte, fram_write_block
 	.global stock_is_fm_mode, cat_ex_error, cat_ex_store_hi_nib, cat_ex_parse_2digit
-	.global beep_key_click, beep_long_hold_confirm, stock_key_press_helper
+	.global stock_key_press_helper
 	.global pwm_update_ch3, pwm_update_tmr1, pwm_update_tmr0
 
 ; --- Stock stubs ---
@@ -148,18 +143,6 @@ stock_is_fm_mode:
 	inc.b	r0l
 	mov.b	r0l, @sim_fm_mode_calls:24
 	sub.b	r0l, r0l		; sets Z=1
-	rts
-
-beep_key_click:
-	mov.b	@sim_beep_clicks:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @sim_beep_clicks:24
-	rts
-
-beep_long_hold_confirm:
-	mov.b	@sim_beep_confirms:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @sim_beep_confirms:24
 	rts
 
 stock_key_press_helper:
@@ -271,41 +254,19 @@ _main:
 	mov.b	@sim_payload+170:24, r0l
 	bne	fail_6:16
 
-	; === 2. MODS -> ECO picker: DRAW, SELECT, TURN->15s, DRAW_PAGE, TAP save ===
-	sub.b	r0l, r0l
-	mov.l	#sim_tile, er1
-	jsr	@_eco_tool:24
-	mov.b	@sim_tile:24, r0l
-	cmp.b	#3, r0l
-	bne	fail_7:16
-	mov.b	@sim_tile+1:24, r0l
-	cmp.b	#'E', r0l
+	; === 2. Menu 19-04 (_eco_menu_ops): GET, SET 1 (15s), COMMIT persists FRAM ===
+	mov.b	#MB_OP_GET, r0l
+	jsr	@_eco_menu_ops:24
 	bne	fail_7:16
 
-	mov.b	#1, r0l			; SELECT -> returns 'PG' (0x5047)
-	jsr	@_eco_tool:24
-	cmp.w	#0x5047, r0
+	mov.b	#MB_OP_SET, r0l
+	mov.b	#1, r0h
+	jsr	@_eco_menu_ops:24
+	cmp.b	#1, r0l
 	bne	fail_8:16
 
-	mov.b	#3, r0l			; TURN forward (0 -> 1 = 15s)
-	sub.b	r0h, r0h
-	jsr	@_eco_tool:24
-	mov.b	@eco_cursor:24, r0l
-	cmp.b	#1, r0l
-	bne	fail_9:16
-
-	mov.b	#2, r0l			; DRAW_PAGE (Layout 3)
-	mov.l	#sim_grid, er1
-	jsr	@_eco_tool:24
-	mov.b	@sim_grid:24, r0l
-	cmp.b	#1, r0l
-	bne	fail_10:16
-	mov.b	@sim_grid+1:24, r0l
-	cmp.b	#3, r0l
-	bne	fail_10:16
-
-	mov.b	#4, r0l			; TAP save -> persists ['E', 1, 0, 0xfe]
-	jsr	@_eco_tool:24
+	mov.b	#MB_OP_COMMIT, r0l
+	jsr	@_eco_menu_ops:24
 	bsr	check_regs:16
 	mov.b	@eco_preset:24, r0l
 	cmp.b	#1, r0l
@@ -440,14 +401,9 @@ _main:
 	btst	#0, r0l
 	beq	fail_19:16		; bit 0 suppress must be set!
 
-	; Quick toggle via [F]+[FAST] -> Stage 2, mic key (16) wakes AND passes through
-	mov.b	#12, r0l
-	jsr	@_eco_f_chord:24
-	cmp.b	#1, r0l
-	bne	fail_20:16
-	mov.b	@eco_stage:24, r0l
-	cmp.b	#2, r0l
-	bne	fail_20:16
+	; Re-enter Stage 2 -> mic key (16) wakes AND passes through
+	mov.b	#2, r0l
+	mov.b	r0l, @eco_stage:24
 
 	mov.b	#16, r0l
 	mov.b	r0l, @new_key_code:24

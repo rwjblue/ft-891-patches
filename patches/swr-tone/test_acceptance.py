@@ -11,7 +11,6 @@ MAIN_AUDIO_DAC_CH8_CACHE = 0xFF2455
 MAIN_SCALE_MID = 0xFF8C7B
 MAIN_ST_RAM_MAGIC = 0xFF900C
 MAIN_ST_ENABLED = 0xFF900E
-MAIN_ST_TOAST_TICKS = 0xFF900F
 MAIN_ST_STATE = 0xFF9010
 MAIN_TXB_ACTIVE = 0xFF9034
 MAIN_SWEEP_PHASE = 0xFF9092
@@ -87,10 +86,11 @@ class _SwrToneBase(RadioTestCase):
         for cmd in ("FA014200000;", "MD02;", "ML0000;", "EX0504050;"):
             self.assertEqual(self.cat(cmd, wait_ms=150), "", cmd)
 
-    def _toggle_swr_tone(self, *, expect_enabled: int) -> None:
-        self.chord("F", "A_TO_M", pre_ms=350, key_ms=120, settle_ms=150)
-        self.assert_ram(MAIN_ST_ENABLED, bytes([expect_enabled]))
-        self.assert_fram(FRAM_ST_BASE, bytes([ST_FRAM_MAGIC, expect_enabled]))
+    def _set_swr_tone(self, *, enabled: int) -> None:
+        self.assertEqual(self.cat(f"EX1902{enabled};", wait_ms=150), "")
+        self.assertEqual(self.cat("EX1902;"), f"EX1902{enabled};")
+        self.assert_ram(MAIN_ST_ENABLED, bytes([enabled]))
+        self.assert_fram(FRAM_ST_BASE, bytes([ST_FRAM_MAGIC, enabled]))
 
     def _start_quick_tune(self) -> None:
         self.highlight_mod(b"QTUNE")
@@ -131,10 +131,12 @@ class _SwrToneBase(RadioTestCase):
 class SwrToneAcceptanceTests(_SwrToneBase):
     patches = QT_SWEEP_STACK
 
-    def test_default_off_toggle_toast_and_fram_persistence(self) -> None:
+    def test_default_off_menu_1902_and_fram_persistence(self) -> None:
         self._setup_usb_20m()
         self.assert_ram(MAIN_ST_RAM_MAGIC, b"ST")
         self.assert_ram(MAIN_ST_ENABLED, b"\x00")
+        self.assertEqual(self.cat("EX1902;"), "EX19020;")
+        self.assertEqual(self.cat("EX19022;"), "?;")
 
         # Default OFF: Quick Tune transmits completely silently.
         self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
@@ -144,74 +146,42 @@ class SwrToneAcceptanceTests(_SwrToneBase):
             self.assertEqual(self.sim.status().sidetone_hz, 0)
         self.tap("MULTI", settle_ms=100)
 
-        # While Quick Tune's 1.5 s CANCEL banner (payload[7] bit 1) is up,
-        # Display Bus Slot 3 yields cleanly, then displays once CANCEL clears.
-        self._toggle_swr_tone(expect_enabled=1)
-        self.assert_no_toast(board="panel")
-        self.wait_until(
-            lambda: self.toast(board="panel") is not None,
-            timeout_ms=1800,
-            poll_ms=50,
-            description="SWR TONE ON toast appears after CANCEL clears",
-        )
-        self.assert_toast("SWR TONE", board="panel")
-        self.assert_toast("ON", board="panel")
-
-        # Toast expires naturally after 1.5 s.
-        self.wait_until(
-            lambda: self.toast(board="panel") is None,
-            timeout_ms=2200,
-            poll_ms=50,
-            description="SWR TONE ON toast expiry",
-        )
-
-        # Survives power cycle ON.
+        # Enable via CAT EX19021; -> persists across power cycle.
+        self._set_swr_tone(enabled=1)
         self.power_cycle()
+        self.assertEqual(self.cat("EX1902;"), "EX19021;")
         self.assert_ram(MAIN_ST_ENABLED, b"\x01")
         self.assert_fram(FRAM_ST_BASE, bytes([ST_FRAM_MAGIC, 1]))
 
-        # Toggle OFF: OFF toast displays immediately in clean RX and expires while disabled.
-        self._toggle_swr_tone(expect_enabled=0)
-        self.assert_toast("SWR TONE", board="panel")
-        self.assert_toast("OFF", board="panel")
-        self.wait_until(
-            lambda: self.toast(board="panel") is None,
-            timeout_ms=2200,
-            poll_ms=50,
-            description="SWR TONE OFF toast expiry",
-        )
-
-        # Survives power cycle OFF.
+        # Disable via CAT EX19020; -> persists OFF across power cycle.
+        self._set_swr_tone(enabled=0)
         self.power_cycle()
+        self.assertEqual(self.cat("EX1902;"), "EX19020;")
         self.assert_ram(MAIN_ST_ENABLED, b"\x00")
-        self.assert_wdt_healthy()
 
-    def test_menu_edit_leaves_swr_tone_chord_working_and_menu_guarded(self) -> None:
-        self._setup_usb_20m()
-        self.edit_menu_setting_and_exit()
-
-        # [F]+[A>M] toggles ON and OFF cleanly with sticky radio_mode_flags == 0x02.
-        self._toggle_swr_tone(expect_enabled=1)
-        self.assert_toast("SWR TONE", board="panel")
-        self._toggle_swr_tone(expect_enabled=0)
-
-        # Active Menu (0x0a) and Menu edit (0x0e) must block [F]+[A>M] toggling.
+        # Open Menu 19-02, toggle ON via Menu UI, commit, and verify persistence.
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
         self.long_hold("F", hold_ms=2250)
-        self.assert_in_menu(editing=False)
-        self.chord("F", "A_TO_M", pre_ms=350, key_ms=120, settle_ms=150)
-        self.assert_ram(MAIN_ST_ENABLED, b"\x00")
-        if not self.menu_state().open:
-            self.long_hold("F", hold_ms=2250)
-            self.assert_in_menu(editing=False)
+        self.turn_multi(1)  # 19-02
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-02")
+        self.assertEqual(raw[5:15], b"MODS      ")
+        self.assertEqual(raw[15:30], b"SWR TONE       ")
+        self.assertEqual(raw[35:45], b"OFF       ")
         self.tap("MULTI")
-        self.assert_in_menu(editing=True)
-        self.chord("F", "A_TO_M", pre_ms=350, key_ms=120, settle_ms=150)
-        self.assert_ram(MAIN_ST_ENABLED, b"\x00")
-        if self.menu_state().editing:
-            self.tap("MULTI")
-        if self.menu_state().open:
-            self.tap("F")
+        self.turn_multi(1)
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"ON        ")
+        self.tap("MULTI")
+        self.tap("F")
         self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1902;"), "EX19021;")
+        self.assert_ram(MAIN_ST_ENABLED, b"\x01")
         self.assert_wdt_healthy()
 
     def test_quick_tune_falling_pitch_usb_moni_off_and_beep_volume(self) -> None:
@@ -222,7 +192,7 @@ class SwrToneAcceptanceTests(_SwrToneBase):
 
         # Set Menu 05-04 GENERAL BEEP LEVEL = 100 (distinct from stock RX monitor level 50).
         self.assertEqual(self.cat("EX0504100;", wait_ms=150), "")
-        self._toggle_swr_tone(expect_enabled=1)
+        self._set_swr_tone(enabled=1)
         self.advance(200)
 
         # Start at 3.0:1 (fwd=100, rev=50 -> 804 Hz) in USB with MONI=OFF.
@@ -291,7 +261,7 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self._setup_usb_20m()
         stock_rx_dac = self._u8(MAIN_AUDIO_DAC_CH8_CACHE)
         self.assertEqual(self.cat("EX0504100;", wait_ms=150), "")
-        self._toggle_swr_tone(expect_enabled=1)
+        self._set_swr_tone(enabled=1)
         self.advance(200)
 
         self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
@@ -369,7 +339,7 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self._setup_usb_20m()
         stock_rx_dac = self._u8(MAIN_AUDIO_DAC_CH8_CACHE)
         self.assertEqual(self.cat("EX0504100;", wait_ms=150), "")
-        self._toggle_swr_tone(expect_enabled=1)
+        self._set_swr_tone(enabled=1)
         self.advance(200)
 
         self.highlight_mod(b"SWEEP")
@@ -463,7 +433,7 @@ class SwrToneAcceptanceTests(_SwrToneBase):
 
     def test_stock_rx_key_beeps_and_cw_sidetone_non_interference(self) -> None:
         self._setup_usb_20m()
-        self._toggle_swr_tone(expect_enabled=1)
+        self._set_swr_tone(enabled=1)
         self.advance(200)
 
         # Stock CW TX sidetone plays normal CW pitch (700 Hz default) cleanly when swr-tone is ON.
@@ -479,47 +449,6 @@ class SwrToneAcceptanceTests(_SwrToneBase):
         self.assertEqual(self.sim.status().sidetone_hz, 0)
         self.assert_wdt_healthy()
 
-    def test_menu_1902_and_cat_ex1902_sync_with_chord_and_persist(self) -> None:
-        self.assertEqual(self.cat("EX1902;"), "EX19020;")
-        self.assertEqual(self.cat("EX19022;"), "?;")
-
-        # Enable via CAT EX19021; -> persists across power cycle
-        self.assertEqual(self.cat("EX19021;"), "")
-        self.assertEqual(self.cat("EX1902;"), "EX19021;")
-        self.assert_ram(MAIN_ST_ENABLED, b"\x01")
-        self.assert_fram(FRAM_ST_BASE, bytes([ST_FRAM_MAGIC, 1]))
-        self.power_cycle()
-        self.assertEqual(self.cat("EX1902;"), "EX19021;")
-
-        # [F]+[A>M] toggles OFF, immediately reflected in CAT EX1902;
-        self._toggle_swr_tone(expect_enabled=0)
-        self.assertEqual(self.cat("EX1902;"), "EX19020;")
-
-        # Open Menu 19-02, toggle ON via Menu UI, commit, and verify persistence
-        fram = bytearray(self.sim.fram_bytes())
-        fram[0x0156] = 0x9E  # 18-03
-        fram[0x0157] = 3
-        self.sim.load_fram(bytes(fram))
-        self.power_cycle()
-        self.long_hold("F", hold_ms=2250)
-        self.turn_multi(1)  # 19-02
-        row = self.ram(0xFF8CD7, 1)[0]
-        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
-        self.assertEqual(raw[0:5], b"19-02")
-        self.assertEqual(raw[5:15], b"MODS      ")
-        self.assertEqual(raw[15:30], b"SWR TONE       ")
-        self.assertEqual(raw[35:45], b"OFF       ")
-        self.tap("MULTI")
-        self.turn_multi(1)
-        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"ON        ")
-        self.tap("MULTI")
-        self.tap("F")
-        self.assert_on_operating_screen()
-        self.power_cycle()
-        self.assertEqual(self.cat("EX1902;"), "EX19021;")
-        self.assert_ram(MAIN_ST_ENABLED, b"\x01")
-        self.assert_wdt_healthy()
-
 
 class SwrToneLocalFullStackAcceptanceTests(_SwrToneBase):
     patches = FULL_LOCAL_STACK
@@ -527,8 +456,7 @@ class SwrToneLocalFullStackAcceptanceTests(_SwrToneBase):
     def test_full_local_stack_with_favorites_scope_quick_tune_and_sweep(self) -> None:
         self._setup_usb_20m()
         stock_rx_dac = self._u8(MAIN_AUDIO_DAC_CH8_CACHE)
-        self._toggle_swr_tone(expect_enabled=1)
-        self.assert_toast("SWR TONE", board="panel")
+        self._set_swr_tone(enabled=1)
 
         # Quick Tune in full local stack plays live falling pitch cleanly.
         self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
@@ -559,8 +487,7 @@ class SwrToneRecommendedPackAcceptanceTests(_SwrToneBase):
     def test_full_stack_with_upstream_recommended_pack(self) -> None:
         self._setup_usb_20m()
         stock_rx_dac = self._u8(MAIN_AUDIO_DAC_CH8_CACHE)
-        self._toggle_swr_tone(expect_enabled=1)
-        self.assert_toast("SWR TONE", board="panel")
+        self._set_swr_tone(enabled=1)
 
         self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
         self._start_quick_tune()

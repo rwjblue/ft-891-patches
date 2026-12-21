@@ -6,15 +6,15 @@
 ## 1. Pre-flight (offline & simulator)
 
 - `mise run check`
-- `mise -E h8 run verify-all display-bus swr-tone`
-- `FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run test-acceptance display-bus swr-tone`
+- `mise -E h8 run verify-all menu-bus swr-tone`
+- `FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run test-acceptance menu-bus swr-tone`
 
 ## 2. BLOCKING: Dummy-Load RF Modulation Isolation Check
 
 Equipment: FT-891 into a **50 Ω dummy load** (≥ 10 W rated) + **second receiver or SDR** tuned to the test frequency (monitoring AM/FM/SSB audio and waterfall spectrum for any sidebands at `±480..1040 Hz`).
 
 1. Set Menu **`05-04 GENERAL BEEP LEVEL`** to `50` (and repeat at `100` on at least USB and FM).
-2. Enable SWR Tone in normal RX with **`[F]` + `[A>M]`**; confirm the `SWR TONE / ON` toast appears and disappears after ~1.5 s.
+2. Enable SWR Tone via **Menu `19-02 SWR TONE = ON`** (or CAT `EX19021;`).
 3. For **each** operator VFO mode below (with **`MONI = OFF`** and then **`MONI = ON`**):
    - [ ] **CW** (e.g., `14.050 MHz`)
    - [ ] **USB** (e.g., `14.200 MHz`)
@@ -29,11 +29,10 @@ Equipment: FT-891 into a **50 Ω dummy load** (≥ 10 W rated) + **second receiv
 
 ## 3. On-Radio Functional Checks (Dummy Load + Manual Tuner)
 
-1. **Fresh-flash default OFF & toggle UX:**
+1. **Fresh-flash default OFF & Menu/CAT toggle UX:**
    - [ ] Immediately after flashing, Quick Tune transmits silently (no SWR tone).
-   - [ ] Hold **`[F]`** + tap **`[A>M]`** in normal RX: confirmation beep sounds, `SWR TONE / ON` center toast displays for ~1.5 s, and yields cleanly if a stock warning or Menu Favorites toast is active.
-   - [ ] Open **Menu `19-02 SWR TONE`** (and test CAT `EX1902;` / `EX19021;`) and confirm it stays in sync with `[F]` + `[A>M]` and persists across power cycle.
-   - [ ] Power-cycle the radio: SWR Tone remains **ON**; toggle **OFF** and power-cycle: remains **OFF**.
+   - [ ] Open **Menu `19-02 SWR TONE`** (and test CAT `EX1902;` / `EX19021;` / `EX19020;`) and confirm both stay in sync and persist across power cycle.
+   - [ ] Power-cycle the radio: SWR Tone remains **ON**; switch **OFF** and power-cycle: remains **OFF**.
 2. **Volume & `MONI = OFF` independence:**
    - [ ] In **USB** with **`MONI = OFF`**, run Quick Tune: SWR tone is audible through the speaker/headphones at Menu **`05-04 GENERAL BEEP LEVEL`**.
    - [ ] Change `05-04` from `20` → `80` → `0`: loudness tracks smoothly and `0` silences the tone completely.
@@ -42,7 +41,7 @@ Equipment: FT-891 into a **50 Ω dummy load** (≥ 10 W rated) + **second receiv
    - [ ] Run Quick Tune while turning the tuner controls without watching the LCD: verify smooth, click-free falling pitch (`~804 Hz` near `3.0:1` → `~621 Hz` near `2.0:1` → `~546 Hz` near `1.5:1` → `480 Hz` at `1.0:1`).
    - [ ] Confirm smooth pitch glide with no clicks/pops on start, sweep, or stop.
 4. **Immediate stop, abort, and warning invariants:**
-   - [ ] Pressing **any** front-panel key (including `[F]` or `[A>M]`) during Quick Tune immediately stops both carrier and tone (and does NOT toggle the SWR Tone setting).
+   - [ ] Pressing **any** front-panel key during Quick Tune immediately stops both carrier and tone.
    - [ ] 10 s timeout stops both carrier and tone cleanly.
    - [ ] Inducing HI-SWR (high mismatch into dummy-load tuner) silences the tone immediately so HI-SWR alert is never masked.
 5. **SWR Sweep chirps (if `swr-sweep` installed):**

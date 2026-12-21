@@ -7,10 +7,11 @@ from tools.acceptance import MAIN_PANEL_POPUP_FLAGS, RadioTestCase
 BAND_PICKER = 0x40
 MODE_PICKER = 0x20
 BAND_OR_MODE = 0x60
+MAIN_ECO_STAGE = 0xFF905C
 
 
 class BandKeyAcceptanceTests(RadioTestCase):
-    patches = ("menu-bus", "band-key")
+    patches = ("key-bus", "menu-bus", "band-key")
 
     def _popup(self) -> int:
         return self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_OR_MODE
@@ -31,12 +32,18 @@ class BandKeyAcceptanceTests(RadioTestCase):
         self.assert_cat("FS;", "FS0;")
 
         # FAST held + repeated BAND taps -> two DOWN steps, FAST stays OFF
-        self.press("FAST", settle_ms=0)
+        self.press("FAST")
         self.tap("BAND")
         self.assert_cat("FA;", "FA007000000;")
-        self.tap("BAND", settle_ms=0)
+        self.tap("BAND")
         self.release("FAST")
         self.assert_cat("FA;", "FA005354000;")
+        self.assert_cat("FS;", "FS0;")
+
+        # Reverse press order (BAND pressed first, then FAST) -> steps DOWN cleanly too
+        self.chord("BAND", "FAST", pre_ms=120, key_ms=120, settle_ms=260)
+        self.assert_on_operating_screen()
+        self.assert_cat("FA;", "FA003500000;")
         self.assert_cat("FS;", "FS0;")
 
         # Long hold BAND -> stock MODE SELECT opens cleanly
@@ -46,12 +53,21 @@ class BandKeyAcceptanceTests(RadioTestCase):
         self.tap("F")
         self.assert_on_operating_screen()
 
+        # Inside Menu, band-key passes through to stock: [BAND] must not step bands
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu()
+        self.tap("BAND")
+        self.assert_cat("FA;", "FA003500000;")
+        if not self.on_operating_screen():
+            self.tap("F")
+        self.assert_on_operating_screen()
+
         # TX blocks UP, DOWN, and MODE SELECT
         self.ptt(True, settle_ms=300)
         self.tap("BAND")
-        self.assert_cat("FA;", "FA005354000;")
+        self.assert_cat("FA;", "FA003500000;")
         self.chord("FAST", "BAND")
-        self.assert_cat("FA;", "FA005354000;")
+        self.assert_cat("FA;", "FA003500000;")
         self.ptt(False, settle_ms=300)
         self.assert_wdt_healthy()
 
@@ -74,7 +90,7 @@ class BandKeyAcceptanceTests(RadioTestCase):
         fram[0x0157] = 3
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
-        self.long_hold("F", hold_ms=1250)
+        self.long_hold("F", hold_ms=2250)
         self.turn_multi(1)  # 19-05
         row = self.ram(0xFF8CD7, 1)[0]
         raw = self.panel_ram(0xFF2A8C + row * 50, 50)
@@ -99,7 +115,7 @@ class BandKeyAcceptanceTests(RadioTestCase):
 class BandKeyWithModeSelectTests(RadioTestCase):
     """Verify band-key coexists cleanly with mode-select in both PICKER and UP-DN."""
 
-    patches = ("menu-bus", "mode-select", "band-key")
+    patches = ("key-bus", "menu-bus", "mode-select", "band-key")
 
     def test_mode_select_works_in_both_updn_and_picker_modes(self) -> None:
         # UP-DN default: tap BAND steps up, long-hold BAND opens enhanced MODE SELECT
@@ -117,4 +133,36 @@ class BandKeyWithModeSelectTests(RadioTestCase):
         self.assertEqual(self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_PICKER, BAND_PICKER)
         self.tap("F")
         self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
+
+class BandKeyWithEcoDimTests(RadioTestCase):
+    """Verify key-bus band-key respects eco-dim Stage 2 dark first-press wake/swallow."""
+
+    patches = ("key-bus", "lifecycle-bus", "menu-bus", "eco-dim", "band-key")
+
+    def test_fast_and_fast_band_wake_eco_dim_without_blind_action(self) -> None:
+        self.assert_cat("FA;", "FA007000000;")
+        self.assert_cat("FS;", "FS0;")
+        self.assertEqual(self.cat("EX19041;", wait_ms=150), "")  # 15 s eco-dim
+        self.sim.step_ms(31000)
+        self.assertEqual(self.ram(MAIN_ECO_STAGE, 1)[0], 2)
+        dark = self.sim.snapshot()
+
+        # 1. Tapping FAST in Stage 2 Dark wakes screen and swallows FAST toggle!
+        self.tap("FAST")
+        self.assertEqual(self.ram(MAIN_ECO_STAGE, 1)[0], 0)
+        self.assert_cat("FS;", "FS0;")
+
+        # 2. Pressing FAST+BAND in Stage 2 Dark wakes screen without stepping band or toggling FAST!
+        self.sim.restore(dark)
+        self.chord("FAST", "BAND")
+        self.assertEqual(self.ram(MAIN_ECO_STAGE, 1)[0], 0)
+        self.assert_cat("FA;", "FA007000000;")
+        self.assert_cat("FS;", "FS0;")
+
+        # 3. Once awake, FAST+BAND steps down cleanly as normal!
+        self.chord("FAST", "BAND")
+        self.assert_cat("FA;", "FA005354000;")
+        self.assert_cat("FS;", "FS0;")
         self.assert_wdt_healthy()

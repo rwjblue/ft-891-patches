@@ -1,7 +1,7 @@
 name = "FT-891 SWR Audio Tone"
-version = "0.2.0"
-note = "Optional local falling-pitch SWR audio cue (480 Hz at 1.0:1 up to 1040 Hz at 4.0:1+) shared across Quick Tune and SWR Sweep with zero private-RAM coupling and zero stock audio DAC or mute hooks. Defaults OFF; toggle via Menu 19-02 / CAT EX1902 or hold [F] + tap [A>M] in normal RX (persisted in 2 B FRAM 0x5B64..0x5B65 with a 1.5 s Display Bus Slot 3 toast). Volume follows stock Menu 05-04 GENERAL BEEP LEVEL across all VFO modes even with MONI = OFF. Stops immediately on weak forward, clipped ADC, invalid scale, overrange, stale ticks, warnings/faults, cancel, timeout, pause, TX drop, or competing PTT, and yields cleanly to stock TPU3 tones. MAIN 01-10 only (0 B PANEL/DSP). Simulator tested only; dummy-load + second-receiver RF isolation bench check required before on-air use."
-requires = ["key-bus", "tx-bus", "swr-meter", "display-bus", "menu-bus"]
+version = "0.3.0"
+note = "Optional local falling-pitch SWR audio cue (480 Hz at 1.0:1 up to 1040 Hz at 4.0:1+) shared across Quick Tune and SWR Sweep with zero private-RAM coupling and zero stock audio DAC or mute hooks. Defaults OFF; configure via Menu 19-02 / CAT EX1902 (persisted in 2 B FRAM 0x5B64..0x5B65). Volume follows stock Menu 05-04 GENERAL BEEP LEVEL across all VFO modes even with MONI = OFF. Stops immediately on weak forward, clipped ADC, invalid scale, overrange, stale ticks, warnings/faults, cancel, timeout, pause, TX drop, or competing PTT, and yields cleanly to stock TPU3 tones. MAIN 01-10 only (0 B PANEL/DSP). Simulator tested only; dummy-load + second-receiver RF isolation bench check required before on-air use."
+requires = ["tx-bus", "swr-meter", "menu-bus"]
 
 [[menu_items]]
 menu = "19-02"
@@ -17,13 +17,13 @@ options = [
 
 [testing]
 status = "cpu"
-note = "Simulator-verified in host C, H8SX CPU sim, and dual-MCU RadioSim (default-OFF FRAM persistence, [F]+[A>M] toggle/toast, Quick Tune USB MONI=OFF falling-pitch curve 3.0->2.0->1.5->1.0:1, Menu 05-04 volume tracking & mute, SWR Sweep live chirps/gaps/pause/abort/frozen-review silence, every fault/qualification gate, stock key-beep & CW sidetone non-interference, and full-stack Recommended Pack compatibility). Physical dummy-load + second-receiver RF isolation bench check required before on-air use."
+note = "Simulator-verified in host C, H8SX CPU sim, and dual-MCU RadioSim (default-OFF FRAM persistence, Menu 19-02 / CAT EX1902 toggle, Quick Tune USB MONI=OFF falling-pitch curve 3.0->2.0->1.5->1.0:1, Menu 05-04 volume tracking & mute, SWR Sweep live chirps/gaps/pause/abort/frozen-review silence, every fault/qualification gate, stock key-beep & CW sidetone non-interference, and full-stack Recommended Pack compatibility). Physical dummy-load + second-receiver RF isolation bench check required before on-air use."
 
 [allocations]
 [[allocations.main_ram]]
 start = 0xff900c
 end = 0xff9014
-note = "8 B SWR Tone state (2 B cold-boot magic 0x5354, enabled, toast_ticks, state, timer_ms, 2 B cur_step)"
+note = "8 B SWR Tone state (2 B cold-boot magic 0x5354, enabled, reserved pad, state, timer_ms, 2 B cur_step)"
 
 [[allocations.fram]]
 start = 0x5b64
@@ -37,31 +37,13 @@ release = "01-10"
 address = 0x50000
 sources = ["entry.s"]
 over = "erased"
-size = 1504
-
-[[target.main.place]]
-address = 0x52200
-sources = ["menu.s"]
-over = "erased"
-size = 88
+size = 1188
 
 # main_task_loop: jsr af_rf_sql_control_task (0x0295e0), right after tx_rx_sequencer_task
 [[target.main.hook]]
 address = 0x0015ca
 insn = "jsr"
 symbol = "_st_tick"
-
-# key-bus f_chord[8] ([F] + [A>M])
-[[target.main.ptr]]
-address = 0x40220
-symbol = "_st_f_chord"
-over = "erased"
-
-# display-bus Slot 3 (fallback center toast when (payload[7] & 0x67) == 0)
-[[target.main.ptr]]
-address = 0x4430c
-symbol = "_st_toast_frame"
-over = "erased"
 
 # menu-bus slot 1 (Menu 19-02 / CAT EX1902)
 [[target.main.ptr]]
@@ -72,7 +54,6 @@ over = "erased"
 [target.main.symbols]
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
-beep_key_click = 0x01e7f4
 sidetone_pwm_enable = 0x01ea30
 sidetone_stop = 0x01ea62
 af_rf_sql_control_task = 0x0295e0
@@ -85,20 +66,12 @@ wait_display_flags = 0xff2011
 swr_display_flags = 0xff2013
 rx_busy_flags = 0xff2017
 mox_flags = 0xff2018
-cw_spot_flags = 0xff2019
-vfo_temp_and_tx_flags = 0xff201a
 radio_mode_flags = 0xff2023
-cw_edit_and_list_flags = 0xff2024
 wait_tuner_flags = 0xff2027
-tuner_active_flags = 0xff202b
-panel_popup_screen_flags = 0xff2031
-panel_list_screen_flags = 0xff2032
-panel_test_mode_flags = 0xff2033
 cat_control_flags = 0xff2034
 sidetone_active_flags = 0xff2042
 beep_playback_flags = 0xff2043
 sidetone_1750_flags = 0xff2044
-panel_special_mode_flags = 0xff2045
 atas_active_and_tx_flags = 0xff2054
 power_group = 0xff23af
 tick_elapsed_delta = 0xff23c6
@@ -115,7 +88,6 @@ scale_mid = 0xff8c7b
 scale_high = 0xff8c7f
 st_ram_magic = 0xff900c
 st_enabled = 0xff900e
-st_toast_ticks = 0xff900f
 st_state = 0xff9010
 st_timer_ms = 0xff9011
 st_cur_step = 0xff9012

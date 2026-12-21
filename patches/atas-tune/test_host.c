@@ -207,16 +207,9 @@ static void test_fine_tune_target_stop_and_min_dip_stepback(void)
     assert(s.seq_state == 8u);
 }
 
-static void test_preset_gate_and_failed_settle(void)
+static void test_failed_settle_aborts(void)
 {
     struct at_sim_state s;
-    init_state(&s);
-    assert(!at_f_chord(&s, 0));
-    assert(!at_f_chord(&s, 1));
-    assert(!s.preset_writes && !s.toast_ticks && !s.target_idx);
-    assert(at_f_chord(&s, 0x82));
-    assert(s.preset_writes == 1 && s.toast_ticks && s.target_idx == 1);
-
     for (unsigned i = 0; i < 3; ++i) {
         init_state(&s);
         s.seq_state = 6;
@@ -312,7 +305,7 @@ int main(void)
     test_swr_math();
     test_coarse_capture_and_timeout_cap();
     test_fine_tune_target_stop_and_min_dip_stepback();
-    test_preset_gate_and_failed_settle();
+    test_failed_settle_aborts();
     test_finish_requires_current_match();
     test_safety_and_delegation();
     puts("atas-tune host behavioral tests passed");

@@ -20,7 +20,6 @@ TX_RX_SEQ = 0xFF23FC
 BEEP_SEQ = 0xFF2464  # beep_seq_table_ptr, beep_next_tone_ptr
 BEEP_FLAGS = 0xFF2043
 AT_TARGET_IDX = 0xFF9038  # atas-tune preset index
-AT_TOAST_TICKS = 0xFF9039
 FRAM_ATAS_FLAGS = 0x17D
 FRAM_ATAS_FREQ = 0x17E
 TUNE_LIMIT_MS = 90000
@@ -470,7 +469,7 @@ class CatAtasTuneAcceptanceTests(_AtasHelpers, RadioTestCase):
 class CatAtasTuneWithAtasTuneTests(_AtasHelpers, RadioTestCase):
     """CAT starts the same sequencer that ATAS Tune refines."""
 
-    patches = ("key-bus", "menu-bus", "atas-tune", "cat-atas-tune")
+    patches = ("menu-bus", "atas-tune", "cat-atas-tune")
 
     def test_ac002_tune_completes_with_atas_tune(self) -> None:
         self._ready()
@@ -484,12 +483,13 @@ class CatAtasTuneWithAtasTuneTests(_AtasHelpers, RadioTestCase):
         self.assert_cat("AC;", "AC000;")
         self.assert_wdt_healthy()
 
-    def test_preset_chord_still_cycles(self) -> None:
+    def test_ex1901_target_persists_through_cat_tune(self) -> None:
         self._ready()
         self.assertEqual(self._u8(AT_TARGET_IDX), 0)
-        self.chord("F", "VM", settle_ms=100)
+        self.assert_cat("EX1901;", "EX19010;")
+        self.assert_cat("EX19011;", "", wait_ms=150)
+        self.assert_cat("EX1901;", "EX19011;")
         self.assertEqual(self._u8(AT_TARGET_IDX), 1)
-        self.assertGreater(self._u8(AT_TOAST_TICKS), 0)
         self.assert_cat("AC002;", "", wait_ms=20)
         self._assert_started()
         self.assertEqual(self._u8(AT_TARGET_IDX), 1)

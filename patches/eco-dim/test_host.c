@@ -219,38 +219,26 @@ static void test_wake_and_ignore_matrix(void) {
     in.rx_busy_flags = 0u;
 }
 
-static void test_first_press_swallow_and_quick_toggle(void) {
+static void test_first_press_swallow_and_stage1_passthrough(void) {
     uint8_t fram[4];
-    eco_fram_encode(ECO_PRESET_OFF, fram);
+    eco_fram_encode(ECO_PRESET_15S, fram);
     EcoMainState s;
     eco_init(&s, fram);
 
-    /* Quick toggle Active -> Stage 2 */
-    eco_toggle_dark(&s);
-    assert(s.stage == ECO_STAGE_OFF);
-    assert((s.flags & ECO_FLAG_MANUAL_DARK) != 0u);
-
     /* Stage 2 front-panel key (A=2): wakes AND swallows */
+    s.stage = ECO_STAGE_OFF;
     assert(eco_on_key_press(&s, 2u) == true);
     assert(s.stage == ECO_STAGE_ACTIVE);
 
-    /* Re-enter dark, test mic key (16): wakes and passes through (NOT swallowed) */
-    eco_toggle_dark(&s);
-    assert(s.stage == ECO_STAGE_OFF);
+    /* Stage 2 mic key (16): wakes and passes through (NOT swallowed) */
+    s.stage = ECO_STAGE_OFF;
     assert(eco_on_key_press(&s, 16u) == false);
     assert(s.stage == ECO_STAGE_ACTIVE);
 
-    /* Stage 1 Dim: key wakes AND passes through, and toggle does NOT double-darken */
+    /* Stage 1 Dim: key wakes AND passes through */
     s.stage = ECO_STAGE_DIM;
-    assert(eco_on_key_press(&s, 1u) == false); /* [F] pressed while dimmed */
+    assert(eco_on_key_press(&s, 1u) == false);
     assert(s.stage == ECO_STAGE_ACTIVE);
-    assert((s.flags & ECO_FLAG_WAS_DIMMED) != 0u);
-    eco_toggle_dark(&s); /* [F]+[FAST] completes -> stays Active! */
-    assert(s.stage == ECO_STAGE_ACTIVE);
-    assert((s.flags & ECO_FLAG_WAS_DIMMED) == 0u);
-    /* Next toggle while Active -> enters Stage 2 Dark */
-    eco_toggle_dark(&s);
-    assert(s.stage == ECO_STAGE_OFF);
 }
 
 static void test_panel_pwm_stop_and_restore(void) {
@@ -294,7 +282,7 @@ int main(void) {
     test_two_stage_progression_and_wire_encoding();
     test_glare_guard_and_manual_zero();
     test_wake_and_ignore_matrix();
-    test_first_press_swallow_and_quick_toggle();
+    test_first_press_swallow_and_stage1_passthrough();
     test_panel_pwm_stop_and_restore();
     puts("eco-dim host tests: PASS");
     return 0;

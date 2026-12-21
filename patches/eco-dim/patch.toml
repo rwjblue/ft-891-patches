@@ -1,7 +1,7 @@
 name = "FT-891 Eco Backlight Dimming (MAIN + PANEL)"
-version = "0.2.0"
-note = "Adds two-stage inactivity auto-dim (Stage 1 dim to min(user,1) at T, Stage 2 true 0% backlight off at 2*T via safe byte-170 wire encoding), instant manual Dark/Wake toggle ([F]+[FAST] and assignable TOOL:ECO, code 0xa6), smart wake matrix with Stage 2 first-key swallow on front-panel action keys, and manual 00 support for Menus 02-02..02-04 and CAT DA/EX (02-01 LCD Contrast stays 1..15). Configure via Menu 19-04 / CAT EX1904 or F -> MODS -> ECO (OFF, 15s, 30s, 60s, 3m; persisted in FRAM 0x5b66..0x5b69). Safe across mixed MAIN/PANEL flashes (stock PANEL safely renders level 1 with zero ROM underflow). Requires key-bus, lifecycle-bus, function-pages, and menu-bus. Simulator tested only."
-requires = ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"]
+version = "0.3.0"
+note = "Adds two-stage inactivity auto-dim (Stage 1 dim to min(user,1) at T, Stage 2 true 0% backlight off at 2*T via safe byte-170 wire encoding), smart wake matrix with Stage 2 first-key swallow on front-panel action keys, and manual 00 support for Menus 02-02..02-04 and CAT DA/EX (02-01 LCD Contrast stays 1..15). Configure via Menu 19-04 / CAT EX1904 (OFF, 15s, 30s, 60s, 3m; persisted in FRAM 0x5b66..0x5b69). Safe across mixed MAIN/PANEL flashes (stock PANEL safely renders level 1 with zero ROM underflow). Requires key-bus, lifecycle-bus, and menu-bus. Simulator tested only."
+requires = ["key-bus", "lifecycle-bus", "menu-bus"]
 
 [[menu_items]]
 menu = "19-04"
@@ -18,17 +18,9 @@ options = [
   { value = 4, label = "3 MIN", description = "Dim after 3 min, turn backlight off after 6 min." },
 ]
 
-[[actions]]
-type = "tool"
-id = "ECO"
-label = "ECO"
-assignable = true
-code = 0xa6
-callback = "_eco_tool"
-
 [testing]
 status = "cpu"
-note = "Simulator-verified in host C, H8SX CPU sim, and dual-MCU RadioSim (auto-dim progression, FRAM persistence across power cycles, CAT/S-meter immunity, Stage 2 first-key swallow vs Stage 1 pass-through, encoder/PWR/PTT/CW wake matrix, [F]+[FAST] and TOOL:ECO quick toggles, HI-SWR/TOT/APO alarm wake, manual 00 in Menus 02-02..02-04 & CAT DA/EX with 02-01 guard, and full mixed-flash MAIN/PANEL matrix)."
+note = "Simulator-verified in host C, H8SX CPU sim, and dual-MCU RadioSim (auto-dim progression, FRAM persistence across power cycles, Menu 19-04 / CAT EX1904 configuration & wake, CAT/S-meter immunity, Stage 2 first-key swallow vs Stage 1 pass-through, encoder/PWR/PTT/CW wake matrix, HI-SWR/TOT/APO alarm wake, manual 00 in Menus 02-02..02-04 & CAT DA/EX with 02-01 guard, and full mixed-flash MAIN/PANEL matrix)."
 
 [lifecycle]
 abi = 1
@@ -42,8 +34,8 @@ note = "5 B Eco-Dim hot timer/state (2 B idle_ticks, magic, preset, stage)"
 
 [[allocations.main_ram]]
 start = 0xff908a
-end = 0xff908f
-note = "5 B Eco-Dim flags, 3 B prev encoders, and picker cursor"
+end = 0xff908e
+note = "4 B Eco-Dim flags and 3 B prev encoders"
 
 [[allocations.fram]]
 start = 0x5b66
@@ -63,13 +55,7 @@ release = "01-10"
 address = 0x50a00
 sources = ["main_entry.s"]
 over = "erased"
-size = 1484
-
-[[target.main.place]]
-address = 0x52300
-sources = ["menu.s"]
-over = "erased"
-size = 160
+size = 1092
 
 # lifecycle-bus Slot 3 (INIT / TICK / CANCEL)
 [[target.main.ptr]]
@@ -77,22 +63,10 @@ address = 0x4820c
 symbol = "_eco_lifecycle"
 over = "erased"
 
-# function-pages MODS Slot 0 (TOOL:ECO)
-[[target.main.ptr]]
-address = 0x49000
-symbol = "_eco_tool"
-over = "erased"
-
 # key-bus modal_key Slot 7 (multi-key wake/swallow fallback)
 [[target.main.ptr]]
 address = 0x402bc
 symbol = "_eco_modal_key"
-over = "erased"
-
-# key-bus f_chord Slot 12 ([F] + [FAST] instant Dark/Wake toggle)
-[[target.main.ptr]]
-address = 0x40230
-symbol = "_eco_f_chord"
 over = "erased"
 
 # menu-bus slot 3 (Menu 19-04 / CAT EX1904)
@@ -169,8 +143,6 @@ stock_is_fm_mode = 0x003eea
 cat_ex_error = 0x015a96
 cat_ex_store_hi_nib = 0x015e70
 cat_ex_parse_2digit = 0x015e80
-beep_key_click = 0x01e7f4
-beep_long_hold_confirm = 0x01e83a
 stock_key_press_helper = 0x02ac44
 key_event_flags = 0xff200f
 wait_display_flags = 0xff2011
@@ -182,7 +154,6 @@ apo_and_mem_banner_flags = 0xff2025
 panel_test_mode_flags = 0xff2033
 operating_mode = 0xff2070
 tx_rx_seq_state = 0xff23fc
-key_dispatch_state = 0xff2408
 active_key_code = 0xff2409
 new_key_code = 0xff240a
 panel_enc1_raw = 0xff241f
@@ -198,7 +169,6 @@ eco_flags = 0xff908a
 eco_prev_enc1 = 0xff908b
 eco_prev_enc2 = 0xff908c
 eco_prev_enc3 = 0xff908d
-eco_cursor = 0xff908e
 io_port1 = 0xffff40
 io_port2 = 0xffff41
 

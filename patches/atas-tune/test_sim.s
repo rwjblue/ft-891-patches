@@ -2,11 +2,9 @@
 ;
 ; Exercises the assembled H8SX routines against stubbed stock symbols:
 ;   1. Cold-boot FRAM load defaults to preset 0 (1.5:1) when FRAM is erased (0xFF).
-;   2. [F]+[V/M] (_at_f_chord) cycles presets 0->1->2->3->4->0, persists 2 B
-;      [0xA7, idx] to FRAM 0x5B60, arms 150-tick banner, and beeps confirmation.
-;   3. _at_toast_overlay renders "ATAS SWR<=1.8  " into payload + 41..55 with
-;      payload[36] bit 0 set when er2 = payload + 112.
-;   4. _at_seq_step delegates non-4/6 states (e.g., State 9 manual drive) to
+;   2. Menu 19-01 (_at_menu_ops) GET/SET/COMMIT updates at_target_idx and
+;      persists 2 B [0xA7, idx] to FRAM 0x5B60.
+;   3. _at_seq_step delegates non-4/6 states (e.g., State 9 manual drive) to
 ;      stock atas_sequencer_step untouched.
 ;   5. State 4 caps delay_timer to 4500, captures < 2.8:1 (e.g. 2.5:1), brakes
 ;      motor via atas_motor_stop_voltage, and enters State 6 (80 ms settle).
@@ -18,25 +16,12 @@
 ;   8. PLL unlock (swr_display_flags bit 6) aborts via atas_abort_error.
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 
 	.section .bss
 	.align 2
-	.global menu_tuner_select
-menu_tuner_select:		.space 1
-	.global wait_display_flags
-wait_display_flags:		.space 1
 	.global swr_display_flags
 swr_display_flags:		.space 1
-	.global radio_mode_flags
-radio_mode_flags:		.space 1
-	.global cw_edit_and_list_flags
-cw_edit_and_list_flags:		.space 1
-	.global panel_popup_screen_flags
-panel_popup_screen_flags:	.space 1
-	.global panel_list_screen_flags
-panel_list_screen_flags:	.space 1
-	.global panel_special_mode_flags
-panel_special_mode_flags:	.space 1
 	.global atas_active_and_tx_flags
 atas_active_and_tx_flags:	.space 1
 	.global tx_rx_seq_state
@@ -59,8 +44,7 @@ atas_persisted_flags:		.space 1
 at_ram_magic:			.space 2
 	.global at_target_idx
 at_target_idx:			.space 1
-	.global at_toast_ticks
-at_toast_ticks:			.space 1
+	.space 1
 	.global at_fine_phase
 at_fine_phase:			.space 1
 	.global at_fine_timer
@@ -76,7 +60,6 @@ at_flat_cnt:			.space 1
 
 	.align 2
 stub_fram:			.space 4
-stub_payload:			.space 128
 stub_stock_step_cnt:		.space 1
 stub_motor_start_cnt:		.space 1
 stub_motor_stop_cnt:		.space 1
@@ -84,8 +67,6 @@ stub_complete_cnt:		.space 1
 stub_abort_cnt:			.space 1
 stub_save_freq_cnt:		.space 1
 stub_save_17c_cnt:		.space 1
-stub_click_cnt:			.space 1
-stub_fmt_cnt:			.space 1
 
 	.section .text
 	.align 2
@@ -151,25 +132,11 @@ atas_save_tuned_freq:
 	mov.b	r0l, @stub_save_freq_cnt:24
 	rts
 
-	.global beep_key_click
-beep_key_click:
-	mov.b	@stub_click_cnt:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stub_click_cnt:24
-	rts
-
 	.global beep_atas_complete_tone
 beep_atas_complete_tone:
 	mov.b	@stub_complete_cnt:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @stub_complete_cnt:24
-	rts
-
-	.global panel_format_function_label
-panel_format_function_label:
-	mov.b	@stub_fmt_cnt:24, r0l
-	inc.b	r0l
-	mov.b	r0l, @stub_fmt_cnt:24
 	rts
 
 ; --- Main test entry ---
@@ -189,28 +156,23 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail1:16
 
-	; OFF and EXTERNAL pass through without persistence or feedback.
-	jsr	@_at_f_chord:24
+	; 2. Menu 19-01 SET 1 (<=1.8) + COMMIT persists [0xA7, 1]; invalid 5 rejected.
+	mov.b	#MB_OP_GET, r0l
+	jsr	@_at_menu_ops:24
 	cmp.b	#0, r0l
 	bne	.Lfail2:16
-	mov.b	#1, r0l
-	mov.b	r0l, @menu_tuner_select:24
-	jsr	@_at_f_chord:24
+	mov.b	#MB_OP_SET, r0l
+	mov.b	#5, r0h
+	jsr	@_at_menu_ops:24
 	cmp.b	#0, r0l
 	bne	.Lfail2:16
-	mov.b	@stub_fram:24, r0l
-	cmp.b	#0xff, r0l
-	bne	.Lfail2:16
-	mov.b	@at_toast_ticks:24, r0l
-	bne	.Lfail2:16
-	mov.b	#0x82, r0l
-	mov.b	r0l, @menu_tuner_select:24
-
-	; 2. [F]+[V/M] cycles preset 0 -> 1 (1.8:1), persists [0xA7, 1], arms toast
-	mov.b	#9, r0l
-	jsr	@_at_f_chord:24
+	mov.b	#MB_OP_SET, r0l
+	mov.b	#1, r0h
+	jsr	@_at_menu_ops:24
 	cmp.b	#1, r0l
 	bne	.Lfail2:16
+	mov.b	#MB_OP_COMMIT, r0l
+	jsr	@_at_menu_ops:24
 	mov.b	@at_target_idx:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail2:16
@@ -220,29 +182,6 @@ _main:
 	mov.b	@stub_fram+1:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail2:16
-	mov.b	@at_toast_ticks:24, r0l
-	cmp.b	#35, r0l
-	bne	.Lfail2:16
-	mov.b	@stub_click_cnt:24, r0l
-	cmp.b	#1, r0l
-	bne	.Lfail2:16
-
-	; 3. Toast overlay renders "ATAS SWR<=1.8  " at payload + 41 and sets bit 0 at +36
-	mov.l	#stub_payload, er2
-	add.l	#112, er2
-	jsr	@_at_toast_overlay:24
-	mov.b	@stub_payload+36:24, r0l
-	and.b	#0x01, r0l
-	beq	.Lfail3:16
-	mov.b	@stub_payload+41:24, r0l
-	cmp.b	#'A', r0l
-	bne	.Lfail3:16
-	mov.b	@stub_payload+51:24, r0l
-	cmp.b	#'1', r0l
-	bne	.Lfail3:16
-	mov.b	@stub_payload+53:24, r0l
-	cmp.b	#'8', r0l
-	bne	.Lfail3:16
 
 	; A zero reflected reading is not a match below the stock power floor.
 	mov.b	#9, r0l
@@ -474,23 +413,7 @@ _main:
 	mov.b	@stub_save_freq_cnt:24, r0l
 	cmp.b	#3, r0l
 	bne	.Lfail9:16
-
-	; 10. Version Info (panel_special_mode_flags bit 1 = 0x02) blocks _at_f_chord.
-	mov.b	#2, r0l
-	mov.b	r0l, @menu_tuner_select:24
 	sub.b	r0l, r0l
-	mov.b	r0l, @wait_display_flags:24
-	mov.b	r0l, @radio_mode_flags:24
-	mov.b	r0l, @cw_edit_and_list_flags:24
-	mov.b	r0l, @panel_list_screen_flags:24
-	mov.b	r0l, @panel_popup_screen_flags:24
-	mov.b	#0x02, r0l
-	mov.b	r0l, @panel_special_mode_flags:24
-	jsr	@_at_f_chord:24
-	cmp.b	#0, r0l
-	bne	.Lfail9:16
-	sub.b	r0l, r0l
-	mov.b	r0l, @panel_special_mode_flags:24
 	rts
 
 .Lfail9: mov.b #9, r0l

@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["atas-tune", "swr-tone", "eco-dim", "band-key"]
+summary = "Remove redundant legacy front-panel chords and tool toggles now covered by Menu Bus Group 19 (`atas-tune` `0.4.0` drops `[F]+[V/M]` and `key-bus`, `swr-tone` `0.3.0` drops `[F]+[A>M]` / `key-bus` / `display-bus`, `eco-dim` `0.3.0` drops `[F]+[FAST]`, `MODS -> ECO` / `TOOL:ECO` and `function-pages` while retiring `0xA6`), and migrate `band-key` `0.2.0` onto `key-bus` slots 11/12 with normal-screen guards so `[FAST]` and `[BAND]` cleanly respect `eco-dim` Stage 2 dark wake/swallow and menus."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/242"]

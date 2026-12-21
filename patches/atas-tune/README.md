@@ -24,13 +24,13 @@ The patch slows the final approach and lets you choose a target SWR.
 
 ## Choose a target
 
-Select one of five presets via **Menu `19-01 ATAS TARGET`** (or CAT **`EX1901`**) or by pressing **F + V/M** on the operating screen (which also shows a 1.5 s banner). Both paths share the same two FRAM bytes (`0x5B60..0x5B61`):
+Select one of five presets via **Menu `19-01 ATAS TARGET`** (or CAT **`EX1901`**), persisted in two FRAM bytes (`0x5B60..0x5B61`):
 
-  - `0` (default): `<= 1.5:1` (`ATAS SWR<=1.5`)
-  - `1`: `<= 1.8:1` (`ATAS SWR<=1.8`)
-  - `2`: `<= 2.0:1` (`ATAS SWR<=2.0`)
-  - `3`: `MIN` dip-seek (`ATAS: MIN DIP`) — seek the lowest observed SWR, then check the settled reading after stepping back
-  - `4`: `<= 1.3:1` (`ATAS SWR<=1.3`)
+  - `0` (default): `<= 1.5:1` (`<=1.5`)
+  - `1`: `<= 1.8:1` (`<=1.8`)
+  - `2`: `<= 2.0:1` (`<=2.0`)
+  - `3`: `MIN` dip-seek (`MIN DIP`) — seek the lowest observed SWR, then check the settled reading after stepping back
+  - `4`: `<= 1.3:1` (`<=1.3`)
 
 ## When a tune counts as a match
 
@@ -60,8 +60,8 @@ separates the dummy-load checks from motor operation on a real antenna.
 
 ## Allocations
 
-- **Requires:** [`key-bus`](../key-bus/README.md) (`f_chord[9]` at `0x40224`), [`menu-bus`](../menu-bus/README.md) (`19-01` / `0x51000`)
-- **MAIN flash cave:** `0x42900` (1,688 B)
-- **MAIN hooks:** `0x01DF50` (`atas_tuner_task` → `atas_sequencer_step`), `0x022F4E` (`panel_build_operating_payload` banner overlay)
+- **Requires:** [`menu-bus`](../menu-bus/README.md) (`19-01` / `0x51000`)
+- **MAIN flash cave:** `0x42900` (1,296 B)
+- **MAIN hook:** `0x01DF50` (`atas_tuner_task` → `atas_sequencer_step`)
 - **MAIN RAM:** `0xFF9036..0xFF903F` (10 B)
 - **External FRAM:** `0x5B60..0x5B61` (2 B: magic `0xA7` + preset index `0..4`)

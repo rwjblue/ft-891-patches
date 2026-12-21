@@ -17,7 +17,6 @@
 #define AT_PULSE_HIGH_BAND_TICKS 4u /* 40 ms pulse on >= 10 MHz (30 m-6 m) */
 #define AT_MAX_FINE_STEPS 40u
 #define AT_MAX_REV_STEPS 6u
-#define AT_TOAST_DURATION_TICKS 35u /* ~1.75 s at ~20 Hz operating frames */
 
 enum at_fine_phase {
     AT_PHASE_SETTLE = 0,
@@ -41,7 +40,6 @@ static inline uint8_t at_calc_swr10(uint8_t fwd, uint8_t rev)
 
 struct at_sim_state {
     uint8_t target_idx;
-    uint8_t toast_ticks;
     uint8_t fine_phase;
     uint8_t fine_timer;
     uint8_t best_swr;
@@ -64,23 +62,11 @@ struct at_sim_state {
     uint32_t motor_start_calls;
     uint32_t motor_stop_voltage_calls;
     uint32_t stock_step_calls;
-    uint32_t preset_writes;
     uint32_t save_freq_calls;
     uint32_t complete_calls;
     uint32_t abort_calls;
     uint32_t fram_save_17c_calls;
 };
-
-static inline int at_f_chord(struct at_sim_state *s, uint8_t tuner_select)
-{
-    if ((tuner_select & 7u) != 2u) {
-        return 0;
-    }
-    s->target_idx = (s->target_idx + 1u) % AT_PRESET_COUNT;
-    s->toast_ticks = AT_TOAST_DURATION_TICKS;
-    s->preset_writes++;
-    return 1;
-}
 
 static inline void at_reset_fine(struct at_sim_state *s)
 {
@@ -136,10 +122,6 @@ static inline void at_step_10ms(struct at_sim_state *s)
     uint8_t swr10;
     uint8_t pulse_ticks;
     uint8_t target;
-
-    if (s->toast_ticks > 0u) {
-        s->toast_ticks--;
-    }
 
     if (s->seq_state != 4u && s->seq_state != 6u) {
         at_reset_fine(s);

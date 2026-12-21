@@ -484,9 +484,10 @@ class IdleSleepRecommendedStackAcceptanceTests(RecommendedLayeredStack, RadioTes
         self.assertEqual(self.sim.main_io_shadow(MAIN_IO_MSTPCRC_LO), 0xE0)
 
         before = self.sim.status()
+        sample_ms = 250
         main_hits = 0
         panel_hits = 0
-        for _ in range(100):
+        for _ in range(sample_ms):
             self.advance(1)
             st = self.sim.status()
             self.assertEqual(self.ram(MAIN_PANEL_LINK_FLAGS)[0] & 0x10, 0)
@@ -498,25 +499,29 @@ class IdleSleepRecommendedStackAcceptanceTests(RecommendedLayeredStack, RadioTes
         after = self.sim.status()
         # With 28 stacked patches at SCKCR=0x0112 (RadioSim 5,520 insns/ms
         # budget vs 11,056 stock), MAIN finishes near the 1 ms tick boundary
-        # (~5,516 insns/ms) so it hits SLEEP on quieter ticks while PANEL
-        # sleeps nearly every ms and total MAIN insns stay at ~50% of stock.
+        # (~5,516 insns/ms) so it hits SLEEP on quieter ticks across a 250 ms
+        # window while PANEL sleeps nearly every ms and total MAIN insns stay
+        # at ~50% of stock.
         self.assertGreaterEqual(main_hits, 1)
-        self.assertGreaterEqual(panel_hits, 40)
+        self.assertGreaterEqual(panel_hits, 100)
         self.assertLess(
             after.main_insns - before.main_insns,
-            (100 * MAX_BUSY_INSNS_PER_MS_STOCK * 55) // 100,
+            (sample_ms * MAX_BUSY_INSNS_PER_MS_STOCK * 55) // 100,
         )
 
         # Exercise Recommended pack features (Shift preview, band up, dual TX
-        # meter, eco-dim [F]+[FAST] manual Dark/Wake toggle, and CAT) while
-        # idle-sleep is active at 22.12 MHz.
+        # meter, eco-dim Menu 19-04 / CAT EX1904, and CAT) while idle-sleep is
+        # active at 22.12 MHz.
         with self.hold("F", hold_ms=560):
             self.assert_softkey(3, "PG2", inverted=True, board="panel")
             self.assert_sub_line("MLT:HF SSB PWR", board="panel")
         self.tap("BAND")
         self.assert_cat("FA;", "FA010100000;")
-        self.chord("F", "FAST", settle_ms=250)
-        self.chord("F", "FAST", settle_ms=250)
+        self.assert_cat("EX1904;", "EX19040;")
+        self.cat("EX19041;", wait_ms=150)
+        self.assert_cat("EX1904;", "EX19041;")
+        self.cat("EX19040;", wait_ms=150)
+        self.assert_cat("EX1904;", "EX19040;")
         self.set_meters(fwd_power=0xC0, rev_power=0x10)
         self.ptt(True, settle_ms=350)
         self.assert_dual_tx_meter("SWR", min_bar=40)
