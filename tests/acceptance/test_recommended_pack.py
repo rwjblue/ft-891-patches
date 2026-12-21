@@ -302,14 +302,15 @@ class RecommendedWithAtasTests(RecommendedLayeredStack, RadioTestCase):
 
     extra_patches = ("menu-bus", "atas-tune")
 
-    def test_atas_preset_cycle_coexists_with_recommended_stack(self) -> None:
+    def test_atas_menu_1901_coexists_with_recommended_stack(self) -> None:
         self.cold_boot_erased_fram()
         self.assert_on_operating_screen()
         self.assert_ram(0xFF9038, bytes([0]))
         self.assert_fram(0x5B60, b"\xff\xff")
         self.cat("EX16152;")
-        self.chord("F", "VM", settle_ms=100)
-        self.assert_sub_line("ATAS SWR<=1.8", contains=True, board="panel")
+        self.assert_cat("EX1901;", "EX19010;")
+        self.cat("EX19011;", wait_ms=150)
+        self.assert_cat("EX1901;", "EX19011;")
         self.assertEqual(self.fram(0x5B60, 2), bytes([0xA7, 1]))
         self.assert_wdt_healthy()
 

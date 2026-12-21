@@ -1,7 +1,7 @@
 name = "FT-891 Band Key Mode (Picker / Up-Down)"
-version = "0.1.0"
-note = "Runtime-selectable [BAND] key behavior via Menu 19-05 / CAT EX1905: UP-DN (default — short press steps band up, [FAST]+[BAND] steps band down, long press opens MODE SELECT, [FAST] alone toggles FAST on release) or PICKER (stock BAND SELECT picker, enhanced automatically if mode-select is installed). Replaces upstream bandupdown with an in-menu toggle; requires menu-bus and conflicts with bandupdown."
-requires = ["menu-bus"]
+version = "0.2.0"
+note = "Runtime-selectable [BAND] key behavior via Menu 19-05 / CAT EX1905: UP-DN (default — short press steps band up, [FAST]+[BAND] steps band down with repeat while [FAST] held, long press opens MODE SELECT, [FAST] alone toggles FAST on release) or PICKER (stock BAND SELECT picker, enhanced automatically if mode-select is installed). Runs on key-bus slots 11/12 with normal-screen guards so [FAST] and [BAND] cleanly respect eco-dim Stage 2 wake/swallow and menus/popups. Replaces upstream bandupdown; requires key-bus and menu-bus, conflicts with bandupdown."
+requires = ["key-bus", "menu-bus"]
 conflicts = ["bandupdown"]
 
 [[menu_items]]
@@ -23,7 +23,7 @@ status = "cpu"
 [[allocations.main_ram]]
 start = 0xff9548
 end = 0xff954c
-note = "4 B Band Key state (2 B cold-boot magic + mode 0..1 + UP-DN chord phase)."
+note = "4 B Band Key state (2 B cold-boot magic + mode 0..1 + spent-FAST chord flag)."
 
 [[allocations.fram]]
 start = 0x5b6a
@@ -37,7 +37,7 @@ release = "01-10"
 address = 0x51900
 sources = ["entry.s"]
 over = "erased"
-size = 452
+size = 512
 
 # menu-bus slot 4 (Menu 19-05 / CAT EX1905)
 [[target.main.ptr]]
@@ -45,30 +45,57 @@ address = 0x51010
 symbol = "bk_menu_desc"
 over = "erased"
 
-# key_dispatch_hook entry: replace jsr 0xd014 + jsr 0xd0bc (0x00ce82..0x00ce89)
-[[target.main.hook]]
-address = 0x00ce82
-insn = "jmp"
-symbol = "_bk_hook"
+# key-bus press[12] ([FAST], 0x40000 + 12 * 4)
+[[target.main.ptr]]
+address = 0x40030
+symbol = "_bk_fast_press"
+over = "erased"
 
-[[target.main.bytes]]
-address = 0x00ce86
-hex = "00000000"
-expect = "5e00d0bc"
+# key-bus short_release[11] ([BAND], 0x40080 + 11 * 4)
+[[target.main.ptr]]
+address = 0x400ac
+symbol = "_bk_band_release"
+over = "erased"
+
+# key-bus short_release[12] ([FAST], 0x40080 + 12 * 4)
+[[target.main.ptr]]
+address = 0x400b0
+symbol = "_bk_fast_release"
+over = "erased"
+
+# key-bus long_hold[12] ([FAST], 0x40100 + 12 * 4)
+[[target.main.ptr]]
+address = 0x40130
+symbol = "_bk_fast_long"
+over = "erased"
+
+# key-bus multi_press[11] ([BAND] + [FAST], 0x40180 + 11 * 4)
+[[target.main.ptr]]
+address = 0x401ac
+symbol = "_bk_chord_multi"
+over = "erased"
+
+# key-bus multi_press[12] ([FAST] + [BAND], 0x40180 + 12 * 4)
+[[target.main.ptr]]
+address = 0x401b0
+symbol = "_bk_chord_multi"
+over = "erased"
 
 [target.main.symbols]
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
 fast_toggle = 0x007004
 band_step_worker = 0x00ab9a
-key_dispatch_body = 0x00ce8a
-key_debounce = 0x00d014
-key_edge_scan = 0x00d0bc
 tx_ready_gate = 0x02eeb4
-key_event_flags = 0xff200f
 band_step_flags = 0xff2016
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+panel_special_mode_flags = 0xff2045
 key_dispatch_state = 0xff2408
 key_hold_timer = 0xff240b
-key_matrix = 0xff2411
+debounced_key_matrix = 0xff2410
 bk_cfg = 0xff9548
 bk_phase = 0xff954b

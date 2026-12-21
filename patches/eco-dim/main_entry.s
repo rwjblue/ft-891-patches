@@ -1,8 +1,8 @@
 ; FT-891 MAIN 01-10: Eco Backlight Dimming (patches/eco-dim).
 ;
 ; Features:
-;   - F -> MODS -> ECO (MODS slot 0, TOOL:ECO, code 0xa6) 5-preset Layout 3
-;     picker (OFF, 15s, 30s, 60s, 3m) persisted in FRAM 0x5b66..0x5b69.
+;   - Menu 19-04 ECO DIM (CAT EX1904): 5 presets (OFF, 15s, 30s, 60s, 3m)
+;     persisted in FRAM 0x5b66..0x5b69.
 ;   - Two-stage inactivity curve driven by independent 10 ms lifecycle-bus
 ;     Slot 3 countdown (never piggybacks on apo_timer_reset):
 ;       * T   -> Stage 1 Dim: LCD (02-03) & Key (02-02) = min(user, 1)
@@ -10,7 +10,6 @@
 ;                (nibble 1 on wire so stock PANEL never underflows);
 ;                TX/BUSY LED (02-04) stays full user level on TX and clamps
 ;                to min(user, 1) during RX idle.
-;   - Instant Dark/Wake toggle via TOOL:ECO (0xa6) and [F]+[FAST] (f_chord[12]).
 ;   - Smart wake matrix: wakes on front-panel keys, encoders (VFO/MULTI/RF-SQL),
 ;     [PWR/LOCK], mic keys, non-DATA Mic PTT, explicit CAT DA write, and
 ;     HI-SWR / TOT / APO-1min alarms; ignores AF GAIN, S-meter/BUSY, CAT
@@ -20,18 +19,18 @@
 ;   - Manual 00 support for Menus 02-02..02-04, CAT DA, and CAT EX (02-01
 ;     LCD Contrast remains clamped 1..15).
 ;
-; RAM layout (10 B across two 5 B gaps: 0xff9058..0xff905c & 0xff908a..0xff908e):
+; RAM layout (9 B across two gaps: 0xff9058..0xff905c & 0xff908a..0xff908d):
 ;   0xff9058 (2 B): eco_idle_ticks (uint16_t big-endian, 10 ms ticks)
 ;   0xff905a (1 B): eco_magic      (0x45 'E' once FRAM loaded)
 ;   0xff905b (1 B): eco_preset     (0=OFF, 1=15s, 2=30s, 3=60s, 4=3m)
 ;   0xff905c (1 B): eco_stage      (0=Active, 1=Stage 1 Dim, 2=Stage 2 Off)
-;   0xff908a (1 B): eco_flags      (b0=MANUAL_DARK, b1=WAS_DIMMED, b2=ENC_SEEDED)
+;   0xff908a (1 B): eco_flags      (b2=ENC_SEEDED)
 ;   0xff908b (1 B): eco_prev_enc1  (VFO dial raw snapshot)
 ;   0xff908c (1 B): eco_prev_enc2  (MULTI knob raw snapshot)
 ;   0xff908d (1 B): eco_prev_enc3  (RF/SQL ring raw snapshot)
-;   0xff908e (1 B): eco_cursor     (0..4 picker cursor)
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.section .text
 	.align 2
 
@@ -39,31 +38,25 @@
 	.global _eco_payload_hook
 	.global _eco_key_press_hook
 	.global _eco_modal_key
-	.global _eco_f_chord
-	.global _eco_tool
 	.global _eco_cat_da_write
 	.global _eco_dec_0204
 	.global _eco_ex_0204
-	.global eco_ensure_loaded
-	.global eco_wake_inline
-	.global eco_save_fram
+	.global _eco_menu_ops
+	.global eco_menu_desc
 
 	.equ ECO_MAGIC,      0x45
 	.equ ECO_FRAM_ADDR,  0x5b66
-	.equ ECO_FLAG_MAN,   0x01
-	.equ ECO_FLAG_WDIM,  0x02
 	.equ ECO_FLAG_SEED,  0x04
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: eco_wake_inline
-;   Wakes radio to Active (stage=0, clears MANUAL_DARK, resets idle_ticks).
+;   Wakes radio to Active (stage=0, resets idle_ticks).
 ;   Clobbers only r0l/r0. Preserves er1..er6.
 ; ---------------------------------------------------------------------------
 eco_wake_inline:
 	sub.w	r0, r0
 	mov.b	r0l, @eco_stage:24
 	mov.w	r0, @eco_idle_ticks:24
-	bclr	#0, @eco_flags:24
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -102,7 +95,6 @@ eco_ensure_loaded:
 .Lel_store:
 	add.l	#4, er7
 	mov.b	r1l, @eco_preset:24
-	mov.b	r1l, @eco_cursor:24
 	sub.w	r0, r0
 	mov.b	r0l, @eco_stage:24
 	mov.b	r0l, @eco_flags:24
@@ -113,10 +105,29 @@ eco_ensure_loaded:
 	rts
 
 ; ---------------------------------------------------------------------------
+; Persist 4-byte FRAM record ['E', r0l, 0x00, ~r0l] at 0x5b66..0x5b69.
+; Preserves er4..er6.
+; ---------------------------------------------------------------------------
+eco_save_fram:
+	sub.l	#4, er7
+	mov.b	#ECO_MAGIC, r1l
+	mov.b	r1l, @er7
+	mov.b	r0l, @(1:16, er7)
+	sub.b	r1l, r1l
+	mov.b	r1l, @(2:16, er7)
+	not.b	r0l
+	mov.b	r0l, @(3:16, er7)
+	mov.w	#ECO_FRAM_ADDR, r1
+	mov.w	#4, r2
+	mov.l	er7, er3
+	jsr	@fram_write_block:24
+	add.l	#4, er7
+	rts
+
+; ---------------------------------------------------------------------------
 ; lifecycle-bus Slot 3 (0x4820c): _eco_lifecycle
 ;   r0l = event (0=INIT, 1=TICK, 2=CANCEL, 3=CLEANUP), r0h = reason.
-;   STRICT CONTRACT: zero external calls, writes ONLY to 0xff8ff4..0xff8ffd,
-;   preserves er4..er6 and sp.
+;   STRICT CONTRACT: zero external calls, preserves er4..er6 and sp.
 ; ---------------------------------------------------------------------------
 _eco_lifecycle:
 	cmp.b	#0, r0l
@@ -130,12 +141,11 @@ _eco_lifecycle:
 	bra	eco_wake_inline:16
 
 .Llc_init:
-	; Clear both 5 B RAM blocks (0xff9058..0xff905c & 0xff908a..0xff908e)
+	; Clear both RAM blocks (0xff9058..0xff905c & 0xff908a..0xff908d)
 	sub.l	er0, er0
 	mov.l	er0, @eco_idle_ticks:24
 	mov.b	r0l, @eco_stage:24
 	mov.l	er0, @eco_flags:24
-	mov.b	r0l, @eco_cursor:24
 .Llc_ret:
 	rts
 
@@ -144,12 +154,6 @@ _eco_lifecycle:
 	cmp.b	#ECO_MAGIC, r0l
 	bne	.Llc_ret:8
 
-	; Clear WAS_DIMMED once key dispatch returns to idle
-	mov.b	@key_dispatch_state:24, r0l
-	bne	.Llc_chk_align:8
-	bclr	#1, @eco_flags:24
-
-.Llc_chk_align:
 	; Alignment / service mode stays awake
 	mov.b	@radio_mode_flags:24, r0l
 	btst	#7, r0l
@@ -291,10 +295,6 @@ _eco_payload_hook:
 	mov.l	@er7+, er2
 
 	; Read stock user settings without mutating 0xff8d8c / 0xff8d8b
-	; r0h = contrast (upper nibble of 0xff8d8c, NEVER modified)
-	; r0l = eff_lcd  (lower nibble of 0xff8d8c)
-	; r1h = eff_led  (upper nibble of 0xff8d8b)
-	; r1l = eff_key  (lower nibble of 0xff8d8b)
 	mov.b	@contrast_and_lcd_dimmer:24, r0l
 	mov.b	r0l, r0h
 	and.b	#0xf0, r0h
@@ -377,7 +377,7 @@ _eco_payload_hook:
 ; MAIN hook (0x00cf10, jsr): _eco_key_press_hook
 ;   Wraps stock 0x02ac44 inside key_dispatch_hook before active_key_code copy
 ;   and key-bus dispatch. Runs BEFORE modal_key[0..7] so a blind first press
-;   on [A]/[B]/[C] (even bound to QTUNE via softkey-pages) cannot misfire!
+;   on front-panel keys (0..15) wakes the display without misfiring!
 ; ---------------------------------------------------------------------------
 _eco_key_press_hook:
 	jsr	@stock_key_press_helper:24
@@ -392,7 +392,6 @@ _eco_key_press_hook:
 
 	; Stage 2 Dark: wake to Active; swallow front-panel keys (0..15) only
 	bsr	eco_wake_inline:16
-	bclr	#1, @eco_flags:24
 	mov.b	@new_key_code:24, r0l
 	cmp.b	#16, r0l
 	bhs	.Lkph_pass:8		; mic keys pass through
@@ -405,15 +404,12 @@ _eco_key_press_hook:
 	rts
 
 .Lkph_stage1:
-	; Stage 1 Dim: wake + set WAS_DIMMED (prevents toggle double-dark) + pass through
-	bsr	eco_wake_inline:16
-	bset	#1, @eco_flags:24
-	rts
+	; Stage 1 Dim: wake + pass through
+	bra	eco_wake_inline:16
 
 .Lkph_active:
 	sub.w	r0, r0
 	mov.w	r0, @eco_idle_ticks:24
-	bclr	#1, @eco_flags:24
 .Lkph_pass:
 	rts
 
@@ -435,219 +431,17 @@ _eco_modal_key:
 	beq	.Lmk_s1:8
 	; Simultaneous chord while Stage 2 Dark: wake and swallow chord
 	bsr	eco_wake_inline:16
-	bclr	#1, @eco_flags:24
 	bset	#0, @key_event_flags:24
 	mov.b	#1, r0l
 	rts
 .Lmk_s1:
 	bsr	eco_wake_inline:16
-	bset	#1, @eco_flags:24
 	bra	.Lmk_pass:8
 .Lmk_active:
 	sub.w	r1, r1
 	mov.w	r1, @eco_idle_ticks:24
 .Lmk_pass:
 	sub.b	r0l, r0l
-	rts
-
-; ---------------------------------------------------------------------------
-; Internal helper: eco_toggle_dark_beep
-;   Instant Dark / Wake toggle shared by [F]+[FAST] and TOOL:ECO.
-;   Preserves er4..er6; clobbers er0..er3.
-; ---------------------------------------------------------------------------
-eco_toggle_dark_beep:
-	bsr	eco_ensure_loaded:16
-	mov.b	@radio_mode_flags:24, r0l
-	btst	#7, r0l
-	bne	.Ltdb_done:8
-	mov.b	@panel_test_mode_flags:24, r0l
-	bne	.Ltdb_done:8
-
-	mov.b	@eco_stage:24, r0l
-	bne	.Ltdb_wake:8
-	mov.b	@eco_flags:24, r0l
-	btst	#1, r0l			; WAS_DIMMED on initial press -> stay Active
-	bne	.Ltdb_wake:8
-
-	; Awake -> jump straight to Stage 2 Dark
-	mov.b	#2, r0l
-	mov.b	r0l, @eco_stage:24
-	bset	#0, @eco_flags:24
-	sub.w	r0, r0
-	mov.w	r0, @eco_idle_ticks:24
-	jmp	@beep_key_click:24
-
-.Ltdb_wake:
-	bclr	#1, @eco_flags:24
-	bsr	eco_wake_inline:16
-	jmp	@beep_key_click:24
-.Ltdb_done:
-	rts
-
-; ---------------------------------------------------------------------------
-; key-bus f_chord[12] (0x40230): _eco_f_chord ([F] + [FAST])
-; ---------------------------------------------------------------------------
-_eco_f_chord:
-	bsr	eco_toggle_dark_beep:16
-	mov.b	#1, r0l
-	rts
-
-; ---------------------------------------------------------------------------
-; function-pages MODS Slot 0 (0x49000): _eco_tool (TOOL:ECO, code 0xa6)
-;   r0l = opcode (0=DRAW, 1=SELECT, 2=DRAW_PAGE, 3=TURN, 4=TAP, 5=HOLD, 8=SHORTCUT).
-;   Preserves er4..er6; clobbers er0..er3.
-; ---------------------------------------------------------------------------
-_eco_tool:
-	cmp.b	#0, r0l
-	beq	.Ltl_draw:8
-	cmp.b	#1, r0l
-	beq	.Ltl_select:8
-	cmp.b	#2, r0l
-	beq	.Ltl_page:16
-	cmp.b	#3, r0l
-	beq	.Ltl_turn:16
-	cmp.b	#4, r0l
-	beq	.Ltl_save:16
-	cmp.b	#5, r0l
-	beq	.Ltl_save:16
-	cmp.b	#8, r0l
-	beq	.Ltl_shortcut:16
-	sub.w	r0, r0
-	rts
-
-.Ltl_draw:
-	mov.l	#eco_tile_label, er2
-	mov.b	#6, r0l
-	bra	eco_copy_bytes:16
-
-.Ltl_select:
-	bsr	eco_ensure_loaded:16
-	mov.b	@eco_preset:24, r0l
-	mov.b	r0l, @eco_cursor:24
-	jsr	@beep_key_click:24
-	mov.w	#0x5047, r0		; 'PG' (child picker)
-	rts
-
-.Ltl_shortcut:
-	bsr	eco_toggle_dark_beep:16
-	sub.w	r0, r0
-	rts
-
-.Ltl_turn:
-	mov.b	@eco_cursor:24, r1l
-	btst	#2, r0h
-	beq	.Ltl_fwd:8
-	cmp.b	#0, r1l
-	bne	.Ltl_dec:8
-	mov.b	#4, r1l
-	bra	.Ltl_set_cur:8
-.Ltl_dec:
-	dec.b	r1l
-	bra	.Ltl_set_cur:8
-.Ltl_fwd:
-	inc.b	r1l
-	cmp.b	#5, r1l
-	blo	.Ltl_set_cur:8
-	sub.b	r1l, r1l
-.Ltl_set_cur:
-	mov.b	r1l, @eco_cursor:24
-	jmp	@beep_key_click:24
-
-.Ltl_save:
-	bsr	eco_ensure_loaded:16
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Ltl_save_done:8
-	mov.b	@eco_cursor:24, r1l
-	cmp.b	#5, r1l
-	blo	.Ltl_save_ok:8
-	sub.b	r1l, r1l
-.Ltl_save_ok:
-	mov.b	r1l, @eco_preset:24
-	bsr	eco_wake_inline:16
-	mov.b	r1l, r0l
-	bsr	eco_save_fram:16
-	jsr	@beep_long_hold_confirm:24
-.Ltl_save_done:
-	sub.w	r0, r0
-	rts
-
-; Persist 4-byte FRAM record ['E', r0l, 0x00, ~r0l] at 0x5b66..0x5b69.
-; Preserves er4..er6.
-eco_save_fram:
-	sub.l	#4, er7
-	mov.b	#ECO_MAGIC, r1l
-	mov.b	r1l, @er7
-	mov.b	r0l, @(1:16, er7)
-	sub.b	r1l, r1l
-	mov.b	r1l, @(2:16, er7)
-	not.b	r0l
-	mov.b	r0l, @(3:16, er7)
-	mov.w	#ECO_FRAM_ADDR, r1
-	mov.w	#4, r2
-	mov.l	er7, er3
-	jsr	@fram_write_block:24
-	add.l	#4, er7
-	rts
-
-; Render 109-byte Layout 3 (5-cell grid: OFF, 15S, 30S / 60S, 3M) at er1.
-.Ltl_page:
-	mov.l	er1, er3		; er3 = grid base
-	; Zero all 109 bytes first
-	mov.b	#109, r0l
-	sub.b	r0h, r0h
-.Lpg_zero:
-	mov.b	r0h, @er1+
-	dec.b	r0l
-	bne	.Lpg_zero:8
-
-	; Byte 0 = cursor (0..4), byte 1 = layout 3
-	mov.b	@eco_cursor:24, r0l
-	cmp.b	#5, r0l
-	blo	.Lpg_cur_ok:8
-	sub.b	r0l, r0l
-.Lpg_cur_ok:
-	mov.b	r0l, @er3
-	mov.b	#3, r0h
-	mov.b	r0h, @(1:16, er3)
-
-	; Copy 16-byte title at er3+3 ("ECO DIM: " + 7-char preset string)
-	mov.l	er3, er1
-	adds	#2, er1
-	adds	#1, er1
-	mov.l	#eco_title_prefix, er2
-	mov.b	#9, r0l
-	bsr	eco_copy_bytes:8
-
-	; Append 7-char selected preset name (er1 now at er3+12)
-	mov.b	@er3, r0l
-	mov.b	#7, r0h
-	mulxu.b	r0h, r0
-	extu.l	er0
-	add.l	#eco_title_names, er0
-	mov.l	er0, er2
-	mov.b	#7, r0l
-	bsr	eco_copy_bytes:8
-
-	; Row 0: wire slots 0, 1, 2 at er3+19 (18 bytes: OFF, 15S, 30S)
-	mov.l	er3, er1
-	add.l	#19, er1
-	mov.l	#eco_cells_row0, er2
-	mov.b	#18, r0l
-	bsr	eco_copy_bytes:8
-
-	; Row 1: wire slots 5, 6 at er3+49 (12 bytes: 60S, 3M)
-	mov.l	er3, er1
-	add.l	#49, er1
-	mov.l	#eco_cells_row1, er2
-	mov.b	#12, r0l
-	bsr	eco_copy_bytes:8
-	rts
-
-eco_copy_bytes:
-	mov.b	@er2+, r0h
-	mov.b	r0h, @er1+
-	dec.b	r0l
-	bne	eco_copy_bytes:8
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -696,6 +490,38 @@ _eco_ex_0204:
 .Lex04_err:
 	jmp	@cat_ex_error:24
 
+; ---------------------------------------------------------------------------
+; Menu Bus slot 3 (19-04 ECO DIM, EX1904): _eco_menu_ops
+;   Preserves ER4..ER6 and ER7.
+; ---------------------------------------------------------------------------
+_eco_menu_ops:
+	mov.w	r0, @-er7
+	bsr	eco_ensure_loaded:16
+	mov.w	@er7+, r0
+	cmp.b	#MB_OP_GET, r0l
+	beq	.Lmo_get:8
+	cmp.b	#MB_OP_SET, r0l
+	beq	.Lmo_set:8
+	cmp.b	#MB_OP_COMMIT, r0l
+	beq	.Lmo_commit:8
+	rts
+.Lmo_get:
+	mov.b	@eco_preset:24, r0l
+	rts
+.Lmo_set:
+	cmp.b	#5, r0h
+	blo	.Lmo_ok:8
+	sub.b	r0h, r0h
+.Lmo_ok:
+	mov.b	r0h, @eco_preset:24
+	bsr	eco_wake_inline:16
+	mov.b	@eco_preset:24, r0l
+	rts
+.Lmo_commit:
+	bsr	eco_wake_inline:16
+	mov.b	@eco_preset:24, r0l
+	bra	eco_save_fram:16
+
 	.section .rodata
 	.align 2
 eco_t1_table:
@@ -705,30 +531,12 @@ eco_t1_table:
 	.word	6000		; 3: 60s
 	.word	18000		; 4: 3m (180s)
 
-eco_tile_label:
-	.byte	3
-	.ascii	"ECO  "
-
-eco_title_prefix:
-	.ascii	"ECO DIM: "
-
-eco_title_names:
-	.ascii	"OFF    "
-	.ascii	"15 SEC "
-	.ascii	"30 SEC "
-	.ascii	"60 SEC "
-	.ascii	"3 MIN  "
-
-eco_cells_row0:
-	.byte	3
-	.ascii	"OFF  "
-	.byte	3
-	.ascii	"15S  "
-	.byte	3
-	.ascii	"30S  "
-
-eco_cells_row1:
-	.byte	3
-	.ascii	"60S  "
-	.byte	2
-	.ascii	"3M   "
+	.align 2
+	MENU_BUS_DESC eco_menu_desc, MB_KIND_ENUM, 0, 0, 4, 1, eco_menu_labels, _eco_menu_ops, "ECO DIM        "
+	.align 2
+eco_menu_labels:
+	.ascii	"OFF       "
+	.ascii	"15 SEC    "
+	.ascii	"30 SEC    "
+	.ascii	"60 SEC    "
+	.ascii	"3 MIN     "

@@ -14,7 +14,7 @@
  *       * 02-01 (LCD Contrast) is never modified and remains 1..15
  *   - Smart wake matrix (independent 10 ms idle counter, never piggybacks on APO)
  *   - Stage 2 first-press swallow for front-panel action keys (0..15) only
- *   - Quick Dark/Wake toggle ([F]+[FAST] and TOOL:ECO) with Stage 1 double-toggle guard
+ *   - Menu 19-04 / CAT EX1904 timeout selection (OFF, 15s, 30s, 60s, 3m)
  *   - PANEL companion PWM stop/restore keeping io_dadr0 == 0xff
  */
 #ifndef FT891_ECO_DIM_H
@@ -35,8 +35,6 @@
 #define ECO_STAGE_DIM        1u
 #define ECO_STAGE_OFF        2u
 
-#define ECO_FLAG_MANUAL_DARK 0x01u
-#define ECO_FLAG_WAS_DIMMED  0x02u
 #define ECO_FLAG_ENC_SEEDED  0x04u
 #define ECO_FLAG_PWR_PREV    0x08u
 
@@ -78,7 +76,6 @@ typedef struct {
     uint8_t prev_enc1;
     uint8_t prev_enc2;
     uint8_t prev_enc3;
-    uint8_t cursor;
 } EcoMainState;
 
 typedef struct {
@@ -142,25 +139,12 @@ static inline void eco_init(EcoMainState *s, const uint8_t fram[4]) {
     s->prev_enc1 = 0u;
     s->prev_enc2 = 0u;
     s->prev_enc3 = 0u;
-    s->cursor = s->preset;
     s->magic = ECO_FRAM_MAGIC;
 }
 
 static inline void eco_wake(EcoMainState *s) {
     s->stage = ECO_STAGE_ACTIVE;
-    s->flags &= (uint8_t)~ECO_FLAG_MANUAL_DARK;
     s->idle_ticks = 0u;
-}
-
-static inline void eco_toggle_dark(EcoMainState *s) {
-    if (s->stage != ECO_STAGE_ACTIVE || (s->flags & ECO_FLAG_WAS_DIMMED) != 0u) {
-        s->flags &= (uint8_t)~ECO_FLAG_WAS_DIMMED;
-        eco_wake(s);
-    } else {
-        s->stage = ECO_STAGE_OFF;
-        s->flags |= ECO_FLAG_MANUAL_DARK;
-        s->idle_ticks = 0u;
-    }
 }
 
 /*
@@ -170,26 +154,20 @@ static inline void eco_toggle_dark(EcoMainState *s) {
 static inline bool eco_on_key_press(EcoMainState *s, uint8_t key_code) {
     if (s->stage == ECO_STAGE_OFF) {
         eco_wake(s);
-        s->flags &= (uint8_t)~ECO_FLAG_WAS_DIMMED;
         /* Front-panel action keys (0..15) swallow first press; mic keys pass through. */
         return key_code < 16u;
     }
     if (s->stage == ECO_STAGE_DIM) {
         eco_wake(s);
-        s->flags |= ECO_FLAG_WAS_DIMMED;
         return false;
     }
     s->idle_ticks = 0u;
-    s->flags &= (uint8_t)~ECO_FLAG_WAS_DIMMED;
     return false;
 }
 
 static inline void eco_tick_10ms(EcoMainState *s, const EcoTickInputs *in) {
     if (s->magic != ECO_FRAM_MAGIC) {
         return;
-    }
-    if (in->key_dispatch_state == 0u) {
-        s->flags &= (uint8_t)~ECO_FLAG_WAS_DIMMED;
     }
 
     /* Alignment/service mode always stays awake. */

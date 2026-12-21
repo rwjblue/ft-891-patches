@@ -8,6 +8,7 @@ import os
 import random
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -83,6 +84,16 @@ class Metrics(c.Structure):
 
 
 def driver(core, _tmp):
+    optional_headers = tuple(
+        src
+        for src in ("c674x.h", "c674x_aot.h", "ft891_dsp_board.h")
+        if (core / src).is_file()
+    )
+    optional_sources = tuple(
+        src
+        for src in ("c674x.c", "c674x_aot.c", "ft891_dsp_board.c")
+        if (core / src).is_file()
+    )
     sources = (
         *(
             core / src
@@ -90,6 +101,7 @@ def driver(core, _tmp):
                 "h8sx.h",
                 "fram.h",
                 "dsp_mock.h",
+                *optional_headers,
                 "ft891_board.h",
                 "ft891_api.h",
             )
@@ -100,6 +112,7 @@ def driver(core, _tmp):
                 "h8sx.c",
                 "fram.c",
                 "dsp_mock.c",
+                *optional_sources,
                 "ft891_board.c",
                 "ft891_api.c",
             )
@@ -118,28 +131,34 @@ def driver(core, _tmp):
     library = cache_dir / f"panel-relay-{h.hexdigest()[:16]}.so"
     if not library.exists():
         tmp_out = cache_dir / f"panel-relay-{h.hexdigest()[:16]}.{os.getpid()}.so"
-        subprocess.run(
-            [
-                os.environ.get("CC", "cc"),
-                "-std=c99",
-                "-O3",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-fPIC",
-                "-shared",
-                f"-I{core}",
-                f"-I{core.parent / 'tests'}",
-                *(
-                    core / src
-                    for src in ("h8sx.c", "fram.c", "dsp_mock.c", "ft891_api.c")
-                ),
-                HERE / "wire.c",
-                "-o",
-                tmp_out,
-            ],
-            check=True,
-        )
+        cmd = [
+            os.environ.get("CC", "cc"),
+            "-std=c99",
+            "-O3",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fPIC",
+            "-shared",
+            f"-I{core}",
+            f"-I{core.parent / 'tests'}",
+            *(
+                core / src
+                for src in (
+                    "h8sx.c",
+                    "fram.c",
+                    "dsp_mock.c",
+                    *optional_sources,
+                    "ft891_api.c",
+                )
+            ),
+            HERE / "wire.c",
+            "-o",
+            tmp_out,
+        ]
+        if sys.platform.startswith("linux") and "c674x_aot.c" in optional_sources:
+            cmd.append("-ldl")
+        subprocess.run(cmd, check=True)
         tmp_out.replace(library)
     lib = c.CDLL(str(library))
     lib.bridge_boot.argtypes = [c.c_char_p, c.c_char_p, c.c_size_t]

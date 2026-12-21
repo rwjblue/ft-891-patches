@@ -1,6 +1,6 @@
 # Bench verification card — `cat-atas-tune`
 
-> **Before testing:** Read the [bench playbook](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/bench-playbook.md#step-2f--atas-separate-live-antenna-test). Use only `cat-atas-tune` on MAIN `01-10` with stock PANEL `01-01`, then repeat the ATAS checks with `key-bus` + `atas-tune` added. Start with ATAS off and a rated dummy load. Do not run a motor tune into the load.
+> **Before testing:** Read the [bench playbook](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/bench-playbook.md#step-2f--atas-separate-live-antenna-test). Use only `cat-atas-tune` on MAIN `01-10` with stock PANEL `01-01`, then repeat the ATAS checks with `menu-bus` + `atas-tune` added. Start with ATAS off and a rated dummy load. Do not run a motor tune into the load.
 
 These are proposed physical checks, not measured results. RadioSim tests use a virtual antenna and FC-50.
 
@@ -38,5 +38,5 @@ Power down before changing connections. Use a properly grounded ATAS-120A with a
 
 - [ ] The front-panel TNR start and abort feel unchanged.
 - [ ] Manual ATAS UP/DOWN jogs feel unchanged.
-- [ ] With `atas-tune`, `F + V/M` still cycles the target, and a CAT start lands on the selected target.
+- [ ] With `atas-tune`, Menu `19-01` / CAT `EX1901` still selects the target, and a CAT start lands on the selected target.
 - [ ] Other CAT commands (`FA`, `MD`, `IF`, `ID`) behave as stock.

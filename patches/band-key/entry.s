@@ -1,4 +1,4 @@
-; FT-891 MAIN 01-10: Runtime-Selectable [BAND] Key (patches/band-key).
+; FT-891 MAIN 01-10: Runtime-Selectable [BAND] Key on Key Bus (patches/band-key).
 ;
 ; Menu 19-05 BAND KEY (CAT EX1905):
 ;   0 = PICKER  Stock BAND SELECT popup (enhanced if mode-select is installed)
@@ -6,15 +6,18 @@
 ;               (repeatable while [FAST] held, either press/release order),
 ;               hold [BAND] = MODE SELECT, tap [FAST] alone = FAST toggle.
 ;
-; Hooks key_dispatch_hook entry at 0x00ce82 (replacing jsr 0xd014; jsr 0xd0bc);
-; declares conflicts = ["bandupdown"].
+; Uses key-bus slots 11 ([BAND]) and 12 ([FAST]) with normal-screen guards so
+; eco-dim Stage 2 wake/swallow (0x00cf10) and menus/popups take precedence.
+; Declares conflicts = ["bandupdown"].
 
 	.h8300sx
 	.include "include/menu_bus.inc"
 	.text
 	.align 2
 
-	.global _bk_hook, _bk_menu_ops, bk_menu_desc
+	.global _bk_fast_press, _bk_fast_release, _bk_fast_long
+	.global _bk_band_release, _bk_chord_multi
+	.global _bk_menu_ops, bk_menu_desc
 
 	.equ BK_RAM_MAGIC, 0x424b      ; 'BK'
 	.equ BK_FRAM_ADDR, 0x5b6a
@@ -53,8 +56,7 @@ bk_ensure_loaded:
 	rts
 
 bk_save_fram:
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
+	stm.l	er2-er3, @-er7
 	sub.l	#4, er7
 	mov.b	#BK_FRAM_MAGIC, r0l
 	mov.b	r0l, @er7
@@ -65,97 +67,121 @@ bk_save_fram:
 	mov.l	er7, er3
 	jsr	@fram_write_block:24
 	add.l	#4, er7
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
+	ldm.l	@er7+, er2-er3
 	rts
 
-_bk_hook:
-	jsr	@key_debounce:24	; stock debounce & edge scan, once
-	jsr	@key_edge_scan:24
+; Return r0l = 1 (Z=0) iff mode == UP-DN and radio is on the normal operating
+; screen (no Menu, F-LIST, popup, list, test, or special screen).
+; Preserves er4..er6. Clobbers er0..er3.
+bk_is_updn_normal:
 	bsr	bk_ensure_loaded:16
 	mov.b	@bk_cfg+2:24, r0l
-	bne	.Lupdn:16
-	; Mode 0 = PICKER: run stock key dispatch (BAND SELECT / MODE SELECT)
+	beq	.Lun_no:8
+	mov.b	@radio_mode_flags:24, r0l
+	and.b	#0x89, r0l
+	bne	.Lun_no:8
+	btst	#7, @cw_edit_and_list_flags:24
+	bne	.Lun_no:8
+	mov.b	@panel_popup_screen_flags:24, r0l
+	and.b	#0xf8, r0l
+	bne	.Lun_no:8
+	mov.b	@panel_list_screen_flags:24, r0l
+	and.b	#0x90, r0l
+	bne	.Lun_no:8
+	btst	#3, @panel_test_mode_flags:24
+	bne	.Lun_no:8
+	mov.b	@panel_special_mode_flags:24, r0l
+	and.b	#0x82, r0l
+	bne	.Lun_no:8
+	mov.b	#1, r0l
+	rts
+.Lun_no:
+	sub.b	r0l, r0l
+	rts
+
+; key-bus press[12] ([FAST]): defer FAST toggle until release in UP-DN mode.
+_bk_fast_press:
+	bsr	bk_is_updn_normal:16
+	beq	.Lbk_pass:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @bk_phase:24
-	jmp	@key_dispatch_body:24
-
-.Lupdn:
-	mov.b	@key_matrix:24, r0l
-	and.b	#0x18, r0l		; bit 3 = BAND, bit 4 = FAST
-	mov.l	#bk_phase, er3
-	mov.b	@er3, r1l
-	cmp.b	#2, r1l
-	beq	.Lpending:16
-	cmp.b	#0, r1l
-	bne	.Lfast:8
-
-	; Leave other active keys (including [F] Shift) to stock/key-bus dispatcher.
-	mov.w	@key_dispatch_state:24, r2
-	cmp.b	#0, r2h
-	beq	.Lidle:8
-	cmp.w	#0x010b, r2		; state=1 (single key), key=0x0b (BAND)
-	bne	.Lstock:8
-	mov.b	@key_hold_timer:24, r2l
-	beq	.Lstock:8		; hold already expired -> MODE SELECT
-	mov.b	@key_event_flags:24, r2l
-	btst	#0, r2l
-	bne	.Lstock:8		; respect press suppression / popup confirm
-	cmp.b	#0x18, r0l
-	beq	.Lconsume:8
-	btst	#2, r2l			; all keys released?
-	beq	.Lstock:8
-.Lconsume:
-	bset	#0, @key_event_flags:24	; skip BAND SELECT, keep stock teardown
-	cmp.b	#0x18, r0l
-	beq	.Lchord:8
-	jsr	@tx_ready_gate:24
-	bne	.Lstock:8
-	bclr	#2, @band_step_flags:24	; UP
-	bra	.Lstep:8
-.Lstock:
-	mov.b	@bk_phase:24, r0l
-	bne	.Lwait:8		; FAST still held after DOWN
-	jmp	@key_dispatch_body:24
-
-.Lidle:
-	btst	#4, r0l
-	beq	.Lstock:8
-	mov.b	#1, r1l
-.Lfast:
-	btst	#4, r0l
-	beq	.Lfast_up:8
-	btst	#3, r0l
-	beq	.Lsave:8
-.Lchord:
-	mov.b	#2, r1l
-.Lsave:
-	mov.b	r1l, @er3
-.Lwait:
+	mov.b	#1, r0l
 	rts
-.Lfast_up:
-	sub.b	r2l, r2l
-	mov.b	r2l, @er3
-	cmp.b	#1, r1l
-	bne	.Lstock:8
-	jsr	@fast_toggle:24
-	bra	.Lstock:8
 
-.Lpending:
-	btst	#3, r0l
-	bne	.Lwait:8		; wait for BAND release even if FAST released first
-	mov.b	r0l, @er3		; 0 or 0x10 (spent FAST: repeatable DOWN, no toggle)
-	jsr	@tx_ready_gate:24
-	bne	.Lstock:8
-	bset	#2, @band_step_flags:24	; DOWN
-.Lstep:
+; key-bus long_hold[12] ([FAST]): keep State 1 alive while [FAST] held > 1 s.
+_bk_fast_long:
+	bsr	bk_is_updn_normal:16
+	beq	.Lbk_pass:8
+	mov.b	#200, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.b	#1, r0l
+	rts
+
+; key-bus short_release[12] ([FAST]): toggle FAST if no [FAST]+[BAND] chord ran.
+_bk_fast_release:
+	bsr	bk_is_updn_normal:16
+	beq	.Lfr_clear_pass:8
+	mov.b	@bk_phase:24, r0l
+	sub.b	r1l, r1l
+	mov.b	r1l, @bk_phase:24
+	mov.b	r0l, r0l
+	bne	.Lbk_consumed:8
+	stm.l	er4-er6, @-er7
+	jsr	@fast_toggle:24
+	ldm.l	@er7+, er4-er6
+.Lbk_consumed:
+	mov.b	#1, r0l
+	rts
+.Lfr_clear_pass:
+	mov.b	r0l, @bk_phase:24	; r0l is 0 from bk_is_updn_normal
+.Lbk_pass:
+	sub.b	r0l, r0l
+	rts
+
+; Call stock band_step_worker (clobbers ER4/ER6) while preserving key-bus ABI.
+bk_call_band_step:
+	stm.l	er4-er6, @-er7
 	mov.b	#1, r0l
 	jsr	@band_step_worker:24
-	bra	.Lstock:8
+	ldm.l	@er7+, er4-er6
+	rts
+
+; key-bus short_release[11] ([BAND]): tap [BAND] steps Band UP (TX-locked).
+_bk_band_release:
+	bsr	bk_is_updn_normal:16
+	beq	.Lbk_pass:8
+	sub.b	r0l, r0l
+	mov.b	r0l, @bk_phase:24
+	jsr	@tx_ready_gate:24
+	bne	.Lbk_consumed:8
+	bclr	#2, @band_step_flags:24
+	bsr	bk_call_band_step:8
+	bra	.Lbk_consumed:8
+
+; key-bus multi_press[11] & multi_press[12] ([FAST]+[BAND] in either press order):
+; step Band DOWN and re-arm State 1 on key 12 so repeated [BAND] taps step again
+; while [FAST] stays held without toggling FAST on release.
+_bk_chord_multi:
+	bsr	bk_is_updn_normal:16
+	beq	.Lbk_pass:8
+	mov.l	@debounced_key_matrix:24, er0
+	cmp.l	#0x00180000, er0	; byte 1 = bit 3 (BAND) | bit 4 (FAST) only
+	bne	.Lbk_pass:8
+	mov.b	#1, r0l
+	mov.b	r0l, @bk_phase:24	; mark FAST spent
+	jsr	@tx_ready_gate:24
+	bne	.Lcm_rearm:8
+	bset	#2, @band_step_flags:24
+	bsr	bk_call_band_step:8
+.Lcm_rearm:
+	mov.w	#0x010c, r0		; key_dispatch_state=1, active_key_code=12
+	mov.w	r0, @key_dispatch_state:24
+	mov.b	#200, r0l
+	mov.b	r0l, @key_hold_timer:24
+	bra	.Lbk_consumed:8
 
 _bk_menu_ops:
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
+	stm.l	er2-er3, @-er7
 	mov.w	r0, @-er7
 	bsr	bk_ensure_loaded:16
 	mov.w	@er7+, r0
@@ -175,8 +201,7 @@ _bk_menu_ops:
 	mov.b	r0l, @bk_phase:24
 .Lmo_get:
 	mov.b	@bk_cfg+2:24, r0l
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
+	ldm.l	@er7+, er2-er3
 	rts
 
 	.section .rodata

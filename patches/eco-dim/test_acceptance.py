@@ -75,12 +75,12 @@ class _EcoDimHelpers(RadioTestCase):
         self.assertEqual(self._u8(MAIN_CONTRAST_LCD), (contrast << 4) | lcd)
         self.assertEqual(self._u8(MAIN_LED_KEY), (led << 4) | key)
 
-    def _select_eco_preset(self, steps_from_current: int) -> None:
-        self.highlight_mod(b"ECO  ")
-        self.tap("MULTI", settle_ms=260)
-        if steps_from_current != 0:
-            self.turn_multi(steps_from_current, settle_ms=200)
-        self.tap("MULTI", settle_ms=300)
+    def _enter_stage2_dark(self) -> None:
+        """Configure 15 s timeout via CAT EX19041; and advance past 30 s to Stage 2 Dark."""
+        self.assertEqual(self.cat("EX19041;", wait_ms=150), "")
+        self.sim.step_ms(31000)
+        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 0)
 
 
 class EcoDimAcceptanceTests(_EcoDimHelpers):
@@ -109,8 +109,8 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.assertEqual(self._u8(MAIN_ECO_PRESET), 0)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
 
-        # Configure 15s via F -> MODS -> ECO -> turn +1 -> MULTI tap.
-        self._select_eco_preset(1)
+        # Configure 15s via CAT EX19041;.
+        self.assertEqual(self.cat("EX19041;", wait_ms=150), "")
         self.assert_on_operating_screen()
         self.assertEqual(self._u8(MAIN_ECO_PRESET), 1)
         self.assert_fram(FRAM_ECO_BASE, bytes([0x45, 0x01, 0x00, 0xFE]))
@@ -153,7 +153,7 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
 
     def test_cat_poll_and_smeter_immunity(self) -> None:
         self._set_active_levels(contrast=8, key=6, lcd=10, led=7)
-        self._select_eco_preset(1)  # 15s
+        self.assertEqual(self.cat("EX19041;", wait_ms=150), "")  # 15s
 
         # Poll CAT FA;/IF;/SM0; and vary S-meter + AF pot continuously over 33 seconds.
         for i in range(11):
@@ -185,15 +185,10 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.assert_cat(
             "FK01W,MODEKEYS,SSBA,TOOL:QTUNE;", "FK01V,MODEKEYS,SSBA,TOOL:QTUNE;"
         )
-        # Bind P1 [B] to TOOL:ECO over CAT FK01W too!
-        self.assert_cat(
-            "FK01W,MODEKEYS,SSBB,TOOL:ECO;", "FK01V,MODEKEYS,SSBB,TOOL:ECO;"
-        )
 
-        # Jump straight to Stage 2 Dark via [F] + [FAST].
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
-        self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 0)
+        # Configure 15 s timeout and snapshot Stage 2 Dark for fast wake-matrix checks.
+        self._enter_stage2_dark()
+        dark_usb = self.sim.snapshot()
 
         # Press [A] (bound to QTUNE) in Stage 2 Dark: wakes screen, ZERO TX!
         self.tap("A", hold_ms=100, settle_ms=260)
@@ -202,26 +197,9 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.assertFalse(self.sim.status().tx_led)
         self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 10)
 
-        # Also test [B] (TOOL:ECO) quick toggle: Active -> Dark, Dark -> Active (no double toggle!).
-        self.tap("B", hold_ms=100, settle_ms=260)
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
-        self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 0)
-
-        self.tap("B", hold_ms=100, settle_ms=260)
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
-        self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 10)
-
-        # Test Stage 1 Dim pass-through: configure 15s, wait 16s -> Stage 1, tap [B] (TOOL:ECO)
-        # stays Active (no double-darken), and tap [A] in Stage 1 wakes AND runs QTUNE!
-        self._select_eco_preset(1)
+        # Stage 1 Dim pass-through: wait 16 s -> Stage 1, tap [A] wakes AND runs QTUNE!
         self.sim.step_ms(16000)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 1)
-        self.tap("B", hold_ms=100, settle_ms=260)
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
-
-        self.sim.step_ms(16000)
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 1)
-        # Tap [A] (QTUNE) in Stage 1: wakes AND immediately starts QTUNE TX!
         self.sim.key_down("A")
         self.wait_until(
             lambda: (
@@ -231,52 +209,47 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         )
         self.sim.key_up("A")
         self.sim.step_ms(300)
-        # Cancel QTUNE with a clean tap so we return to RX.
         if self._u8(MAIN_TX_RX_SEQ_STATE) != 0:
             self.tap("A", hold_ms=100, settle_ms=400)
         self.assertEqual(self._u8(MAIN_TX_RX_SEQ_STATE), 0)
 
-        # Stage 2 Dark pass-through checks: VFO dial, MULTI knob, enc3, [PWR/LOCK], Mic PTT, DATA PTT, CW key.
+        # Stage 2 Dark pass-through checks: VFO dial, enc3, [PWR/LOCK], Mic PTT, DATA PTT, CW key.
         # 1. VFO dial wakes AND tunes frequency immediately!
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self.sim.restore(dark_usb)
         freq_before = self.cat("FA;", wait_ms=80)
         self.turn_vfo(4, settle_ms=200)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
         self.assertNotEqual(self.cat("FA;", wait_ms=80), freq_before)
 
         # 2. RF/SQL ring (enc3) wakes!
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self.sim.restore(dark_usb)
         self.sim.turn_enc3(2)
         self.sim.step_ms(200)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
 
         # 3. [PWR/LOCK] wakes!
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self.sim.restore(dark_usb)
         self.tap("POWER", hold_ms=80, settle_ms=200)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
-        # Unlock if tap toggled lock
-        self.tap("POWER", hold_ms=80, settle_ms=200)
 
         # 4. Non-DATA Mic PTT wakes (USB and AM)!
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self.sim.restore(dark_usb)
         self.ptt(True, data=False, settle_ms=250)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
         self.ptt(False, settle_ms=250)
 
-        self.cat("MD05;", wait_ms=150)  # AM (stock operating_mode == 4)
-        self.chord("F", "FAST")
+        self.sim.restore(dark_usb)
+        self.cat(
+            "MD05;", wait_ms=150
+        )  # AM (stock operating_mode == 4); CAT does not wake
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
         self.ptt(True, data=False, settle_ms=250)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
         self.ptt(False, settle_ms=250)
 
         # 5. RTTY-L Mic PTT and DATA-U PTT keep screen dark while TX LED shines at level 7!
+        self.sim.restore(dark_usb)
         self.cat("MD06;", wait_ms=150)  # RTTY-L (stock operating_mode == 6)
-        self.chord("F", "FAST")
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
         self.ptt(True, data=False, settle_ms=250)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
@@ -308,8 +281,8 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.cat("FA014200000;", wait_ms=150)
         self.cat("MD0C;", wait_ms=150)  # DATA-U
         self.set_meters(fwd_power=0xC0, rev_power=0x04)
-        self.chord("F", "FAST")
-        self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
+        self._enter_stage2_dark()
+        dark_data = self.sim.snapshot()
         self.ptt(True, data=True, settle_ms=250)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)  # Good SWR stays dark
         self.set_meters(fwd_power=0xC0, rev_power=0xB0, settle_ms=300)
@@ -322,14 +295,12 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
             ("TOT", MAIN_RX_BUSY_FLAGS, 0x04),
             ("APO", MAIN_APO_BANNER_FLAGS, 0x40),
         ):
-            self.chord("F", "FAST")
+            self.sim.restore(dark_data)
             self.assertEqual(self._u8(MAIN_ECO_STAGE), 2, name)
             cur = self._u8(addr)
             self._set_main_ram(addr, bytes([cur | mask]))
             self.sim.step_ms(120)
             self.assertEqual(self._u8(MAIN_ECO_STAGE), 0, f"{name} must wake Stage 2")
-            self._set_main_ram(addr, bytes([cur]))
-            self.sim.step_ms(100)
 
     def test_manual_zero_cat_da_and_ex_with_contrast_guard(self) -> None:
         self.assert_on_operating_screen()
@@ -408,24 +379,21 @@ class EcoDimAcceptanceTests(_EcoDimHelpers):
         self.assertEqual(self._u8(MAIN_ECO_PRESET), 0)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 0)
         self.assertEqual(self._p8(PANEL_PWM_CH3_CACHE), 10)
-
-        # Change via MODS -> ECO picker (+1 step to 15 SEC = 1) -> reflected in CAT EX1904;
-        self._select_eco_preset(1)
-        self.assertEqual(self.cat("EX1904;"), "EX19041;")
         self.assert_wdt_healthy()
 
 
 class EcoDimMainOnlyMixedFlashTests(_EcoDimHelpers):
     """Patched MAIN + Stock PANEL: zero ROM underflow, safe level 1 minimum dim."""
 
-    patches = ("key-bus", "lifecycle-bus", "function-pages", "menu-bus", "eco-dim")
+    patches = ("key-bus", "lifecycle-bus", "menu-bus", "eco-dim")
     stock_panel = True
 
     def test_patched_main_with_stock_panel_renders_level_1_without_underflow(
         self,
     ) -> None:
         self._set_active_levels(contrast=8, key=6, lcd=10, led=7)
-        self.chord("F", "FAST")
+        self.assertEqual(self.cat("EX19041;", wait_ms=150), "")
+        self.sim.step_ms(31000)
         self.assertEqual(self._u8(MAIN_ECO_STAGE), 2)
         self.assertEqual(self._u8(MAIN_PAYLOAD_BYTE4), 0x81)
         self.assertEqual(self._u8(MAIN_PAYLOAD_BYTE5), 0x11)
@@ -445,7 +413,7 @@ class EcoDimPanelOnlyMixedFlashTests(_EcoDimHelpers):
     @classmethod
     def stack_images(cls, session):
         _, panel = session.build_stack(
-            ("key-bus", "lifecycle-bus", "function-pages", "menu-bus", "eco-dim"), ()
+            ("key-bus", "lifecycle-bus", "menu-bus", "eco-dim"), ()
         )
         return session.stock_main, panel
 

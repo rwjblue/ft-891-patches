@@ -143,13 +143,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
   **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
   `V02-08` (`TLV320AIC3204`) radios; untested offline prototype.**
 - [Eco backlight dimming](eco-dim/README.md) adds two-stage inactivity
-  auto-dim and true `0%` PWM backlight off (`F → MODS → ECO`: `OFF`, `15s`,
-  `30s`, `60s`, `3m`), instant Dark/Wake toggling (`[F] + [FAST]` and
-  assignable `TOOL:ECO`, `0xa6`), a smart wake matrix with Stage 2 first-key
-  swallow, and manual `00` support in Menus `02-02`–`02-04` and CAT `DA`/`EX`
-  while keeping `02-01` Contrast at `1..15`. Changes **both MAIN and PANEL**
-  with mixed-flash safety; requires `key-bus`, `lifecycle-bus`, and
-  `function-pages`.
+  auto-dim and true `0%` PWM backlight off (configured via Menu `19-04 ECO DIM`
+  or CAT `EX1904`: `OFF`, `15 SEC`, `30 SEC`, `60 SEC`, `3 MIN`), a smart wake
+  matrix with Stage 2 first-key swallow, and manual `00` support in Menus
+  `02-02`–`02-04` and CAT `DA`/`EX` while keeping `02-01` Contrast at `1..15`.
+  Changes **both MAIN and PANEL** with mixed-flash safety; requires `key-bus`,
+  `lifecycle-bus`, and `menu-bus`.
 - [Manual SWR Plot](swr-plot/README.md) records indicated SWR from your
   own transmissions. Open **MODS → PLOT** to start or review the graph.
   Requires MAIN and the [shared PANEL display](swr-replay/README.md).
@@ -168,13 +167,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
   confirmation screen. Press MULTI again to cancel.
 - [SWR Audio Tone](swr-tone/README.md) adds an optional local falling-pitch SWR
   audio cue (`480 Hz` at `1.0:1` up to `1040 Hz` at `4.0:1+`) shared across
-  Quick Tune and SWR Sweep. Defaults OFF; hold **`[F]`** + tap **`[A>M]`** in
-  normal RX to toggle (persisted in 2 B FRAM, 1.5 s Display Bus 0.3 toast,
-  volume follows Menu `05-04 GENERAL BEEP LEVEL` even with `MONI = OFF`).
+  Quick Tune and SWR Sweep. Defaults OFF; configure via Menu `19-02 SWR TONE`
+  or CAT `EX1902` (persisted in 2 B FRAM, volume follows Menu
+  `05-04 GENERAL BEEP LEVEL` even with `MONI = OFF`).
   **Simulator tested only; dummy-load RF isolation bench check required before on-air use.**
 - [ATAS tuning](atas-tune/README.md) changes motor control and lets you
-  select a stop target with **F + V/M**. A virtual antenna cannot validate
-  your installation. Follow the [separate bench prerequisites](../README.md#before-a-bench-trial).
+  select a stop target via Menu `19-01 ATAS TARGET` or CAT `EX1901`. A virtual
+  antenna cannot validate your installation. Follow the [separate bench prerequisites](../README.md#before-a-bench-trial).
 - [CAT ATAS tune](cat-atas-tune/README.md) lets stock FT-891 CAT `AC` start,
   stop and report an ATAS-120A tune like TNR (`AC002;` / `AC012;` from Hamlib
   and flrig, `AC000;` to stop, `AC;` reports `AC002;` / `AC000;`).
@@ -211,11 +210,11 @@ conflict is declared, not that every combination has been tested.
 
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
-| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1688 | 10 | 2 | key-bus, menu-bus | — |
+| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 1296 | 10 | 2 | menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
-| [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 452 | 4 | 2 | menu-bus | bandupdown |
+| [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
@@ -224,7 +223,7 @@ conflict is declared, not that every combination has been tested.
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.0` | Simulator tested | DSP (02-05 CS4270): 352 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
-| [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1644, PANEL: 152 | 10 | 4 | key-bus, lifecycle-bus, function-pages, menu-bus | — |
+| [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1092, PANEL: 152 | 9 | 4 | key-bus, lifecycle-bus, menu-bus | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 248, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
@@ -246,7 +245,7 @@ conflict is declared, not that every combination has been tested.
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 2956 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
-| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1592 | 8 | 2 | key-bus, tx-bus, swr-meter, display-bus, menu-bus | — |
+| [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1188 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.4.3` | Simulator tested | MAIN: 956 | 6 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
@@ -286,9 +285,9 @@ Zero-based indexes in each [key table](key-bus/README.md).
 
 | Consumer | `press` | `short_release` | `long_hold` | `multi_press` | `f_chord` | `f_preview` | `modal_key` | `turn` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [`atas-tune`](atas-tune/patch.toml) | — | — | — | — | 9 | — | — | — |
+| [`band-key`](band-key/patch.toml) | 12 | 11, 12 | 12 | 11, 12 | — | — | — | — |
 | [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — |
-| [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | 12 | — | 7 | — |
+| [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | — | — | 7 | — |
 | [`function-pages`](function-pages/patch.toml) | — | — | — | — | — | — | 4 | 0 |
 | [`menu-favorites`](menu-favorites/patch.toml) | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 0 | 2 | — |
 | [`mode-select`](mode-select/patch.toml) | — | — | — | — | — | — | 5 | 2 |
@@ -297,7 +296,6 @@ Zero-based indexes in each [key table](key-bus/README.md).
 | [`softkey-pages`](softkey-pages/patch.toml) | — | — | — | — | 4 | 1 | 3 | — |
 | [`swr-plot`](swr-plot/patch.toml) | — | — | — | — | — | — | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) | — | — | — | — | — | — | 0 | 1 |
-| [`swr-tone`](swr-tone/patch.toml) | — | — | — | — | 8 | — | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | — | — | — | — | — | — | 6 | 3 |
 
 <!-- catalog:end -->

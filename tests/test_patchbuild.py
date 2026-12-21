@@ -470,11 +470,11 @@ note = "Legacy migration read"
         eco_doc = pb.patch_document(eco_spec, {"main": [], "panel": []}, {})
         self.assertEqual(
             eco_doc["requires"],
-            ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"],
+            ["key-bus", "lifecycle-bus", "menu-bus"],
         )
         self.assertEqual(
             eco_doc["targets"]["main"]["requires"],
-            ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"],
+            ["key-bus", "lifecycle-bus", "menu-bus"],
         )
         self.assertEqual(eco_doc["targets"]["panel"]["requires"], [])
 

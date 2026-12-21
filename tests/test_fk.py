@@ -108,13 +108,15 @@ class FKTests(unittest.TestCase):
         identities = re.findall(
             r'\.byte (0x[0-9a-f]+)\s+\.asciz ",([A-Z]+:[A-Z0-9]+);"', source
         )
+        retired_identities = [(0xA6, "TOOL:ECO")]
         self.assertCountEqual(
             [(int(code, 16), value) for code, value in identities],
             [
                 (entry["code"], f"{entry['type'].upper()}:{entry['id']}")
                 for path in FAVORITES.parent.glob("*/patch.toml")
                 for entry in tomllib.loads(path.read_text()).get("actions", [])
-            ],
+            ]
+            + retired_identities,
         )
 
     def test_pinned_inputs(self):

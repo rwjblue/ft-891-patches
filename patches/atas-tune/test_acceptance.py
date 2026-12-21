@@ -7,12 +7,11 @@ from tools.acceptance import RadioTestCase
 MAIN_ATAS_ACTIVE_FLAGS = 0xFF2054
 MAIN_ATAS_SEQ_STATE = 0xFF8B7F
 MAIN_AT_TARGET_IDX = 0xFF9038
-MAIN_AT_TOAST_TICKS = 0xFF9039
 FRAM_AT_CONFIG = 0x5B60
 
 
 class AtasTuneAcceptanceTests(RadioTestCase):
-    patches = ("key-bus", "menu-bus", "atas-tune")
+    patches = ("menu-bus", "atas-tune")
 
     def _u8(self, addr: int) -> int:
         return self.sim.read_main_ram_bytes(addr, 1)[0]
@@ -37,55 +36,6 @@ class AtasTuneAcceptanceTests(RadioTestCase):
             if ms >= 400 and seq == 0 and (flags & 0x20) == 0:
                 return True, ms + 50
         return False, max_ms
-
-    def test_off_and_external_ignore_preset_chord(self) -> None:
-        initial = self.sim.snapshot()
-        for selection in (0, 1):
-            with self.subTest(selection=selection):
-                self.sim.restore(initial)
-                self.cat(f"EX1615{selection};")
-                self.assertEqual(self._u8(0xFF8E09) & 7, selection)
-                before = self.fram(FRAM_AT_CONFIG, 2)
-                self.chord("F", "VM", settle_ms=100)
-                self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), before)
-                self.assertEqual(self._u8(MAIN_AT_TOAST_TICKS), 0)
-                self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
-
-    def test_preset_cycling_live_banner_and_fram_persistence(self) -> None:
-        self.assert_on_operating_screen()
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
-
-        self.cat("EX16152;")
-        # Cycle 0 (1.5) -> 1 (1.8) -> 2 (2.0) -> 3 (MIN DIP)
-        self.chord("F", "VM", settle_ms=100)
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 1)
-        self.assertGreater(self._u8(MAIN_AT_TOAST_TICKS), 0)
-        self.assert_sub_line("ATAS SWR<=1.8", contains=True)
-        self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), bytes([0xA7, 1]))
-
-        self.chord("F", "VM", settle_ms=100)
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 2)
-        self.assert_sub_line("ATAS SWR<=2.0", contains=True)
-
-        self.chord("F", "VM", settle_ms=100)
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
-        self.assert_sub_line("ATAS: MIN DIP", contains=True)
-        self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), bytes([0xA7, 3]))
-
-        # Power cycle -> preset 3 persists cleanly from FRAM 0x5B60
-        self.power_cycle()
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
-
-        self.cat("EX16152;")
-        # Cycle 3 -> 4 (1.3) -> 0 (1.5)
-        self.chord("F", "VM", settle_ms=100)
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 4)
-        self.assert_sub_line("ATAS SWR<=1.3", contains=True)
-
-        self.chord("F", "VM", settle_ms=100)
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
-        self.assert_sub_line("ATAS SWR<=1.5", contains=True)
-        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
 
     def test_only_current_settled_match_commits(self) -> None:
         # Seed a prior valid 40 m tune so the virtual motor skips homing.
@@ -119,8 +69,7 @@ class AtasTuneAcceptanceTests(RadioTestCase):
             with self.subTest(case=name):
                 self.sim.restore(ready)
                 if preset == 0:
-                    for _ in range(2):
-                        self.chord("F", "VM", settle_ms=80)
+                    self.assertEqual(self.cat("EX19010;"), "")
                 self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), preset)
                 self.tap("A", settle_ms=0)
                 self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 6, poll_ms=5)
@@ -171,10 +120,9 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.sim.set_atas(attached=True, pos_um=250000, min_swr10=12, coast_ms=45)
         self.cat("EX16152;FA007100000;", wait_ms=150)
 
-        # 1. Select preset 3 (MIN DIP) and cold-start tune 40 m (7.100 MHz) with 45 ms coast.
+        # 1. Select preset 3 (MIN DIP) via CAT EX19013; and cold-start tune 40 m (7.100 MHz).
         #    Stock MAIN overshoots to 3.1:1; patched must lock near dead-center (<= 1.3:1)!
-        for _ in range(3):
-            self.chord("F", "VM", settle_ms=80)
+        self.assertEqual(self.cat("EX19013;"), "")
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
 
         done, _elapsed = self._run_atas_tune(max_ms=75000)
@@ -191,8 +139,7 @@ class AtasTuneAcceptanceTests(RadioTestCase):
 
         # 2. Default <= 1.5:1 preset on 40 m QSY (7.150 MHz, 45 ms coast) -> stops <= 1.6:1
         self.sim.restore(snap_40m)
-        for _ in range(2):
-            self.chord("F", "VM", settle_ms=80)
+        self.assertEqual(self.cat("EX19010;"), "")
         self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 0)
         self.sim.set_atas(attached=True, pos_um=-1, min_swr10=12, coast_ms=45)
         self.cat("FA007150000;", wait_ms=150)
@@ -219,8 +166,7 @@ class AtasTuneAcceptanceTests(RadioTestCase):
 
         # Freeze meter inputs after coarse capture to force a flat mismatch or PA dropout.
         self.sim.restore(snap_40m)
-        for _ in range(2):
-            self.chord("F", "VM", settle_ms=80)
+        self.assertEqual(self.cat("EX19010;"), "")
         self.cat("FA007150000;", wait_ms=150)
         self.tap("A", settle_ms=0)
         self.wait_until(lambda: self._u8(MAIN_ATAS_SEQ_STATE) == 6, poll_ms=5)
@@ -251,31 +197,26 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.assertFalse(self.dsp().tx_active)
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
 
-    def test_menu_1901_and_cat_ex1901_sync_with_chord_and_persist(self) -> None:
+    def test_menu_1901_and_cat_ex1901_persist(self) -> None:
         # Cold boot default: 0 (<=1.5)
         self.assertEqual(self.cat("EX1901;"), "EX19010;")
         self.assertEqual(self.cat("EX19015;"), "?;")
 
-        # Write 3 (MIN DIP) over CAT -> persists immediately & updates live RAM
-        self.assertEqual(self.cat("EX19013;"), "")
-        self.assertEqual(self.cat("EX1901;"), "EX19013;")
-        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
-        self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), bytes([0xA7, 3]))
-
-        # [F]+[V/M] chord advances from 3 -> 4 (<=1.3), reflected by CAT EX1901;
-        self.cat("EX16152;")
-        self.chord("F", "VM", settle_ms=100)
+        # Write 4 (<=1.3) over CAT -> persists immediately & updates live RAM
+        self.assertEqual(self.cat("EX19014;"), "")
         self.assertEqual(self.cat("EX1901;"), "EX19014;")
+        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 4)
+        self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), bytes([0xA7, 4]))
         self.power_cycle()
         self.assertEqual(self.cat("EX1901;"), "EX19014;")
 
-        # Open Menu 19-01, verify rendered row, edit CCW 4 -> 0 (via CLAR default reset), commit
+        # Open Menu 19-01, verify rendered row, reset to default 0 via CLAR, commit
         fram = bytearray(self.sim.fram_bytes())
         fram[0x0156] = 0x9E  # 18-03
         fram[0x0157] = 3
         self.sim.load_fram(bytes(fram))
         self.power_cycle()
-        self.long_hold("F", hold_ms=2250)
+        self.long_hold("F", hold_ms=1250)
         self.turn_multi(1)  # 19-01
         row = self.ram(0xFF8CD7, 1)[0]
         raw = self.panel_ram(0xFF2A8C + row * 50, 50)

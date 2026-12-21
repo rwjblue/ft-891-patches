@@ -95,7 +95,7 @@ static void test_slew_convergence(void) {
     assert(st_slew_step(0x1000u, 0x1000u) == 0x1000u);
 }
 
-static void test_cold_boot_and_chord_toggle_and_toast(void) {
+static void test_cold_boot_and_menu_ops(void) {
     SwrToneEnv e;
     memset(&e, 0, sizeof(e));
     e.fram[0] = 0xffu;
@@ -117,88 +117,19 @@ static void test_cold_boot_and_chord_toggle_and_toast(void) {
     st_ensure_loaded(&e);
     assert(e.enabled == 0u);
 
-    /* [F]+[A>M] toggles ON, persists FRAM, beeps, and arms 150-tick toast. */
-    assert(st_f_chord(&e) == 1u);
+    /* Menu 19-02 GET/SET/COMMIT toggles ON and persists FRAM. */
+    assert(st_menu_ops(&e, 0u, 0u) == 0u);
+    assert(st_menu_ops(&e, 1u, 1u) == 1u);
+    assert(st_menu_ops(&e, 2u, 0u) == 1u);
     assert(e.enabled == 1u);
     assert(e.fram[0] == ST_FRAM_MAGIC && e.fram[1] == 1u);
     assert(e.fram_writes == 1u);
-    assert(e.beep_click_calls == 1u);
-    assert(e.toast_ticks == ST_TOAST_TICKS);
 
-    /* Display Bus Slot 3 renders ON toast when clear. */
-    uint8_t frame[183];
-    memset(frame, 0, sizeof(frame));
-    frame[0] = 0x20u;
-    st_toast_frame(&e, frame);
-    assert((frame[8] & 0x01u) == 0x01u);
-    assert(memcmp(&frame[125], "   SWR TONE         ON      ", 28u) == 0);
-
-    /* Yields when any overlay bit in 0x67 is already set. */
-    const uint8_t masks[5] = {0x01u, 0x02u, 0x04u, 0x20u, 0x40u};
-    for (unsigned i = 0; i < 5u; ++i) {
-        memset(frame, 0, sizeof(frame));
-        frame[0] = 0x20u;
-        frame[8] = masks[i];
-        st_toast_frame(&e, frame);
-        assert(frame[8] == masks[i]);
-        assert(frame[125] == 0u);
-    }
-
-    /* Toggling OFF renders OFF toast and timer still counts down to 0 when disabled! */
-    assert(st_f_chord(&e) == 1u);
+    assert(st_menu_ops(&e, 1u, 0u) == 0u);
+    assert(st_menu_ops(&e, 2u, 0u) == 0u);
     assert(e.enabled == 0u);
     assert(e.fram[1] == 0u);
-    assert(e.toast_ticks == ST_TOAST_TICKS);
-    memset(frame, 0, sizeof(frame));
-    frame[0] = 0x20u;
-    st_toast_frame(&e, frame);
-    assert(memcmp(&frame[125], "   SWR TONE        OFF      ", 28u) == 0);
-
-    for (unsigned i = 0; i < ST_TOAST_TICKS; ++i) {
-        st_tick_body(&e);
-    }
-    assert(e.toast_ticks == 0u);
-    memset(frame, 0, sizeof(frame));
-    frame[0] = 0x20u;
-    st_toast_frame(&e, frame);
-    assert(frame[8] == 0u);
-
-    /* Chord refused during TX, menus, popups, scope, ATAS, FC-50, or busy tx-bus. */
-    e.rx.wait_display_flags = 0x80u;
-    assert(st_f_chord(&e) == 0u);
-    e.rx.wait_display_flags = 0u;
-
-    static const uint8_t allowed_modes[] = {0x02u, 0x04u, 0x06u};
-    for (size_t i = 0; i < sizeof(allowed_modes); ++i) {
-        e.rx.radio_mode_flags = allowed_modes[i]; /* sticky/stale post-Menu-edit bits allowed */
-        assert(st_f_chord(&e) == 1u);
-        assert(e.enabled == 1u);
-        assert(st_f_chord(&e) == 1u);
-        assert(e.enabled == 0u);
-    }
-
-    static const uint8_t blocked_modes[] = {0x01u, 0x08u, 0x0cu, 0x80u};
-    for (size_t i = 0; i < sizeof(blocked_modes); ++i) {
-        e.rx.radio_mode_flags = blocked_modes[i];
-        assert(st_f_chord(&e) == 0u);
-    }
-    e.rx.radio_mode_flags = 0u;
-
-    /* Stale FC-50 wait_tuner_flags bit 6 (0x40) is allowed; active bit 7 (0x80) blocks. */
-    e.rx.wait_tuner_flags = 0x40u;
-    assert(st_f_chord(&e) == 1u);
-    assert(st_f_chord(&e) == 1u);
-    e.rx.wait_tuner_flags = 0x80u;
-    assert(st_f_chord(&e) == 0u);
-    e.rx.wait_tuner_flags = 0u;
-
-    e.rx.panel_popup_screen_flags = 0x80u; /* popup */
-    assert(st_f_chord(&e) == 0u);
-    e.rx.panel_popup_screen_flags = 0u;
-
-    e.tx_bus.quick_tune_status = 3u;
-    assert(st_f_chord(&e) == 0u);
-    e.tx_bus.quick_tune_status = 0u;
+    assert(e.fram_writes == 2u);
 }
 
 static void test_quick_tune_and_sweep_qualification_and_gates(void) {
@@ -347,7 +278,7 @@ static void test_preemption_and_hardware_release_and_stale_sim_decay(void) {
 int main(void) {
     test_lut_exactness_and_clamping();
     test_slew_convergence();
-    test_cold_boot_and_chord_toggle_and_toast();
+    test_cold_boot_and_menu_ops();
     test_quick_tune_and_sweep_qualification_and_gates();
     test_preemption_and_hardware_release_and_stale_sim_decay();
     return 0;

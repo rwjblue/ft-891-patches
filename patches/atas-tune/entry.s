@@ -6,13 +6,13 @@
 ;   - Immediate brake (0x60 stop voltage) upon coarse capture, followed by
 ;     band-aware pulsed fine-tune micro-steps (20 ms on < 10 MHz, 40 ms on
 ;     30 m-6 m) with 80 ms coast+ADC settle and 1-tap reverse step-back.
-;   - Configurable SWR stop target cycled via [F] + [V/M] (key-bus f_chord[9]
-;     at 0x40224) and persisted in 2 B FRAM (0x5B60..0x5B61):
-;       0 = <= 1.5:1 (default)   "ATAS SWR<=1.5  "
-;       1 = <= 1.8:1             "ATAS SWR<=1.8  "
-;       2 = <= 2.0:1             "ATAS SWR<=2.0  "
-;       3 = MIN dip-seek         "ATAS: MIN DIP  "
-;       4 = <= 1.3:1             "ATAS SWR<=1.3  "
+;   - Configurable SWR stop target via Menu 19-01 / CAT EX1901, persisted in
+;     2 B FRAM (0x5B60..0x5B61):
+;       0 = <= 1.5:1 (default)
+;       1 = <= 1.8:1
+;       2 = <= 2.0:1
+;       3 = MIN DIP
+;       4 = <= 1.3:1
 ;   - Caps per-direction coarse search timeout to 45 s (4500 x 10 ms).
 ;   - Leaves atas_overcurrent_check (0x01dfa4), 10 W TX cap (0x02bd4c),
 ;     State 8 cooldown, and manual UP/DOWN (States 9-15) 100% stock.
@@ -20,7 +20,7 @@
 ; Scratch RAM (0xFF9036..0xFF903F, 10 B):
 ;   0xFF9036..0xFF9037  at_ram_magic   (uint16_t: 0x4154 'AT' cold-boot guard)
 ;   0xFF9038            at_target_idx  (uint8_t: 0..4 preset index)
-;   0xFF9039            at_toast_ticks (uint8_t: 0..150 live banner timer)
+;   0xFF9039            reserved pad
 ;   0xFF903A            at_fine_phase  (uint8_t: 0=SETTLE 1=PULSE 2=FINAL_P 3=FINAL_S)
 ;   0xFF903B            at_fine_timer  (uint8_t: 10 ms countdown)
 ;   0xFF903C            at_best_swr    (uint8_t: best settled swr10, 99=none)
@@ -30,8 +30,6 @@
 
 	.h8300sx
 	.include "include/menu_bus.inc"
-	.include "include/rx_guards.inc"
-	.include "include/sub_text_line.inc"
 	.include "include/swr_math.inc"
 	.section .text
 	.align 2
@@ -43,9 +41,7 @@
 	.equ AT_MAX_REV_STEPS, 6
 
 	.global at_calc_swr10
-	.global _at_f_chord
 	.global _at_seq_step
-	.global _at_toast_overlay
 	.global _at_menu_ops
 	.global atas_menu_desc
 
@@ -94,8 +90,6 @@ at_ensure_loaded:
 	add.l	#4, er7
 	mov.l	@er7+, er2
 
-	sub.b	r0l, r0l
-	mov.b	r0l, @at_toast_ticks:24
 	jsr	@at_reset_fine:24
 	mov.w	#0x4154, r0
 	mov.w	r0, @at_ram_magic:24
@@ -119,103 +113,6 @@ at_calc_swr10:
 
 	SWR_DEFINE_CORRECTED at_swr_corrected, at_swr_ratio_10
 	SWR_DEFINE_RATIO_10 at_swr_ratio_10
-
-; ---------------------------------------------------------------------------
-; key-bus f_chord[9] (0x40224): _at_f_chord ([F] + [V/M])
-;   Cycles ATAS SWR target preset (0..4), persists to FRAM 0x5B60..0x5B61,
-;   triggers 1.5 s banner, and beeps confirmation.
-;   Output: r0l = 1 (consumed) or 0 (fall through to stock).
-; ---------------------------------------------------------------------------
-_at_f_chord:
-	mov.b	@menu_tuner_select:24, r0l
-	and.b	#7, r0l
-	cmp.b	#2, r0l			; 16-15 = ATAS
-	bne	.Lfc_pass:16
-
-	; Only act on normal RX operating screen (idle RX, no popups/menus/TX).
-	RX_GUARD_CALL_PRESERVE_ER23 at_f_chord_guards, at_rx_guard_walk
-	beq	.Lfc_pass:16
-
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-	jsr	@at_ensure_loaded:24
-
-	mov.b	@at_target_idx:24, r0l
-	inc.b	r0l
-	cmp.b	#5, r0l
-	blo	.Lfc_wrap_ok:16
-	sub.b	r0l, r0l
-.Lfc_wrap_ok:
-	mov.b	r0l, @at_target_idx:24
-
-	; Persist 2 B [0xA7, target_idx] to FRAM 0x5B60
-	bsr	at_save_fram:16
-
-	mov.b	#35, r0l		; ~1.75 s live banner (~20 Hz payload frames)
-	mov.b	r0l, @at_toast_ticks:24
-	jsr	@beep_key_click:24
-
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.b	#1, r0l
-	rts
-
-.Lfc_pass:
-	sub.b	r0l, r0l
-	rts
-
-; ---------------------------------------------------------------------------
-; MAIN hook (0x022f4e, jsr): _at_toast_overlay
-;   Wraps 2nd panel_format_function_label call (slot 1 = [B]) in
-;   panel_build_operating_payload. After stock returns, er2 = payload + 112.
-;   While at_toast_ticks > 0, writes 15-char ATAS target banner into
-;   op_sub_text_line (payload + 41..55) and sets op_sub_freq_flags bit 0.
-; ---------------------------------------------------------------------------
-_at_toast_overlay:
-	jsr	@panel_format_function_label:24
-
-	mov.l	er0, @-er7
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-
-	jsr	@at_ensure_loaded:24
-
-	mov.b	@at_toast_ticks:24, r0l
-	cmp.b	#0, r0l
-	beq	.Lto_done:16
-	dec.b	r0l
-	mov.b	r0l, @at_toast_ticks:24
-
-	; er2 = payload base (current er2 - 112)
-	sub.l	#112, er2
-	bsr	at_sub_text_line_init:16	; enables bit 0, returns er3 = er2 + 41
-
-	; er1 = &at_banner_table[target_idx * 15]
-	sub.l	er0, er0
-	mov.b	@at_target_idx:24, r0l
-	cmp.b	#5, r0l
-	blo	.Lto_idx_ok:16
-	sub.b	r0l, r0l
-.Lto_idx_ok:
-	mov.b	#15, r1l
-	mulxu.b	r1l, r0
-	mov.l	#at_banner_table, er1
-	add.l	er0, er1
-
-	mov.b	#15, r0h
-.Lto_copy:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lto_copy:16
-
-.Lto_done:
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-	mov.l	@er7+, er0
-	rts
 
 ; ---------------------------------------------------------------------------
 ; MAIN hook (0x01df50, jsr): _at_seq_step
@@ -553,9 +450,6 @@ at_settled_sample:
 	mov.b	@er1, r1l
 	rts
 
-	SUB_TEXT_LINE_DEFINE_INIT at_sub_text_line_init
-	RX_GUARD_DEFINE_WALKER at_rx_guard_walk
-
 ; ---------------------------------------------------------------------------
 ; Helper: at_save_fram
 ;   Persists [0xA7, @at_target_idx] to FRAM 0x5B60..0x5B61.
@@ -621,19 +515,5 @@ at_menu_labels:
 	.ascii	"<=1.3     "
 
 	.align 2
-at_f_chord_guards:
-	RX_GUARD_ENTRY wait_display_flags, 0x80
-	RX_GUARDS_CHORD_BASE
-	RX_GUARD_ENTRY radio_mode_flags, 0x89
-	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf0
-	RX_GUARD_END
-	.align 2
 at_target_table:
 	.byte	15, 18, 20, 0, 13
-
-at_banner_table:
-	.ascii	"ATAS SWR<=1.5  "
-	.ascii	"ATAS SWR<=1.8  "
-	.ascii	"ATAS SWR<=2.0  "
-	.ascii	"ATAS: MIN DIP  "
-	.ascii	"ATAS SWR<=1.3  "

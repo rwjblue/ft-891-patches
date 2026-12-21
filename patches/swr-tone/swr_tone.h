@@ -15,7 +15,6 @@
 
 #define ST_FRAM_MAGIC 0x53u
 #define ST_RAM_MAGIC 0x5354u
-#define ST_TOAST_TICKS 150u
 #define ST_SETTLE_MS 30u
 #define ST_STALE_MS 150u
 #define ST_STOP_FAILSAFE_MS 8u
@@ -65,7 +64,6 @@ typedef struct {
     /* 8 B patch scratch RAM (0xFF900C..0xFF9013) */
     uint16_t ram_magic;
     uint8_t enabled;
-    uint8_t toast_ticks;
     uint8_t state;
     uint8_t timer_ms;
     uint16_t cur_step;
@@ -109,7 +107,6 @@ typedef struct {
     unsigned pwm_enable_calls;
     unsigned sidetone_stop_calls;
     unsigned dac_update_calls;
-    unsigned beep_click_calls;
 } SwrToneEnv;
 
 static inline uint16_t st_step_to_hz(uint16_t step) {
@@ -170,7 +167,6 @@ static inline void st_ensure_loaded(SwrToneEnv *e) {
     } else {
         e->enabled = 0u;
     }
-    e->toast_ticks = 0u;
     st_reset_idle(e);
     e->ram_magic = ST_RAM_MAGIC;
 }
@@ -270,15 +266,6 @@ static inline void st_trigger_stop(SwrToneEnv *e) {
 
 static inline void st_tick_body(SwrToneEnv *e) {
     st_ensure_loaded(e);
-
-    if (e->toast_ticks != 0u) {
-        if ((e->rx.wait_display_flags & FT891_GUARD_WAIT_TX) != 0u ||
-            e->rx.tx_rx_seq_state != 0u) {
-            e->toast_ticks = 0u;
-        } else if ((e->dial_motion_flags & 0x01u) != 0u) {
-            e->toast_ticks--;
-        }
-    }
 
     if (e->state == ST_STATE_STOPPING) {
         if (st_stock_tpu3_busy(e) ||
@@ -392,60 +379,14 @@ static inline void st_tick_body(SwrToneEnv *e) {
     }
 }
 
-static inline uint8_t st_f_chord(SwrToneEnv *e) {
-    bool safe_rx =
-        ft891_tx_idle_ok(
-            e->rx.wait_display_flags,
-            e->rx.tx_rx_seq_state,
-            e->rx.mox_flags,
-            e->rx.cw_spot_flags,
-            e->rx.cat_control_flags,
-            e->rx.io_phdr
-        ) &&
-        ft891_screen_base_ok(
-            e->rx.panel_special_mode_flags,
-            e->rx.panel_list_screen_flags,
-            e->rx.cw_edit_and_list_flags,
-            e->rx.tuner_active_flags,
-            e->rx.vfo_temp_and_tx_flags
-        ) &&
-        ((e->rx.radio_mode_flags & FT891_GUARD_RADIO_NORMAL) == 0u) &&
-        ((e->rx.panel_popup_screen_flags & FT891_GUARD_POPUP_ALL) == 0u) &&
-        ((e->rx.panel_test_mode_flags & FT891_GUARD_PANEL_TEST) == 0u) &&
-        ((e->rx.atas_active_and_tx_flags & FT891_GUARD_ATAS) == 0u) &&
-        ((e->rx.wait_tuner_flags & FT891_GUARD_WAIT_TUNER) == 0u) &&
-        !tx_bus_probe_is_busy(
-            e->tx_bus.abi_main,
-            e->tx_bus.quick_tune_status,
-            e->tx_bus.abi_sweep,
-            e->tx_bus.sweep_status
-        );
-    if (!safe_rx) {
-        return 0u;
-    }
+static inline uint8_t st_menu_ops(SwrToneEnv *e, uint8_t op, uint8_t val) {
     st_ensure_loaded(e);
-    e->enabled = (uint8_t)((e->enabled ^ 1u) & 1u);
-    st_save_fram(e, e->enabled);
-    e->toast_ticks = ST_TOAST_TICKS;
-    e->beep_click_calls++;
-    return 1u;
-}
-
-static inline void st_toast_frame(const SwrToneEnv *e, uint8_t frame[183]) {
-    if (e->ram_magic != ST_RAM_MAGIC || e->toast_ticks == 0u) {
-        return;
+    if (op == 1u) {
+        e->enabled = val ? 1u : 0u;
+    } else if (op == 2u) {
+        st_save_fram(e, e->enabled);
     }
-    if ((frame[8] & 0x67u) != 0u) {
-        return;
-    }
-    if ((e->swr_display_flags & FT891_GUARD_SWR_ANY_FAULT) != 0u ||
-        (e->rx.wait_display_flags & FT891_GUARD_WAIT_TX) != 0u) {
-        return;
-    }
-    static const char kOn[29] = "   SWR TONE         ON      ";
-    static const char kOff[29] = "   SWR TONE        OFF      ";
-    memcpy(&frame[125], e->enabled ? kOn : kOff, 28u);
-    frame[8] |= 0x01u;
+    return e->enabled;
 }
 
 #endif /* FT891_SWR_TONE_H */
