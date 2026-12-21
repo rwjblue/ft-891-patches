@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add STH, CMPGTSP, CMPLTSP, and per-hook writable_args buffer-pointer contract support in tools/c674x.py and tools/patchbuild.py, enforce non-DSP Hook.parallel/writable_args rejection, and extend tests/acceptance/test_dsp_idle_emu.py with active-RX MEGPD sleep, UART0 0x45/0x46 DNR/DNF toggle reset, and direct C674x clamp/dispatch unit tests."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/228"]

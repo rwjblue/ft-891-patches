@@ -15,14 +15,16 @@ SPEC_PATH = PATCH_DIR / "patch.toml"
 ASM_PATH = PATCH_DIR / "dsp_entry.s"
 
 CAVE_BASE = 0x1183E000
-CAVE_SIZE = 192
+CAVE_SIZE = 352
 
 
 def _synthetic_stock_dat() -> bytes:
     """Create a synthetic stock .dat covering dsp-idle's L2 edit/hook addresses."""
     entry = 0x11802000
-    # Stock-like section layout covering 0x11802000, 0x1180eb20, 0x11812ec0..0x11812f80, 0x11815160..0x11815180
+    # Stock-like section layout covering 0x11802000, 0x11809280..0x118092a0,
+    # 0x1180eb20, 0x11812ec0..0x11812f80, and 0x11815160..0x11815180.
     sec0 = bytes(32)  # 0x11802000..0x11802020
+    sec_af = bytes(32)  # 0x11809280..0x118092a0 (DNF + DNR call sites)
     sec_uart = bytes(
         32
     )  # 0x1180eb20..0x1180eb40 (includes ft891_scope hook 0x1180eb24)
@@ -32,6 +34,7 @@ def _synthetic_stock_dat() -> bytes:
         entry,
         [
             (0x11802000, sec0),
+            (0x11809280, sec_af),
             (0x1180EB20, sec_uart),
             (0x11812EC0, sec_int7),
             (0x11815160, sec_main),
@@ -50,7 +53,7 @@ class DspIdlePatchTests(unittest.TestCase):
         self.obj = self.objs[0]
 
     def test_spec_metadata_allocations_and_hardware_guard(self) -> None:
-        self.assertEqual(self.spec.version, "0.1.0")
+        self.assertEqual(self.spec.version, "0.2.0")
         self.assertEqual(set(self.spec.targets), {"dsp"})
         self.assertEqual(self.dsp.release, "02-05")
         self.assertEqual(self.dsp.image_format, "dat-l2")
@@ -73,10 +76,13 @@ class DspIdlePatchTests(unittest.TestCase):
         self.assertEqual(len(self.obj.data) % 32, 0)
         self.assertEqual(self.placed_syms["dsp_idle_loop"], CAVE_BASE)
         self.assertEqual(self.placed_syms["check_idle"], CAVE_BASE + 14 * 4)
+        self.assertEqual(self.placed_syms["dsp_dnr_gate"], CAVE_BASE + 44 * 4)
+        self.assertEqual(self.placed_syms["dsp_auto_notch_gate"], CAVE_BASE + 58 * 4)
+        self.assertEqual(self.placed_syms["dnf_clamp_loop"], CAVE_BASE + 72 * 4)
 
         # Every word 7 of every 32-byte fetch packet must NEVER have top nibble 0xE
         words = struct.unpack(f"<{CAVE_SIZE // 4}I", self.obj.data)
-        self.assertEqual(len(words), 48)
+        self.assertEqual(len(words), 88)
         for idx, word in enumerate(words):
             addr = CAVE_BASE + idx * 4
             if (addr & 0x1F) == 0x1C:
@@ -99,6 +105,9 @@ class DspIdlePatchTests(unittest.TestCase):
         def b_s1(pc: int, target: int, pred: int = 0) -> int:
             return (pred << 28) | (disp21(pc, target) << 7) | 0x10
 
+        def b_s2(pc: int, target: int, pred: int = 0) -> int:
+            return (pred << 28) | (disp21(pc, target) << 7) | 0x12
+
         def mvkl_s1(val: int, dst: int) -> int:
             return (dst << 23) | ((val & 0xFFFF) << 7) | 0x28
 
@@ -106,6 +115,7 @@ class DspIdlePatchTests(unittest.TestCase):
             return (dst << 23) | (((val >> 16) & 0xFFFF) << 7) | 0x68
 
         check_idle = CAVE_BASE + 14 * 4
+        dnf_clamp_loop = CAVE_BASE + 72 * 4
         expected = [
             # 0..6: CALLP dsp_uart0_cmd_task + check dsp_audio_frame_ready
             callp_b3(CAVE_BASE + 0x00, syms["dsp_uart0_cmd_task"]),
@@ -157,7 +167,54 @@ class DspIdlePatchTests(unittest.TestCase):
             0x0001E000,  # IDLE
             b_s1(CAVE_BASE + 0xA8, CAVE_BASE),
             0x00008000,  # NOP 5
-            # 44..47: .align 32 NOP padding
+            # 44..57: dsp_dnr_gate (check dsp_reg_dnr_level -> dsp_dnr_update;
+            #         else check dsp_dnr_prev_level -> dsp_dnr_init; else B.S2 B3)
+            mvkl_s1(syms["dsp_reg_dnr_level"], 1),
+            mvkh_s1(syms["dsp_reg_dnr_level"], 1),
+            0x00040204,  # LDHU.D1T1 *A1, A0
+            0x00006000,  # NOP 4
+            b_s1(CAVE_BASE + 0xC0, syms["dsp_dnr_update"], pred=0xC),
+            0x00008000,  # NOP 5
+            mvkl_s1(syms["dsp_dnr_prev_level"], 1),
+            mvkh_s1(syms["dsp_dnr_prev_level"], 1),
+            0x00040204,  # LDHU.D1T1 *A1, A0
+            0x00006000,  # NOP 4
+            b_s1(CAVE_BASE + 0xD8, syms["dsp_dnr_init"], pred=0xC),
+            0x00008000,  # NOP 5
+            0x000C0362,  # B.S2 B3
+            0x00008000,  # NOP 5
+            # 58..71: dsp_auto_notch_gate (check dsp_reg_auto_notch -> dsp_auto_notch_run;
+            #         else clear 0x11822006 + setup [-0.9f, +0.9f] clamp constants)
+            mvkl_s1(syms["dsp_reg_auto_notch"], 1),
+            mvkh_s1(syms["dsp_reg_auto_notch"], 1),
+            0x00040204,  # LDHU.D1T1 *A1, A0
+            0x00006000,  # NOP 4
+            b_s1(CAVE_BASE + 0xF8, syms["dsp_auto_notch_run"], pred=0xC),
+            0x00008000,  # NOP 5
+            mvkl_s1(syms["dsp_auto_notch_cached_command"], 1),
+            mvkh_s1(syms["dsp_auto_notch_cached_command"], 1),
+            0x00040254,  # STH.D1T1 A0, *A1
+            mvkl_s1(0x3F666666, 5),
+            mvkh_s1(0x3F666666, 5),
+            mvkl_s1(0xBF666666, 6),
+            mvkh_s1(0xBF666666, 6),
+            0x0000182A,  # MVK.S2 48, B0
+            # 72..83: dnf_clamp_loop (48-sample [-0.9f, +0.9f] in-place limiter) + B.S2 B3
+            0x03900264,  # LDW.D1T1 *A4, A7
+            0x0003E05A,  # ADD.L2 -1, B0, B0
+            0x00004000,  # NOP 3
+            0x0094EE60,  # CMPGTSP.S1 A7, A5, A1
+            0x0118EEA0,  # CMPLTSP.S1 A7, A6, A2
+            0x82900274,  # [A1] STW.D1T1 A5, *A4
+            0xA3100274,  # [A2] STW.D1T1 A6, *A4
+            b_s2(
+                CAVE_BASE + 0x13C, dnf_clamp_loop, pred=0x2
+            ),  # [B0] B.S2 dnf_clamp_loop
+            0x02108940,  # ADD.D1 A4, 4, A4
+            0x00006000,  # NOP 4
+            0x000C0362,  # B.S2 B3
+            0x00008000,  # NOP 5
+            # 84..87: .align 32 NOP padding
             0x00000000,
             0x00000000,
             0x00000000,
@@ -165,12 +222,22 @@ class DspIdlePatchTests(unittest.TestCase):
         ]
         self.assertEqual(list(words), expected)
 
-    def test_six_in_place_l2_edits_and_hook_match_assembled_c674x_words(self) -> None:
+    def test_eight_in_place_l2_edits_and_hooks_match_assembled_c674x_words(
+        self,
+    ) -> None:
         all_in_place = {
             r.address: struct.unpack("<I", r.data)[0]
             for r in [*self.regions[1:], *self.dsp.edits]
         }
         expected_in_place = {
+            0x1180928C: struct.unpack(
+                "<I",
+                c674x.assemble_c674x("CALLP.S2 0x1183e0e8, B3 ||", 0x1180928C).data,
+            )[0],
+            0x11809294: struct.unpack(
+                "<I",
+                c674x.assemble_c674x("CALLP.S2 0x1183e0b0, B3 ||", 0x11809294).data,
+            )[0],
             0x11812ED0: struct.unpack(
                 "<I",
                 c674x.assemble_c674x("CALLP.S2 0x1180e08c, B3", 0x11812ED0).data,
@@ -188,7 +255,11 @@ class DspIdlePatchTests(unittest.TestCase):
             )[0],
         }
         self.assertEqual(all_in_place, expected_in_place)
-        # Verify exact hex words
+        # Verify exact hex words (including parallel p-bit = 1 on 0x1180928c / 0x11809294)
+        self.assertEqual(all_in_place[0x1180928C], 0x1069CD13)
+        self.assertEqual(all_in_place[0x1180928C] & 1, 1)
+        self.assertEqual(all_in_place[0x11809294], 0x1069C613)
+        self.assertEqual(all_in_place[0x11809294] & 1, 1)
         self.assertEqual(all_in_place[0x11812ED0], 0x1FF63992)
         self.assertEqual(all_in_place[0x11812F00], 0x008019A9)
         self.assertEqual(all_in_place[0x11812F68], 0x001CA35A)
@@ -204,7 +275,7 @@ class DspIdlePatchTests(unittest.TestCase):
         verified = c674x.audit_dsp_target(
             self.dsp, self.spec.root, patch_name="dsp-idle"
         )
-        self.assertEqual(verified, 48)
+        self.assertEqual(verified, 88)
 
     def test_clean_room_dat_l2_json_and_stacking_overlap_tests(self) -> None:
         doc = pb.patch_document(self.spec, {"dsp": self.regions}, {})
@@ -221,7 +292,7 @@ class DspIdlePatchTests(unittest.TestCase):
         )
         self.assertEqual(len(dsp_doc["sections"]), 1)
         self.assertEqual(dsp_doc["sections"][0]["address"], "0x1183e000")
-        self.assertEqual(len(dsp_doc["regions"]), 6)
+        self.assertEqual(len(dsp_doc["regions"]), 8)
         # Clean-room public JSON must omit stock expect bytes
         for row in dsp_doc["regions"]:
             self.assertNotIn("expect", row)
@@ -264,21 +335,22 @@ class DspIdlePatchTests(unittest.TestCase):
         _, l2_ba = c674x.decode_dsp_l2_image(ba)
         self.assertEqual(l2_ab, l2_ba)
 
-        # Colliding peer on 0x11815170 or 0x1183e000 must fail closed
-        clash_hook = {
-            "id": "clash-hook",
-            "targets": {
-                "dsp": {
-                    "base_size": len(stock),
-                    "base_sha256": hashlib.sha256(stock).hexdigest(),
-                    "format": "dat-l2",
-                    "sections": [],
-                    "regions": [{"offset": "0x11815170", "hex": "00000000"}],
-                }
-            },
-        }
-        with self.assertRaisesRegex(ValueError, "L2 byte collision"):
-            c674x.compose_dsp_dat(stock, [synth_doc, clash_hook])
+        # Colliding peer on any hook (0x1180928c, 0x11809294, 0x11815170) or cave must fail closed
+        for clash_addr in ("0x1180928c", "0x11809294", "0x11815170"):
+            clash_hook = {
+                "id": f"clash-{clash_addr}",
+                "targets": {
+                    "dsp": {
+                        "base_size": len(stock),
+                        "base_sha256": hashlib.sha256(stock).hexdigest(),
+                        "format": "dat-l2",
+                        "sections": [],
+                        "regions": [{"offset": clash_addr, "hex": "00000000"}],
+                    }
+                },
+            }
+            with self.assertRaisesRegex(ValueError, "L2 byte collision"):
+                c674x.compose_dsp_dat(stock, [synth_doc, clash_hook])
 
         clash_cave = {
             "id": "clash-cave",
@@ -287,7 +359,7 @@ class DspIdlePatchTests(unittest.TestCase):
                     "base_size": len(stock),
                     "base_sha256": hashlib.sha256(stock).hexdigest(),
                     "format": "dat-l2",
-                    "sections": [{"address": "0x1183e080", "hex": "00" * 32}],
+                    "sections": [{"address": "0x1183e120", "hex": "00" * 32}],
                     "regions": [],
                 }
             },

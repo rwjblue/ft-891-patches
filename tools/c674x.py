@@ -492,7 +492,7 @@ def _encode_mem(
 ) -> int:
     if len(operands) != 2:
         raise ValueError(f"{where}: {op} expects 2 operands")
-    is_store = op in ("STW", "STB")
+    is_store = op in ("STW", "STH", "STB")
     mem_tok, reg_tok = (
         (operands[1], operands[0]) if is_store else (operands[0], operands[1])
     )
@@ -528,6 +528,7 @@ def _encode_mem(
         "LDHU": 0x04,
         "LDBU": 0x14,
         "STB": 0x34,
+        "STH": 0x54,
         "LDW": 0x64,
         "STW": 0x74,
     }[op]
@@ -819,7 +820,7 @@ def assemble_c674x(
                 | pbit
             )
 
-        elif op in ("LDHU", "LDW", "LDBU", "STW", "STB"):
+        elif op in ("LDHU", "LDW", "LDBU", "STW", "STH", "STB"):
             word = _encode_mem(op, operands, unit, pred, pbit, all_symbols, where)
 
         elif op == "OR":
@@ -875,6 +876,19 @@ def assemble_c674x(
                 raise ValueError(f"{where}: CMPEQ requires .L1 or .L2, got .{unit}")
             word = _encode_alu_l(
                 0x53, 0x52, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op in ("CMPGTSP", "CMPLTSP"):
+            if len(operands) != 3 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: {op} expects 3 register operands")
+            if unit is None:
+                dst_side, _ = _parse_reg(operands[2], where)
+                unit = "S1" if dst_side == 0 else "S2"
+            elif not unit.startswith("S"):
+                raise ValueError(f"{where}: {op} requires .S1 or .S2, got .{unit}")
+            op_reg = 0x39 if op == "CMPGTSP" else 0x3A
+            word = _encode_alu_s(
+                op_reg, op_reg, operands, unit, pred, pbit, all_symbols, where
             )
 
         elif op == "ZERO":
@@ -1473,6 +1487,8 @@ def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
         "SUB",
         "OR",
         "CMPEQ",
+        "CMPGTSP",
+        "CMPLTSP",
         "LDHU",
         "LDW",
         "LDBU",
@@ -1502,7 +1518,7 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
         regs.add(((w >> 7) & 1, (w >> 18) & 0x1F))
     elif insn.branch_kind in ("b_reg", "bnop_reg"):
         regs.add((0 if ((w >> 12) & 1) else 1, (w >> 18) & 0x1F))
-    elif op in ("ADD", "SUB", "OR", "CMPEQ"):
+    elif op in ("ADD", "SUB", "OR", "CMPEQ", "CMPGTSP", "CMPLTSP"):
         s2 = (w >> 18) & 0x1F
         s1 = (w >> 13) & 0x1F
         xbit = (w >> 12) & 1
@@ -1523,7 +1539,7 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
                 regs.add((side, s1))
         elif (w & 0x3C) == 0x20:  # .S unit
             regs.add((s2_side, s2))
-            if ((w >> 6) & 0x3F) in (0x07, 0x17, 0x1B):  # reg forms
+            if ((w >> 6) & 0x3F) in (0x07, 0x17, 0x1B, 0x39, 0x3A):  # reg forms
                 regs.add((side, s1))
     return regs
 
@@ -1599,8 +1615,23 @@ class _ReturnAddrSentinel:
         return "<RETURN_ADDR>"
 
 
+class _ArgBufSentinel:
+    def __repr__(self) -> str:
+        return "<ARG_BUF>"
+
+
 _RETURN_ADDR = _ReturnAddrSentinel()
-_RegVal = int | _ReturnAddrSentinel
+_ARG_BUF = _ArgBufSentinel()
+_RegVal = int | _ReturnAddrSentinel | _ArgBufSentinel
+_ALLOWED_WRITABLE_ARG_REGS: dict[str, tuple[int, int]] = {
+    "A4": (0, 4),
+    "B4": (1, 4),
+    "A6": (0, 6),
+    "B6": (1, 6),
+    "A8": (0, 8),
+    "B8": (1, 8),
+}
+_MAX_ARG_BUF_STRIDE = 31
 
 
 def _join_val_sets(
@@ -1622,6 +1653,8 @@ def _binop_sets(
     fn: Any,
     *,
     preserve_identity_zero: bool = False,
+    arg_buf_stride_rhs: bool = False,
+    arg_buf_stride_lhs: bool = False,
 ) -> frozenset[_RegVal] | None:
     if preserve_identity_zero:
         if lhs == frozenset({0}) and rhs is not None:
@@ -1631,10 +1664,28 @@ def _binop_sets(
     if lhs is None or rhs is None or _RETURN_ADDR in lhs or _RETURN_ADDR in rhs:
         return None
     out: set[_RegVal] = set()
+    lhs_has_arg = _ARG_BUF in lhs
+    rhs_has_arg = _ARG_BUF in rhs
+    if lhs_has_arg and rhs_has_arg:
+        return None
+    if lhs_has_arg:
+        if not arg_buf_stride_rhs or not all(
+            isinstance(b, int) and 0 <= b <= _MAX_ARG_BUF_STRIDE for b in rhs
+        ):
+            return None
+        out.add(_ARG_BUF)
+    if rhs_has_arg:
+        if not arg_buf_stride_lhs or not all(
+            isinstance(a, int) and 0 <= a <= _MAX_ARG_BUF_STRIDE for a in lhs
+        ):
+            return None
+        out.add(_ARG_BUF)
     for a in lhs:
-        assert isinstance(a, int)
+        if not isinstance(a, int):
+            continue
         for b in rhs:
-            assert isinstance(b, int)
+            if not isinstance(b, int):
+                continue
             out.add(fn(a, b) & 0xFFFFFFFF)
             if len(out) > _MAX_TRACKED_REG_VALUES:
                 return None
@@ -1679,6 +1730,8 @@ def _step_dvs_packet(
             else:
                 if _RETURN_ADDR in base_vals:
                     hits.append((insn.address, None))
+                if _ARG_BUF in base_vals and mode == 0 and offset != 0:
+                    hits.append((insn.address, None))
                 for base_val in sorted(v for v in base_vals if isinstance(v, int)):
                     if mode in (0xA, 0xB):  # post-dec / post-inc: access at base_val
                         delta = 0
@@ -1710,7 +1763,7 @@ def _step_dvs_packet(
         if op == "MVKH":
             hi16 = (w >> 7) & 0xFFFF
             cur_vals = pre_state.get((side, dst))
-            if cur_vals is None or _RETURN_ADDR in cur_vals:
+            if cur_vals is None or _RETURN_ADDR in cur_vals or _ARG_BUF in cur_vals:
                 new_val = None
             else:
                 new_val = frozenset(
@@ -1741,6 +1794,7 @@ def _step_dvs_packet(
                     frozenset({s1}),
                     lambda a, b: a + b,
                     preserve_identity_zero=True,
+                    arg_buf_stride_rhs=True,
                 )
             elif (w & 0x1FFC) == 0x09C0:  # SUB.D s2, ucst5, dst
                 new_val = _binop_sets(
@@ -1792,6 +1846,7 @@ def _step_dvs_packet(
                         s2_vals,
                         lambda a, b: a + b,
                         preserve_identity_zero=True,
+                        arg_buf_stride_lhs=True,
                     )
                 elif l_op == 0x07:  # SUB.L reg
                     if (s1_side, s1) == (s2_side, s2):
@@ -1834,6 +1889,7 @@ def _step_dvs_packet(
                         s2_vals,
                         lambda a, b: a + b,
                         preserve_identity_zero=True,
+                        arg_buf_stride_lhs=True,
                     )
                 elif s_op == 0x17:  # SUB.S reg
                     if (s1_side, s1) == (s2_side, s2):
@@ -1861,7 +1917,7 @@ def _step_dvs_packet(
             pending_writes.setdefault((side, dst), []).append((new_val, predicated))
             continue
 
-        if op == "CMPEQ":
+        if op in ("CMPEQ", "CMPGTSP", "CMPLTSP"):
             pending_writes.setdefault((side, dst), []).append(
                 (frozenset({0, 1}), predicated)
             )
@@ -1902,6 +1958,7 @@ def _audit_dsp_cfg(
     assembled: AssembledObject | Sequence[AssembledObject],
     *,
     entry_addrs: Sequence[int] | None = None,
+    entry_seeds: Sequence[tuple[int, Sequence[tuple[int, int]]]] | None = None,
     allowed_symbols: frozenset[int] | set[int] | None = None,
     patch_name: str = "<dsp>",
 ) -> tuple[list[tuple[int, int | None]], list[tuple[int, int | None]], list[str]]:
@@ -1991,20 +2048,30 @@ def _audit_dsp_cfg(
         if changed and p_idx not in worklist:
             worklist.append(p_idx)
 
-    # Seed actual entry points with TOP except unmodified incoming return registers A3/B3.
-    seeds = (
-        [addr_to_pkt[addr] for addr in entry_addrs if addr in addr_to_pkt]
-        if entry_addrs
-        else []
-    )
-    if not seeds:
-        seeds = cave_starts
+    # Seed actual entry points with TOP except unmodified incoming return registers A3/B3
+    # and any per-hook declared writable C674x ABI buffer argument registers.
     entry_state: dict[tuple[int, int], frozenset[_RegVal]] = {
         (0, 3): frozenset({_RETURN_ADDR}),
         (1, 3): frozenset({_RETURN_ADDR}),
     }
-    for seed in seeds:
-        enqueue(seed, entry_state)
+    seeded = False
+    if entry_seeds:
+        for addr, writable_regs in entry_seeds:
+            if addr not in addr_to_pkt:
+                continue
+            hook_state = dict(entry_state)
+            for reg_key in writable_regs:
+                hook_state[reg_key] = frozenset({_ARG_BUF})
+            enqueue(addr_to_pkt[addr], hook_state)
+            seeded = True
+    elif entry_addrs:
+        for addr in entry_addrs:
+            if addr in addr_to_pkt:
+                enqueue(addr_to_pkt[addr], entry_state)
+                seeded = True
+    if not seeded:
+        for seed in cave_starts:
+            enqueue(seed, entry_state)
 
     store_hits: set[tuple[int, int | None]] = set()
     reg_branch_hits: set[tuple[int, int | None]] = set()
@@ -2067,9 +2134,14 @@ def _audit_dsp_cfg(
                 if reg_targets is not None:
                     for tgt in sorted(
                         reg_targets,
-                        key=lambda v: -1 if v is _RETURN_ADDR else v,
+                        key=lambda v: (
+                            -2 if v is _RETURN_ADDR else (-1 if v is _ARG_BUF else v)
+                        ),
                     ):
                         if tgt is _RETURN_ADDR:
+                            continue
+                        if tgt is _ARG_BUF:
+                            reg_branch_hits.add((branch.address, None))
                             continue
                         assert isinstance(tgt, int)
                         if tgt in addr_to_pkt:
@@ -2360,12 +2432,22 @@ def audit_dsp_target(
                     )
 
     # 4b. Check no dsp_dvs_state/EMIFA writes, forbidden indirect branches, or load delay-slot hazards
-    hook_entry_addrs = [
-        placed_symbols[h.symbol] for h in target.hooks if h.symbol in placed_symbols
-    ]
+    hook_entry_seeds: list[tuple[int, tuple[tuple[int, int], ...]]] = []
+    for h in target.hooks:
+        writable_regs: list[tuple[int, int]] = []
+        for reg_name in getattr(h, "writable_args", ()):
+            reg_key = _ALLOWED_WRITABLE_ARG_REGS.get(reg_name)
+            if reg_key is None:
+                errors.append(
+                    f"{patch_name} @ {h.address:#x}: invalid writable_args register {reg_name!r}"
+                )
+            else:
+                writable_regs.append(reg_key)
+        if h.symbol in placed_symbols:
+            hook_entry_seeds.append((placed_symbols[h.symbol], tuple(writable_regs)))
     store_hits, reg_branch_hits, load_hazard_errors = _audit_dsp_cfg(
         assembled_objs,
-        entry_addrs=hook_entry_addrs,
+        entry_seeds=hook_entry_seeds,
         allowed_symbols=allowed_symbols,
         patch_name=patch_name,
     )

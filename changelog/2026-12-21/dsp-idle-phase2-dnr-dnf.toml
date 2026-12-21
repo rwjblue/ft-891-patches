@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Upgrade dsp-idle to v0.2.0 (DSP 02-05 / CS4270 only): gate DNR (dsp_dnr_update) and DNF (dsp_auto_notch_run) off when disabled with click-free state resets on disable and an in-place [-0.9f, +0.9f] audio limiter, boosting active-RX MEGPD sleep from 53.1% to 70.9% while keeping stacked ft891_scope images at 128,348 B under the 128 KiB NOR ceiling; simulator-verified, hardware bench test pending."
+mods = ["dsp-idle"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/228"]
