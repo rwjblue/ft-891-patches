@@ -12,6 +12,10 @@ seq: .byte 0
 phdr: .byte 0
 	.align 2
 	.global boot_mute, scan, scope, popup, list_flags, special, cw_list, rx_bar
+	.global sm_cfg, fram_read_block, fram_write_block
+sm_cfg: .space 4
+fram_buf: .byte 0xff, 0xff
+	.align 2
 boot_mute: .word 0
 scan: .byte 0
 scope: .byte 0
@@ -21,6 +25,18 @@ special: .byte 0
 cw_list: .byte 0
 rx_bar: .byte 255
 	.text
+fram_read_block:
+	mov.b @fram_buf:24, r0l
+	mov.b r0l, @er3
+	mov.b @fram_buf+1:24, r0l
+	mov.b r0l, @(1:16, er3)
+	rts
+fram_write_block:
+	mov.b @er3, r0l
+	mov.b r0l, @fram_buf:24
+	mov.b @(1:16, er3), r0l
+	mov.b r0l, @fram_buf+1:24
+	rts
 	.global _main, stock_meter, stock_task
 stock_meter:
 stock_task:

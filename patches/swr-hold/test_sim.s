@@ -13,6 +13,10 @@ phdr: .byte 0
 	.align 2
 	.global forward, reflected, power_group, scale_low, scale_mid, scale_high
 	.global atas, tuner, swr_flags, swr_sample
+	.global sh_cfg, fram_read_block, fram_write_block
+sh_cfg: .space 4
+fram_buf: .byte 0xff, 0xff
+	.align 2
 forward: .byte 128
 reflected: .byte 27
 power_group: .byte 2
@@ -23,6 +27,18 @@ atas: .byte 0
 tuner: .byte 0
 swr_flags: .byte 0
 	.text
+fram_read_block:
+	mov.b @fram_buf:24, r0l
+	mov.b r0l, @er3
+	mov.b @fram_buf+1:24, r0l
+	mov.b r0l, @(1:16, er3)
+	rts
+fram_write_block:
+	mov.b @er3, r0l
+	mov.b r0l, @fram_buf:24
+	mov.b @(1:16, er3), r0l
+	mov.b r0l, @fram_buf+1:24
+	rts
 swr_sample:
 	.include "patches/swr-meter/meter.s"
 	.text

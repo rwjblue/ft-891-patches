@@ -109,6 +109,7 @@ class DigitalCatPollingJourneys(RecommendedLayeredStack, RadioTestCase):
     extra_patches = (
         "badge-bus",
         "swr-meter",
+        "menu-bus",
         "swr-hold",
         "s-meter-hold",
         "cat-atas-tune",

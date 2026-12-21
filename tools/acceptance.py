@@ -1477,6 +1477,7 @@ class ReportedMainStack:
         "menu-favorites",
         "shift-multi",
         "dual-tx-meter",
+        "menu-bus",
         "band-filters",
         "softkey-pages",
         "data-wide-default",

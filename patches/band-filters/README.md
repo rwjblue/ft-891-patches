@@ -1,6 +1,6 @@
 # Per-Band / Per-VFO Filter, DSP & Clarifier Preserve (`band-filters`)
 
-> **Never enter Service Alignment Mode with `band-filters` installed. Restore stock MAIN first.** Alignment relies on `filter_reset` to clear filters and Clarifier settings. Keeping them active can invalidate measurements.
+> **Service Alignment Mode:** Set Menu **`19-06 BAND FILTERS`** = **`OFF`** (or CAT `EX19060;`) before entering Service Alignment Mode — or restore stock MAIN. Alignment relies on `filter_reset` to clear filters and Clarifier settings. Keeping them active can invalidate measurements.
 
 Stops the FT-891 from wiping your receive filter, DSP, and clarifier settings back to factory defaults every time you change bands, press **`[A/B]`**, or recall a memory/QMB channel. Each band and VFO automatically remembers its own settings across band changes and power cycles.
 
@@ -30,10 +30,18 @@ Stock firmware already kept frequency, mode, `NB`, `IPO/AMP`, `ATT`, `NAR`, `AGC
 
 Settings outside the per-band record remain global as stock: RF power (`16-01`–`16-06`), CW speed/pitch/keyer type (`04-01`), VOX/PROC/MONI/mic gain/TX EQ, meter selection, and soft-key assignments.
 
+## Menu `19-06 BAND FILTERS` / CAT `EX1906`
+
+Choose how much state is preserved across band changes and `[A/B]` swaps (persisted in FRAM `0x5B6C..0x5B6D`):
+
+- `0` (`OFF`): Stock `filter_reset` behavior (also safe for Service Alignment Mode without reflashing).
+- `1` (`SFT+WDH`): Preserves IF WIDTH (normal & narrow) and IF SHIFT across SSB, CW, RTTY, and DATA while resetting Clarifier/XIT, DNR, Contour, Notch/DNF, and CW APF.
+- `2` (`ALL`, default): Preserves all filter, DSP, and Clarifier settings per band and VFO.
+
 ## Stacking & compatibility
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).
-- **Requires:** None (standalone).
+- **Requires:** [`menu-bus`](../menu-bus/README.md) (`19-06` / `0x51014`).
 - **Conflicts:** `ifshift_preserve` (upstream [`ft891_ifshift_preserve`](https://github.com/fventuri/891flash/tree/main/patch-src/ifshift) only preserves SSB width/shift `0xFF207B`–`0xFF2085`; `band-filters` supersedes it across all 6 modes plus DNR, Contour, Notch/DNF, APF, and Clarifier).
 - **Stacks cleanly with:** [`key-bus`](../key-bus/README.md), [`menu-favorites`](../menu-favorites/README.md), [`softkey-pages`](../softkey-pages/README.md), [`shift-multi`](../shift-multi/README.md), [`dual-tx-meter`](../dual-tx-meter/README.md), and published `891flash` mods (`voltmeter`, `bandupdown`, `modekeys`, `quickdial_fine`, `waitdefer`, `scope`).
 
@@ -49,10 +57,11 @@ Replacing the entry of `filter_reset` (`0x00324A`, its only two callers in MAIN 
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN in-place edit | `0x00324A` (2 B: `54 70` `rts`) | Stock `filter_reset` entry. |
-| MAIN flash cave | `0 B` | No cave needed. |
-| MAIN scratch RAM | `0 B` | — |
-| External SPI FRAM | `0 B` | Uses stock per-band/per-VFO 90-byte FRAM records. |
+| MAIN hooks | `0x003202`, `0x00323c` (`jsr _bf_filter_reset`) | Both callers of stock `filter_reset` (`0x00324A` left stock). |
+| MAIN flash cave | `0x51B00` (424 B) | Mode dispatcher, `SFT+WDH` stack snapshot, and `19-06` descriptor. |
+| Bus slot | `0x51014` (`menu-bus` slot 5 / `19-06`) | — |
+| MAIN scratch RAM | `0xFF954C..0xFF954F` (4 B) | Cold-boot magic + cached mode `0..2`. |
+| External SPI FRAM | `0x5B6C..0x5B6D` (2 B) | Magic `0xA5` + mode `0..2` (`OFF`/`SFT+WDH`/`ALL`). |
 
 ### Build & verify
 

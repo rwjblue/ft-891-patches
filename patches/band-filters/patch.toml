@@ -1,25 +1,67 @@
 name = "FT-891 Per-Band / Per-VFO Filter & DSP Preserve"
-version = "1.0.0"
-note = "Replaces MAIN filter_reset (0x00324a) with a 2-byte rts so stock per-band / per-VFO 90-byte SPI FRAM records keep IF WIDTH (normal & narrow), IF SHIFT, DNR on/off and level, CONTOUR on/off and frequency, MANUAL NOTCH / DNF on/off and frequency, CW APF, and per-band Clarifier on/off across band changes, [A/B] swaps, and memory/QMB recalls across all 6 modes (SSB, CW, RTTY, DATA, AM, FM). Uses 0 B code cave, 0 B RAM, and 0 B FRAM; supersedes upstream ifshift_preserve. Restore stock MAIN before Service Alignment Mode. Check XIT before transmitting."
+version = "1.1.0"
+note = "Preserves per-band / per-VFO filter and DSP state across band changes, [A/B] swaps, and memory/QMB recalls with runtime Menu 19-06 / CAT EX1906 mode selection: ALL (default, preserves IF WIDTH, IF SHIFT, DNR, Contour, Notch/DNF, CW APF, and Clarifier across all 6 modes), SFT+WDH (preserves IF WIDTH and IF SHIFT across SSB/CW/RTTY/DATA while resetting Clarifier/XIT, DNR, Contour, Notch, and APF), or OFF (stock filter_reset, also allowing Service Alignment Mode without reflashing). Supersedes upstream ifshift_preserve. Check XIT before transmitting in ALL mode."
+requires = ["menu-bus"]
 conflicts = ["ifshift_preserve"]
 
+[[menu_items]]
+menu = "19-06"
+descriptor = "bf_menu_desc"
+title = "BAND FILTERS"
+kind = "enum"
+default = 2
+summary = "Which per-band filter and DSP settings are preserved across band changes and [A/B] swaps."
+options = [
+  { value = 0, label = "OFF", description = "Stock reset on band change (also safe for Service Alignment Mode)." },
+  { value = 1, label = "SFT+WDH", description = "Preserve IF SHIFT and IF WIDTH across SSB/CW/RTTY/DATA; reset DNR, Contour, Notch, APF, and Clarifier." },
+  { value = 2, label = "ALL", description = "Preserve all filter, DSP, and Clarifier settings per band (default)." },
+]
+
 [testing]
-status = "bench"
-tested_version = "1.0"
+status = "cpu"
 
 [allocations]
-main_ram = []
-fram = []
+[[allocations.main_ram]]
+start = 0xff954c
+end = 0xff9550
+note = "4 B Band Filters Menu 19-06 cache (2 B cold-boot magic + mode 0..2 + pad)."
+
+[[allocations.fram]]
+start = 0x5b6c
+end = 0x5b6e
+note = "2 B persisted Band Filters mode (magic 0xA5 + mode 0..2: OFF/SFT+WDH/ALL)."
 
 [target.main]
 release = "01-10"
 
-# Stock MAIN filter_reset (0x00324a): reached only from vfo_apply_band_record
-# (0x003202) and vfo_reset_inactive_filters (0x00323c). Replacing its entry
-# with a 2-byte rts matches stock firmware's own cold-boot preserve path
-# (vfo_synth_flags bit 0 set -> branch to rts at 0x00346e).
 [[target.main.place]]
-address = 0x00324a
+address = 0x51b00
 sources = ["entry.s"]
-over = "stock"
-size = 2
+over = "erased"
+size = 424
+
+# menu-bus slot 5 (Menu 19-06 / CAT EX1906)
+[[target.main.ptr]]
+address = 0x51014
+symbol = "bf_menu_desc"
+over = "erased"
+
+# vfo_apply_band_record: jsr filter_reset (0x00324a)
+[[target.main.hook]]
+address = 0x003202
+insn = "jsr"
+symbol = "_bf_filter_reset"
+
+# vfo_reset_inactive_filters: jsr filter_reset (0x00324a)
+[[target.main.hook]]
+address = 0x00323c
+insn = "jsr"
+symbol = "_bf_filter_reset"
+
+[target.main.symbols]
+stock_filter_reset = 0x00324a
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+vfo_synth_flags = 0xff2012
+ssb_filter_block = 0xff207a
+bf_cfg = 0xff954c

@@ -1,0 +1,120 @@
+"""Dual-MCU RadioSim acceptance tests for patches/band-key (Menu 19-05)."""
+
+from __future__ import annotations
+
+from tools.acceptance import MAIN_PANEL_POPUP_FLAGS, RadioTestCase
+
+BAND_PICKER = 0x40
+MODE_PICKER = 0x20
+BAND_OR_MODE = 0x60
+
+
+class BandKeyAcceptanceTests(RadioTestCase):
+    patches = ("menu-bus", "band-key")
+
+    def _popup(self) -> int:
+        return self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_OR_MODE
+
+    def test_default_updn_step_chord_repeat_mode_select_and_tx_lockout(self) -> None:
+        # Cold-boot default: 1 (UP-DN)
+        self.assertEqual(self.cat("EX1905;"), "EX19051;")
+        self.assertEqual(self.cat("EX19052;"), "?;")
+
+        # Short tap BAND -> step UP; FAST alone -> toggle FAST on release
+        self.tap("BAND", hold_ms=100)
+        self.assert_on_operating_screen()
+        self.assert_cat("FA;", "FA010100000;")
+
+        self.tap("FAST")
+        self.assert_cat("FS;", "FS1;")
+        self.tap("FAST")
+        self.assert_cat("FS;", "FS0;")
+
+        # FAST held + repeated BAND taps -> two DOWN steps, FAST stays OFF
+        self.press("FAST", settle_ms=0)
+        self.tap("BAND")
+        self.assert_cat("FA;", "FA007000000;")
+        self.tap("BAND", settle_ms=0)
+        self.release("FAST")
+        self.assert_cat("FA;", "FA005354000;")
+        self.assert_cat("FS;", "FS0;")
+
+        # Long hold BAND -> stock MODE SELECT opens cleanly
+        self.press("BAND", settle_ms=1200)
+        self.assertEqual(self._popup(), MODE_PICKER)
+        self.release("BAND")
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # TX blocks UP, DOWN, and MODE SELECT
+        self.ptt(True, settle_ms=300)
+        self.tap("BAND")
+        self.assert_cat("FA;", "FA005354000;")
+        self.chord("FAST", "BAND")
+        self.assert_cat("FA;", "FA005354000;")
+        self.ptt(False, settle_ms=300)
+        self.assert_wdt_healthy()
+
+    def test_menu_1905_picker_mode_toggle_and_persistence(self) -> None:
+        # Switch to 0 (PICKER) via CAT EX19050; -> persists across power cycle
+        self.assertEqual(self.cat("EX19050;"), "")
+        self.assertEqual(self.cat("EX1905;"), "EX19050;")
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1905;"), "EX19050;")
+
+        # Tapping BAND now opens stock BAND SELECT popup (bit 6) instead of stepping
+        self.tap("BAND")
+        self.assertEqual(self._popup(), BAND_PICKER)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Switch back to UP-DN via Menu 19-05 UI, commit, and verify persistence
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.long_hold("F", hold_ms=1250)
+        self.turn_multi(1)  # 19-05
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-05")
+        self.assertEqual(raw[5:15], b"MODS      ")
+        self.assertEqual(raw[15:30], b"BAND KEY       ")
+        self.assertEqual(raw[35:45], b"PICKER    ")
+        self.tap("MULTI")
+        self.turn_multi(1)
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"UP-DN     ")
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1905;"), "EX19051;")
+        self.tap("BAND")
+        self.assert_on_operating_screen()
+        self.assert_cat("FA;", "FA010100000;")
+        self.assert_wdt_healthy()
+
+
+class BandKeyWithModeSelectTests(RadioTestCase):
+    """Verify band-key coexists cleanly with mode-select in both PICKER and UP-DN."""
+
+    patches = ("menu-bus", "mode-select", "band-key")
+
+    def test_mode_select_works_in_both_updn_and_picker_modes(self) -> None:
+        # UP-DN default: tap BAND steps up, long-hold BAND opens enhanced MODE SELECT
+        self.tap("BAND")
+        self.assert_cat("FA;", "FA010100000;")
+        self.press("BAND", settle_ms=1200)
+        self.assertEqual(self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & MODE_PICKER, MODE_PICKER)
+        self.release("BAND")
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # PICKER mode: tap BAND opens BAND SELECT cleanly with mode-select active
+        self.assertEqual(self.cat("EX19050;"), "")
+        self.tap("BAND")
+        self.assertEqual(self.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_PICKER, BAND_PICKER)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()

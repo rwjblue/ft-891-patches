@@ -1,7 +1,8 @@
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.include "include/meter_observer.inc"
 	.text
-	.global _meter, _observe, _badge
+	.global _meter, _observe, _badge, _sm_menu_ops, smeter_hold_menu_desc
 _meter:
 	OBS_WRAP stock_meter, state, .Lsample
 _observe:
@@ -17,8 +18,57 @@ _observe:
 	.equ RING, 12
 	.equ BUCKETS, 50
 	.equ STEP_MS, 100
-	.equ HOLD_MS, 5000
 	.equ RECOVER_MS, 100
+	.equ SM_RAM_MAGIC, 0x534d     ; 'SM'
+	.equ SM_FRAM_ADDR, 0x5b72
+	.equ SM_FRAM_MAGIC, 0xa4
+	.equ SM_DEFAULT_PRESET, 2     ; 5s
+
+; Load persisted Menu 19-09 preset into sm_cfg+2 once per cold boot.
+; Preserves er3..er6. Clobbers er0..er2.
+sm_ensure_loaded:
+	mov.w @sm_cfg:24, r0
+	cmp.w #SM_RAM_MAGIC, r0
+	beq .Lsm_el_done
+	mov.l er3, @-er7
+	sub.l #4, er7
+	mov.w #SM_FRAM_ADDR, r1
+	mov.w #2, r2
+	mov.l er7, er3
+	jsr @fram_read_block:24
+	mov.b @er7, r0l
+	cmp.b #SM_FRAM_MAGIC, r0l
+	bne .Lsm_el_def
+	mov.b @(1:16, er7), r0l
+	cmp.b #4, r0l
+	blo .Lsm_el_store
+.Lsm_el_def:
+	mov.b #SM_DEFAULT_PRESET, r0l
+.Lsm_el_store:
+	add.l #4, er7
+	mov.l @er7+, er3
+	mov.b r0l, @sm_cfg+2:24
+	mov.w #SM_RAM_MAGIC, r0
+	mov.w r0, @sm_cfg:24
+.Lsm_el_done:
+	rts
+
+sm_save_fram:
+	mov.l er2, @-er7
+	mov.l er3, @-er7
+	sub.l #4, er7
+	mov.b #SM_FRAM_MAGIC, r0l
+	mov.b r0l, @er7
+	mov.b @sm_cfg+2:24, r0l
+	mov.b r0l, @(1:16, er7)
+	mov.w #SM_FRAM_ADDR, r1
+	mov.w #2, r2
+	mov.l er7, er3
+	jsr @fram_write_block:24
+	add.l #4, er7
+	mov.l @er7+, er3
+	mov.l @er7+, er2
+	rts
 
 ; Stock has updated the RX display byte (including the FM path).
 ; Store columns + 1 so valid no-signal and no sample stay distinct.
@@ -47,6 +97,9 @@ _observe:
 ; Run after synth refresh, once per normal pass. Check the stable RX
 ; identity, not the frequency chosen by split for the transmission.
 .Ltick:
+	bsr sm_ensure_loaded:16
+	mov.b @sm_cfg+2:24, r0l
+	beq .Lreset:16
 	mov.b @mode_flags:24, r0l
 	and.b #0x88, r0l
 	bne .Lreset
@@ -159,7 +212,15 @@ _observe:
 	mov.b r0l, @(FROZEN,er3)
 	mov.b #3, r0l
 	mov.b r0l, @er3
-	mov.w #HOLD_MS, r0
+	sub.l er0, er0
+	mov.b @sm_cfg+2:24, r0l
+	cmp.b #4, r0l
+	blo .Lsm_hold_ok
+	mov.b #SM_DEFAULT_PRESET, r0l
+.Lsm_hold_ok:
+	shll.l #1, er0
+	add.l #sm_hold_ms_table, er0
+	mov.w @er0, r0
 	bra .Lsave
 .Lheld:
 	bsr .Lage:16
@@ -207,5 +268,47 @@ _badge:
 .Loff:
 	sub.l er0, er0
 	rts
+
+_sm_menu_ops:
+	mov.l er2, @-er7
+	mov.l er3, @-er7
+	mov.w r0, @-er7
+	bsr sm_ensure_loaded:16
+	mov.w @er7+, r0
+	cmp.b #MB_OP_GET, r0l
+	beq .Lsm_mo_get
+	cmp.b #MB_OP_SET, r0l
+	beq .Lsm_mo_set
+	cmp.b #MB_OP_COMMIT, r0l
+	bne .Lsm_mo_get
+	bsr sm_save_fram:16
+	bra .Lsm_mo_get
+.Lsm_mo_set:
+	cmp.b #4, r0h
+	bhs .Lsm_mo_get
+	mov.b r0h, @sm_cfg+2:24
+	mov.b r0h, r0h
+	bne .Lsm_mo_get
+	sub.l er0, er0
+	mov.l er0, @state:24
+	mov.b r0l, @state+FROZEN:24
+.Lsm_mo_get:
+	mov.b @sm_cfg+2:24, r0l
+	mov.l @er7+, er3
+	mov.l @er7+, er2
+	rts
+
+	.section .rodata
+	.align 2
+	MENU_BUS_DESC smeter_hold_menu_desc, MB_KIND_ENUM, 2, 0, 3, 1, sm_menu_labels, _sm_menu_ops, "SMETER HOLD    "
+	.align 2
+sm_menu_labels:
+	.ascii "OFF       "
+	.ascii "3s        "
+	.ascii "5s        "
+	.ascii "10s       "
+	.align 2
+sm_hold_ms_table:
+	.word 0, 3000, 5000, 10000
 
 	RX_ID_DEFINE_MATCHES smeter_rx_id_matches, HZ, MODE, VFO_ID

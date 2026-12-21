@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["band-key", "band-filters", "data-wide-default", "swr-hold", "s-meter-hold"]
+summary = "Add Wave 2 Menu Bus Group 19 (`MODS`) settings and CAT `EX19XX` control: new `band-key` (`19-05 BAND KEY`, runtime `PICKER` / `UP-DN` toggle replacing `bandupdown`), `band-filters` `1.1.0` (`19-06 BAND FILTERS`: `OFF` / `SFT+WDH` / `ALL`), `data-wide-default` `0.2.0` (`19-07 DATA WIDTH`: `500Hz`..`3000Hz` with live VFO refresh), `swr-hold` `0.2.0` (`19-08 SWR HOLD`: `OFF` / `3s`..`15s`), and `s-meter-hold` `0.2.0` (`19-09 SMETER HOLD`: `OFF` / `3s`..`10s`), plus widen `experimental_main_ram` to `0xFFB000` (4 KiB stack headroom)."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/242"]

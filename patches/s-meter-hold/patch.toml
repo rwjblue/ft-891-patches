@@ -1,7 +1,21 @@
 name = "FT-891 S-Meter Hold"
-version = "0.1.1"
-note = "When you transmit, see the peak S-meter reading from the last five seconds of receive for up to five seconds. Simulator tested only."
-requires = ["badge-bus"]
+version = "0.2.0"
+note = "When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (OFF / 3s / 5s / 10s via Menu 19-09 / CAT EX1909, default 5s). Simulator tested only."
+requires = ["badge-bus", "menu-bus"]
+
+[[menu_items]]
+menu = "19-09"
+descriptor = "smeter_hold_menu_desc"
+title = "SMETER HOLD"
+kind = "enum"
+default = 2
+summary = "How long the pre-TX peak S-meter badge remains visible while transmitting (RX lookback stays 5 s)."
+options = [
+  { value = 0, label = "OFF", description = "Disable the TX peak S-meter badge." },
+  { value = 1, label = "3s", description = "Hold peak S-meter badge for 3 seconds during TX." },
+  { value = 2, label = "5s", description = "Hold peak S-meter badge for 5 seconds during TX (default)." },
+  { value = 3, label = "10s", description = "Hold peak S-meter badge for 10 seconds during TX." },
+]
 
 [testing]
 status = "cpu"
@@ -11,6 +25,16 @@ start = 0xff8f50
 end = 0xff8f90
 note = "Volatile S-Meter Hold history, identity and time remaining."
 
+[[allocations.main_ram]]
+start = 0xff9558
+end = 0xff955c
+note = "4 B S-Meter Hold Menu 19-09 cache (2 B cold-boot magic + preset 0..3 + pad)."
+
+[[allocations.fram]]
+start = 0x5b72
+end = 0x5b74
+note = "2 B persisted S-Meter Hold TX display preset (magic 0xA4 + preset 0..3: OFF/3s/5s/10s)."
+
 [target.main]
 release = "01-10"
 
@@ -18,7 +42,7 @@ release = "01-10"
 address = 0x4d500
 sources = ["entry.s"]
 over = "erased"
-size = 616
+size = 932
 
 [[target.main.hook]]
 address = 0x2b3da
@@ -35,8 +59,17 @@ address = 0x4d004
 symbol = "_badge"
 over = "erased"
 
+# menu-bus slot 8 (Menu 19-09 / CAT EX1909)
+[[target.main.ptr]]
+address = 0x51020
+symbol = "smeter_hold_menu_desc"
+over = "erased"
+
 [target.main.symbols]
 state = 0xff8f50
+sm_cfg = 0xff9558
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
 stock_meter = 0x2b4ea
 stock_task = 0x26484
 elapsed_ms = 0xff23c6

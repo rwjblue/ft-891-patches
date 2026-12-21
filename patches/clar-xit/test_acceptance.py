@@ -208,7 +208,7 @@ class ClarXitTests(RadioTestCase):
 
 
 class ClarXitStackingTests(RadioTestCase):
-    patches = ("key-bus", "softkey-pages", "band-filters", "clar-xit")
+    patches = ("key-bus", "softkey-pages", "menu-bus", "band-filters", "clar-xit")
 
     def test_stacks_with_softkey_pages_and_band_filters(self) -> None:
         # [F]+[CLAR] still toggles softkey-pages P1/P2 without activating Clarifier.

@@ -60,6 +60,10 @@ in the client manifest, not as overlapping physical RAM allocations. The
   **`RX` ↔ `TX`** while preserving the offset. Short-press acts on release to
   turn Clarifier ON in saved `05-18` mode or OFF and restore `05-18` without
   zeroing the offset. Requires `key-bus`.
+- [Band Key Mode](band-key/README.md) lets you switch the `[BAND]` key at
+  runtime via Menu `19-05 BAND KEY` / CAT `EX1905` between one-press `UP-DN`
+  band stepping (default) and the stock `PICKER` (automatically enhanced when
+  `mode-select` is installed). Replaces upstream `bandupdown`.
 - [Mode & Sideband Select](mode-select/README.md) lets either dial choose a
   mode, band or SSB sideband. With Menu 11-07 on AUTO, each VFO remembers
   its own sideband on each band, including changes made over CAT.
@@ -204,11 +208,12 @@ conflict is declared, not that every combination has been tested.
 | [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1688 | 10 | 2 | key-bus, menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
-| [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | ifshift_preserve |
+| [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
+| [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 452 | 4 | 2 | menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
-| [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
+| [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
@@ -223,13 +228,13 @@ conflict is declared, not that every combination has been tested.
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.3` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.3.0` | Simulator tested | MAIN: 466 | 0 | 0 | key-bus, function-pages, tx-bus, display-bus | — |
-| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 616 | 64 | 0 | badge-bus | — |
+| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.6.2` | Simulator tested | MAIN: 2472 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.1` | Simulator tested | MAIN: 5175 | 92 | 112 | key-bus | modekeys |
-| [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 540 | 10 | 0 | badge-bus, swr-meter | — |
+| [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.3.0` | Simulator tested | PANEL: 1794 | 0 | 0 | — | — |
@@ -262,6 +267,11 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-02` | `EX1902` | [`swr-tone`](swr-tone/patch.toml) | `SWR TONE` | `bool` | `OFF` | OFF, ON |
 | `19-03` | `EX1903` | [`scope-auto-level`](scope-auto-level/patch.toml) | `SCOPE AUTO LVL` | `bool` | `ON` | OFF, ON |
 | `19-04` | `EX1904` | [`eco-dim`](eco-dim/patch.toml) | `ECO DIM` | `enum` | `OFF` | OFF, 15 SEC, 30 SEC, 60 SEC, 3 MIN |
+| `19-05` | `EX1905` | [`band-key`](band-key/patch.toml) | `BAND KEY` | `enum` | `UP-DN` | PICKER, UP-DN |
+| `19-06` | `EX1906` | [`band-filters`](band-filters/patch.toml) | `BAND FILTERS` | `enum` | `ALL` | OFF, SFT+WDH, ALL |
+| `19-07` | `EX1907` | [`data-wide-default`](data-wide-default/patch.toml) | `DATA WIDTH` | `enum` | `3000Hz` | 500Hz, 800Hz, 1200Hz, 1400Hz, 1700Hz, 2000Hz, 2400Hz, 3000Hz |
+| `19-08` | `EX1908` | [`swr-hold`](swr-hold/patch.toml) | `SWR HOLD` | `enum` | `10s` | OFF, 3s, 5s, 10s, 15s |
+| `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
 
 ### Key bus consumers
 

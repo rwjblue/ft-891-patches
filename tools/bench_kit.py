@@ -84,10 +84,14 @@ class BenchStage:
 # Each candidate starts from stock, not from the preceding stage.
 BENCH_STAGES: tuple[BenchStage, ...] = (
     BenchStage(
-        "stage-2a-band-filters", "Stage 2A — band-filters (2 bytes)", ("band-filters",)
+        "stage-2a-band-filters",
+        "Stage 2A — band-filters",
+        ("menu-bus", "band-filters"),
     ),
     BenchStage(
-        "stage-2a-data-wide-default", "Stage 2A — DATA width", ("data-wide-default",)
+        "stage-2a-data-wide-default",
+        "Stage 2A — DATA width",
+        ("menu-bus", "data-wide-default"),
     ),
     BenchStage(
         "stage-2b-ui",
