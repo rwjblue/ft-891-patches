@@ -32,14 +32,15 @@ class ScanStack(RadioTestCase):
     def stack_fram_setup(cls):
         def _seed_scan_fram(fram: bytearray) -> None:
             # Distinct synthetic 5/10/20/50/100 W curves, not hardware settings.
-            for band in range(12):
-                offset = 0x5A + 15 * band
+            for band in range(10):
+                offset = 0x3C + 15 * band
                 fram[offset : offset + 15] = bytes(
                     [0xC0] * 3 + [0x90] * 3 + [0x60] * 3 + [0x40] * 3 + [0x20] * 3
                 )
-            fram[0xE3] = cls.scale
+            for offset in (0xDF, 0xE3, 0xE7):
+                fram[offset] = cls.scale
 
-        return _seed_scan_fram, f"swr-sweep-scan-scale-{cls.scale}"
+        return _seed_scan_fram, f"swr-sweep-all-bands-{cls.scale}"
 
     def setup_vfo(self, setup):
         # A CAT command sent while boot is settling can be lost. Verify
@@ -118,13 +119,15 @@ class ScanStack(RadioTestCase):
             status.fc50_cmd_count,
         )
 
-    def sweep(self, center, mode):
+    def sweep(self, center, mode, *, step=5, bottom=None, cursor=20):
         self.select_sweep(f"FA{center:09d};MD0{mode};PC050;")
         original = self.operating_state()
         self.start()
         writes = self.sim.status().fram_write_count
         before = self.sim.fram_bytes()
-        low = ((center + 500) // 1000) * 1000 - 100_000
+        if bottom is None:
+            bottom = (center + 500) // 1000 - 20 * step
+        self.assert_ram(TRACE + 42, bytes([step, cursor]) + bottom.to_bytes(2))
         points, durations = [], []
         last = self.hz()
         on = None
@@ -158,7 +161,7 @@ class ScanStack(RadioTestCase):
                 on = None
             if self.ram(PHASE, 1) == bytes([8]):
                 break
-        self.assertEqual(points, list(range(low, low + 200001, 5000)))
+        self.assertEqual(points, [(bottom + step * i) * 1000 for i in range(41)])
         self.assertEqual(len(durations), 41)
         self.assertTrue(all(65 <= t <= 100 for t in durations), durations)
         self.assert_ram(PHASE, bytes([8]))
@@ -167,18 +170,20 @@ class ScanStack(RadioTestCase):
         self.assertEqual(self.operating_state(), original)
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.assertEqual(self.sim.fram_bytes(), before)
-        self.assertEqual(self.panel_ram(GRID + 2, 5), b"SPLT1")
-        self.assertEqual(int.from_bytes(self.panel_ram(GRID + 63, 2)), low // 1000)
+        tag = b"SPLT1\0" if step == 5 else b"SPLT2" + bytes([step])
+        self.assertEqual(self.panel_ram(GRID + 2, 6), tag)
+        self.assertEqual(int.from_bytes(self.panel_ram(GRID + 63, 2)), bottom)
         trace = self.panel_ram(GRID + 65, 44)
-        self.assertEqual(trace[41:], bytes([41, 20, 0]))
+        self.assertEqual(trace[41:], bytes([41, cursor, 0]))
         self.assertEqual([i for i, v in enumerate(trace[:41]) if not v], [5, 30])
         self.assertEqual(trace[17], 12)
         self.assertGreater(trace[0], trace[17])
         self.assertGreater(trace[40], trace[17])
         prior = self.lcd()
-        self.turn_multi(1)
+        direction = -1 if cursor == 40 else 1
+        self.turn_multi(direction)
         self.advance(250)
-        self.assertEqual(self.panel_ram(GRID + 65 + 42), bytes([21]))
+        self.assertEqual(self.panel_ram(GRID + 65 + 42), bytes([cursor + direction]))
         self.assertNotEqual(prior, self.lcd())
         self.tap("F")
         self.assertEqual(self.panel_ram(GRID + 3, 4), b"MODS")
@@ -351,6 +356,71 @@ class FrontPanelScan(ScanStack):
                 self.check_pass(14_200_370)
 
 
+class AdaptiveScan(ScanStack):
+    def test_regional_40m_limit(self):
+        # Simulate a stock profile ending at 7.2 MHz. The old 200 kHz
+        # plan would start and then fail partway through this pass.
+        fram = bytearray(self.sim.fram_bytes())
+        fram[7] = 2
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assert_ram(0xFF200B, b"\x02")
+        self.sweep(7_150_000, 1, step=2)
+
+    def test_repeat_narrow_grid(self):
+        self.select_sweep("FA010105370;MD03;")
+        self.start(repeat=True)
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.wait_until(lambda: self.ram(PHASE) == REST, poll_ms=5, timeout_ms=10000)
+        self.assertEqual(self.hz(), 10_105_370)
+        self.advance(350)
+        self.assertEqual(self.panel_ram(GRID + 2, 6), b"VPLT2\x01")
+        self.wait_until(self.gate, poll_ms=5)
+        self.assertEqual(self.hz(), 10_101_000)
+        self.advance(500)
+        self.assertEqual(self.panel_ram(GRID + 2, 6), b"UPLT2\x01")
+        self.tap("MULTI")
+        self.advance(350)
+        self.assert_ram(PHASE, RESULT)
+        self.assertEqual(self.hz(), 10_105_370)
+        self.assertEqual(self.panel_ram(GRID + 2, 6), b"WPLT2\x01")
+        self.assertEqual(self.panel_ram(GRID + 65 + 42), b"\x04")
+        self.assertFalse(self.gate())
+
+    def test_160m(self):
+        self.sweep(1_900_000, 1, step=4)
+
+    def test_80m(self):
+        self.sweep(3_570_000, 1, step=3)
+
+    def test_40m_lower_edge(self):
+        self.sweep(7_000_000, 1, step=1, bottom=7001, cursor=0)
+
+    def test_30m_upper_edge(self):
+        self.sweep(10_149_900, 2, step=1, bottom=10109, cursor=40)
+
+    def test_20m_cw(self):
+        self.sweep(14_050_000, 3, step=2)
+
+    def test_20m_phone(self):
+        self.sweep(14_300_000, 2, step=2)
+
+    def test_17m(self):
+        self.sweep(18_118_000, 2, step=2)
+
+    def test_15m(self):
+        self.sweep(21_200_000, 2)
+
+    def test_12m(self):
+        self.sweep(24_940_000, 2, step=2)
+
+    def test_10m(self):
+        self.sweep(28_400_000, 2)
+
+    def test_6m(self):
+        self.sweep(50_125_000, 2)
+
+
 class AutomaticScan(ScanStack):
     def test_20m_scan(self):
         self.sweep(14_200_370, 2)
@@ -405,7 +475,7 @@ class AutomaticScan(ScanStack):
                 record = self.panel_ram(GRID + 65, 44)
                 self.assertEqual(record[0], 0)  # gap replaces the old reading
                 self.assertEqual(record[1], 13)
-                self.assertEqual(record[40], 15)  # unvisited tail still visible
+                self.assertEqual(record[40], 0)  # no stale tail at the new cursor
                 self.assertIn(record[42], range(1, 8))
                 seen_refresh = True
             if len(rests) == passes:
@@ -563,6 +633,18 @@ class AutomaticScan(ScanStack):
         self.tap("F")
         self.stopped()
 
+    def test_ptt_during_pause_discards_partial_result(self):
+        self.select_sweep()
+        self.start()
+        self.wait_until(self.gate, poll_ms=2)
+        self.press("MULTI", settle_ms=0)
+        self.wait_until(lambda: self.ram(PHASE) == b"\x09", poll_ms=1)
+        self.ptt(True, settle_ms=150)
+        self.release("MULTI")
+        self.assert_ram(PHASE, b"\x09")
+        self.ptt(False)
+        self.stopped()
+
     def test_overlong_hold_cancelled(self):
         self.select_sweep()
         self.long_hold("MULTI", hold_ms=2450)
@@ -620,6 +702,7 @@ class AutomaticScan(ScanStack):
         self.select_sweep()
         self.long_hold("MULTI")
         self.stopped()
+        self.assertEqual(self.panel_ram(GRID + 3, 16).rstrip(), b"CHECK SWR CAL")
 
     def test_no_restart_after_reset(self):
         self.select_sweep()
@@ -633,18 +716,31 @@ class AutomaticScan(ScanStack):
         self.advance(1700)
         self.stopped()
 
-    def test_refuse_ineligible_setup(self):
-        for setup in (
-            "FA014050000;MD02;",
-            "FA014300000;MD02;",
-            "FA014200000;MD02;ST1;",
-        ):
-            with self.subTest(setup=setup):
-                self.select_sweep(setup)
-                self.long_hold("MULTI", settle_ms=40)
-                self.assert_released()
-                self.assert_ram(BUS, bytes(1))
-                self.assertFalse(self.gate())
+    def denied(self, setup, reason):
+        self.select_sweep(setup)
+        self.tap("MULTI")
+        self.advance(350)
+        self.assert_released()
+        self.assert_ram(BUS, bytes(1))
+        self.assertFalse(self.gate())
+        self.assertEqual(self.panel_ram(GRID + 3, 16).rstrip(), reason)
+        self.tap("MULTI")  # BACK, never a fresh request
+        self.assertEqual(self.panel_ram(GRID + 3, 4), b"MODS")
+        self.assert_released()
+
+    def test_refuse_60m_even_with_wide_tx_table(self):
+        fram = bytearray(self.sim.fram_bytes())
+        fram[7] = 0x40
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assert_ram(0xFF200B, b"\x40")
+        self.denied("FA005358500;MD03;", b"NO SWEEP RANGE")
+
+    def test_refuse_outside_band(self):
+        self.denied("FA014350000;MD02;", b"NO SWEEP RANGE")
+
+    def test_refuse_split(self):
+        self.denied("FA014200000;MD02;ST1;", b"USE SIMPLEX VFO")
 
 
 class DetectorClip(ScanStack):

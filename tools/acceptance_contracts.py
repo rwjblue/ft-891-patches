@@ -674,6 +674,16 @@ def default_contract_exceptions(
                     test_ref="tests/test_acceptance_contracts.py::test_composed_image_stale_bytes_and_unknown_slot_attribution",
                 ),
                 ContractException(
+                    id="swr-sweep.tx_ranges",
+                    actor="swr-sweep",
+                    entry_or_phase="TICK",
+                    access_kind="call",
+                    lo=0x026C8A,
+                    hi=0x026C8C,
+                    rationale="Recheck the selected stock TX range table before each temporary VFO move; this selector does not request TX.",
+                    test_ref="tests/test_acceptance_contracts.py::test_composed_image_stale_bytes_and_unknown_slot_attribution",
+                ),
+                ContractException(
                     id="swr-sweep.tx_bus_call",
                     actor="swr-sweep",
                     entry_or_phase="*",

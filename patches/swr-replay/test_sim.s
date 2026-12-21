@@ -98,6 +98,37 @@ _main:
 	mov.b r0l, @grid+2:24
 	jsr @_swr_layout:24
 	check 5, 0, 127              ; LOW between passes
+	check 0, 8, 128              ; still RPT
+	check 0, 97, 99              ; X in RX
+	mov.b #0x57, r0l
+	mov.b r0l, @grid+2:24
+	jsr @_swr_layout:24
+	check 0, 8, 129              ; inverted A in PAU
+
+	; PLT2: the same samples and cursor at narrower spacings.
+	mov.l #0x504c5432, er0
+	mov.l er0, @grid+3:24
+	mov.b #1, r0l
+	mov.b r0l, @grid+7:24
+	jsr @_swr_layout:24
+	check 0, 49, 24              ; 40KHZ
+	check 5, 43, 0               ; LOW 49.916
+	check 5, 50, 73
+	check 5, 127, 65             ; CUR 49.930
+	mov.b #4, r0l
+	mov.b r0l, @grid+7:24
+	jsr @_swr_layout:24
+	check 0, 56, 73              ; 160KHZ
+	check 5, 44, 73              ; LOW 49.964
+	check 5, 49, 24
+	check 5, 106, 79             ; CUR 50.020
+	check 5, 127, 66
+	; Invalid steps must delegate without drawing over the caller.
+	mov.b #6, r0l
+	mov.b r0l, @grid+7:24
+	mov.b r0l, @screen+49:24
+	jsr @_swr_layout:24
+	check 0, 49, 6
 	cmp.l er6, er7
 	bne .Lfail:16
 

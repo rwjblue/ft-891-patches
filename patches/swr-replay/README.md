@@ -1,13 +1,15 @@
 # SWR plot display · PANEL
 
-Shared by [Manual SWR Plot](../swr-plot/README.md) and the synthetic
-[SWEEP preview](https://github.com/rwjblue/ft-891-patches/issues/101).
+Shared by [Manual SWR Plot](../swr-plot/README.md), automatic SWR Sweep
+and the synthetic replay fixture.
 The renderer contains no samples. Layout 10 delegates to stock unless
 MAIN sends a tagged grid. PLT1 takes the lower edge in whole kHz from
-bytes 63–64. Manual points show MAN and LOW. The [automatic SWR
+bytes 63–64 and uses 5 kHz spacing. PLT2 adds a whole-kHz step at byte 7
+(1–5, otherwise delegate to stock). The header, LOW and CUR use the same
+step. Manual points show MAN and LOW. The [automatic SWR
 Sweep](../swr-sweep/README.md) sets byte 2
-to 0x53 for frozen AUT, 0x54 for RUN, 0x55 for RPT or 0x56 for the
-rest between passes. RUN and RPT suppress LOW while the marker moves.
+to 0x53 for frozen AUT, 0x54 for RUN, 0x55 for RPT, 0x56 for
+RPT during RX rest or 0x57 for PAU (partial review). RUN and RPT suppress LOW while the marker moves.
 Only the replay sends SIM1, with its fixed example below.
 
 ![Synthetic 200 kHz sweep: indicated minimum 1.2 at 14.130 MHz, cursor 1.9 at 14.200 MHz](../../docs/mockups/swr-replay.png)
@@ -17,7 +19,7 @@ and legend are not part of the 160 × 48 screen. The sample grid is fixed:
 41 points from 14.050 to 14.250 MHz, 5 kHz apart. This is **not** a proposed
 transmit range. The values say nothing about resonance or antenna efficiency.
 
-## Interactive RadioSim test
+## Interactive RadioSim test (synthetic fixture only)
 
 Select SWEEP in [MODS](../function-pages/README.md) to lease 44 bytes
 and replay one point every eight lifecycle ticks. Turn MULTI to inspect a
@@ -62,7 +64,7 @@ the middle label. Ratios come from the record, not rounded pixel heights.
 
 ## Budget and limits
 
-- PANEL 01-01: 1,794 bytes at [0x10200, 0x10902), including glyphs and
+- PANEL 01-01: 1,930 bytes at [0x10200, 0x1098A), including glyphs and
   scales. One layout hook at 0x28F0. No MAIN code, private RAM or FRAM.
   The caller supplies the complete grid and display buffer.
 - There is no RF timing or power setting here. A numerical SWR meter update

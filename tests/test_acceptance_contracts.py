@@ -1902,8 +1902,21 @@ class AcceptanceContractsTests(unittest.TestCase):
             sp=INIT_SP - 42,
         )
         sb.ret_sub(plot_entry + 0x40)
-        # swr-sweep TICK: calls tx_call (0x42504) cleanly
+        # swr-sweep TICK: select stock TX ranges and call TX Bus.
         sb.call_sub(sweep_entry, lc_event=1)
+        sb.emit(
+            "call",
+            pc=sweep_entry + 0x10,
+            addr=0x026C8A,
+            value=sweep_entry + 0x14,
+            sp=INIT_SP - 46,
+        )
+        sb.emit(
+            "return",
+            pc=0x026CE6,
+            addr=sweep_entry + 0x14,
+            sp=INIT_SP - 42,
+        )
         sb.emit(
             "call",
             pc=sweep_entry + 0x20,

@@ -1,6 +1,6 @@
 name = "FT-891 SWR Sweep"
-version = "0.4.3"
-note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Bench only; not RF validated."
+version = "0.5.0"
+note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window. Pair with SWR Plot Display 0.4. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Bench only; not RF validated."
 requires = ["key-bus", "function-pages", "lifecycle-bus", "scratch-bus", "swr-meter", "swr-replay", "tx-bus"]
 
 [[actions]]
@@ -31,7 +31,7 @@ note = "Scan lease token."
 [[allocations.main_ram]]
 start = 0xff9092
 end = 0xff9094
-note = "Scan phase and countdown."
+note = "Scan phase and countdown (step kHz during review)."
 
 [[allocations.main_ram]]
 start = 0xff901f
@@ -41,14 +41,14 @@ note = "Abort and pause latch."
 [[allocations.main_ram]]
 start = 0xff905d
 end = 0xff905e
-note = "Dial snapshot."
+note = "Dial snapshot (completed count during review)."
 
 # Review is independent of the expiring acquisition lease. Use three
 # unclaimed RAM holes rather than borrowing scope, menu or profile state.
 [[allocations.main_ram]]
 start = 0xff9020
 end = 0xff9030
-note = "Frozen SWR slots 0..15."
+note = "Frozen SWR slots 0..15 or idle refusal heading."
 
 [[allocations.main_ram]]
 start = 0xff9040
@@ -67,7 +67,7 @@ release = "01-10"
 address = 0x4c000
 sources = ["entry.s"]
 over = "erased"
-size = 2956
+size = 3612
 
 [[target.main.hook]]
 address = 0x021ffc
@@ -153,5 +153,8 @@ temp = 0xff201a
 quick = 0xff201c
 forward = 0xff243b
 reflected = 0xff243c
+tx_ranges = 0x026c8a
 power_group = 0xff23af
+scale_low = 0xff8c77
 scale_mid = 0xff8c7b
+scale_high = 0xff8c7f

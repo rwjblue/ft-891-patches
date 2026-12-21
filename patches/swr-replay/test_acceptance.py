@@ -10,7 +10,7 @@ class ReplayIsolation(RadioTestCase):
         main, panel = self._session.build_stack(self.patches)
         self.assertEqual(main, self._session.stock_main)
         stock = self._session.stock_panel
-        start, end = 0x10200, 0x10902
+        start, end = 0x10200, 0x1098A
         self.assertEqual(stock[start:end], b"\xff" * (end - start))
         self.assertNotEqual(panel[start:end], stock[start:end])
         self.assertEqual(panel[:0x28F0], stock[:0x28F0])

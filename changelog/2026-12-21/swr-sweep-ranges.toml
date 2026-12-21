@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+summary = "SWR Sweep now fits 41 points into 40–200 kHz on ten HF and 6 m bands, explains common refusals and clears stale readings on repeat. Update MAIN and PANEL together. Automatic TX, simulator tested only; shielded bench use only."
+mods = ["swr-sweep"]
