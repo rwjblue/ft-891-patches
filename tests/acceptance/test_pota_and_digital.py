@@ -42,7 +42,8 @@ class PotaAndDigitalJourneys(RecommendedDistStack, RadioTestCase):
         self.assert_cat("NR0;", "NR01;")
         self.assert_cat("IS0;", "IS01+0100;")
 
-        # 2. Front-panel band stepping with bandupdown ([BAND] up / [FAST]+[BAND] down).
+        # 2. Select UP-DN for front-panel stepping ([BAND] up / [FAST]+[BAND] down).
+        self.assert_cat("EX19051;", "")
         before_fa = self.cat("FA;")
         self.tap("BAND")
         after_up = self.cat("FA;")

@@ -33,6 +33,8 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
         self.tap("MULTI")
         self.assert_on_operating_screen()
         self.assertEqual(self.operating_payload(board="panel")[1], 1)
+        self.assert_cat("EX1905;", "EX19050;")  # PICKER by default
+        self.assert_cat("EX19051;", "")  # UP-DN for the round trip
         self.tap("BAND")
         self.assert_cat("FA;", "FA010100000;")
         self.chord("FAST", "BAND")
@@ -193,6 +195,7 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
 
     def test_post_menu_edit_recommended_journey(self) -> None:
         """Editing Menu (saved exit 0x02 or direct BAND exit 0x06) keeps all Recommended mods working."""
+        self.assert_cat("EX19051;", "")  # UP-DN for the band badge checks
         # A. Normal Menu edit -> MULTI save -> F exit leaves radio_mode_flags == 0x02.
         self.edit_menu_setting_and_exit()
         self.assertEqual(self.menu_state().open, False)

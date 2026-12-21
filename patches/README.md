@@ -61,9 +61,9 @@ in the client manifest, not as overlapping physical RAM allocations. The
   turn Clarifier ON in saved `05-18` mode or OFF and restore `05-18` without
   zeroing the offset. Requires `key-bus`.
 - [Band Key Mode](band-key/README.md) lets you switch the `[BAND]` key at
-  runtime via Menu `19-05 BAND KEY` / CAT `EX1905` between one-press `UP-DN`
-  band stepping (default) and the stock `PICKER` (automatically enhanced when
-  `mode-select` is installed). Replaces upstream `bandupdown`.
+  runtime via Menu `19-05 BAND KEY` / CAT `EX1905` between the stock `PICKER`
+  (default, enhanced when `mode-select` is installed) and one-press `UP-DN`
+  band stepping. Replaces upstream `bandupdown`.
 - [Mode & Sideband Select](mode-select/README.md) lets either dial choose a
   mode, band or SSB sideband. With Menu 11-07 on AUTO, each VFO remembers
   its own sideband on each band, including changes made over CAT.
@@ -214,7 +214,7 @@ conflict is declared, not that every combination has been tested.
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
-| [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
+| [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
@@ -273,7 +273,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-02` | `EX1902` | [`swr-tone`](swr-tone/patch.toml) | `SWR TONE` | `bool` | `OFF` | OFF, ON |
 | `19-03` | `EX1903` | [`scope-auto-level`](scope-auto-level/patch.toml) | `SCOPE AUTO LVL` | `bool` | `ON` | OFF, ON |
 | `19-04` | `EX1904` | [`eco-dim`](eco-dim/patch.toml) | `ECO DIM` | `enum` | `OFF` | OFF, 15 SEC, 30 SEC, 60 SEC, 3 MIN |
-| `19-05` | `EX1905` | [`band-key`](band-key/patch.toml) | `BAND KEY` | `enum` | `UP-DN` | PICKER, UP-DN |
+| `19-05` | `EX1905` | [`band-key`](band-key/patch.toml) | `BAND KEY` | `enum` | `PICKER` | PICKER, UP-DN |
 | `19-06` | `EX1906` | [`band-filters`](band-filters/patch.toml) | `BAND FILTERS` | `enum` | `ALL` | OFF, SFT+WDH, ALL |
 | `19-07` | `EX1907` | [`data-wide-default`](data-wide-default/patch.toml) | `DATA WIDTH` | `enum` | `3000Hz` | 500Hz, 800Hz, 1200Hz, 1400Hz, 1700Hz, 2000Hz, 2400Hz, 3000Hz |
 | `19-08` | `EX1908` | [`swr-hold`](swr-hold/patch.toml) | `SWR HOLD` | `enum` | `10s` | OFF, 3s, 5s, 10s, 15s |
