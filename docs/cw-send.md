@@ -1,0 +1,82 @@
+# CW send decoder · RadioSim only
+
+[Issue #252](https://github.com/rwjblue/ft-891-patches/issues/252) ·
+[MAIN source](../tests/acceptance/cw-decode/entry.s) ·
+[Fixture](../tests/acceptance/cw-decode/fixture.toml) ·
+[Acceptance tests](../tests/acceptance/test_cw_decode.py)
+
+The first target is checking your own sending, including practice with
+break-in disabled. Unlike the [receive experiment](https://github.com/rwjblue/ft-891-patches/pull/257),
+this one needs neither audio analysis nor a modified DSP. The decoder runs
+on emulated MAIN 01-10, not in Python. Stock PANEL 01-01 draws the text.
+There is no installable patch, website selection or bench kit.
+
+## Controls in the simulated radio
+
+In CW or CW-R, choose **Menu 19-10 → CW DECODE**. CLAR in edit mode
+restores **OFF**, the default. The four direction choices are shared with
+the planned receive decoder. Only the send path works in this fixture.
+
+| Setting | CAT write | What appears now |
+| --- | --- | --- |
+| OFF | `EX19100;` | Normal display. |
+| SEND | `EX19101;` | Your own CW. |
+| RECEIVE | `EX19102;` | `RX UNAVAILABLE` briefly, then the normal display. No sent text. |
+| BOTH | `EX19103;` | `BOTH: SEND ONLY` briefly, then your own CW. |
+
+- The MODS grid's **CWDEC** cell toggles just sending: OFF ↔ SEND or
+  RECEIVE ↔ BOTH. CAT `EX1910;` reads the saved direction. Only the setting
+  persists across restarts, never the text.
+- For a straight key, turn the keyer off or set **04-01 KEYER TYPE** to
+  **OFF**. For paddles, use the normal electronic keyer. You don't need to
+  choose the input separately in CW DECODE.
+- **SEND does not disable transmission.** Use stock break-in OFF for
+  sidetone-only practice. With break-in ON, stock keying still requests TX.
+- The most recent 15 characters scroll across the sub-frequency row. A word
+  space appears with the next letter. After eight seconds of silence the
+  normal row returns. Existing sub-line text, alpha tags and warnings take
+  priority. Live keying only: SPOT and memory playback are excluded.
+
+## What gets decoded
+
+The observer wraps the scheduler's call to `cw_keying_task` at `0x02a91e`.
+It runs stock once, then samples bit 0 of `cw_keyer_ctrl_flags` and the
+elapsed scheduler ticks. It does not use PTT, the TX hang timer, sidetone
+frequency or raw paddle closures as Morse elements. In particular, holding
+the dit paddle for three elements produces S, not one long dah.
+
+For paddles, the stock dot timer supplies the unit. For a straight key,
+start with a 60 ms dit, use the first plausible mark to estimate the unit,
+then average three parts previous estimate with one part measured dit
+(or dah divided by three). Ignore transitions that reverse within 5 ms.
+A mark of at least two units is a dah; gaps of two and five units separate
+letters and words.
+A binary tree translates up to six elements, including digits and common
+punctuation. Unknown codes display as `?`.
+
+This is an estimate, not a copy of the transmitted waveform. A first mark
+near 120 ms can be a slow dit or a fast dah. Uneven spacing or an abrupt
+speed change can also split or join letters. Changing keying source or
+paddle speed, leaving CW, or switching the decoder off clears the line.
+
+## Reproduce
+
+Follow [local acceptance setup](../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware), then run:
+
+```sh
+mise -E h8 run test-acceptance cw_decode
+```
+
+The tests drive simulated KEY contacts and read the completed MAIN frame
+and the stock PANEL buffer. They include `CQ N1RWJ` at 15/20/25 WPM on
+paddles and 12/16/20/25/28 WPM by hand with timing variation and deliberately
+mismatched keyer speeds. Other cases exercise a changing hand speed,
+contact bounce, break-in, sidetone, menu persistence, scrolling and Shift
+preview priority. These are synthetic inputs, not physical key or RF tests.
+
+The in-memory overlay uses 1,208 bytes of MAIN cave at `0x52800`, a four-byte
+hook, four registration pointers and an eight-byte MODS descriptor. Its 28
+RAM bytes start at `0xff955c`. The simulated FRAM record at `0x5b74` is two
+bytes. Lifecycle slot 4 and MODS slot 0 are also used by unrelated test
+probes in separate images. This fixture is checked against all catalog
+allocations but is never composed with those probes.
