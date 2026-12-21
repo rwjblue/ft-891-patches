@@ -1,4 +1,4 @@
-; RadioSim-only Menu Bus consumer probe (slots 0, 2, 5, 7 -> 19-01, 19-03, 19-06, 19-08).
+; RadioSim-only Menu Bus consumer probe (slots 90, 92, 94, 95 -> 19-91, 19-93, 19-95, 19-96).
 	.h8300sx
 	.include "include/menu_bus.inc"
 	.section .text

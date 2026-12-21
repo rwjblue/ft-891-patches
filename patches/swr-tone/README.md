@@ -6,12 +6,12 @@ Optional local falling-pitch SWR audio cue shared across [**Quick Tune**](../qui
 > Verify zero TX modulation leakage on a dummy load with a second receiver / SDR across CW, USB, LSB, FM, AM, and DATA-U before transmitting on an antenna (see [`bench-card.md`](bench-card.md)).
 
 - **Target:** `MAIN 01-10` only (`0 B` PANEL flash, `DSP` untouched)
-- **Requires:** [`key-bus`](../key-bus/README.md), [`tx-bus`](../tx-bus/README.md), [`swr-meter`](../swr-meter/README.md), [`display-bus`](../display-bus/README.md) `0.3`
+- **Requires:** [`key-bus`](../key-bus/README.md), [`tx-bus`](../tx-bus/README.md), [`swr-meter`](../swr-meter/README.md), [`display-bus`](../display-bus/README.md) `0.3`, [`menu-bus`](../menu-bus/README.md) (`19-02` / `0x51004`)
 - **Zero stock audio DAC or speaker-mute hooks:** leaves `monitor_sync_ph4_mute_gpio` (`0x008B10`) and `io_phdr` bit 4 completely untouched, driving stock TPU3 (`sidetone_pwm_enable` `0x01EA30`, `sidetone_stop` `0x01EA62`) and stock `audio_dac_ch8_beep_moni_vol` (`0x02C06E`) directly.
 
 ## Operator Controls & Behavior
 
-- **Opt-in toggle (default OFF):** Hold **`[F]`** + tap **`[A>M]`** in normal RX to toggle SWR Tone **ON** / **OFF**.
+- **Opt-in toggle (default OFF):** Toggle via **Menu `19-02 SWR TONE`** (or CAT **`EX1902`**) or hold **`[F]`** + tap **`[A>M]`** in normal RX to toggle SWR Tone **ON** / **OFF**.
   - Persists across power cycles in 2 B FRAM (`0x5B64..0x5B65`; defaults OFF on erased or corrupt FRAM).
   - Plays the normal confirmation key beep and displays a 1.5 s center toast (`SWR TONE` / `ON` or `OFF`) via `display-bus` Slot 3 (`0x4430C`), yielding to all stock warnings and earlier overlays.
   - During active Quick Tune or SWR Sweep, `[F] + [A>M]` never overrides the "any key aborts TX" invariant.
@@ -43,10 +43,10 @@ Silence is never allowed to sound like a good match, and invalid data never leav
 
 ## Allocations
 
-- **MAIN flash cave:** `0x50000` (see [`patch.toml`](patch.toml) for exact byte size)
+- **MAIN flash caves:** `0x50000` + `0x52200` (see [`patch.toml`](patch.toml) for exact byte sizes)
 - **MAIN scratch RAM:** `0xFF900C..0xFF9013` (`8 B`: cold-boot magic, enabled, toast timer, FSM state, ms timer, slewed phase step)
 - **External SPI FRAM:** `0x5B64..0x5B65` (`2 B`: magic `0x53` + enabled `0|1`)
 - **MAIN hook (1 × 4 B):** `0x0015CA` (`main_task_loop` → `af_rf_sql_control_task` `0x0295E0`)
-- **Bus pointer slots (2 × 4 B):** `0x40220` (`key-bus` `f_chord[8]` = `[F] + [A>M]`), `0x4430C` (`display-bus` `0.3` Slot 3)
+- **Bus pointer slots (3 × 4 B):** `0x40220` (`key-bus` `f_chord[8]` = `[F] + [A>M]`), `0x4430C` (`display-bus` `0.3` Slot 3), `0x51004` (`menu-bus` Slot 1 / `19-02`)
 
 See the [verification and RF-isolation bench card](bench-card.md).

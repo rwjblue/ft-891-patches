@@ -246,6 +246,7 @@ class TwoTools(Assignments, RadioTestCase):
         "scratch-bus",
         "tx-bus",
         "quick-tune",
+        "menu-bus",
         "atas-tune",
         "display-bus",
         "menu-favorites",

@@ -49,6 +49,8 @@
 	.global _st_tick
 	.global _st_f_chord
 	.global _st_toast_frame
+	.global st_ensure_loaded
+	.global st_save_fram
 
 ; ---------------------------------------------------------------------------
 ; Helper: st_ensure_loaded

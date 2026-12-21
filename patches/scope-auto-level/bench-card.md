@@ -32,7 +32,7 @@ Receive-only band scope display mod (`MAIN 01-10` only; `0 B` PANEL flash; no TX
 6. **Out-of-band edges:**
    - Tune near `30 kHz` or `56 MHz` with a wide span so part of the trace is out of band.
    - Confirm out-of-band bins remain blank (`0 px`) while in-band noise stays at `1 px`.
-7. **Power-cycle persistence & stock rollback safety:**
-   - Select `LV2`, power-cycle the radio, reopen Band Scope, and confirm `LV2` persisted.
-   - Select `AUT`, power-cycle the radio, reopen Band Scope, and confirm `AUT` persisted (including if booting directly into Band Scope).
+7. **Power-cycle persistence, Menu `19-03` / CAT `EX1903`, & stock rollback safety:**
+   - Select `LV2`, power-cycle the radio, reopen Band Scope, and confirm `LV2` persisted and **Menu `19-03 SCOPE AUTO LVL`** / CAT `EX1903;` report `OFF` (`0`).
+   - Enable `ON` (`1`) via **Menu `19-03`** or `EX19031;`, power-cycle the radio, reopen Band Scope, and confirm `AUT` persisted (including if booting directly into Band Scope).
    - Optional: flash stock `MAIN 01-10` while saved in `AUT` and confirm stock opens cleanly on `LV3` with no invalid level state.

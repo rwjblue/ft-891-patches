@@ -470,7 +470,7 @@ class CatAtasTuneAcceptanceTests(_AtasHelpers, RadioTestCase):
 class CatAtasTuneWithAtasTuneTests(_AtasHelpers, RadioTestCase):
     """CAT starts the same sequencer that ATAS Tune refines."""
 
-    patches = ("key-bus", "atas-tune", "cat-atas-tune")
+    patches = ("key-bus", "menu-bus", "atas-tune", "cat-atas-tune")
 
     def test_ac002_tune_completes_with_atas_tune(self) -> None:
         self._ready()

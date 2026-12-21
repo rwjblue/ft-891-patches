@@ -12,7 +12,7 @@ FRAM_AT_CONFIG = 0x5B60
 
 
 class AtasTuneAcceptanceTests(RadioTestCase):
-    patches = ("key-bus", "atas-tune")
+    patches = ("key-bus", "menu-bus", "atas-tune")
 
     def _u8(self, addr: int) -> int:
         return self.sim.read_main_ram_bytes(addr, 1)[0]
@@ -249,4 +249,46 @@ class AtasTuneAcceptanceTests(RadioTestCase):
         self.assertTrue(done, "ATAS overcurrent abort did not finish")
         self.assertLess(elapsed, 2500)
         self.assertFalse(self.dsp().tx_active)
+        self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)
+
+    def test_menu_1901_and_cat_ex1901_sync_with_chord_and_persist(self) -> None:
+        # Cold boot default: 0 (<=1.5)
+        self.assertEqual(self.cat("EX1901;"), "EX19010;")
+        self.assertEqual(self.cat("EX19015;"), "?;")
+
+        # Write 3 (MIN DIP) over CAT -> persists immediately & updates live RAM
+        self.assertEqual(self.cat("EX19013;"), "")
+        self.assertEqual(self.cat("EX1901;"), "EX19013;")
+        self.assertEqual(self._u8(MAIN_AT_TARGET_IDX), 3)
+        self.assertEqual(self.fram(FRAM_AT_CONFIG, 2), bytes([0xA7, 3]))
+
+        # [F]+[V/M] chord advances from 3 -> 4 (<=1.3), reflected by CAT EX1901;
+        self.cat("EX16152;")
+        self.chord("F", "VM", settle_ms=100)
+        self.assertEqual(self.cat("EX1901;"), "EX19014;")
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1901;"), "EX19014;")
+
+        # Open Menu 19-01, verify rendered row, edit CCW 4 -> 0 (via CLAR default reset), commit
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.long_hold("F", hold_ms=2250)
+        self.turn_multi(1)  # 19-01
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-01")
+        self.assertEqual(raw[5:15], b"MODS      ")
+        self.assertEqual(raw[15:30], b"ATAS TARGET    ")
+        self.assertEqual(raw[35:45], b"<=1.3     ")
+        self.tap("MULTI")
+        self.tap("CLAR")  # reset to default 0 (<=1.5)
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"<=1.5     ")
+        self.tap("MULTI")  # commit
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1901;"), "EX19010;")
         self.assert_wdt_healthy(max_main_gap_ms=150, max_panel_gap_ms=25)

@@ -32,6 +32,7 @@ Equipment: FT-891 into a **50 Ω dummy load** (≥ 10 W rated) + **second receiv
 1. **Fresh-flash default OFF & toggle UX:**
    - [ ] Immediately after flashing, Quick Tune transmits silently (no SWR tone).
    - [ ] Hold **`[F]`** + tap **`[A>M]`** in normal RX: confirmation beep sounds, `SWR TONE / ON` center toast displays for ~1.5 s, and yields cleanly if a stock warning or Menu Favorites toast is active.
+   - [ ] Open **Menu `19-02 SWR TONE`** (and test CAT `EX1902;` / `EX19021;`) and confirm it stays in sync with `[F]` + `[A>M]` and persists across power cycle.
    - [ ] Power-cycle the radio: SWR Tone remains **ON**; toggle **OFF** and power-cycle: remains **OFF**.
 2. **Volume & `MONI = OFF` independence:**
    - [ ] In **USB** with **`MONI = OFF`**, run Quick Tune: SWR tone is audible through the speaker/headphones at Menu **`05-04 GENERAL BEEP LEVEL`**.

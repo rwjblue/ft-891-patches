@@ -23,6 +23,7 @@
 ;   0xFF8FF3            reserved pad
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 	.section .text
 	.align 2
 
@@ -43,6 +44,8 @@
 	.global _sal_startup_scope
 	.global _sal_key_c
 	.global sal_apply_scope_block
+	.global _sal_menu_ops
+	.global sal_menu_desc
 
 ; ---------------------------------------------------------------------------
 ; Helper: sal_ensure_loaded
@@ -351,6 +354,35 @@ _sal_key_c:
 	jmp	@fram_save_setting_184:24
 
 ; ---------------------------------------------------------------------------
+; Menu Bus slot 2 (19-03 SCOPE AUTO LVL, EX1903): _sal_menu_ops
+;   Preserves ER4..ER6 and ER7.
+; ---------------------------------------------------------------------------
+_sal_menu_ops:
+	mov.w	r0, @-er7
+	bsr	sal_ensure_loaded:16
+	mov.w	@er7+, r0
+	cmp.b	#MB_OP_GET, r0l
+	beq	.Lmo_get:8
+	cmp.b	#MB_OP_SET, r0l
+	beq	.Lmo_set:8
+	cmp.b	#MB_OP_COMMIT, r0l
+	beq	.Lmo_commit:8
+	rts
+.Lmo_get:
+	mov.b	@sal_enabled:24, r0l
+	rts
+.Lmo_set:
+	mov.b	r0h, r0l
+	beq	.Lmo_store:8
+	mov.b	#1, r0l
+.Lmo_store:
+	mov.b	r0l, @sal_enabled:24
+	rts
+.Lmo_commit:
+	mov.b	@sal_enabled:24, r0l
+	bra	sal_save_fram:16
+
+; ---------------------------------------------------------------------------
 ; Read-only lookup table (.rodata so verify-patches skips disassembling data)
 ; ---------------------------------------------------------------------------
 	.section .rodata
@@ -360,3 +392,6 @@ sal_px_lut:
 	.byte	105, 113, 121, 129, 137, 147, 157, 165
 	.byte	173, 181, 189, 197, 205, 213, 221, 229
 	.byte	237, 250
+
+	.align 2
+	MENU_BUS_DESC sal_menu_desc, MB_KIND_BOOL, 1, 0, 1, 1, 0, _sal_menu_ops, "SCOPE AUTO LVL "

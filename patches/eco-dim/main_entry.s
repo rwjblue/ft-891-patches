@@ -44,6 +44,9 @@
 	.global _eco_cat_da_write
 	.global _eco_dec_0204
 	.global _eco_ex_0204
+	.global eco_ensure_loaded
+	.global eco_wake_inline
+	.global eco_save_fram
 
 	.equ ECO_MAGIC,      0x45
 	.equ ECO_FRAM_ADDR,  0x5b66
@@ -561,24 +564,29 @@ _eco_tool:
 .Ltl_save_ok:
 	mov.b	r1l, @eco_preset:24
 	bsr	eco_wake_inline:16
+	mov.b	r1l, r0l
+	bsr	eco_save_fram:16
+	jsr	@beep_long_hold_confirm:24
+.Ltl_save_done:
+	sub.w	r0, r0
+	rts
 
-	; Stage 4-byte FRAM record on stack: ['E', preset, 0x00, ~preset]
+; Persist 4-byte FRAM record ['E', r0l, 0x00, ~r0l] at 0x5b66..0x5b69.
+; Preserves er4..er6.
+eco_save_fram:
 	sub.l	#4, er7
-	mov.b	#ECO_MAGIC, r0l
-	mov.b	r0l, @er7
-	mov.b	r1l, @(1:16, er7)
-	sub.b	r0l, r0l
-	mov.b	r0l, @(2:16, er7)
-	not.b	r1l
-	mov.b	r1l, @(3:16, er7)
+	mov.b	#ECO_MAGIC, r1l
+	mov.b	r1l, @er7
+	mov.b	r0l, @(1:16, er7)
+	sub.b	r1l, r1l
+	mov.b	r1l, @(2:16, er7)
+	not.b	r0l
+	mov.b	r0l, @(3:16, er7)
 	mov.w	#ECO_FRAM_ADDR, r1
 	mov.w	#4, r2
 	mov.l	er7, er3
 	jsr	@fram_write_block:24
 	add.l	#4, er7
-	jsr	@beep_long_hold_confirm:24
-.Ltl_save_done:
-	sub.w	r0, r0
 	rts
 
 ; Render 109-byte Layout 3 (5-cell grid: OFF, 15S, 30S / 60S, 3M) at er1.

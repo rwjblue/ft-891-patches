@@ -1,7 +1,22 @@
 name = "FT-891 Eco Backlight Dimming (MAIN + PANEL)"
-version = "0.1.0"
-note = "Adds two-stage inactivity auto-dim (Stage 1 dim to min(user,1) at T, Stage 2 true 0% backlight off at 2*T via safe byte-170 wire encoding), instant manual Dark/Wake toggle ([F]+[FAST] and assignable TOOL:ECO, code 0xa6), smart wake matrix with Stage 2 first-key swallow on front-panel action keys, and manual 00 support for Menus 02-02..02-04 and CAT DA/EX (02-01 LCD Contrast stays 1..15). Configure via F -> MODS -> ECO (OFF, 15s, 30s, 60s, 3m; persisted in FRAM 0x5b66..0x5b69). Safe across mixed MAIN/PANEL flashes (stock PANEL safely renders level 1 with zero ROM underflow). Requires key-bus, lifecycle-bus, and function-pages. Simulator tested only."
-requires = ["key-bus", "lifecycle-bus", "function-pages"]
+version = "0.2.0"
+note = "Adds two-stage inactivity auto-dim (Stage 1 dim to min(user,1) at T, Stage 2 true 0% backlight off at 2*T via safe byte-170 wire encoding), instant manual Dark/Wake toggle ([F]+[FAST] and assignable TOOL:ECO, code 0xa6), smart wake matrix with Stage 2 first-key swallow on front-panel action keys, and manual 00 support for Menus 02-02..02-04 and CAT DA/EX (02-01 LCD Contrast stays 1..15). Configure via Menu 19-04 / CAT EX1904 or F -> MODS -> ECO (OFF, 15s, 30s, 60s, 3m; persisted in FRAM 0x5b66..0x5b69). Safe across mixed MAIN/PANEL flashes (stock PANEL safely renders level 1 with zero ROM underflow). Requires key-bus, lifecycle-bus, function-pages, and menu-bus. Simulator tested only."
+requires = ["key-bus", "lifecycle-bus", "function-pages", "menu-bus"]
+
+[[menu_items]]
+menu = "19-04"
+descriptor = "eco_menu_desc"
+title = "ECO DIM"
+kind = "enum"
+default = 0
+summary = "Two-stage inactivity backlight auto-dim and true 0% off timeout."
+options = [
+  { value = 0, label = "OFF", description = "Disable automatic inactivity dimming (default)." },
+  { value = 1, label = "15 SEC", description = "Dim after 15 s, turn backlight off after 30 s." },
+  { value = 2, label = "30 SEC", description = "Dim after 30 s, turn backlight off after 60 s." },
+  { value = 3, label = "60 SEC", description = "Dim after 60 s, turn backlight off after 2 min." },
+  { value = 4, label = "3 MIN", description = "Dim after 3 min, turn backlight off after 6 min." },
+]
 
 [[actions]]
 type = "tool"
@@ -48,7 +63,13 @@ release = "01-10"
 address = 0x50a00
 sources = ["main_entry.s"]
 over = "erased"
-size = 1476
+size = 1484
+
+[[target.main.place]]
+address = 0x52300
+sources = ["menu.s"]
+over = "erased"
+size = 160
 
 # lifecycle-bus Slot 3 (INIT / TICK / CANCEL)
 [[target.main.ptr]]
@@ -72,6 +93,12 @@ over = "erased"
 [[target.main.ptr]]
 address = 0x40230
 symbol = "_eco_f_chord"
+over = "erased"
+
+# menu-bus slot 3 (Menu 19-04 / CAT EX1904)
+[[target.main.ptr]]
+address = 0x5100c
+symbol = "eco_menu_desc"
 over = "erased"
 
 # panel_build_operating_payload: jsr stock_is_fm_mode (0x003eea), covers all 7 screen types

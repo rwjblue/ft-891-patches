@@ -1,10 +1,10 @@
 name = "Menu Bus non-contiguous slot & CAT probe (RadioSim only)"
 version = "0.1.0"
-note = "Registers 4 synthetic descriptors in non-contiguous slots 0, 2, 5, 7 (19-01 BOOL, 19-03 ENUM+VFO_REFRESH, 19-06 CALLBACK, 19-08 READ_ONLY INT) backed by test-only RAM and FRAM."
+note = "Registers 4 synthetic descriptors in non-contiguous ceiling slots 90, 92, 94, 95 (19-91 BOOL, 19-93 ENUM+VFO_REFRESH, 19-95 CALLBACK, 19-96 READ_ONLY INT) backed by test-only RAM and FRAM."
 requires = ["menu-bus"]
 
 [[menu_items]]
-menu = "19-01"
+menu = "19-91"
 descriptor = "probe_desc_bool"
 title = "PROBE BOOL"
 kind = "bool"
@@ -12,7 +12,7 @@ default = 0
 summary = "Synthetic RadioSim boolean Menu Bus probe."
 
 [[menu_items]]
-menu = "19-03"
+menu = "19-93"
 descriptor = "probe_desc_enum"
 title = "PROBE ENUM"
 kind = "enum"
@@ -26,7 +26,7 @@ options = [
 ]
 
 [[menu_items]]
-menu = "19-06"
+menu = "19-95"
 descriptor = "probe_desc_cb"
 title = "PROBE CB"
 kind = "callback"
@@ -42,7 +42,7 @@ options = [
 ]
 
 [[menu_items]]
-menu = "19-08"
+menu = "19-96"
 descriptor = "probe_desc_ro"
 title = "PROBE RO"
 kind = "int"
@@ -71,27 +71,27 @@ sources = ["probe.s"]
 size = 440
 over = "erased"
 
-# Slot 0 -> Menu 19-01 / CAT EX1901 (BOOL)
+# Slot 90 -> Menu 19-91 / CAT EX1991 (BOOL)
 [[target.main.ptr]]
-address = 0x51000
+address = 0x51168
 symbol = "probe_desc_bool"
 over = "erased"
 
-# Slot 2 -> Menu 19-03 / CAT EX1903 (ENUM + VFO_REFRESH)
+# Slot 92 -> Menu 19-93 / CAT EX1993 (ENUM + VFO_REFRESH)
 [[target.main.ptr]]
-address = 0x51008
+address = 0x51170
 symbol = "probe_desc_enum"
 over = "erased"
 
-# Slot 5 -> Menu 19-06 / CAT EX1906 (CALLBACK)
+# Slot 94 -> Menu 19-95 / CAT EX1995 (CALLBACK)
 [[target.main.ptr]]
-address = 0x51014
+address = 0x51178
 symbol = "probe_desc_cb"
 over = "erased"
 
-# Slot 7 -> Menu 19-08 / CAT EX1908 (READ_ONLY INT)
+# Slot 95 -> Menu 19-96 / CAT EX1996 (READ_ONLY INT)
 [[target.main.ptr]]
-address = 0x5101c
+address = 0x5117c
 symbol = "probe_desc_ro"
 over = "erased"
 

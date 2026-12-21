@@ -1638,6 +1638,7 @@ class RadioTestCase(unittest.TestCase):
                 compiled_by_patch=compiled,
                 overlays=self.contract_overlays,
                 ignored_byte_spans=self.contract_ignored_byte_spans,
+                stock_panel=self.stock_panel,
             )
             if plan is not None:
                 monitor = AcceptanceContractMonitor(plan)

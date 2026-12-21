@@ -86,7 +86,7 @@ def _panel_bar_height(bin_val: int, level_offset: int = 0) -> int:
 
 
 class ScopeAutoLevelAcceptance(RadioTestCase):
-    patches = ("scope-auto-level",)
+    patches = ("menu-bus", "scope-auto-level")
 
     def _set_main_ram(self, addr: int, data: bytes) -> None:
         # Locate MAIN RAM inside the in-memory simulator snapshot by unique block content.
@@ -295,9 +295,55 @@ class ScopeAutoLevelAcceptance(RadioTestCase):
         self.assertEqual(self.panel_ram(PANEL_SCOPE_SOFTKEY_C, 6), b"\x83AUT  ")
         self.assert_wdt_healthy()
 
+    def test_menu_1903_and_cat_ex1903_sync_with_scope_softkey_and_persist(self) -> None:
+        # Cold boot default: 1 (ON / AUT)
+        self.assertEqual(self.cat("EX1903;"), "EX19031;")
+        self.assertEqual(self.cat("EX19032;"), "?;")
+
+        # Turn OFF via CAT EX19030; -> Band Scope opens in manual mode, persists across reboot
+        self.assertEqual(self.cat("EX19030;"), "")
+        self.assertEqual(self.cat("EX1903;"), "EX19030;")
+        self.assert_ram(MAIN_SAL_ENABLED, b"\x00")
+        self.assert_fram(FRAM_SAL_BASE, bytes([SAL_FRAM_MAGIC, 0]))
+        self._enter_scope()
+        self.assertNotEqual(self.panel_ram(PANEL_SCOPE_SOFTKEY_C, 6), b"\x83AUT  ")
+
+        # Cycle [C] back to AUT -> CAT EX1903; reports 1
+        for _ in range(4):
+            if self.panel_ram(PANEL_SCOPE_SOFTKEY_C, 6) == b"\x83AUT  ":
+                break
+            self.tap("C", settle_ms=300)
+        self.assertEqual(self.panel_ram(PANEL_SCOPE_SOFTKEY_C, 6), b"\x83AUT  ")
+        self.assertEqual(self.cat("EX1903;"), "EX19031;")
+
+        # Exit Scope, open Menu 19-03, toggle OFF via Menu UI, commit, and verify persistence
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.long_hold("F", hold_ms=1250)
+        self.turn_multi(1)  # 19-03
+        row = self.ram(0xFF8CD7, 1)[0]
+        raw = self.panel_ram(0xFF2A8C + row * 50, 50)
+        self.assertEqual(raw[0:5], b"19-03")
+        self.assertEqual(raw[5:15], b"MODS      ")
+        self.assertEqual(raw[15:30], b"SCOPE AUTO LVL ")
+        self.assertEqual(raw[35:45], b"ON        ")
+        self.tap("MULTI")
+        self.turn_multi(-1)
+        self.assertEqual(self.panel_ram(0xFF2A8C + row * 50 + 35, 10), b"OFF       ")
+        self.tap("MULTI")
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1903;"), "EX19030;")
+        self.assert_ram(MAIN_SAL_ENABLED, b"\x00")
+        self.assert_wdt_healthy()
+
 
 class ScopeAutoLevelStackingAcceptance(RadioTestCase):
-    patches = ("scope-auto-level",)
+    patches = ("menu-bus", "scope-auto-level")
     upstream_patches = UPSTREAM_RECOMMENDED
 
     @classmethod
