@@ -1,0 +1,119 @@
+name = "FT-891 USB CAT DVS Voice-Memory Upload & Readback (DS01, DSP 02-05 / CS4270 only)"
+version = "0.1.0"
+note = "Upload and read back DVS voice memories (CH1-CH5) digitally over the existing single-cable USB CAT port using the unused DS command prefix (DS01 protocol, 4-bit IMA-ADPCM over uppercase hex). Supports Processed mode (P, default: runs stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording) and Raw mode (R: bit-exact bypass for pre-mastered clips and verification), plus strictly clamped read-only flash readback ([0x60180000, 0x60400000)). All flash erases and writes execute exclusively through unmodified stock DSP DVS routines. Strictly DSP 02-05 (CS4270 codec hardware) only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios. Simulator tested only."
+
+[testing]
+status = "cpu"
+note = "Verified offline (H8SX + C674x assembly, static hazard & NOR-write audit, IMA-ADPCM codec parity, ft891_scope + dsp-idle stacking under 128 KiB 2-sector NOR ceiling) and in Tri-MCU RadioSim acceptance (CH1-CH5 erase, Raw bit-exact upload/readback/playback, Processed PROC+EQ+Passband upload/readback/playback, zero SBL faults). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+fram = []
+
+[[allocations.main_ram]]
+start = 0xff9600
+end = 0xff9618
+note = "Volatile DS01 upload/poll status and 16-byte DVS readback staging buffer (24 B)"
+
+[[allocations.dsp_l2_ram]]
+start = 0x11838000
+end = 0x11838480
+note = "512-sample lock-free SPSC PCM ring (1024 B) + upload/ADPCM/readback control and scratch block (128 B)"
+
+[[allocations.dsp_l2_cave]]
+start = 0x1183e200
+end = 0x1183e760
+note = "DS01 DSP UART0 0x78/0x79/0xF8/0xF9 + INT5 recording hook + IMA-ADPCM tables (1376 B)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x53000
+size = 1588
+sources = ["entry.s"]
+over = "erased"
+
+# cat_handler_table[25] (unused DS stub -> stock 0x01A49E)
+[[target.main.ptr]]
+address = 0x019418
+symbol = "_cat_dvs_ds"
+over = "stock"
+
+# dsp_tx_dequeue_and_send: register 1-byte DSP polls 0xF8 (mode 7) and 0xF9 (mode 8)
+[[target.main.hook]]
+address = 0x01f022
+insn = "jmp"
+symbol = "_dvs_up_tx_expect_hook"
+
+# dsp_rx_dispatch: capture 2-byte replies for modes 7 and 8 (disjoint from voice-memory-repeat @ 0x0203FE)
+[[target.main.hook]]
+address = 0x0203de
+insn = "jmp"
+symbol = "_dvs_up_rx_dispatch_hook"
+
+[target.main.symbols]
+dvs_up_ram = 0xff9600
+cat_cmd_ds_stock = 0x01a49e
+cat_send_error = 0x019358
+cat_send_reply = 0x01936a
+cat_cmd_buffer = 0xff81c8
+dsp_queue_push = 0x01f0ec
+dsp_tx_queue_count = 0xff2d52
+dsp_rx_expect_mode = 0xff2d43
+dsp_rx_byte0 = 0xff2e83
+dsp_rx_byte1 = 0xff2e84
+dsp_tx_expect_resume = 0x01f028
+dsp_rx_dispatch_resume = 0x0203e4
+tx_rx_seq_state = 0xff23fc
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+allow_dvs_nor_reads = true
+
+[[target.dsp.place]]
+address = 0x1183e200
+size = 1376
+sources = ["dsp_entry.s"]
+over = "erased"
+
+# 1. dsp_isr_int5 non-TX DVS recording call to dsp_tx_baseband_run (p=1 preserved)
+[[target.dsp.hook]]
+address = 0x11804064
+insn = "callp"
+symbol = "dsp_upload_int5_hook"
+parallel = true
+
+# 2. dsp_uart0_cmd_task 3-byte write ACK (dsp_uart0_tx_push(6), p=1 preserved; disjoint from ft891_scope @ 0x1180EB24)
+[[target.dsp.hook]]
+address = 0x1180ebe0
+insn = "callp"
+symbol = "dsp_upload_cmd_hook"
+parallel = true
+
+# 3. dsp_uart0_cmd_task 1-byte poll low-byte push (p=1 preserved)
+[[target.dsp.hook]]
+address = 0x1180ec70
+insn = "callp"
+symbol = "dsp_upload_poll_hook"
+parallel = true
+
+[target.dsp.symbols]
+dvs_up_ring = 0x11838000
+dvs_up_state = 0x11838400
+dvs_up_buf4 = 0x11838420
+dvs_up_raw4 = 0x11838430
+dsp_tx_proc_run_main = 0x1180a544
+dsp_dvs_tx_state_step = 0x1180ad00
+dsp_dvs_tx_run = 0x1180ad50
+dsp_tx_baseband_run = 0x1180b8b0
+dsp_uart0_tx_push = 0x1180f2e0
+dsp_tx_eq_run = 0x118112c4
+dsp_tx_passband_run = 0x118132cc
+dsp_cmd_parser_state = 0x11832008
+dsp_reg_tx_mode = 0x118320ae
+dsp_reg_slot_78 = 0x118320fc
+dsp_reg_slot_79 = 0x118320fe
+dsp_dvs_stage = 0x11833310

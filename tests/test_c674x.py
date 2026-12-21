@@ -1427,6 +1427,143 @@ helper = 0x1180d800
             with self.assertRaisesRegex(ValueError, "unprovable/dynamic base address"):
                 c674x.audit_dsp_target(spec.targets["dsp"], spec.root)
 
+    def test_new_mnemonics_and_fp4_hazards(self) -> None:
+        src = """
+        entry:
+          LDH.D1T1   *+A4[1], A5
+          NOP 4
+          AND.L1     15, A5, A6
+          AND.S2     B4, B5, B6
+          AND.D1     A5, A6, A7
+          SHL.S1     A6, 1, A8
+          SHRU.S2    B6, 4, B7
+          SHR.S1     A5, 2, A9
+          CMPLT.L1   0, A5, A1
+          CMPGT.L1   A6, A5, A2
+          CMPLTU.L2  10, B4, B0
+          CMPGTU.L2  B4, B5, B1
+          INTSP.L1   A5, A4
+          NOP 3
+          MPYSP.M1   A4, A6, A7
+          NOP 3
+          BNOP.S2    B3, 5
+        """
+        obj = c674x.assemble_c674x(src, 0x1183E200)
+        words = [i.word for i in obj.instructions]
+        # LDH.D1T1 *+A4[1], A5: dst=5, base=4, off=1, mode=1, s=0, op=0x44
+        self.assertEqual(words[0], (5 << 23) | (4 << 18) | (1 << 13) | (1 << 9) | 0x44)
+        # AND.L1 15, A5, A6: dst=6, s2=5, scst5=15, op=0x0F58
+        self.assertEqual(words[2], (6 << 23) | (5 << 18) | (15 << 13) | 0x0F58)
+        # SHL.S1 A6, 1, A8: dst=8, s2=6, ucst5=1, op=0x0CA0
+        self.assertEqual(words[5], (8 << 23) | (6 << 18) | (1 << 13) | 0x0CA0)
+        # INTSP.L1 A5, A4: dst=4, s2=5, op=0x0958
+        self.assertEqual(words[12], (4 << 23) | (5 << 18) | 0x0958)
+        # MPYSP.M1 A4, A6, A7: dst=7, s2=6, s1=4, op=0x0E00
+        self.assertEqual(words[14], (7 << 23) | (6 << 18) | (4 << 13) | 0x0E00)
+
+        # Missing 3rd delay slot after INTSP must be caught statically
+        bad_intsp = "entry:\n  INTSP.L1 A5, A4\n  NOP 2\n  MPYSP.M1 A4, A6, A7\n  NOP 3\n  BNOP.S2 B3, 5\n"
+        bad_obj = c674x.assemble_c674x(bad_intsp, 0x1183E200)
+        _, _, hazards = c674x._audit_dsp_cfg(bad_obj)
+        self.assertTrue(
+            any("4-cycle FP delay slots" in h for h in hazards),
+            hazards,
+        )
+
+    def test_bounded_ring_store_and_readonly_dvs_nor_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "dvs-nor-read"
+            root.mkdir()
+
+            def write_spec(asm_text: str, *, allow_reads: bool) -> Path:
+                (root / "dsp_entry.s").write_text(asm_text, encoding="utf-8")
+                spec_path = root / "patch.toml"
+                spec_path.write_text(
+                    f"""name = "DVS NOR Read Audit Test"
+version = "0.1.0"
+note = "Tests bounded ring stores and read-only DVS NOR allowance."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+allow_dvs_nor_reads = {"true" if allow_reads else "false"}
+
+[[target.dsp.place]]
+address = 0x1183e200
+sources = ["dsp_entry.s"]
+over = "erased"
+
+[[target.dsp.hook]]
+address = 0x1180ec70
+insn = "callp"
+symbol = "dsp_entry"
+parallel = true
+""",
+                    encoding="utf-8",
+                )
+                return spec_path
+
+            # Bounded masked ring store + read-only LDHU from [0x60180000, 0x60400000) passes when opted in
+            good_asm = """
+            dsp_entry:
+              MVKL.S1 0x11838400, A5
+              MVKH.S1 0x11838400, A5
+              LDW.D1T1 *A5, A6
+              NOP 4
+              MVK.S1 0x1FF, A7
+              AND.L1 A7, A6, A6
+              SHL.S1 A6, 1, A6
+              MVKL.S1 0x11838000, A8
+              MVKH.S1 0x11838000, A8
+              OR.L1 A8, A6, A8
+              STH.D1T1 A4, *A8
+              MVKL.S1 0x60180000, A9
+              MVKH.S1 0x60180000, A9
+              LDHU.D1T1 *A9, A4
+              NOP 4
+              BNOP.S2 B3, 5
+            """
+            spec_ok = pb.read_spec(write_spec(good_asm, allow_reads=True))
+            self.assertGreater(c674x.audit_dsp_target(spec_ok.targets["dsp"], root), 0)
+
+            # Same code without allow_dvs_nor_reads=true must reject EMIFA reference
+            spec_disallowed = pb.read_spec(write_spec(good_asm, allow_reads=False))
+            with self.assertRaisesRegex(
+                ValueError, "EMIFA NOR flash address 0x60180000"
+            ):
+                c674x.audit_dsp_target(spec_disallowed.targets["dsp"], root)
+
+            # Even with allow_dvs_nor_reads=true, SBL address (< 0x60180000) MUST still be rejected
+            bad_sbl_read = """
+            dsp_entry:
+              MVKL.S1 0x6017fffe, A9
+              MVKH.S1 0x6017fffe, A9
+              LDHU.D1T1 *A9, A4
+              NOP 4
+              BNOP.S2 B3, 5
+            """
+            spec_sbl = pb.read_spec(write_spec(bad_sbl_read, allow_reads=True))
+            with self.assertRaisesRegex(
+                ValueError, "EMIFA NOR flash address 0x6017fffe"
+            ):
+                c674x.audit_dsp_target(spec_sbl.targets["dsp"], root)
+
+            # Even with allow_dvs_nor_reads=true, ANY store to DVS NOR MUST still be rejected
+            bad_nor_store = """
+            dsp_entry:
+              MVKL.S1 0x60180000, A9
+              MVKH.S1 0x60180000, A9
+              STH.D1T1 A4, *A9
+              BNOP.S2 B3, 5
+            """
+            spec_store = pb.read_spec(write_spec(bad_nor_store, allow_reads=True))
+            with self.assertRaisesRegex(
+                ValueError, "writes EMIFA NOR flash at 0x60180000"
+            ):
+                c674x.audit_dsp_target(spec_store.targets["dsp"], root)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Extend `tools/c674x.py` and `tools/patchbuild.py` with `LDH`, `AND`, `SHL`/`SHR`/`SHRU`, `CMPGT`/`CMPGTU`/`CMPLT`/`CMPLTU`, `INTSP`, and `MPYSP` assembly + 3-cycle float pipeline hazard checks, sound interval tracking (`_AddrRange`) for bounded DSP ring-buffer stores, and opt-in `allow_dvs_nor_reads` (clamped `[0x60180000, 0x60400000)` read-only loads while keeping SBL `< 0x60180000`, all EMIFA stores, and all DVS NOR writer calls unconditionally forbidden)."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/241"]

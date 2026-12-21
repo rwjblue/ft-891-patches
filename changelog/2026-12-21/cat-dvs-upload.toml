@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["cat-dvs-upload"]
+summary = "Add `cat-dvs-upload` v0.1.0 (`MAIN 01-10` + `DSP 02-05` / `CS4270` only): upload standard `.wav` audio clips to DVS voice memories CH1–CH5 and read channels back over the existing single-cable USB CAT port (`DS01` protocol, 4-bit IMA-ADPCM over uppercase hex). Defaults to Processed mode (`P`) so uploads run through the stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording, with optional Raw mode (`R`) for bit-exact pre-mastered clips and clamped read-only flash readback for backup and SHA-256 verification. All NOR flash erases and writes execute solely through unmodified stock DSP DVS routines; stacks cleanly with `ft891_scope`, `dsp-idle`, and `voice-memory-repeat` (`129,732 B` <= 128 KiB NOR ceiling). Simulator tested only; physical bench verification pending."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/241"]

@@ -151,6 +151,7 @@ class Target:
     release: str = ""
     image_format: str = "flat"
     hardware_guard: HardwareGuard | None = None
+    allow_dvs_nor_reads: bool = False
 
 
 @dataclass(frozen=True)
@@ -752,7 +753,7 @@ def _target(root, board, value, profile, actions):
     if board == "dsp":
         _table(
             value,
-            "release hardware_codec compatible_dsp_versions incompatible_dsp_versions place hook bytes symbols",
+            "release hardware_codec compatible_dsp_versions incompatible_dsp_versions allow_dvs_nor_reads place hook bytes symbols",
             where,
         )
     else:
@@ -793,6 +794,12 @@ def _target(root, board, value, profile, actions):
             compatible_versions=compatible,
             incompatible_versions=incompatible,
         )
+        allow_dvs_nor_reads_raw = value.get("allow_dvs_nor_reads", False)
+        if type(allow_dvs_nor_reads_raw) is not bool:
+            raise ValueError(f"{where}.allow_dvs_nor_reads: expected a boolean")
+        allow_dvs_nor_reads = allow_dvs_nor_reads_raw
+    else:
+        allow_dvs_nor_reads = False
 
     def entries(key):
         return _array(value.get(key, []), f"{where}.{key}")
@@ -858,6 +865,7 @@ def _target(root, board, value, profile, actions):
             release=release,
             image_format="dat-l2",
             hardware_guard=hardware_guard,
+            allow_dvs_nor_reads=allow_dvs_nor_reads,
         )
 
     limit = component["decoded_bytes"]
