@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add zero-Java native C674x behavioral acceptance tests (tests/acceptance/test_dsp_idle_emu.py) verifying stock AH065_V0205, solo dsp-idle, and ft891_scope + dsp-idle audio fidelity, MEGPD sleep savings, SPI1 throttling, S-meter readiness, UART0 latency, TX/RX toggling, and EMIFA safety."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/228"]
