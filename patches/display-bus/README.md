@@ -28,7 +28,7 @@ after the center toast.
 | `0x44300` | Menu Favorites live RX editor. Center toast (payload `124..151` and byte `7` bit `0`). |
 | `0x44304` | Quick Tune fallback top-center notice, available only when no existing stock or earlier overlay is active. Payload `152..161` and byte `7` bit `1`. |
 | `0x44308` | Badge Bus (since 0.2). Free side badges only, payload `56..75` and `80..99`. |
-| `0x4430C` | No catalog subscriber. The [CW send fixture](../../docs/cw-send.md) uses the free sub-line (payload `41..55` and byte `36` bit `0`) in RadioSim only. |
+| `0x4430C` | [CW Send Decoder](../cw-decode/README.md). Free sub-line only (payload `41..55` and byte `36` bit `0`); yields to stock and earlier overlays. |
 
 A client declares `requires = ["display-bus", ...]` and an erased 4-byte
 pointer at its assigned slot. Erased, odd, or out-of-arena pointers are

@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["cw-decode", "softkey-pages"]
+summary = "Add the opt-in CW Send Decoder 0.1.0 for MAIN 01-10. Choose SEND in Menu 19-10 CW DECODE to see the last 15 characters you key; the default is OFF. The decoder does not change stock break-in or sidetone. RECEIVE is unavailable and BOTH decodes sending only. Use CWDEC on the MODS grid; Soft-key Pages lists it as non-assignable over CAT. Simulator tested, not tested on a radio."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/252"]

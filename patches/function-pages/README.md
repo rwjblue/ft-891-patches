@@ -124,7 +124,7 @@ Each owner declares `[[actions]]` in `patch.toml`. The public fields
 Use the selected manifests, not the example registry. For `pages` (`PAGES`)
 the destinations are `P1A P1B P1C P2A P2B P2C`. `PAGE:MODS` requires a
 nonempty grid; `TOOL:QTUNE`, `TOOL:SWEEP`, and `TOOL:PWR` are assignable if installed;
-`TOOL:PROFL` and `TOOL:PLOT` are not. [Soft-key pages 2.1 and Menu Favorites
+`TOOL:PROFL`, `TOOL:PLOT`, and `TOOL:CWDEC` are not. [Soft-key pages 2.1 and Menu Favorites
 1.10](../softkey-pages/README.md#assign-mods-and-tools-over-cat) expose those
 same destinations and choices over FK v1 (with `TOOL:PWR` also exposed natively
 on `FAV` and `MULTI,SHIFT`). No new gesture or tool command.

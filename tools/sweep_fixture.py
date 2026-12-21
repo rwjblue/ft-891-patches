@@ -12,8 +12,19 @@ from tools.patchbuild import ROOT, binutils_dir, link_target, read_spec
 FIXTURE = ROOT / "tests/acceptance/swr-session/fixture.toml"
 
 
+def validate_sweep_fixture_allocations():
+    # The fixture borrows Eco Dim's lifecycle slot and CW Decode's MODS slot.
+    patch_specs = (ROOT / "patches").glob("*/patch.toml")
+    validate_allocations(
+        [
+            *(p for p in patch_specs if p.parent.name not in {"eco-dim", "cw-decode"}),
+            FIXTURE,
+        ]
+    )
+
+
 def render():
-    validate_allocations([*(ROOT / "patches").glob("*/patch.toml"), FIXTURE])
+    validate_sweep_fixture_allocations()
     fixture = read_spec(FIXTURE)
     bindir = binutils_dir()
     # Even the PANEL renderer is shared with the manual plot. Only the

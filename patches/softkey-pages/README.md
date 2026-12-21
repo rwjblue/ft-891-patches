@@ -102,8 +102,8 @@ slot to see dynamic choices. For example, with Quick Tune and Profiles:
 Start at `000` and follow each next cursor to `END`. Never infer the ID from
 its position or display label. **`Y` means assignable, not safe to run.**
 `PAGE:MODS` opens the grid only. A fresh press of an assigned `TOOL:QTUNE`
-can transmit immediately; `TOOL:SWEEP` can request a sweep. `TOOL:PROFL` and
-`TOOL:PLOT` appear with `N` when installed. Browsing and assigning don't open
+can transmit immediately; `TOOL:SWEEP` can request a sweep. `TOOL:PROFL`,
+`TOOL:PLOT`, and `TOOL:CWDEC` appear with `N` when installed. Browsing and assigning don't open
 anything, run a tool or change the hidden function. The panel and CAT share
 one shortcut per letter and page. Shift favorites and Shift MULTI stay separate.
 
