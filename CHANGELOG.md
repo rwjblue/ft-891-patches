@@ -2,6 +2,34 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-21
+
+### Added
+
+- Add Menu Bus Group 19 (`MODS`) settings and CAT `EX19XX` control for Wave 1 patches: `19-01 ATAS TARGET` (`atas-tune` `0.3.0`), `19-02 SWR TONE` (`swr-tone` `0.2.0`), `19-03 SCOPE AUTO LVL` (`scope-auto-level` `0.2.0`), and `19-04 ECO DIM` (`eco-dim` `0.2.0`), staying in sync with existing shortcuts and persisted FRAM storage. [#242](https://github.com/rwjblue/ft-891-patches/issues/242)
+- Add Wave 2 Menu Bus Group 19 (`MODS`) settings and CAT `EX19XX` control: new `band-key` (`19-05 BAND KEY`, runtime `PICKER` / `UP-DN` toggle replacing `bandupdown`), `band-filters` `1.1.0` (`19-06 BAND FILTERS`: `OFF` / `SFT+WDH` / `ALL`), `data-wide-default` `0.2.0` (`19-07 DATA WIDTH`: `500Hz`..`3000Hz` with live VFO refresh), `swr-hold` `0.2.0` (`19-08 SWR HOLD`: `OFF` / `3s`..`15s`), and `s-meter-hold` `0.2.0` (`19-09 SMETER HOLD`: `OFF` / `3s`..`10s`), plus widen `experimental_main_ram` to `0xFFB000` (4 KiB stack headroom). [#242](https://github.com/rwjblue/ft-891-patches/issues/242)
+
+### Changed
+
+- Upgrade dsp-idle to v0.2.0 (DSP 02-05 / CS4270 only): gate DNR (dsp_dnr_update) and DNF (dsp_auto_notch_run) off when disabled with click-free state resets on disable and an in-place [-0.9f, +0.9f] audio limiter, boosting active-RX MEGPD sleep from 53.1% to 70.9% while keeping stacked ft891_scope images at 128,348 B under the 128 KiB NOR ceiling; simulator-verified, hardware bench test pending. [#228](https://github.com/rwjblue/ft-891-patches/issues/228)
+
+## 2026-12-20
+
+### Added
+
+- Add DSP Idle Sleep & SPI1 Throttle (dsp-idle) offline prototype for DSP 02-05 (CS4270 codec only — incompatible with V02-06 and rev-5 V02-08 radios); not yet simulator- or hardware-verified. [#228](https://github.com/rwjblue/ft-891-patches/issues/228)
+- Add eco-dim (MAIN + PANEL) for two-stage backlight auto-dim, true 0% PWM backlight off, quick Dark/Wake toggle ([F]+[FAST] and TOOL:ECO), smart wake with Stage 2 first-key swallow, and manual 00 support in Menus 02-02..02-04 and CAT DA/EX (simulator tested only). [#226](https://github.com/rwjblue/ft-891-patches/issues/226)
+- Runtime CPU Idle Sleep (idle-sleep v0.2.0): puts both MAIN (01-10) and PANEL (01-01) MCUs into CPU Sleep mode (SBYCR.SSBY = 0, SLEEP) at the bottom of idle main-loop passes, switches post-boot system clocks to SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz, Bphi = 11.06 MHz; peripheral baud rates, 1 ms ticks, PWMs, and WDT unchanged), and stops MAIN's unused 8-bit timers (TMR0..7) plus idle SCI6 (external FC-50 tuner, cleanly re-enabled in tuner_sci6_init). Skips sleep during active TX, scope sweeps, queued CAT commands, pending ACKs, or pending UART/tick work, and restores PANEL SSBY = 1 on power-loss IRQ0 for clean Software Standby. Standalone MAIN + PANEL mod (0 B RAM, 0 B FRAM). Simulator tested only. [#225](https://github.com/rwjblue/ft-891-patches/issues/225) [#236](https://github.com/rwjblue/ft-891-patches/issues/236)
+
+### Changed
+
+- Smart Quick Dial 0.2.0 aligns front-panel [CLAR] default reset and the Menu 14-01 default indicator on AUTO (EX14016;) instead of 10kHz, matching the Web Flasher’s post-flash settings upgrade default while keeping stock rollback safe (6 & 3 = 2 = 500 kHz). Simulator tested only. [ft-891-firmware-study#702](https://github.com/rwjblue/ft-891-firmware-study/issues/702)
+
+### Fixed
+
+- Keep Hybrid Soft-Key Pages plain A/B/C Menu-pin recalls and MODS launches working after exiting Menu edit directly without MULTI, mask out sticky FC-50 tuner bit 6 in Menu Favorites FK, SSB Voice-Memory Repeat, and SWR Audio Tone RX guards, and bind US 60 m VFO's band_step_flags symbol to 0xFF2016. Simulator tested only.
+- Keep BAND SELECT, MODE SELECT, Momentary Band Badge, live RX Menu Favorites overlays, Operating Profiles, Dynamic TX Power, and SWR Audio Tone working after editing any numbered Menu setting without needing a power cycle, while continuing to guard active Menu, Menu edit, Service Alignment, and Factory Reset screens. Simulator tested only. [#229](https://github.com/rwjblue/ft-891-patches/issues/229)
+
 ## 2026-12-19
 
 ### Added

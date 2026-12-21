@@ -2,6 +2,29 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-21
+
+### Added
+
+- Add STH, CMPGTSP, CMPLTSP, and per-hook writable_args buffer-pointer contract support in tools/c674x.py and tools/patchbuild.py, enforce non-DSP Hook.parallel/writable_args rejection, and extend tests/acceptance/test_dsp_idle_emu.py with active-RX MEGPD sleep, UART0 0x45/0x46 DNR/DNF toggle reset, and direct C674x clamp/dispatch unit tests. [#228](https://github.com/rwjblue/ft-891-patches/issues/228)
+- Add shared MAIN Menu Bus provider (menu-bus, bus_abi = 1) with 96 erased descriptor slots (0x51000..0x51180 -> Menus 19-01..19-96, header MODS), native CAT EX1901..EX1996 forwarding, rollback-safe FRAM 0x0156 cursor clamping, shared include/menu_bus.{h,inc} ABI headers, and full host/H8SX/RadioSim acceptance tests. [#242](https://github.com/rwjblue/ft-891-patches/issues/242)
+- Add declarative [[menu_items]] manifest schema and docs/menu-bus.md specification using explicit 19-01..19-96 menu numbers, with parity validation in check_allocations.py, linked binary MENU_BUS_DESC / enum-label cross-checking in verify_patches.py, and an auto-generated Menu bus items table in patches/README.md. [#242](https://github.com/rwjblue/ft-891-patches/issues/242) [ft-891-firmware-study#714](https://github.com/rwjblue/ft-891-firmware-study/issues/714)
+
+## 2026-12-20
+
+### Added
+
+- Add zero-Java native C674x behavioral acceptance tests (tests/acceptance/test_dsp_idle_emu.py) verifying stock AH065_V0205, solo dsp-idle, and ft891_scope + dsp-idle audio fidelity, MEGPD sleep savings, SPI1 throttling, S-meter readiness, UART0 latency, TX/RX toggling, and EMIFA safety. [#228](https://github.com/rwjblue/ft-891-patches/issues/228)
+- Add first-class [target.dsp] (DSP-02-05 / dat-l2) tooling, pure-Python C674x micro-assembler, L2 allocation checks, static auditor, mandatory hardware_guard metadata, and opt-in bench-kit DSP 02-05 support. [#228](https://github.com/rwjblue/ft-891-patches/issues/228)
+
+### Changed
+
+- Declare shared/stock FRAM reads and writes via [[allocations.fram_access]] in patch.toml (with static overlap/arena validation in check_allocations.py and runtime enforcement in acceptance_contracts.py), eliminate step_ms(1) harmonic phase-locking during contract finalization quiesce, and wait for Distribution 10's momentary band-badge to clear in the WSJT-X CAT polling acceptance test. [#222](https://github.com/rwjblue/ft-891-patches/issues/222)
+
+### Fixed
+
+- Emit per-target requires arrays in multi-target .patch.json builds (filtered to dependencies targeting each board, e.g. eco-dim targets.panel.requires = []) and advance the data/891flash.toml pin to rwjblue/891flash combined-fixes with per-target requires support so standalone PANEL stacking succeeds. [#238](https://github.com/rwjblue/ft-891-patches/issues/238) [891flash#23](https://github.com/fventuri/891flash/pull/23)
+
 ## 2026-12-19
 
 ### Added
