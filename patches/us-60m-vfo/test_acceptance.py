@@ -374,6 +374,7 @@ class StackedUs60mWithTxBus(RadioTestCase):
         "lifecycle-bus",
         "function-pages",
         "tx-bus",
+        "menu-bus",
         "quick-tune",
     )
     upstream_patches = UPSTREAM_RECOMMENDED
@@ -395,6 +396,17 @@ class StackedUs60mWithTxBus(RadioTestCase):
         self.assertEqual(self.ram(TX_POWER_ALC, 1)[0], 0x20)
         self.tap("MULTI", settle_ms=200)
         self.assertEqual(self.sim.main_io_shadow(PHDR) & 0x04, 0)
+
+        # Raising the tune ceiling cannot bypass the earlier 9 W clamp.
+        self.assert_cat("EX191109;", "")
+        self.start_quick_tune()
+        reference = self.ram(TX_POWER_BIAS_B), self.ram(TX_POWER_ALC)
+        self.tap("MULTI", settle_ms=200)
+        self.assert_cat("EX191110;", "")
+        self.start_quick_tune()
+        self.assertEqual((self.ram(TX_POWER_BIAS_B), self.ram(TX_POWER_ALC)), reference)
+        self.assertNotEqual(reference, (b"\x20", b"\x20"))
+        self.tap("MULTI", settle_ms=200)
 
         # Disallowed mode (LSB) on 60 m: Quick Tune is rejected with zero RF gate
         self.cat("MD01;FA005358500;", wait_ms=120)

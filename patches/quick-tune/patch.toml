@@ -1,7 +1,34 @@
 name = "FT-891 Quick Tune Carrier"
-version = "2.3.0"
-note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: up to 5 W for 10 s, live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, TX Bus 0.4 and Display Bus 0.1. Simulator only."
-requires = ["key-bus", "function-pages", "tx-bus", "display-bus"]
+version = "2.4.0"
+note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: 5–10 W ceiling for 2–20 s (Menu 19-11/12, defaults 5 W / 10 s), live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, Menu Bus, TX Bus 0.5 and Display Bus 0.1. Simulator only."
+requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus"]
+
+[[menu_items]]
+menu = "19-11"
+descriptor = "qt_power_desc"
+title = "QTUNE PWR (W)"
+kind = "int"
+min = 5
+max = 10
+default = 5
+unit = "W"
+summary = "Quick Tune power ceiling in watts. Never raises a lower operating power."
+
+[[menu_items]]
+menu = "19-12"
+descriptor = "qt_time_desc"
+title = "QTUNE TIME"
+kind = "enum"
+default = 3
+summary = "Maximum Quick Tune carrier request duration. Press again to cancel."
+options = [
+  { value = 0, label = "2s" },
+  { value = 1, label = "3s" },
+  { value = 2, label = "5s" },
+  { value = 3, label = "10s" },
+  { value = 4, label = "15s" },
+  { value = 5, label = "20s" },
+]
 
 [[actions]]
 type = "tool"
@@ -16,18 +43,34 @@ status = "bench"
 tested_version = "1.0"
 note = "Tested on physical FT-891 (2026-12-13); CW tune carrier stayed <= 5 W on an external wattmeter."
 
-[allocations]
-main_ram = []
-fram = []
+[[allocations.main_ram]]
+start = 0xff957c
+end = 0xff9580
+note = "Quick Tune settings cache: boot guard, watts, duration index."
+
+[[allocations.fram]]
+start = 0x5b78
+end = 0x5b7c
+note = "Quick Tune record: signature, watts, duration index and integrity byte."
 
 [target.main]
 release = "01-10"
 
 [[target.main.place]]
 address = 0x4a000
-sources = ["entry.s", "tool.s", "display.s"]
+sources = ["entry.s", "tool.s", "display.s", "menu.s"]
 over = "erased"
-size = 466
+size = 844
+
+[[target.main.ptr]]
+address = 0x51028
+symbol = "qt_power_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x5102c
+symbol = "qt_time_desc"
+over = "erased"
 
 # MODS slot 1
 [[target.main.ptr]]
@@ -60,6 +103,9 @@ symbol = "_qt_operating_text"
 over = "erased"
 
 [target.main.symbols]
+qt_cfg = 0xff957c
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
 swr_display_flags = 0xff2013
 tx_abi = 0x42500
 tx_call = 0x42504

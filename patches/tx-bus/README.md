@@ -1,7 +1,7 @@
 # MAIN TX Bus (simulator only)
 
-TX Bus 0.4 owns the two time-sensitive TX hooks. It adds no control,
-changes no mode and initiates nothing by itself. [Quick Tune 2.3](../quick-tune/README.md)
+TX Bus 0.5 owns the two time-sensitive TX hooks. It adds no control,
+changes no mode and initiates nothing by itself. [Quick Tune 2.4](../quick-tune/README.md)
 and [SWR Sweep](../swr-sweep/README.md) share the timed CW request. ATAS and ordinary TX sources remain
 stock. This isn't an RF cutoff or permission to change frequency.
 
@@ -21,6 +21,7 @@ no queue or retry.
 | 2 · cancel | Withdraw an active request, keeping the lock. Returns 2 on transition, otherwise 0. |
 | 3 · Quick Tune feedback (since 0.3) | Owner 1 only. Signed R0: positive = real ticks (10 ms each) remaining, 0 = no feedback, −1 = expired, −2 = control cancelled, −3 = competing TX, −4 = other stop. Owner 2 and older TX Bus versions return 0. |
 | 4 · Quick Tune shortcut (since 0.4) | Owner 1 only. Same checks and result as start, but requires exactly A, B or C alone instead of MULTI. Older providers reject it. |
+| 5 / 6 · Configured Quick Tune (0.5) | Owner 1 only. Same guards as 1 / 4 respectively; R1H = watts (5–10), R1L = seconds (2–20). Reject invalid requests. Older providers return zero. |
 
 Status, cancel and feedback clobber R0 and CCR. Feedback is read-only. A stop
 report expires after 150 slow pulses and is cleared on successful start or
@@ -33,14 +34,15 @@ Keep the current state until the next sequencer poll evaluates teardown.
 
 - 0x02E670 calls stock DATA PTT polling first. Only an active request can
   add the carrier bit. Check competing inputs, warnings, lockout and the
-  timeout every pass (1,000 pulses for Quick Tune, 25 per Sweep point). A pulse isn't a
+  timeout every pass (100 pulses per second for Quick Tune, 25 per Sweep point). A pulse isn't a
   watchdog. The next start is refused until stock sequencer, carrier gate
   and TX indication all clear.
 - 0x02BC42 calls the stock tuner cap first, then limits an active or draining
-  request to the lower of the result and 5 W. This is a setting, not a
+  request to the lower of the result and the latched ceiling.
+  Legacy starts and Sweep always latch 5 W; legacy Quick Tune runs for 10 s. This is a setting, not a
   guarantee of actual output. Another TX source may keep the gate high.
-- MAIN 01-10, 1,008 bytes at `0x42500` plus 44 at `0x4E000` and the original six bytes at
-  `0xFF9030`. While requesting, the counter and snapshot hold the timeout and
+- MAIN 01-10, 1,016 bytes at `0x42500` plus 44 at `0x4E000`, a one-byte ceiling
+  at `0xFF9578` and the original six bytes at `0xFF9030`. While requesting, the counter and snapshot hold the timeout and
   starting dial position. After a Quick Tune stop, the counter holds a tagged
   notice lifetime and the snapshot holds its reason; neither feeds the TX
   sequencer then. Sweep does not create a notice. No PANEL, FRAM or scratch

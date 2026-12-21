@@ -451,7 +451,14 @@ class SixTools(RadioTestCase):
 
 
 class QuickShortcut(Assignments, RadioTestCase):
-    patches = (*BASE, "softkey-pages", "tx-bus", "display-bus", "quick-tune")
+    patches = (
+        *BASE,
+        "softkey-pages",
+        "tx-bus",
+        "display-bus",
+        "menu-bus",
+        "quick-tune",
+    )
 
     def setup_key(self):
         self.cat("FA014200000;MD02;")
@@ -773,7 +780,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
 
     def test_fk_dynamic_incompatible_owners_and_malformed_rows(self):
         main, panel = self._session.build_stack(
-            (*self.patches, "tx-bus", "quick-tune", "profiles")
+            (*self.patches, "tx-bus", "menu-bus", "quick-tune", "profiles")
         )
         installed = [("PAGE:MODS", "Y"), ("TOOL:PROFL", "N")]
         for address, change, rows in (

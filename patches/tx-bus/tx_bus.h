@@ -11,7 +11,7 @@
 #define TXB_POWER_LOCK     2u
 #define TXB_MAGIC          0x5154u /* 'QT' */
 #define TXB_TIMEOUT_TICKS  1000u   /* 1000 x 10 ms = 10.00 s */
-#define TXB_POWER_CAP_W    5u      /* hard 5 W CW carrier cap */
+#define TXB_POWER_CAP_W    5u      /* legacy and Sweep limit */
 #define TXB_QUICK_TUNE     1u
 #define TXB_SCAN           2u
 #define TXB_SCAN_FLAG      4u
@@ -23,6 +23,8 @@ typedef struct {
     uint16_t ticks;
     uint8_t active;
     uint8_t enc1_snap;
+
+    uint8_t cap_w; /* per-request limit through teardown */
 
     /* Relevant stock MAIN RAM / flags */
     uint8_t io_phdr;                  /* 0xfffba4, bit 2 = RF gate */
@@ -103,17 +105,24 @@ static inline uint8_t txb_can_start(const txb_state_t *s, uint8_t owner, int sho
 }
 
 /* Function Pages calls RUN_RX synchronously after closing the grid. */
-static inline void txb_run_rx(txb_state_t *s, uint8_t owner) {
+static inline void txb_start(txb_state_t *s, uint8_t owner, int shortcut,
+                             uint8_t watts, uint8_t seconds) {
+    if (watts < 5 || watts > 10 || seconds < 2 || seconds > 20) return;
     if (owner != TXB_QUICK_TUNE && owner != TXB_SCAN) return;
     txb_ensure_init(s);
-    if (!txb_can_start(s, owner, 0)) return;
+    if (!txb_can_start(s, owner, shortcut)) return;
     if (!s->tx_band_allowed) {
         s->error_beeps++;
         return;
     }
     s->enc1_snap = s->panel_enc1_raw;
-    s->ticks = owner == TXB_SCAN ? TXB_POINT_TIMEOUT : TXB_TIMEOUT_TICKS;
+    s->cap_w = owner == TXB_SCAN ? TXB_POWER_CAP_W : watts;
+    s->ticks = owner == TXB_SCAN ? TXB_POINT_TIMEOUT : seconds * 100u;
     s->active = TXB_REQUEST | TXB_POWER_LOCK | (owner == TXB_SCAN ? TXB_SCAN_FLAG : 0);
+}
+
+static inline void txb_run_rx(txb_state_t *s, uint8_t owner) {
+    txb_start(s, owner, 0, TXB_POWER_CAP_W, TXB_TIMEOUT_TICKS / 100u);
 }
 
 static inline void txb_on_seq_poll(txb_state_t *s) {
@@ -163,8 +172,9 @@ static inline uint8_t txb_power_cap(txb_state_t *s, uint8_t watts) {
         watts = 10u;
     }
     txb_ensure_init(s);
-    if ((s->active & TXB_POWER_LOCK) && watts > TXB_POWER_CAP_W) {
-        watts = TXB_POWER_CAP_W;
+    uint8_t limit = s->cap_w >= 5 && s->cap_w <= 10 ? s->cap_w : TXB_POWER_CAP_W;
+    if ((s->active & TXB_POWER_LOCK) && watts > limit) {
+        watts = limit;
     }
     return watts;
 }

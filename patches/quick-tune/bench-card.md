@@ -1,6 +1,6 @@
 # Bench verification card: `quick-tune`
 
-## Version 2.3 · simulator only
+## Version 2.4 · simulator only
 
 The [December 13 wattmeter check](../../docs/bench-2026-12-13.md) was for
 **1.0**, not this version. The steps below are unverified hardware checks
@@ -23,13 +23,14 @@ for a future, separately authorized trial. Start with RadioSim:
 
 ## Pre-flight
 
-- [ ] Build Key Bus 1.1, Lifecycle Bus, Function Pages 0.5, TX Bus 0.4, Display Bus 0.1 and Quick Tune 2.3 together against verified stock MAIN. Check the provisional allocations first.
+- [ ] Build Key Bus 1.1, Lifecycle Bus, Function Pages 0.5, Menu Bus, TX Bus 0.5, Display Bus 0.1 and Quick Tune 2.4 together against verified stock MAIN. Check the provisional allocations first.
 - [ ] Connect a **50 Ω dummy load** and inline **external RF wattmeter**.
 - [ ] Flash MAIN via `891flash`, power-cycle the radio, and verify it boots cleanly into **RX** (no accidental TX on cold boot!).
 
 ## Test matrix
 
 ### 1. Cold-boot safety & 5 W CW carrier into 50 Ω dummy load
+- [ ] Set 19-11 to 5 W and 19-12 to 10s. Verify both after power cycling.
 - [ ] Use a permitted test frequency, mode **`USB`** and meter **`PO`**. Record `16-01` and `16-03`. Start at minimum power. Only repeat with higher saved settings after the initial cap and abort checks pass. Size the load and instruments for full output.
 - [ ] Check the transmit frequency **before** selecting **MODS → QTUNE**. Press MULTI once. There is no confirmation:
   - Confirm red **TX LED** lights and radio transmits a clean CW carrier.
@@ -42,7 +43,8 @@ for a future, separately authorized trial. Start with RadioSim:
 ### 2. Multi-mode coverage (`DATA-U`, `CW`, `FM`)
 - [ ] Repeat the single QTUNE press in **`DATA-U`**, **`CW`** and **`FM`** on permitted frequencies into the load: confirm clean ~5 W carrier and zero mode/power/meter mutation on exit.
 
-### 3. Safety aborts & hard 10-second timeout
+### 3. Safety aborts and configured timeout
+- [ ] After 5 W passes, repeat into the rated load at 10 W with both lower and higher operating power. Measure peaks through start, cancel and PTT takeover. Stop on overshoot. Check 2s and 20s, then restore 5 W and 10s.
 - [ ] **10-second auto-stop:** Start QTUNE into the dummy load and do not touch any controls. Confirm TX automatically terminates at **~10.0 seconds** and returns cleanly to RX.
 - [ ] **VFO dial spin abort:** Start QTUNE, then nudge the main **VFO dial** one detent. Confirm TX drops immediately.
 - [ ] **Any-key abort (no side effect):** Start QTUNE, then tap **`[F]`**. Confirm TX drops immediately and **`F-LIST` does NOT open**.
@@ -55,4 +57,4 @@ for a future, separately authorized trial. Start with RadioSim:
 
 ## Rollback
 
-See [recovery limits](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/recovery.md). Restore stock MAIN only if programming entry still works. `quick-tune` claims no FRAM, but reinstalling firmware does not undo any settings changes made during testing.
+See [recovery limits](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/recovery.md). Restore stock MAIN only if programming entry still works. Reinstalling firmware leaves the four settings bytes at `0x5B78` intact.

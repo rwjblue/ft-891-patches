@@ -43,6 +43,7 @@ class StopProbe(RadioTestCase):
         "function-pages",
         "tx-bus",
         "display-bus",
+        "menu-bus",
         "quick-tune",
     )
     stall_ms = 0
@@ -228,7 +229,6 @@ class StackedStop(StalledForeground):
         "menu-favorites",
         "shift-multi",
         "dual-tx-meter",
-        "menu-bus",
         "band-filters",
         "softkey-pages",
         "profiles",

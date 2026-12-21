@@ -231,6 +231,7 @@ class BenchKitTests(unittest.TestCase):
                     "function-pages",
                     "tx-bus",
                     "display-bus",
+                    "menu-bus",
                     "quick-tune",
                 ),
                 ("key-bus", "menu-bus", "atas-tune"),

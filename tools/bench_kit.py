@@ -114,6 +114,7 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
             "function-pages",
             "tx-bus",
             "display-bus",
+            "menu-bus",
             "quick-tune",
         ),
     ),
