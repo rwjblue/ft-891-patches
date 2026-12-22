@@ -6,12 +6,13 @@
 
 Replaces the stock FT-891 pre-filter baseband speech compressor with a **Weaver-folded W9GR/WDSP Controlled-Envelope Single-Sideband (CESSB)** speech processor whenever **`PROC` is ON** in **USB or LSB**:
 
-- **Zero MAIN or PANEL firmware changes:**
-  - **`PROC OFF`** → 100% bit-exact stock `DSP 02-05` transmit path.
-  - **`PROC ON` (`PROC LEVEL 1..100`)** → smoothly dials CESSB drive from `+0.12 dB` (gentle overshoot-only control) up to `+12.0 dB` (full DX/pileup punch) using the radio's existing `PROC` knob/menu.
-  - **`COMP` meter** → displays live CESSB envelope gain reduction in dB via the stock `0xa5` meter poll.
+- **Runtime Menu `19-13 CESSB` / CAT `EX1913` A/B toggle (requires `menu-bus`, zero PANEL changes):**
+  - **`19-13 CESSB = ON` (default, CAT `EX19131;`) + `PROC ON` (`1..100`)** → runs Weaver-folded CESSB (`+0.12` to `+12.0 dB` drive) and feeds real CESSB gain reduction to the stock **`COMP` meter** (`0xa5`).
+  - **`19-13 CESSB = OFF` (CAT `EX19130;`) + `PROC ON` (`1..100`)** → sets bit 14 (`0x4000`) on non-zero `0x56` TX PROC commands so both stock and CESSB DSP run **bit-exact stock `PROC`**, enabling instant live A/B comparison (even mid-TX over CAT) on a dummy load or TinySA without reflashing DSP.
+  - **`PROC OFF`** → 100% bit-exact stock `DSP 02-05` transmit path (`0x1000` is never altered).
   - **`DATA-L`, `DATA-U`, `CW`, `RTTY`, `AM`, `FM`** → completely untouched (bit-exact stock behavior).
   - **`TX EQ`, `TX BPF`, and `DVS` voice memories** → continue to work natively upstream of CESSB.
+  - **Mixed-flash safe:** Flashing only DSP `cessb` defaults CESSB `ON` (`bit 14 = 0`); flashing only MAIN is completely transparent to stock `DSP 02-05` (which masks `0x56 & 0x0FFF`).
 
 ---
 
@@ -116,7 +117,8 @@ Every individual voice (4/4 Kokoro TTS and 5/5 real human speakers) gained `+3.4
 
 ## Resource budget & stacking
 
-- **DSP L2 cave:** `0x1183D000..0x1183DA80` (`2,688 B`, 32-byte aligned, non-compact).
+- **MAIN 01-10 (`requires = ["menu-bus"]`):** `280 B` cave (`0x52600..0x52718`), `4 B` RAM (`0xFF958C..0xFF9590`), `2 B` FRAM (`0x5B7C..0x5B7E`), `1` hook (`0x01FBE2`), `menu-bus` slot 12 (`19-13 CESSB` / `EX1913` at `0x51030`). Zero PANEL changes.
+- **DSP L2 cave:** `0x1183D000..0x1183DA80` (`2,688 B`, 32-byte aligned, non-compact — `0 B` added for the bit-14 bypass toggle).
 - **DSP L2 scratch RAM:** `0x11839000..0x11839D00` (`3,328 B`: 6 × 512 B FIR rings + 2 × 32 B polyphase rings + 192 B state/save block).
 - **Stack & flash safety:** `0 B` of `B15` stack; zero EMIFA (`0x60000000`) references; zero DVS state writes; passes `tools/c674x.py` static load/FP4-latency/CFG audit.
 - **Stacking:** Stacks cleanly with **both** `dsp-idle` (`0x1183E000`) and `ft891_scope` (`0x1183F000`) at `131,044 B <= 131,072 B` (the 2-sector NOR flash ceiling). Declares `conflicts = ["cat-dvs-upload"]` purely because all four DSP patches together exceed `131,072 B` when `ft891_scope` is also installed (zero cave or RAM overlap).

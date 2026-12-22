@@ -7,7 +7,7 @@
 > 3. **DO NOT PROCEED** if `Menu 18-02` displays **`02-06`**, **`02-08`** (rev-5 `TLV320AIC3204` codec), or anything other than `02-05`.
 > 4. Verify your local stock `AH065_V0205.dat` SHA-256 matches `c5ca7361d8baa5891994c54baf94b1f879a7e504bc2a3f8f3e4181c7f7d53600` (`124,260` bytes) and keep a known-good copy ready for rollback.
 
-Use this checklist when verifying `patches/cessb` v0.1.0 (`DSP 02-05` / `CS4270` only) on a physical FT-891.
+Use this checklist when verifying `patches/cessb` v0.2.0 (`MAIN 01-10` + `DSP 02-05` / `CS4270` only, with Menu `19-13 CESSB` / CAT `EX1913` runtime A/B toggle) on a physical FT-891.
 
 ## Pre-flight & recovery readiness
 
@@ -19,15 +19,14 @@ Use this checklist when verifying `patches/cessb` v0.1.0 (`DSP 02-05` / `CS4270`
 
 ## Quick checks (zero extra RF lab gear required)
 
-1. **Boot & RX sanity:**
-   - [ ] Radio boots cleanly, **Menu `18-02`** shows `02-05`, RX audio / S-meter / DNR / DNF / NB operate identically to stock.
-2. **DVS repeatable A/B meter check (into a 50 Ω dummy load at 25 W or 50 W):**
+1. **Boot, Menu `19-13`, & RX sanity:**
+   - [ ] Radio boots cleanly, **Menu `18-02`** shows `02-05`, **Menu `19-13 CESSB`** defaults to **`ON`** (CAT `EX1913;` → `EX19131;`), RX audio / S-meter / DNR / DNF / NB operate identically to stock.
+2. **DVS repeatable Stock `PROC` vs. CESSB `PROC` live A/B check (into a 50 Ω dummy load at 25 W or 50 W):**
    - [ ] Record a 5–8 second speech clip once into the FT-891's built-in **DVS** voice memory (DVS playback feeds through CESSB in USB/LSB!).
-   - [ ] Play back the same DVS clip with **`PROC OFF`**: note peak and average **PO** meter deflection and **ALC** meter deflection.
-   - [ ] Play back the same DVS clip with **`PROC ON`** at **`30`**, **`50`**, and **`80`**:
+   - [ ] Play back the same DVS clip with **`PROC OFF`**, **`PROC 50` + `19-13 CESSB = OFF`** (stock `PROC 50`), and **`PROC 50` + `19-13 CESSB = ON`** (CESSB `PROC 50`) — or toggle live via CAT **`EX19130;`** ↔ **`EX19131;`**:
      - [ ] **COMP** meter deflects proportionally with `PROC` level (`~4–12 dB`).
-     - [ ] Average **PO** meter reads noticeably higher at equal peak **PO** / lower **ALC** deflection.
-     - [ ] Toggle **`PROC OFF ↔ ON`** mid-session and re-key PTT several times: zero clicks, pops, or carrier bursts.
+     - [ ] Average **PO** meter reads noticeably higher in CESSB `ON` vs. stock `PROC 50` (`19-13 OFF`) at equal peak **PO** / lower **ALC** deflection.
+     - [ ] Toggle **`19-13 CESSB OFF ↔ ON`** and **`PROC OFF ↔ ON`** between keys (and mid-TX via CAT): zero clicks, pops, or carrier bursts.
 3. **Mode & pass-through safety checks (into 50 Ω dummy load):**
    - [ ] **USB and LSB:** Both sidebands transmit cleanly with matching power and normal audio pitch.
    - [ ] **`DATA-U` / `DATA-L`:** With `PROC` left ON in USB, switch to `DATA-U` and send a clean FT8/single-tone audio frame: verify completely linear, uncompressed stock behavior.

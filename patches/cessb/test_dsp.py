@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import struct
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from tools import c674x
@@ -47,8 +48,11 @@ class CessbPatchTests(unittest.TestCase):
         self.obj = self.objs[0]
 
     def test_spec_metadata_allocations_and_hardware_guard(self) -> None:
-        self.assertEqual(self.spec.version, "0.1.0")
-        self.assertEqual(set(self.spec.targets), {"dsp"})
+        self.assertEqual(self.spec.version, "0.2.0")
+        self.assertEqual(set(self.spec.targets), {"main", "dsp"})
+        self.assertEqual(self.spec.requires, ("menu-bus",))
+        self.assertEqual(len(self.spec.menu_items), 1)
+        self.assertEqual(self.spec.menu_items[0].menu, "19-13")
         self.assertEqual(self.dsp.release, "02-05")
         self.assertEqual(self.dsp.image_format, "dat-l2")
         self.assertIsNotNone(self.dsp.hardware_guard)
@@ -112,7 +116,8 @@ class CessbPatchTests(unittest.TestCase):
         self.assertGreater(verified, 400)
 
     def test_clean_room_dat_l2_and_triple_stack_under_two_sector_ceiling(self) -> None:
-        doc = pb.patch_document(self.spec, {"dsp": self.regions}, {})
+        dsp_only_spec = replace(self.spec, targets={"dsp": self.dsp})
+        doc = pb.patch_document(dsp_only_spec, {"dsp": self.regions}, {})
         dsp_doc = doc["targets"]["dsp"]
         self.assertEqual(dsp_doc["format"], "dat-l2")
         self.assertEqual(dsp_doc["dsp_release"], "02-05")
