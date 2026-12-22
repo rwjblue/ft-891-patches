@@ -203,6 +203,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
   and CAT-reported 9 W clamping inside `5351.5–5366.5 kHz` (including
   `M-503`/`M-508`) and Badge Bus status (`60M` / `CH1`–`CH5` or `9W`).
   **Simulator-only prototype; transmits.**
+- [Controlled-Envelope SSB (CESSB)](cessb/README.md) replaces the stock voice
+  SSB `PROC` + IIR IF filter path with Weaver-folded 12 kHz complex clipping,
+  linear-phase Parks-McClellan filtering, W9GR overshoot compensation, and a
+  linear-phase 1:8 polyphase interpolator whenever `PROC` is enabled on voice
+  `LSB`/`USB` (keeping `PROC OFF` and `DATA-L`/`DATA-U` bit-exact stock, with
+  stock `PROC 1..100` drive and `COMP` meter).
+  **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
+  `V02-08` (`TLV320AIC3204`) radios; simulator-tested prototype; transmits.**
 
 ## Separate MAIN experiment
 
@@ -231,7 +239,8 @@ conflict is declared, not that every combination has been tested.
 | [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
-| [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1376 | 1176 | 0 | — | — |
+| [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1376 | 1176 | 0 | — | cessb |
+| [`cessb`](cessb/patch.toml) · [test](cessb/bench-card.md) | `0.1.0` | Simulator tested | DSP (02-05 CS4270): 2688 | 3328 | 0 | — | cat-dvs-upload |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1208 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |

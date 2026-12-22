@@ -1564,6 +1564,75 @@ parallel = true
             ):
                 c674x.audit_dsp_target(spec_store.targets["dsp"], root)
 
+    def test_cessb_fp_and_mv_encodings_and_fp4_hazard_audit(self) -> None:
+        asm = """
+        entry:
+          ADDSP.L1  A4, A5, A6
+          SUBSP.L2X B4, A5, B6
+          RCPSP.S1  A4, A7
+          RSQRSP.S2X A5, B7
+          MV.L1     A6, A8
+          MV.S2     B6, B8
+          MV.D1     A7, A9
+          NOP       3
+          BNOP.S2   B3, 5
+        """
+        obj = c674x.assemble_c674x(asm, base_address=0x1183D000)
+        words = [i.word for i in obj.instructions[:7]]
+        # ADDSP.L1 A4, A5, A6 -> dst=6, s2=5, s1=4, x=0, op=0x10<<5|0x18 = 0x218, s=0
+        self.assertEqual(words[0], (6 << 23) | (5 << 18) | (4 << 13) | 0x0218)
+        # SUBSP.L2X B4, A5, B6 -> dst=6, s2=5, s1=4, x=1, op=0x11<<5|0x18 = 0x238, s=1
+        self.assertEqual(
+            words[1], (6 << 23) | (5 << 18) | (4 << 13) | (1 << 12) | 0x0238 | 2
+        )
+        # RCPSP.S1 A4, A7 -> dst=7, s2=4, x=0, base=0x0F60, s=0
+        self.assertEqual(words[2], (7 << 23) | (4 << 18) | 0x0F60)
+        # RSQRSP.S2X A5, B7 -> dst=7, s2=5, x=1, base=0x0FA0, s=1
+        self.assertEqual(words[3], (7 << 23) | (5 << 18) | (1 << 12) | 0x0FA0 | 2)
+        # MV encodes as OR 0, src, dst on .L/.S/.D
+        self.assertEqual(words[4], (8 << 23) | (6 << 18) | (0x7E << 5) | 0x18)
+        self.assertEqual(words[5], (8 << 23) | (6 << 18) | (0x1A << 6) | 0x20 | 2)
+        self.assertEqual(words[6], (9 << 23) | (7 << 18) | 0x08F0)
+
+        # Verify ADDSP 3-delay-slot (4-cycle) FP latency hazard is caught by audit
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_asm = """
+            dsp_entry:
+              ADDSP.L1  A4, A5, A6
+              NOP       2
+              ADDSP.L1  A6, A5, A7
+              NOP       3
+              BNOP.S2   B3, 5
+              NOP       1
+              NOP       1
+              NOP       1
+            """
+            (root / "dsp_entry.s").write_text(bad_asm, encoding="utf-8")
+            spec_text = """
+name = "ADDSP Hazard Test"
+version = "0.1.0"
+note = "Synthetic ADDSP 4-cycle latency hazard test."
+[testing]
+status = "cpu"
+note = "Unit test fixture."
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+[[target.dsp.place]]
+address = 0x1183d000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+"""
+            spec_path = root / "patch.toml"
+            spec_path.write_text(spec_text, encoding="utf-8")
+            spec = pb.read_spec(spec_path)
+            with self.assertRaisesRegex(ValueError, "FP4|latency|ADDSP"):
+                c674x.audit_dsp_target(spec.targets["dsp"], root)
+
 
 if __name__ == "__main__":
     unittest.main()

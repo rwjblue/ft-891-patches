@@ -1,0 +1,75 @@
+name = "FT-891 Controlled-Envelope SSB (CESSB) Speech Processor (DSP 02-05 / CS4270 only)"
+version = "0.1.0"
+# Zero RAM/cave overlap with cat-dvs-upload; conflict declared solely because
+# ft891_scope + dsp-idle + cat-dvs-upload + cessb together exceed the 128 KiB
+# 2-sector DSP NOR ceiling (ft891_scope + dsp-idle + cessb fits at 131,044 B).
+conflicts = ["cat-dvs-upload"]
+note = "Simulator-verified Weaver-folded W9GR/WDSP CESSB speech processor for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). When PROC is ON in USB or LSB, bypasses the stock pre-filter baseband compressor and applies 12 kHz Weaver-folded complex-envelope clipping (driven by the front-panel PROC 1..100 level), dual 95-tap linear-phase Parks-McClellan FIR cleanup filters, a 3-sample centered W9GR overshoot compensator (g = 1.95), a 64-tap linear-phase 1:8 polyphase FIR interpolator, and direct 24 kHz quadrature upconversion with a DAC-safe [-0.30f, +0.30f] clamp while feeding real CESSB gain reduction to the front-panel COMP meter. Turning PROC OFF or selecting DATA-L/DATA-U/CW/AM/FM restores bit-exact stock DSP 02-05 behavior. Uses 2688 B DSP L2 cave (0x1183D000) and 3328 B L2 scratch RAM (0x11839000..0x11839D00); zero MAIN/PANEL changes; stacks cleanly with dsp-idle and ft891_scope under the 128 KiB 2-sector NOR ceiling."
+
+[testing]
+status = "cpu"
+note = "Verified offline (C674x assembly, static load-delay/CFG/DVS/EMIFA audit, AH065_V0205.dat solo + dsp-idle + ft891_scope stacking) and on the native C99 TMS320C6746 system emulator across a 9-voice 96 kHz speech corpus (4 Kokoro TTS + 5 real human recordings, plus 3-tone odd-harmonic probe): bit-exact stock pass-through with PROC OFF and DATA modes, zero INT5 overruns (69.5k max / 122.9k cycle budget), +4.3 dB avg talk-power gain over stock PROC 50 at fixed 100 W PEP (PAPR 8.15 -> 3.76 dB), -93 dB opposite-sideband rejection, and cleaner post-PA ACPR. Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[[allocations.dsp_l2_ram]]
+start = 0x11839000
+end = 0x11839d00
+note = "CESSB 6x512 B FIR delay rings + 2x32 B polyphase rings + 192 B state/save block (3328 B)"
+
+[[allocations.dsp_l2_cave]]
+start = 0x1183d000
+end = 0x1183da80
+note = "CESSB hooks, Weaver-folded 95-tap FIR/clip/overshoot engine, 64-tap polyphase interpolator, and float32 tables (2688 B)"
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183d000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 2688
+
+# 1. dsp_tx_proc_run_main (0x1180a6cc): CALLP.S2 cessb_proc_bypass, B3 || (preserves p=1).
+#    Runs after stock PROC level/drive calculation (0x11832b5a/0x11832b5c); bypasses pre-filter
+#    dsp_tx_proc_compress only when TX mode is USB/LSB (0/1) and PROC is ON.
+[[target.dsp.hook]]
+address = 0x1180a6cc
+insn = "callp"
+symbol = "cessb_proc_bypass"
+parallel = true
+
+# 2. dsp_tx_mod_run (0x11815c70): CALLP.S2 cessb_mod_ssb_hook, B3 || (preserves p=1).
+#    Intercepts dsp_tx_mod_ssb_run(A4=I_96k, B4=Q_96k, A6=IF_out_96k); falls back to stock
+#    dsp_tx_mod_ssb_run when PROC is OFF or mode is DATA-L/DATA-U (4/9).
+[[target.dsp.hook]]
+address = 0x11815c70
+insn = "callp"
+symbol = "cessb_mod_ssb_hook"
+parallel = true
+writable_args = ["A6"]
+
+[target.dsp.symbols]
+dsp_tx_proc_compress = 0x1180a0c4
+dsp_tx_mod_ssb_run = 0x118123e0
+dsp_math_cosf = 0x11815dc0
+dsp_math_sinf = 0x11815ef4
+dsp_reg_tx_mode = 0x118320ae
+dsp_reg_tx_proc_level = 0x118320b8
+dsp_reg_tx_if_shift = 0x118320be
+dsp_tx_proc_level_cached = 0x11832b5a
+dsp_tx_proc_drive_gain = 0x11832b5c
+dsp_tx_proc_min_gain = 0x11832b74
+dsp_tx_mod_ssb_nco_cos_phase = 0x11835de8
+dsp_tx_mod_ssb_cached_shift = 0x11835ddc
+dsp_tx_mod_ssb_phase_inc = 0x11835de4
+dsp_tx_mod_ssb_sideband_sign = 0x11835df0
+cessb_ring_pre_i = 0x11839000
+cessb_ring_f1_i = 0x11839400
+cessb_ring_f2_i = 0x11839800
+cessb_interp_i = 0x11839c00
+cessb_interp_q = 0x11839c20
+cessb_state = 0x11839c40
+cessb_save_b12 = 0x11839ca4
