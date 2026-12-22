@@ -1,5 +1,5 @@
 audience = "operator"
 section = "Added"
-summary = "Add Controlled-Envelope SSB (CESSB) speech processor (`cessb`, DSP 02-05 / CS4270 only, simulator tested): enables Weaver-folded CESSB whenever PROC is ON in USB/LSB while keeping PROC OFF and DATA modes bit-exact stock."
+summary = "Add Controlled-Envelope SSB (CESSB) speech processor (`cessb` 0.2.0, MAIN 01-10 + DSP 02-05 / CS4270 only, simulator tested) with live Menu 19-13 / CAT EX1913 runtime A/B toggle (`ON` = CESSB, `OFF` = Stock PROC) while keeping PROC OFF and DATA modes bit-exact stock."
 mods = ["cessb"]
 links = ["https://github.com/rwjblue/ft-891-patches/issues/102"]

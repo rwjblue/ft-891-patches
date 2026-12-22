@@ -1,14 +1,38 @@
 name = "FT-891 Controlled-Envelope SSB (CESSB) Speech Processor (DSP 02-05 / CS4270 only)"
-version = "0.1.0"
+version = "0.2.0"
+requires = ["menu-bus"]
 # Zero RAM/cave overlap with cat-dvs-upload; conflict declared solely because
 # ft891_scope + dsp-idle + cat-dvs-upload + cessb together exceed the 128 KiB
 # 2-sector DSP NOR ceiling (ft891_scope + dsp-idle + cessb fits at 131,044 B).
 conflicts = ["cat-dvs-upload"]
-note = "Simulator-verified Weaver-folded W9GR/WDSP CESSB speech processor for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). When PROC is ON in USB or LSB, bypasses the stock pre-filter baseband compressor and applies 12 kHz Weaver-folded complex-envelope clipping (driven by the front-panel PROC 1..100 level), dual 95-tap linear-phase Parks-McClellan FIR cleanup filters, a 3-sample centered W9GR overshoot compensator (g = 1.95), a 64-tap linear-phase 1:8 polyphase FIR interpolator, and direct 24 kHz quadrature upconversion with a DAC-safe [-0.30f, +0.30f] clamp while feeding real CESSB gain reduction to the front-panel COMP meter. Turning PROC OFF or selecting DATA-L/DATA-U/CW/AM/FM restores bit-exact stock DSP 02-05 behavior. Uses 2688 B DSP L2 cave (0x1183D000) and 3328 B L2 scratch RAM (0x11839000..0x11839D00); zero MAIN/PANEL changes; stacks cleanly with dsp-idle and ft891_scope under the 128 KiB 2-sector NOR ceiling."
+note = "Simulator-verified Weaver-folded W9GR/WDSP CESSB speech processor for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) with a live runtime Menu 19-13 / CAT EX1913 A/B toggle (ON = CESSB [default], OFF = Stock PROC). When PROC is ON in USB or LSB and 19-13 CESSB is ON, bypasses the stock pre-filter baseband compressor and applies 12 kHz Weaver-folded complex-envelope clipping (driven by the front-panel PROC 1..100 level), dual 95-tap linear-phase Parks-McClellan FIR cleanup filters, a 3-sample centered W9GR overshoot compensator (g = 1.95), a 64-tap linear-phase 1:8 polyphase FIR interpolator, and direct 24 kHz quadrature upconversion with a DAC-safe [-0.30f, +0.30f] clamp while feeding real CESSB gain reduction to the front-panel COMP meter. Setting 19-13 CESSB OFF (or CAT EX19130;) signals bit 14 (0x4000) on non-zero 0x56 TX PROC commands so both stock and CESSB DSP run bit-exact stock PROC for instant dummy-load/TinySA A/B testing; turning PROC OFF or selecting DATA-L/DATA-U/CW/AM/FM always restores bit-exact stock behavior. Mixed-flash safe (DSP-only defaults CESSB ON; MAIN-only is transparent to stock DSP). Uses 2688 B DSP L2 cave (0x1183D000), 3328 B DSP L2 scratch RAM (0x11839000..0x11839D00), 280 B MAIN cave (0x52600), 4 B MAIN RAM, and 2 B FRAM; stacks cleanly with dsp-idle and ft891_scope under the 128 KiB 2-sector NOR ceiling."
+
+[[menu_items]]
+menu = "19-13"
+descriptor = "cessb_menu_desc"
+title = "CESSB"
+kind = "bool"
+default = 1
+summary = "Use Controlled-Envelope SSB (CESSB) when PROC is ON in USB/LSB; set OFF to run stock PROC for live A/B comparison."
+options = [
+  { value = 0, label = "OFF", description = "Run stock FT-891 speech processor when PROC is ON (sets bit 14 bypass on 0x56)." },
+  { value = 1, label = "ON", description = "Run Weaver-folded CESSB when PROC is ON in USB/LSB (default)." },
+]
 
 [testing]
 status = "cpu"
-note = "Verified offline (C674x assembly, static load-delay/CFG/DVS/EMIFA audit, AH065_V0205.dat solo + dsp-idle + ft891_scope stacking) and on the native C99 TMS320C6746 system emulator across a 9-voice 96 kHz speech corpus (4 Kokoro TTS + 5 real human recordings, plus 3-tone odd-harmonic probe): bit-exact stock pass-through with PROC OFF and DATA modes, zero INT5 overruns (69.5k max / 122.9k cycle budget), +4.3 dB avg talk-power gain over stock PROC 50 at fixed 100 W PEP (PAPR 8.15 -> 3.76 dB), -93 dB opposite-sideband rejection, and cleaner post-PA ACPR. Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+note = "Verified offline (H8SX + C674x assembly, host C behavioral tests, H8SX simulator unit tests, static C674x load/FP4-latency/CFG/DVS/EMIFA audit, AH065_V0205.dat solo + dsp-idle + ft891_scope stacking), in dual-MCU RadioSim acceptance (Menu 19-13 UI toggle, CAT EX1913, FRAM persistence, 0x56 bit-14 gating on PROC OFF vs PROC ON, and live toggle invalidation), and on the native C99 TMS320C6746 system emulator across a 9-voice 96 kHz speech corpus (4 Kokoro TTS + 5 real human recordings, plus 3-tone odd-harmonic probe and bit-exact stock PROC parity with bit 14 set). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff958c
+end = 0xff9590
+note = "4 B CESSB Menu 19-13 RAM cache (2 B cold-boot magic 0x4345 + 1 B enabled flag + 1 B pad)"
+
+[[allocations.fram]]
+start = 0x5b7c
+end = 0x5b7e
+note = "2 B persisted Menu 19-13 CESSB toggle (magic 0xAA + enabled 0|1; defaults ON when uninitialized)"
 
 [[allocations.dsp_l2_ram]]
 start = 0x11839000
@@ -19,6 +43,35 @@ note = "CESSB 6x512 B FIR delay rings + 2x32 B polyphase rings + 192 B state/sav
 start = 0x1183d000
 end = 0x1183da80
 note = "CESSB hooks, Weaver-folded 95-tap FIR/clip/overshoot engine, 64-tap polyphase interpolator, and float32 tables (2688 B)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x52600
+sources = ["entry.s"]
+over = "erased"
+size = 280
+
+# dsp_poll_tx_proc_a5 (0x01fb3e): jsr dsp_queue_push (0x01f0ec) for command 0x56
+[[target.main.hook]]
+address = 0x01fbe2
+insn = "jsr"
+symbol = "_cessb_queue_56"
+
+# menu-bus slot 12 (Menu 19-13 / CAT EX1913)
+[[target.main.ptr]]
+address = 0x51030
+symbol = "cessb_menu_desc"
+over = "erased"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+dsp_queue_push = 0x01f0ec
+dsp_last_queued_56 = 0xff2e98
+cessb_ram_magic = 0xff958c
+cessb_enabled = 0xff958e
 
 [target.dsp]
 release = "02-05"
@@ -34,7 +87,7 @@ size = 2688
 
 # 1. dsp_tx_proc_run_main (0x1180a6cc): CALLP.S2 cessb_proc_bypass, B3 || (preserves p=1).
 #    Runs after stock PROC level/drive calculation (0x11832b5a/0x11832b5c); bypasses pre-filter
-#    dsp_tx_proc_compress only when TX mode is USB/LSB (0/1) and PROC is ON.
+#    dsp_tx_proc_compress only when TX mode is USB/LSB (0/1), PROC is ON, and bit 14 == 0.
 [[target.dsp.hook]]
 address = 0x1180a6cc
 insn = "callp"
@@ -42,8 +95,8 @@ symbol = "cessb_proc_bypass"
 parallel = true
 
 # 2. dsp_tx_mod_run (0x11815c70): CALLP.S2 cessb_mod_ssb_hook, B3 || (preserves p=1).
-#    Intercepts dsp_tx_mod_ssb_run(A4=I_96k, B4=Q_96k, A6=IF_out_96k); falls back to stock
-#    dsp_tx_mod_ssb_run when PROC is OFF or mode is DATA-L/DATA-U (4/9).
+#    Intercepts dsp_tx_mod_ssb_run(A4=I_96k, B4=Q_96k, A6=IF_out_96k); falls back bit-exact
+#    to stock dsp_tx_mod_ssb_run when PROC is OFF, mode >= 2 (DATA/CW/AM/FM), or bit 14 == 1.
 [[target.dsp.hook]]
 address = 0x11815c70
 insn = "callp"

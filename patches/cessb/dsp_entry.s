@@ -33,26 +33,27 @@
 
 ; ============================================================================
 ; Hook 1: cessb_proc_bypass (0x1180a6cc -> skips pre-filter compressor in SSB+PROC)
+;   Checks USB/LSB (mode <= 1), PROC ON (low 12 bits != 0), and bit 14 == 0
+;   (CESSB_BYPASS clear; bit 14 = 1 from Menu 19-13 OFF forces stock PROC).
 ; ============================================================================
 cessb_proc_bypass:
-    ; Check dsp_reg_tx_mode (0x118320ae): USB=0, LSB=1 -> (mode >> 1) == 0.
+    ; Load dsp_reg_tx_mode (0x118320ae) and dsp_reg_tx_proc_level (+5 halfwords).
     MVKL.S1   dsp_reg_tx_mode, A1
     MVKH.S1   dsp_reg_tx_mode, A1
-    LDHU.D1T1 *A1, A0
-    NOP       4
+    LDHU.D1T1 *A1, A0              ; tx_mode: USB=0, LSB=1 -> (mode >> 1) == 0
+    LDHU.D1T1 *+A1[5], A2          ; raw 0x56 word: bit 14 = CESSB_BYPASS, low 12 = level
+    MVK.S1    0x0FFF, A1
+    NOP       3
     SHRU.S1   A0, 1, A0
     [A0] B.S1 dsp_tx_proc_compress
     NOP       5
-
-    ; Check dsp_tx_proc_level_cached (0x11832b5a): 0 = PROC OFF -> run stock limiter.
-    MVKL.S1   dsp_tx_proc_level_cached, A1
-    MVKH.S1   dsp_tx_proc_level_cached, A1
-    LDHU.D1T1 *A1, A0
-    NOP       4
+    AND.L1    A1, A2, A0           ; level = raw & 0x0FFF (0 if PROC OFF 0x1000)
+    SHRU.S1   A2, 14, A2           ; bit 14 = CESSB_BYPASS (1 = stock PROC)
+    [A2] ZERO.L1 A0
     [!A0] B.S1 dsp_tx_proc_compress
     NOP       5
 
-    ; USB/LSB with PROC ON: bypass stock pre-filter compressor cleanly.
+    ; USB/LSB with PROC ON & CESSB enabled: bypass stock pre-filter compressor cleanly.
     B.S2      B3
     NOP       5
 
@@ -61,22 +62,19 @@ cessb_proc_bypass:
 ;   Entry: A4 = I_96k[32], B4 = Q_96k[32], A6 = IF_out_96k[32], B3 = return addr
 ; ============================================================================
 cessb_mod_ssb_hook:
-    ; Check dsp_reg_tx_mode <= 1 (USB=0, LSB=1; skip DATA-L=4, DATA-U=9, etc.)
+    ; Load dsp_reg_tx_mode (0x118320ae) and dsp_reg_tx_proc_level (+5 halfwords).
     MVKL.S1   dsp_reg_tx_mode, A1
     MVKH.S1   dsp_reg_tx_mode, A1
-    LDHU.D1T1 *A1, A0
-    NOP       4
+    LDHU.D1T1 *A1, A0              ; tx_mode <= 1 (USB=0, LSB=1; skip DATA-L=4/DATA-U=9)
+    LDHU.D1T1 *+A1[5], A2          ; raw 0x56 word: bit 14 = CESSB_BYPASS, low 12 = level
+    MVK.S1    0x0FFF, A1
+    NOP       3
     SHRU.S1   A0, 1, A0
     [A0] B.S1 cessb_fallback_stock
     NOP       5
-
-    ; Check (dsp_reg_tx_proc_level & 0x0FFF) != 0 (0x1000 / 0x0000 = PROC OFF)
-    MVKL.S1   dsp_reg_tx_proc_level, A1
-    MVKH.S1   dsp_reg_tx_proc_level, A1
-    LDHU.D1T1 *A1, A0
-    MVK.S1    0x0FFF, A2
-    NOP       3
-    AND.L1    A2, A0, A0
+    AND.L1    A1, A2, A0           ; level = raw & 0x0FFF (0 if PROC OFF 0x1000)
+    SHRU.S1   A2, 14, A2           ; bit 14 = CESSB_BYPASS (1 = stock PROC)
+    [A2] ZERO.L1 A0
     [!A0] B.S1 cessb_fallback_stock
     NOP       5
 
