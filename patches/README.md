@@ -124,6 +124,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
   restore stock before service alignment. Don't combine with IF-SHIFT Preserve.
 - [DATA wide default](data-wide-default/README.md) changes the normal DATA
   default from 500 to 3000 Hz without changing the 300 Hz narrow default.
+- [True IPO](true-ipo/README.md) changes MAIN `01-10`'s `IPO`-only (`ATT` OFF,
+  `IPO` ON) Port D output from `(PD6=1, PD7=1)` to `(PD6=0, PD7=0)` via two
+  in-place bytes (`0 B` cave, `0 B` RAM, `0 B` FRAM), bypassing `RFAMP1`
+  silently through PIN diodes without engaging the 12 dB `RL1001` attenuator
+  relay. **Simulator tested only; physical bench RF check of MDS, S-meter, and
+  IMD is pending.**
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
@@ -271,6 +277,7 @@ conflict is declared, not that every combination has been tested.
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.4.0` | Simulator tested | PANEL: 1930 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 3612 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1188 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
+| [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 1112 | 8 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |

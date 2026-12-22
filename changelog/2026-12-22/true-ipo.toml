@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["true-ipo"]
+summary = "Add optional True IPO (true-ipo) MAIN 01-10 mod (0 B cave, 0 B RAM, 0 B FRAM) so IPO-only outputs (PD6=0, PD7=0) to bypass RFAMP1 silently without engaging the 12 dB RL1001 attenuator relay. Simulator tested only; bench RF verification of MDS, S-meter, and IMD is pending."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/269"]
