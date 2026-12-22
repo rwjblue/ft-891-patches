@@ -1016,6 +1016,64 @@ def assemble_c674x(
                 unsigned_imm=True,
             )
 
+        elif op == "MV":
+            if len(operands) != 2 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: MV expects 2 register operands")
+            mv_ops = ["0", operands[0], operands[1]]
+            if unit is None or unit.startswith("L"):
+                word = _encode_alu_l(
+                    0x7F, 0x7E, mv_ops, unit, pred, pbit, all_symbols, where
+                )
+            elif unit.startswith("S"):
+                word = _encode_alu_s(
+                    0x1B, 0x1A, mv_ops, unit, pred, pbit, all_symbols, where
+                )
+            elif unit.startswith("D"):
+                word = _encode_alu_d("OR", mv_ops, unit, pred, pbit, all_symbols, where)
+            else:
+                raise ValueError(f"{where}: unsupported unit .{unit} for MV")
+
+        elif op in ("ADDSP", "SUBSP"):
+            if len(operands) != 3 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: {op} expects 3 register operands")
+            if unit is not None and not unit.startswith("L"):
+                raise ValueError(f"{where}: {op} requires .L1/.L2, got .{unit}")
+            op_reg = 0x10 if op == "ADDSP" else 0x11
+            word = _encode_alu_l(
+                op_reg, op_reg, operands, unit, pred, pbit, all_symbols, where
+            )
+
+        elif op in ("RCPSP", "RSQRSP"):
+            if len(operands) != 2 or not all(_is_reg(tok) for tok in operands):
+                raise ValueError(f"{where}: {op} expects 2 register operands")
+            s2_side, s2 = _parse_reg(operands[0], where)
+            dst_side, dst = _parse_reg(operands[1], where)
+            if unit is not None:
+                if unit not in ("S1", "S2", "S1X", "S2X"):
+                    raise ValueError(f"{where}: {op} requires .S1/.S2, got .{unit}")
+                u_side = 0 if unit.startswith("S1") else 1
+                if u_side != dst_side:
+                    raise ValueError(
+                        f"{where}: destination {operands[1]} mismatches .{unit}"
+                    )
+            else:
+                u_side = dst_side
+            xbit = 1 if s2_side != u_side else 0
+            if unit is not None and unit.endswith("X") and xbit == 0:
+                raise ValueError(
+                    f"{where}: .{unit} specified but src2 is on the same side"
+                )
+            base = 0x0F60 if op == "RCPSP" else 0x0FA0
+            word = (
+                _encode_pred(pred)
+                | (dst << 23)
+                | (s2 << 18)
+                | (xbit << 12)
+                | base
+                | (u_side << 1)
+                | pbit
+            )
+
         elif op == "INTSP":
             if len(operands) != 2 or not all(_is_reg(tok) for tok in operands):
                 raise ValueError(f"{where}: INTSP expects 2 register operands")
@@ -1685,7 +1743,7 @@ _PRED_CREG_TO_REG: dict[int, tuple[int, int]] = {
 }
 
 _LOAD_MNEMONICS = ("LDW", "LDHU", "LDH", "LDBU")
-_FP4_MNEMONICS = ("INTSP", "MPYSP")
+_FP4_MNEMONICS = ("INTSP", "MPYSP", "ADDSP", "SUBSP")
 
 
 def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
@@ -1697,6 +1755,7 @@ def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
         "MVK",
         "MVKL",
         "MVKH",
+        "MV",
         "ZERO",
         "ADD",
         "SUB",
@@ -1714,6 +1773,10 @@ def _insn_dst_reg(insn: AssembledInsn) -> tuple[int, int] | None:
         "CMPLTSP",
         "INTSP",
         "MPYSP",
+        "ADDSP",
+        "SUBSP",
+        "RCPSP",
+        "RSQRSP",
         "LDHU",
         "LDH",
         "LDW",
@@ -1744,11 +1807,11 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
         regs.add(((w >> 7) & 1, (w >> 18) & 0x1F))
     elif insn.branch_kind in ("b_reg", "bnop_reg"):
         regs.add((0 if ((w >> 12) & 1) else 1, (w >> 18) & 0x1F))
-    elif op == "INTSP":
+    elif op in ("INTSP", "RCPSP", "RSQRSP"):
         s2 = (w >> 18) & 0x1F
         xbit = (w >> 12) & 1
         regs.add((side ^ xbit, s2))
-    elif op == "MPYSP":
+    elif op in ("MPYSP", "ADDSP", "SUBSP"):
         s2 = (w >> 18) & 0x1F
         s1 = (w >> 13) & 0x1F
         xbit = (w >> 12) & 1
@@ -1765,6 +1828,7 @@ def _insn_src_regs(insn: AssembledInsn) -> set[tuple[int, int]]:
         "ADD",
         "SUB",
         "OR",
+        "MV",
         "AND",
         "CMPEQ",
         "CMPGT",
@@ -1921,6 +1985,19 @@ def _join_val_sets(
     if a is None or b is None:
         return None
     merged = a | b
+    if any(isinstance(v, _AddrRange) for v in merged):
+        lo = min(
+            v.lo if isinstance(v, _AddrRange) else v
+            for v in merged
+            if isinstance(v, (int, _AddrRange))
+        )
+        hi = max(
+            v.hi if isinstance(v, _AddrRange) else v
+            for v in merged
+            if isinstance(v, (int, _AddrRange))
+        )
+        others = [v for v in merged if not isinstance(v, (int, _AddrRange))]
+        merged = frozenset([*others, _AddrRange(lo, hi)])
     if len(merged) > _MAX_TRACKED_REG_VALUES:
         return None
     return merged
@@ -2188,7 +2265,7 @@ def _step_dvs_packet(
             pending_writes.setdefault((side, dst), []).append((new_val, predicated))
             continue
 
-        if op in ("ADD", "SUB", "OR", "AND"):
+        if op in ("ADD", "SUB", "OR", "MV", "AND"):
             s2 = (w >> 18) & 0x1F
             s1 = (w >> 13) & 0x1F
             xbit = (w >> 12) & 1
@@ -2394,7 +2471,18 @@ def _step_dvs_packet(
             )
             continue
 
-        if op in ("LDHU", "LDH", "LDW", "LDBU", "INTSP", "MPYSP"):
+        if op in (
+            "LDHU",
+            "LDH",
+            "LDW",
+            "LDBU",
+            "INTSP",
+            "MPYSP",
+            "ADDSP",
+            "SUBSP",
+            "RCPSP",
+            "RSQRSP",
+        ):
             pending_writes.setdefault((side, dst), []).append((None, predicated))
             continue
 

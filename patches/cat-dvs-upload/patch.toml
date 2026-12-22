@@ -1,5 +1,8 @@
 name = "FT-891 USB CAT DVS Voice-Memory Upload & Readback (DS01, DSP 02-05 / CS4270 only)"
 version = "0.1.0"
+# Zero RAM/cave overlap with cessb; conflict declared solely for the 128 KiB
+# 2-sector DSP NOR ceiling when ft891_scope is also installed.
+conflicts = ["cessb"]
 note = "Upload and read back DVS voice memories (CH1-CH5) digitally over the existing single-cable USB CAT port using the unused DS command prefix (DS01 protocol, 4-bit IMA-ADPCM over uppercase hex). Supports Processed mode (P, default: runs stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording) and Raw mode (R: bit-exact bypass for pre-mastered clips and verification), plus strictly clamped read-only flash readback ([0x60180000, 0x60400000)). All flash erases and writes execute exclusively through unmodified stock DSP DVS routines. Strictly DSP 02-05 (CS4270 codec hardware) only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios. Simulator tested only."
 
 [testing]
