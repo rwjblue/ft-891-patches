@@ -359,4 +359,6 @@ fk_identities:
 	.asciz ",TOOL:PWR;"
 	.byte 0xa6
 	.asciz ",TOOL:ECO;"
+	.byte 0xa7
+	.asciz ",TOOL:CWDEC;"
 	.byte 0

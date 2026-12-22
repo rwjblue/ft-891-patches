@@ -1,8 +1,12 @@
-# Simulator overlay. No installer, bench kit, PANEL or DSP changes.
-name = "CW send decoder (RadioSim only)"
+name = "FT-891 CW Send Decoder"
 version = "0.1.0"
-note = "Observe MAIN's live keyer output and display the last 15 characters."
+note = "Display the last 15 characters of live CW sending, including sidetone-only practice with stock break-in OFF. Menu 19-10 defaults to OFF; no receive decoding and no PANEL or DSP changes. Simulator tested only."
 requires = ["menu-bus", "display-bus", "function-pages", "lifecycle-bus"]
+
+[testing]
+status = "cpu"
+tested_version = "0.1"
+note = "RadioSim with MAIN 01-10 and stock PANEL 01-01: straight-key and paddle timing, keying and sidetone with break-in off, virtual TX with break-in on, Menu/CAT persistence, and MODS/display coexistence. No physical radio testing."
 
 [[menu_items]]
 menu = "19-10"
@@ -10,12 +14,12 @@ descriptor = "cw_decode_menu"
 title = "CW DECODE"
 kind = "enum"
 default = 0
-summary = "Choose a CW decode direction. Only live sending is connected in this experiment."
+summary = "Choose a CW decode direction. Only live sending can be decoded; this does not change break-in."
 options = [
   { value = 0, label = "OFF" },
   { value = 1, label = "SEND" },
-  { value = 2, label = "RECEIVE", description = "No receive input yet." },
-  { value = 3, label = "BOTH", description = "Only sending is available until RX is connected." },
+  { value = 2, label = "RECEIVE", description = "Receive decoding is unavailable; no sent text." },
+  { value = 3, label = "BOTH", description = "Decodes sending only; receive decoding is unavailable." },
 ]
 
 [[actions]]
@@ -77,6 +81,7 @@ over = "erased"
 
 [target.main.symbols]
 state = 0xff955c
+cw_config = 0x5b74
 cw_keying_task = 0x020760
 cw_calc_dot_ticks = 0x020ece
 tick_elapsed_delta = 0xff23c6

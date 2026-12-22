@@ -1,21 +1,17 @@
-# CW send decoder · RadioSim only
+# CW Send Decoder
 
-[Issue #252](https://github.com/rwjblue/ft-891-patches/issues/252) ·
-[MAIN source](../tests/acceptance/cw-decode/entry.s) ·
-[Fixture](../tests/acceptance/cw-decode/fixture.toml) ·
-[Acceptance tests](../tests/acceptance/test_cw_decode.py)
+**Version 0.1.0: simulator tested only. No physical radio evidence.**
 
-The first target is checking your own sending, including practice with
-break-in disabled. Unlike the [receive experiment](https://github.com/rwjblue/ft-891-patches/pull/257),
-this one needs neither audio analysis nor a modified DSP. The decoder runs
-on emulated MAIN 01-10, not in Python. Stock PANEL 01-01 draws the text.
-There is no installable patch, website selection or bench kit.
+Check your own sending, including sidetone practice with break-in disabled.
+This opt-in patch ([#252](https://github.com/rwjblue/ft-891-patches/issues/252))
+changes only MAIN `01-10`. Stock PANEL `01-01` draws the text. It adds no
+receive audio processing and does not change DSP firmware.
 
-## Controls in the simulated radio
+## Controls
 
 In CW or CW-R, choose **Menu 19-10 → CW DECODE**. CLAR in edit mode
-restores **OFF**, the default. The four direction choices are shared with
-the planned receive decoder. Only the send path works in this fixture.
+restores **OFF**, the default on first install. Only live sending can be
+decoded in this version.
 
 | Setting | CAT write | What appears now |
 | --- | --- | --- |
@@ -61,10 +57,10 @@ paddle speed, leaving CW, or switching the decoder off clears the line.
 
 ## Reproduce
 
-Follow [local acceptance setup](../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware), then run:
+Follow [local acceptance setup](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware), then run:
 
 ```sh
-mise -E h8 run test-acceptance cw_decode
+mise -E h8 run test-acceptance cw-decode
 ```
 
 The tests drive simulated KEY contacts and read the completed MAIN frame
@@ -74,9 +70,16 @@ mismatched keyer speeds. Other cases exercise a changing hand speed,
 contact bounce, break-in, sidetone, menu persistence, scrolling and Shift
 preview priority. These are synthetic inputs, not physical key or RF tests.
 
-The in-memory overlay uses 1,208 bytes of MAIN cave at `0x52800`, a four-byte
-hook, four registration pointers and an eight-byte MODS descriptor. Its 28
-RAM bytes start at `0xff955c`. The simulated FRAM record at `0x5b74` is two
-bytes. Lifecycle slot 4 and MODS slot 0 are also used by unrelated test
-probes in separate images. This fixture is checked against all catalog
-allocations but is never composed with those probes.
+## Build and rollback
+
+Build [`patch.toml`](patch.toml) with Menu Bus, Display Bus, Function Pages,
+and Lifecycle Bus. Function Pages also pulls in Key Bus. The patch uses
+1,208 MAIN cave bytes at `0x52800`, 28 scratch RAM bytes at `0xff955c`, and
+a two-byte FRAM direction record at `0x5b74`. It registers Menu `19-10`,
+the non-assignable `CWDEC` tool (`0xa7`), Display Bus slot 3 and Lifecycle
+Bus slot 4.
+
+Turn the setting **OFF** before removing the patch if you want it off when
+reinstalling. Removing the patch restores the stock UI and keying path but
+does not erase the FRAM direction record. See the [bench card](bench-card.md)
+for unperformed hardware checks.

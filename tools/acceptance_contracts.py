@@ -448,6 +448,7 @@ def default_contract_exceptions(
     main_image: bytes | None = None,
     has_key_bus: bool = False,
     has_function_pages: bool = False,
+    has_cw_decode: bool = False,
     has_swr_plot: bool = False,
     has_swr_sweep: bool = False,
     has_voice_memory_repeat: bool = False,
@@ -486,6 +487,19 @@ def default_contract_exceptions(
             test_ref="tests/test_acceptance_contracts.py::test_lifecycle_pulse_gating",
         ),
     ]
+    if has_cw_decode:
+        excs.append(
+            ContractException(
+                id="cw_decode.load_setting",
+                actor="cw-decode",
+                entry_or_phase="INIT",
+                access_kind="call",
+                lo=0x00379C,
+                hi=0x00379E,
+                rationale="Restore the two-byte direction once via stock fram_read_block.",
+                test_ref="patches/cw-decode/test_acceptance.py::SendDecode.test_menu_and_restart",
+            )
+        )
     if has_key_bus:
         excs.extend(
             [
@@ -1307,6 +1321,7 @@ def build_composed_contract_plan(
             main_image=main_image,
             has_key_bus=("key-bus" in active),
             has_function_pages=("function-pages" in actors),
+            has_cw_decode=("cw-decode" in actors),
             has_swr_plot=("swr-plot" in actors),
             has_swr_sweep=("swr-sweep" in actors),
             has_voice_memory_repeat=("voice-memory-repeat" in actors),

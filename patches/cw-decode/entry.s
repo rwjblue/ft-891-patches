@@ -1,9 +1,8 @@
-; RadioSim only, MAIN 01-10. Listen to the keyer, never drive it.
+; MAIN 01-10. Listen to the keyer, never drive it.
 	.h8300sx
 	.include "include/menu_bus.inc"
 	.include "include/rx_guards.inc"
 	.global _cw_event, _cw_observe, _cw_display, _cw_tool, cw_decode_menu
-	.equ CONFIG, 0x5b74
 	.equ DIRECTION, 1      ; bit 0: send, bit 1: receive (not connected)
 	.equ NOTICE, 2         ; grid feedback, slow ticks
 	.equ SOURCE, 3         ; 0: inactive, 4..60: paddle WPM, 255: hand timed
@@ -22,7 +21,7 @@
 _cw_event:
 	cmp.b #0, r0l
 	bne .Lnot_init
-	mov.w #CONFIG, r1
+	mov.w #cw_config, r1
 	mov.w #2, r2
 	mov.l #state, er3
 	jsr @fram_read_block:24
@@ -66,14 +65,14 @@ menu_ops:
 	mov.b @state+DIRECTION:24, r0l
 	rts
 save:
-	mov.w #CONFIG, r1
+	mov.w #cw_config, r1
 	mov.w #2, r2
 	mov.l #state, er3
 	jsr @fram_write_block:24
 	bsr rx_notice:8
 	bra .Lget
 
-; Never imply the separate DSP experiment is already feeding this screen.
+; A saved receive preference does not enable a receive input.
 rx_notice:
 	btst #1, @state+DIRECTION:24
 	beq .Lreturn

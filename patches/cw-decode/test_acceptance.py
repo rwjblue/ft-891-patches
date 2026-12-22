@@ -1,13 +1,7 @@
-"""Send-side CW prototype: real MAIN keying and stock PANEL in RadioSim."""
+"""CW Send Decoder with real MAIN keying and stock PANEL in RadioSim."""
 
-import tempfile
-from pathlib import Path
+from tools.acceptance import RadioTestCase
 
-from tools.acceptance import RadioTestCase, _apply_region_checked
-from tools.acceptance_contracts import ContractException, ContractOverlaySpec
-from tools.patchbuild import ROOT, binutils_dir, link_target, read_spec
-
-FIXTURE = ROOT / "tests/acceptance/cw-decode/fixture.toml"
 STATE = 0xFF955C
 CONFIG = 0x5B74
 KEY = 0xFF2020
@@ -15,46 +9,15 @@ TX_SEQ = 0xFF23FC
 CALL = "-.-. --.-/-. .---- .-. .-- .---"
 
 
-class SendFixture(RadioTestCase):
-    patches = ("key-bus", "lifecycle-bus", "function-pages", "menu-bus", "display-bus")
-    contract_overlays = (
-        ContractOverlaySpec(
-            name="cw-decode:probe",
-            code_ranges=((0x52800, 0x52CB8),),
-            ram_ranges=((STATE, STATE + 28),),
-            fram_ranges=((CONFIG, CONFIG + 2),),
-            lifecycle_slot=4,
-            lifecycle_entry=0x52800,
-            exceptions=(
-                ContractException(
-                    id="cw_decode.load_setting",
-                    actor="cw-decode:probe",
-                    entry_or_phase="INIT",
-                    access_kind="call",
-                    lo=0x00379C,
-                    hi=0x00379E,
-                    rationale="Restore the two-byte setting once via stock fram_read_block.",
-                    test_ref="SendDecode.test_menu_and_restart",
-                ),
-            ),
-        ),
+class SendDecoderStack(RadioTestCase):
+    patches = (
+        "cw-decode",
+        "menu-bus",
+        "display-bus",
+        "function-pages",
+        "lifecycle-bus",
+        "key-bus",
     )
-
-    @classmethod
-    def stack_images(cls, session):
-        main, panel = session.build_stack(cls.patches)
-        spec = read_spec(FIXTURE)
-        target = spec.targets["main"]
-        image, written = bytearray(main), bytearray(len(main))
-        with tempfile.TemporaryDirectory() as tmp:
-            regions = link_target(
-                target, spec.root, binutils_dir(), None, Path(tmp) / "cw"
-            )
-        for region in [*regions, *target.edits]:
-            _apply_region_checked(
-                image, written, region, board="main", owner=spec.root.name
-            )
-        return bytes(image), panel
 
     def setup_cw(self, *, paddle=False, wpm=20, reverse=False, bkin=False):
         mode = 7 if reverse else 3
@@ -97,7 +60,7 @@ class SendFixture(RadioTestCase):
         self.assertEqual(self.ram(0xFF2A25 + 41, 15), text.rjust(15).encode())
 
 
-class SendDecode(SendFixture):
+class SendDecode(SendDecoderStack):
     def test_menu_and_restart(self):
         self.assert_cat("EX1910;", "EX19100;")
         self.assert_cat("EX19104;", "?;")
@@ -282,9 +245,9 @@ class SendDecode(SendFixture):
         self.assert_sent("1RWJ CQ N1RWJ/?")
 
 
-class StackedSendDecode(SendFixture):
+class StackedSendDecode(SendDecoderStack):
     patches = (
-        *SendFixture.patches,
+        *SendDecoderStack.patches,
         "softkey-pages",
         "menu-favorites",
         "shift-multi",
@@ -300,6 +263,9 @@ class StackedSendDecode(SendFixture):
 
     def test_grid_toggle_and_shift_preview(self):
         self.cat("MD03;KR0;BI0;", wait_ms=200)
+        self.assert_cat("FK01Q,PAGES,P2B,TOOL:CWDEC;", "FK01Q,PAGES,P2B,TOOL:CWDEC,N;")
+        self.assert_cat("FK01W,PAGES,P2B,TOOL:CWDEC;", "FK01E,VALUE;")
+        self.assert_cat("EX1910;", "EX19100;")
         self.highlight_mod(b"CWDEC")
         self.tap("MULTI")
         self.assert_on_operating_screen()

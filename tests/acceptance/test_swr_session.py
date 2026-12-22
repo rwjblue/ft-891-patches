@@ -6,7 +6,6 @@ from pathlib import Path
 
 from tools.acceptance import RadioTestCase, _apply_region_checked
 from tools.acceptance_contracts import ContractOverlaySpec
-from tools.check_allocations import validate_allocations
 from tools.patchbuild import (
     ROOT,
     Hook,
@@ -16,8 +15,8 @@ from tools.patchbuild import (
     link_target,
     read_spec,
 )
+from tools.sweep_fixture import FIXTURE, validate_sweep_fixture_allocations
 
-FIXTURE = Path(__file__).with_name("swr-session") / "fixture.toml"
 GRID = 0xFF2A19
 PRIVATE = 0xFF9058
 TOKEN = 0xFF9094
@@ -97,14 +96,7 @@ class SessionStack(RadioTestCase):
 
     @classmethod
     def stack_images(cls, session):
-        # swr-session occupies synthetic Lifecycle Bus slot 3, which is used by
-        # eco-dim in production stacks (never combined with this fixture).
-        patch_specs = [
-            p
-            for p in (ROOT / "patches").glob("*/patch.toml")
-            if p.parent.name != "eco-dim"
-        ]
-        validate_allocations([*patch_specs, FIXTURE])
+        validate_sweep_fixture_allocations()
         main, panel = session.build_stack(cls.patches)
         images = {"main": bytearray(main), "panel": bytearray(panel)}
         masks = {k: bytearray(len(v)) for k, v in images.items()}

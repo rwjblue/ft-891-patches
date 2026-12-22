@@ -78,7 +78,11 @@ class StopProbe(RadioTestCase):
                 "phase": read_spec(FIXTURE).targets["main"].symbols["phase"],
                 "txb_active": bus.targets["main"].symbols["txb_active"],
             }
-        validate_allocations([*(ROOT / "patches").glob("*/patch.toml"), *fixtures])
+        # The in-memory probe uses CW Decode's lifecycle slot in this stack.
+        patch_specs = (ROOT / "patches").glob("*/patch.toml")
+        validate_allocations(
+            [*(p for p in patch_specs if p.parent.name != "cw-decode"), *fixtures]
+        )
         main, panel = session.build_stack(cls.patches, cls.upstream_patches)
         image, written = bytearray(main), bytearray(len(main))
         with tempfile.TemporaryDirectory() as tmp:

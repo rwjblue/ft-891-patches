@@ -166,6 +166,9 @@ in the client manifest, not as overlapping physical RAM allocations. The
 
 ## Transmit and antenna experiments
 
+- [CW Send Decoder](cw-decode/README.md) shows your last 15 sent characters
+  in CW or CW-R. Menu `19-10 CW DECODE` defaults to OFF. No receive decoding
+  or PANEL/DSP changes; stock break-in still controls TX. Opt-in, simulator tested only.
 - [SWR Sweep](swr-sweep/README.md) **automatically transmits** across
   41 frequencies. Experimental MAIN + PANEL bench candidate, not part of
   Recommended. Review [limits and checks](swr-sweep/bench-card.md) first.
@@ -230,6 +233,7 @@ conflict is declared, not that every combination has been tested.
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1376 | 1176 | 0 | — | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
+| [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1208 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.0` | Simulator tested | DSP (02-05 CS4270): 352 | 0 | 0 | — | — |
@@ -251,7 +255,7 @@ conflict is declared, not that every combination has been tested.
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.6.2` | Simulator tested | MAIN: 2472 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.1` | Simulator tested | MAIN: 5175 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.2.2` | Simulator tested | MAIN: 5189 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 782 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
@@ -268,6 +272,7 @@ conflict is declared, not that every combination has been tested.
 | Consumer | Lifecycle ABI | Slot | Workspace ABI | Owner ID | Max bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [`band-badge`](band-badge/patch.toml) | 1 | 7 | — | — | — |
+| [`cw-decode`](cw-decode/patch.toml) | 1 | 4 | — | — | — |
 | [`eco-dim`](eco-dim/patch.toml) | 1 | 3 | — | — | — |
 | [`function-pages`](function-pages/patch.toml) | 1 | 2 | — | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) | 1 | 0 | — | — | — |
@@ -290,6 +295,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-07` | `EX1907` | [`data-wide-default`](data-wide-default/patch.toml) | `DATA WIDTH` | `enum` | `3000Hz` | 500Hz, 800Hz, 1200Hz, 1400Hz, 1700Hz, 2000Hz, 2400Hz, 3000Hz |
 | `19-08` | `EX1908` | [`swr-hold`](swr-hold/patch.toml) | `SWR HOLD` | `enum` | `10s` | OFF, 3s, 5s, 10s, 15s |
 | `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
+| `19-10` | `EX1910` | [`cw-decode`](cw-decode/patch.toml) | `CW DECODE` | `enum` | `OFF` | OFF, SEND, RECEIVE, BOTH |
 | `19-11` | `EX1911` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE PWR (W)` | `int` | `5 W` | 5–10 W |
 | `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, AUTO |
 

@@ -14,9 +14,9 @@ class AllocationCheckTests(unittest.TestCase):
         # collisions here without needing private firmware to boot RadioSim.
         # badge-probe is a synthetic Badge Bus client fixture tested only
         # without real badge-bus clients (it occupies Badge Bus slots 2 & 3
-        # and Lifecycle Bus slot 7); swr-session is a synthetic Lifecycle Bus
-        # slot 3 fixture tested only without eco-dim. The send decoder uses
-        # lifecycle slot 4 like swr-stop, but never in the same image.
+        # and Lifecycle Bus slot 7). The SWR session probe borrows eco-dim's
+        # lifecycle slot and cw-decode's MODS slot. The stop probe borrows
+        # cw-decode's lifecycle slot. These are tested in separate images.
         root = Path(__file__).parents[1]
         patch_paths = sorted((root / "patches").glob("*/patch.toml"))
         validate_allocations(patch_paths)
@@ -25,16 +25,21 @@ class AllocationCheckTests(unittest.TestCase):
         non_exclusive_fixtures = [
             p
             for p in fixture_paths
-            if p.parent.name not in {"badge-probe", "swr-session", "cw-decode"}
+            if p.parent.name
+            not in {"badge-probe", "swr-session", "swr-stop", "tx-interrupt"}
         ]
         validate_allocations([*patch_paths, *non_exclusive_fixtures])
 
-        cw_decode = root / "tests/acceptance/cw-decode/fixture.toml"
-        validate_allocations([*patch_paths, cw_decode])
-
-        swr_session = root / "tests/acceptance/swr-session/fixture.toml"
-        non_eco_patches = [p for p in patch_paths if p.parent.name != "eco-dim"]
-        validate_allocations([*non_eco_patches, swr_session])
+        for probes, owners in (
+            (("swr-session",), {"eco-dim", "cw-decode"}),
+            (("swr-stop", "tx-interrupt"), {"cw-decode"}),
+        ):
+            fixtures = [
+                root / "tests" / "acceptance" / probe / "fixture.toml"
+                for probe in probes
+            ]
+            other_patches = [p for p in patch_paths if p.parent.name not in owners]
+            validate_allocations([*other_patches, *non_exclusive_fixtures, *fixtures])
 
         badge_probe = root / "tests/acceptance/badge-probe/fixture.toml"
         non_badge_clients = [
