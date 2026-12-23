@@ -70,14 +70,14 @@ class ScanStack(RadioTestCase):
     def hz(self):
         return int.from_bytes(self.ram(TX, 4))
 
-    def stopped(self):
+    def stopped(self, expected_hz=14_200_000):
         self.advance(450)
         self.assert_released()
         self.assert_ram(TRACE, bytes(64))
         self.assert_ram(BUS, bytes(1))
         self.assert_ram(SEQ, bytes(1))
         self.assertFalse(self.gate())
-        self.assertEqual(self.hz(), 14_200_000)
+        self.assertEqual(self.hz(), expected_hz)
         self.assert_wdt_healthy()
 
     def enter_rest(self):
@@ -176,7 +176,7 @@ class ScanStack(RadioTestCase):
         trace = self.panel_ram(GRID + 65, 44)
         self.assertEqual(trace[41:], bytes([41, cursor, 0]))
         self.assertEqual([i for i, v in enumerate(trace[:41]) if not v], [5, 30])
-        self.assertEqual(trace[17], 12)
+        self.assertEqual(trace[17], 11)
         self.assertGreater(trace[0], trace[17])
         self.assertGreater(trace[40], trace[17])
         prior = self.lcd()
@@ -474,7 +474,7 @@ class AutomaticScan(ScanStack):
             if 44 <= len(points) <= 48 and self.panel_ram(GRID + 2) == b"U":
                 record = self.panel_ram(GRID + 65, 44)
                 self.assertEqual(record[0], 0)  # gap replaces the old reading
-                self.assertEqual(record[1], 13)
+                self.assertEqual(record[1], 12)
                 self.assertEqual(record[40], 0)  # no stale tail at the new cursor
                 self.assertIn(record[42], range(1, 8))
                 seen_refresh = True
@@ -492,7 +492,7 @@ class AutomaticScan(ScanStack):
         self.advance(2000)  # no automatic restart after a pause during RX rest
         self.assert_ram(PHASE, RESULT)
         self.assertEqual(self.panel_ram(GRID + 2, 5), b"SPLT1")
-        self.assertEqual(self.panel_ram(GRID + 65, 41), bytes([13]) * 41)
+        self.assertEqual(self.panel_ram(GRID + 65, 41), bytes([12]) * 41)
         self.assertEqual(self.hz(), home)
         self.assert_ram(TOKEN, bytes(4))
         self.assert_ram(TRACE, bytes(64))
@@ -741,6 +741,90 @@ class AutomaticScan(ScanStack):
 
     def test_refuse_split(self):
         self.denied("FA014200000;MD02;ST1;", b"USE SIMPLEX VFO")
+
+    def test_adc_jitter_no_spurious_gaps_and_instability_still_gaps(self):
+        # Reproduce real-hardware 5 W +/-1 LSB ADC jitter toggling adjacent
+        # tenths on 10 m (2.1 <-> 2.2) and 30 m (1.2 <-> 1.3), plus true
+        # instability, reflected==0, weak forward, and floor rounding checks.
+        self.select_sweep("FA028070000;MD03;")
+        original = self.operating_state()
+        writes = self.sim.status().fram_write_count
+        before = self.sim.fram_bytes()
+        self.start()
+        point = -1
+        was_on = False
+        tick_in_point = 0
+        for _ in range(2600):
+            self.advance(5)
+            gate = self.gate()
+            if gate:
+                if not was_on:
+                    point += 1
+                    tick_in_point = 0
+                if point < 20:
+                    # 5 W 10 m +/-1 LSB jitter: F=25/24, R=9 -> floor 21 <-> 22
+                    fwd = 25 if (tick_in_point // 2) % 2 == 0 else 24
+                    rev = 9
+                elif point < 35:
+                    # 5 W 30 m +/-1 LSB jitter: F=31/30, R=4 -> floor 12 <-> 13
+                    fwd = 30 if (tick_in_point // 2) % 2 == 0 else 31
+                    rev = 4
+                elif point == 35:
+                    # Wild instability (1.2 <-> 2.5): must still record GAP.
+                    fwd = 100
+                    rev = 10 if (tick_in_point // 2) % 2 == 0 else 43
+                elif point == 36:
+                    # Reflected == 0 with healthy forward: must stay GAP.
+                    fwd, rev = 100, 0
+                elif point == 37:
+                    # Weak forward (< 10): must stay GAP.
+                    fwd, rev = 9, 2
+                else:
+                    # Steady F=100, R=8 (1.1739): floor 11, not ceiling 12.
+                    fwd, rev = 100, 8
+                self.set_meters(fwd_power=fwd, rev_power=rev, settle_ms=0)
+                tick_in_point += 1
+            was_on = gate
+            if self.ram(PHASE) == RESULT:
+                break
+        self.assertEqual(point, 40)
+        self.assert_ram(PHASE, RESULT)
+        self.advance(350)
+        self.assertEqual(self.hz(), 28_070_000)
+        self.assertEqual(self.operating_state(), original)
+        self.assertEqual(self.sim.status().fram_write_count, writes)
+        self.assertEqual(self.sim.fram_bytes(), before)
+        trace = self.panel_ram(GRID + 65, 41)
+        # Zero spurious GAPs across all 35 jittered bins.
+        for i in range(20):
+            self.assertIn(trace[i], (21, 22), f"bin {i}: {trace[i]}")
+        for i in range(20, 35):
+            self.assertIn(trace[i], (12, 13), f"bin {i}: {trace[i]}")
+        # Only truly unstable / rev==0 / weak-forward bins drop to GAP.
+        self.assertEqual([i for i, v in enumerate(trace) if not v], [35, 36, 37])
+        self.assertEqual(list(trace[38:41]), [11, 11, 11])
+        self.tap("F")
+        self.stopped(28_070_000)
+
+    def test_ceiling_trip_at_291_still_aborts(self):
+        # F=100, R=49 (scale=128) gives exact 2.9216: floor=29, ceiling=30.
+        # Display switched to floor, but the >= 3.0 trip must stay conservative.
+        self.select_sweep()
+        self.set_meters(fwd_power=100, rev_power=49, settle_ms=0)
+        self.start()
+        points = []
+        was_on = False
+        for _ in range(1200):
+            self.advance(5)
+            gate = self.gate()
+            if gate and not was_on:
+                points.append(self.hz())
+            was_on = gate
+            if self.ram(PHASE) in (b"\0", RESULT):
+                break
+        self.assertEqual(points, [14_100_000])
+        self.stopped()
+        self.assert_ram(0xFF9050, b"\0")
 
 
 class DetectorClip(ScanStack):

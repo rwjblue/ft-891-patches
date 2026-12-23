@@ -1,7 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.5 has been tested only in simulation.
+not a receive-only analyzer. Version 0.5.1 has been tested only in simulation.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
 not leave SWEEP unattended or use it on-air. Never adjust or touch an
 antenna during a sweep. See the [bench card](bench-card.md) for limits.
@@ -73,11 +73,25 @@ stop. Do not assume that no RF was produced.
 ## Reading the graph
 
 Compare only complete passes. LOW is the lowest valid indication, not a
-calibrated resonance measurement. Weak forward, zero reflected, clipped
-forward and unstable readings can leave gaps. If the reflected detector
-hits full scale during a point, SWEEP stops and discards the trace rather
-than treating it as a gap. TNR ? means the antenna path is unknown. No
-tuner or antenna commands.
+calibrated resonance measurement. After observing the gate, each point skips
+three ticks (~30 ms) to settle and samples five ticks (~50 ms, ~80 ms nominal
+point dwell). A point is accepted when at least three consecutive settled floor
+readings stay within a 1-tenth span (`max - min <= 1`), tolerating normal 5 W
+±1 LSB ADC jitter without fabricating unstable points. Wild swings, drifting
+ramps, weak forward (`< 10`), clipped forward (`255`) and zero reflected
+(`R == 0`, indistinguishable from the detector floor or an open reflected path
+so it never fabricates a `LOW = 1.0` minimum) still leave gaps (`---`). If the
+reflected detector hits full scale (`255`) during a point, SWEEP stops and
+discards the trace even during settling rather than treating it as a gap.
+
+Displayed tenths use floor truncation to align with stock MAIN's truncation
+behavior and remove strict ceiling bias, while the `>= 3.0` safety abort stays
+conservative on the ceiling. Because SWEEP transmits at a 5 W cap, the
+directional-coupler diode detectors operate lower on their transfer curve with
+coarser ADC quantization than during higher-power CW or SSB transmit; displayed
+5 W sweep tenths can still read a few tenths higher than the stock CW SWR bar
+at higher power. TNR ? means the antenna path is unknown. No tuner or antenna
+commands.
 
 Factory checks still apply to each point. The 5 W limit is a setting,
 not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
@@ -94,7 +108,7 @@ Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
 provider versions. Not part of Recommended.
 
-MAIN uses 3,612 bytes at 0x4C000, four dispatch pointers and one display
+MAIN uses 3,788 bytes at 0x4C000, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

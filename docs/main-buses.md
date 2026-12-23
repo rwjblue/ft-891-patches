@@ -170,20 +170,23 @@ calibration and detector inputs, not the answers or the next frequency.
   the frequency from the base and index, not a running sum. Between points
   withdraw the request, wait for the sequencer, gate, TX indication and power
   lock to clear, then check the effective RX and TX frequencies. Never advance
-  on a PANEL retry. A busy display can miss an ACK even in simulation.
-  A single late ACK doesn't extend a point. Wait for stock retransmission
-  in RX before proceeding. Stop on a repeated miss, loss of ready, a
-  competing control or a warning. Don't resume after an interruption.
+  on a PANEL retry. A busy display can miss an ACK even in simulation. Up to
+  two late ACKs during plot redraws don't extend a point; wait for stock
+  retransmission in RX before proceeding. Stop on a third miss, loss of ready,
+  a competing control or a warning. Don't resume after an interruption.
 - **Measure:** use the shared group 0, 1–3 or 4 Q7 correction for both
   validation and sampling. Reject unknown groups and zero or erased scales.
-  After observing the modeled gate, skip three pulses and
-  require three equal final indications from the [raw-pair helper](../patches/swr-meter/README.md).
-  Weak forward or zero reflected input leaves a gap. A full-scale raw
-  reflected byte while the gate is observed aborts and discards the trace,
-  even before settling. It is not a usable SWR reading. A computed
-  indication of 3.0 or above, including overrange, also stops the
-  experiment. This is a test threshold, not a protection rating. Equal
-  readings do not prove freshness, settling, calibration or lack of foldback.
+  After observing the modeled gate, skip three pulses, sample five settled
+  pulses, and require at least three consecutive settled floor indications from
+  the [raw-pair helper](../patches/swr-meter/README.md) within a 1-tenth span
+  (`max - min <= 1`), recording the majority/rounded tenth. Weak forward, wild
+  swings, drifting ramps, or zero reflected input leave a gap (zero reflected
+  is indistinguishable from detector floor). A full-scale raw reflected byte
+  while the gate is observed aborts and discards the trace, even before
+  settling. It is not a usable SWR reading. A conservative ceiling indication
+  of 3.0 or above, including overrange, also stops the experiment. This is a
+  test threshold, not a protection rating. Settled readings do not prove
+  freshness, settling, calibration or lack of foldback.
 - **Repeat:** clear the old curve before the next pass so the moving
   cursor never shows a previous reading. Hide LOW while refreshing.
   Return to the exact starting Hz and show LOW between passes. After all 41

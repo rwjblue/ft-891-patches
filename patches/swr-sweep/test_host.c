@@ -1,6 +1,9 @@
-/* Independent grid oracle. The H8SX and RadioSim tests exercise MAIN itself. */
+/* Independent grid and settled-sample oracles. H8SX and RadioSim exercise MAIN. */
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "include/swr_math.h"
 
 struct band { unsigned start, end; }; /* kHz, end exclusive */
 static const struct band bands[] = {
@@ -25,6 +28,308 @@ static struct grid plan(uint32_t hz, struct band region) {
         return (struct grid){low, 1, cursor > 40 ? 40 : cursor};
     }
     return (struct grid){0};
+}
+
+/* Reference mirror of patches/swr-sweep/entry.s (.Lfirst_tick/.Lsample/.Lreading/.Lcomplete). */
+struct sweep_window {
+    uint8_t min;
+    uint8_t count;
+    uint8_t packed; /* bit 7: last_is_hi, bits 6..4: hi_count, bits 2..0: tail_len */
+    bool aborted;
+};
+
+static void sweep_window_reset(struct sweep_window *w) {
+    w->min = 0;
+    w->count = 0;
+    w->packed = 0;
+}
+
+static void sweep_window_push_floor(struct sweep_window *w, uint8_t val) {
+    if (w->count == 0u) {
+        w->min = val;
+        w->count = 1u;
+        w->packed = 1u;
+        return;
+    }
+    uint8_t m = w->min;
+    uint8_t p = w->packed;
+    if (val == m) {
+        w->count++;
+        if (p & 0x80u) {
+            w->packed = (uint8_t)((p & 0x70u) | 0x01u);
+        } else {
+            w->packed = (uint8_t)(p + 1u);
+        }
+    } else if (val == (uint8_t)(m + 1u)) {
+        w->count++;
+        p = (uint8_t)(p + 0x10u);
+        if (p & 0x80u) {
+            w->packed = (uint8_t)(p + 1u);
+        } else {
+            w->packed = (uint8_t)((p & 0x70u) | 0x81u);
+        }
+    } else if (val == (uint8_t)(m + 2u) && (p & 0x80u)) {
+        uint8_t tail = p & 0x07u;
+        w->min = (uint8_t)(m + 1u);
+        w->count = (uint8_t)(tail + 1u);
+        w->packed = 0x91u;
+    } else if (val == (uint8_t)(m - 1u) && !(p & 0x80u)) {
+        uint8_t tail = p & 0x07u;
+        w->min = val;
+        w->count = (uint8_t)(tail + 1u);
+        w->packed = (uint8_t)((tail << 4) | 0x01u);
+    } else {
+        w->min = val;
+        w->count = 1u;
+        w->packed = 1u;
+    }
+}
+
+static void sweep_sample_tick(
+    struct sweep_window *w,
+    uint8_t fwd,
+    uint8_t rev,
+    uint8_t scale,
+    bool settle_tick
+) {
+    if (w->aborted) return;
+    /* Clipped reflected aborts immediately, even during settling ticks. */
+    if (rev == 255u) {
+        w->aborted = true;
+        return;
+    }
+    if (settle_tick) return;
+    if (scale == 0u || scale == 255u) {
+        w->aborted = true;
+        return;
+    }
+    /* Zero reflected stays a gap: indistinguishable from detector floor. */
+    if (rev == 0u) {
+        sweep_window_reset(w);
+        return;
+    }
+    struct swr_tenths pair = swr_sample(fwd, rev, scale, 1u);
+    if (pair.ceiling == SWR_INVALID) {
+        sweep_window_reset(w);
+        return;
+    }
+    /* Keep 3.0 safety trip conservative on ceiling (includes SWR_HIGH). */
+    if (pair.ceiling >= 30u) {
+        w->aborted = true;
+        return;
+    }
+    sweep_window_push_floor(w, pair.floor);
+}
+
+static uint8_t sweep_window_result(const struct sweep_window *w) {
+    if (w->aborted || w->count < 3u) return 0u;
+    uint8_t hi = (uint8_t)((w->packed & 0x70u) >> 4);
+    return (uint8_t)(w->min + ((uint8_t)(2u * hi) >= w->count ? 1u : 0u));
+}
+
+/* Brute-force oracle: longest valid trailing suffix with max - min <= 1. */
+static uint8_t brute_suffix_result(const uint8_t seq[5]) {
+    unsigned start = 5u;
+    uint8_t lo = 255u, hi = 0u;
+    for (int i = 4; i >= 0; --i) {
+        uint8_t v = seq[i];
+        if (v == 0u) break;
+        uint8_t nlo = v < lo ? v : lo;
+        uint8_t nhi = v > hi ? v : hi;
+        if ((unsigned)(nhi - nlo) > 1u) break;
+        lo = nlo;
+        hi = nhi;
+        start = (unsigned)i;
+    }
+    unsigned count = 5u - start;
+    if (count < 3u) return 0u;
+    unsigned hi_count = 0u;
+    for (unsigned i = start; i < 5u; ++i) {
+        if (seq[i] == (uint8_t)(lo + 1u)) hi_count++;
+    }
+    return (uint8_t)(lo + (2u * hi_count >= count ? 1u : 0u));
+}
+
+struct adc_pair { uint8_t fwd, rev; };
+
+static struct sweep_window run_point(const struct adc_pair seq[8], uint8_t scale) {
+    struct sweep_window w = {0};
+    for (unsigned i = 0; i < 8u; ++i) {
+        sweep_sample_tick(&w, seq[i].fwd, seq[i].rev, scale, i < 3u);
+    }
+    return w;
+}
+
+static void test_settled_window_and_rounding(void) {
+    /* Verify realistic 5 W +/-1 LSB pairs toggling adjacent tenths (scale=128). */
+    assert(swr_sample(25, 9, 128, 1).floor == 21);
+    assert(swr_sample(24, 9, 128, 1).floor == 22);
+    assert(swr_sample(31, 4, 128, 1).floor == 12);
+    assert(swr_sample(30, 4, 128, 1).floor == 13);
+
+    /* All 32 binary sequences of 2.1 <-> 2.2 jitter over 5 settled readings:
+     * zero spurious GAPs and exact median/mode. */
+    for (unsigned mask = 0; mask < 32u; ++mask) {
+        struct adc_pair seq[8];
+        unsigned highs = 0;
+        for (unsigned i = 0; i < 3u; ++i) seq[i] = (struct adc_pair){25, 9};
+        for (unsigned i = 0; i < 5u; ++i) {
+            bool hi = (mask >> i) & 1u;
+            highs += hi;
+            seq[3u + i] = hi ? (struct adc_pair){24, 9} : (struct adc_pair){25, 9};
+        }
+        struct sweep_window w = run_point(seq, 128u);
+        assert(!w.aborted);
+        assert(sweep_window_result(&w) == (highs >= 3u ? 22u : 21u));
+    }
+
+    /* All 32 binary sequences of 1.2 <-> 1.3 jitter over 5 settled readings. */
+    for (unsigned mask = 0; mask < 32u; ++mask) {
+        struct adc_pair seq[8];
+        unsigned highs = 0;
+        for (unsigned i = 0; i < 3u; ++i) seq[i] = (struct adc_pair){30, 4};
+        for (unsigned i = 0; i < 5u; ++i) {
+            bool hi = (mask >> i) & 1u;
+            highs += hi;
+            seq[3u + i] = hi ? (struct adc_pair){30, 4} : (struct adc_pair){31, 4};
+        }
+        struct sweep_window w = run_point(seq, 128u);
+        assert(!w.aborted);
+        assert(sweep_window_result(&w) == (highs >= 3u ? 13u : 12u));
+    }
+
+    /* Late settling followed by 4-sample tie (rounds up to min + 1) or 3-sample run. */
+    const struct adc_pair late4[8] = {
+        {100, 10}, {100, 10}, {100, 10},
+        {100, 29}, {25, 9}, {24, 9}, {25, 9}, {24, 9}
+    };
+    struct sweep_window w = run_point(late4, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 22u);
+
+    const struct adc_pair late3[8] = {
+        {100, 10}, {100, 10}, {100, 10},
+        {100, 20}, {100, 29}, {25, 9}, {24, 9}, {25, 9}
+    };
+    w = run_point(late3, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 21u);
+
+    /* Wild swings, 2-tenth oscillation, monotonic ramps, mid-window dropout -> GAP. */
+    const struct adc_pair wild[8] = {
+        {100, 10}, {100, 10}, {100, 10},
+        {100, 10}, {100, 43}, {100, 10}, {100, 43}, {100, 10}
+    };
+    w = run_point(wild, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    const struct adc_pair osc2[8] = {
+        {100, 10}, {100, 10}, {100, 10},
+        {100, 10}, {100, 17}, {100, 10}, {100, 17}, {100, 10}
+    };
+    w = run_point(osc2, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    const struct adc_pair rising_ramp[8] = {
+        {100, 10}, {100, 10}, {100, 10},
+        {100, 20}, {100, 24}, {100, 27}, {100, 29}, {100, 32}
+    };
+    w = run_point(rising_ramp, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    const struct adc_pair falling_ramp[8] = {
+        {100, 32}, {100, 32}, {100, 32},
+        {100, 32}, {100, 29}, {100, 27}, {100, 24}, {100, 20}
+    };
+    w = run_point(falling_ramp, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    const struct adc_pair mid_dropout[8] = {
+        {100, 20}, {100, 20}, {100, 20},
+        {100, 20}, {100, 20}, {9, 2}, {100, 20}, {100, 20}
+    };
+    w = run_point(mid_dropout, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    /* Reflected == 0 with healthy forward remains a GAP (never 1.0). */
+    const struct adc_pair rev_zero[8] = {
+        {100, 0}, {100, 0}, {100, 0},
+        {100, 0}, {100, 0}, {100, 0}, {100, 0}, {100, 0}
+    };
+    w = run_point(rev_zero, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 0u);
+
+    /* Safety trips: reflected == 255 during settle, and ceiling >= 30 even when floor == 29. */
+    const struct adc_pair clip_early[8] = {
+        {100, 255}, {100, 20}, {100, 20},
+        {100, 20}, {100, 20}, {100, 20}, {100, 20}, {100, 20}
+    };
+    w = run_point(clip_early, 128u);
+    assert(w.aborted && sweep_window_result(&w) == 0u);
+
+    /* F=100, R=49, scale=128 -> exact 2.9216 -> floor=29, ceiling=30 -> MUST abort. */
+    assert(swr_sample(100, 49, 128, 1).floor == 29u);
+    assert(swr_sample(100, 49, 128, 1).ceiling == 30u);
+    const struct adc_pair trip_291[8] = {
+        {100, 20}, {100, 20}, {100, 20},
+        {100, 49}, {100, 20}, {100, 20}, {100, 20}, {100, 20}
+    };
+    w = run_point(trip_291, 128u);
+    assert(w.aborted && sweep_window_result(&w) == 0u);
+
+    /* Shifting window suffix preservation:
+     * [21, 22, 21, 20, 21] -> trailing [21, 20, 21] -> 21
+     * [21, 20, 21, 22, 21] -> trailing [21, 22, 21] -> 21 */
+    const struct adc_pair shift_down[8] = {
+        {100, 36}, {100, 36}, {100, 36},
+        {100, 36}, {100, 38}, {100, 36}, {100, 34}, {100, 36}
+    };
+    w = run_point(shift_down, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 21u);
+
+    const struct adc_pair shift_up[8] = {
+        {100, 36}, {100, 36}, {100, 36},
+        {100, 36}, {100, 34}, {100, 36}, {100, 38}, {100, 36}
+    };
+    w = run_point(shift_up, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 21u);
+
+    /* Exhaustive equivalence against brute-force longest-valid-suffix oracle
+     * across all 7^5 = 16,807 5-sample sequences over {0(invalid), 19..24}. */
+    const uint8_t alphabet[7] = {0u, 19u, 20u, 21u, 22u, 23u, 24u};
+    for (unsigned a = 0; a < 7u; ++a)
+    for (unsigned b = 0; b < 7u; ++b)
+    for (unsigned c = 0; c < 7u; ++c)
+    for (unsigned d = 0; d < 7u; ++d)
+    for (unsigned e = 0; e < 7u; ++e) {
+        uint8_t seq[5] = {
+            alphabet[a], alphabet[b], alphabet[c], alphabet[d], alphabet[e]
+        };
+        struct sweep_window sw = {0};
+        for (unsigned i = 0; i < 5u; ++i) {
+            if (seq[i] == 0u) sweep_window_reset(&sw);
+            else sweep_window_push_floor(&sw, seq[i]);
+        }
+        assert(sweep_window_result(&sw) == brute_suffix_result(seq));
+    }
+
+    /* Floor vs ceiling across typical 5 W (F, R) pairs and scales. */
+    const uint8_t scales[] = {100u, 128u, 140u, 180u};
+    for (unsigned si = 0; si < sizeof scales / sizeof *scales; ++si) {
+        uint8_t sc = scales[si];
+        for (uint8_t f = 15u; f <= 40u; ++f) {
+            for (uint8_t r = 1u; r <= 12u; ++r) {
+                struct swr_tenths t = swr_sample(f, r, sc, 1u);
+                if (t.ceiling >= 30u) continue;
+                uint32_t f_q7 = (uint32_t)f * 128u;
+                uint32_t r_q7 = (uint32_t)r * sc;
+                uint32_t num = 10u * (f_q7 + r_q7);
+                uint32_t den = f_q7 - r_q7;
+                uint8_t exact_floor = (uint8_t)(num / den);
+                assert(t.floor == exact_floor);
+                assert(t.floor >= 10u && t.floor <= t.ceiling);
+                assert((unsigned)(t.ceiling - t.floor) == (num % den != 0u ? 1u : 0u));
+            }
+        }
+    }
 }
 
 int main(void) {
@@ -56,5 +361,6 @@ int main(void) {
             }
         }
     }
+    test_settled_window_and_rounding();
     return 0;
 }
