@@ -1,9 +1,6 @@
 name = "FT-891 USB CAT DVS Voice-Memory Upload & Readback (DS01, DSP 02-05 / CS4270 only)"
-version = "0.1.0"
-# Zero RAM/cave overlap with cessb; conflict declared solely for the 128 KiB
-# 2-sector DSP NOR ceiling when ft891_scope is also installed.
-conflicts = ["cessb"]
-note = "Upload and read back DVS voice memories (CH1-CH5) digitally over the existing single-cable USB CAT port using the unused DS command prefix (DS01 protocol, 4-bit IMA-ADPCM over uppercase hex). Supports Processed mode (P, default: runs stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording) and Raw mode (R: bit-exact bypass for pre-mastered clips and verification), plus strictly clamped read-only flash readback ([0x60180000, 0x60400000)). All flash erases and writes execute exclusively through unmodified stock DSP DVS routines. Strictly DSP 02-05 (CS4270 codec hardware) only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios. Simulator tested only."
+version = "0.1.1"
+note = "Upload and read back DVS voice memories (CH1-CH5) digitally over the existing single-cable USB CAT port using the unused DS command prefix (DS01 protocol, 4-bit IMA-ADPCM over uppercase hex). Supports Processed mode (P, default: runs stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording) and Raw mode (R: bit-exact bypass for pre-mastered clips and verification), plus strictly clamped read-only flash readback ([0x60180000, 0x60400000)). All flash erases and writes execute exclusively through unmodified stock DSP DVS routines. Strictly DSP 02-05 (CS4270 codec hardware) only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios. Stacks simultaneously with ft891_scope, dsp-idle, and cessb under the 128 KiB 2-sector NOR ceiling. Simulator tested only."
 
 [testing]
 status = "cpu"
@@ -24,8 +21,8 @@ note = "512-sample lock-free SPSC PCM ring (1024 B) + upload/ADPCM/readback cont
 
 [[allocations.dsp_l2_cave]]
 start = 0x1183e200
-end = 0x1183e760
-note = "DS01 DSP UART0 0x78/0x79/0xF8/0xF9 + INT5 recording hook + IMA-ADPCM tables (1376 B)"
+end = 0x1183e640
+note = "DS01 DSP UART0 0x78/0x79/0xF8/0xF9 + INT5 recording hook + IMA-ADPCM step table (1088 B)"
 
 [target.main]
 release = "01-10"
@@ -78,7 +75,7 @@ allow_dvs_nor_reads = true
 
 [[target.dsp.place]]
 address = 0x1183e200
-size = 1376
+size = 1088
 sources = ["dsp_entry.s"]
 over = "erased"
 
@@ -107,7 +104,6 @@ parallel = true
 dvs_up_ring = 0x11838000
 dvs_up_state = 0x11838400
 dvs_up_buf4 = 0x11838420
-dvs_up_raw4 = 0x11838430
 dsp_tx_proc_run_main = 0x1180a544
 dsp_dvs_tx_state_step = 0x1180ad00
 dsp_dvs_tx_run = 0x1180ad50

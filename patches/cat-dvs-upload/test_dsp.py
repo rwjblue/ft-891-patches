@@ -14,7 +14,7 @@ PATCH_DIR = Path(__file__).resolve().parent
 SPEC_PATH = PATCH_DIR / "patch.toml"
 
 CAVE_BASE = 0x1183E200
-CAVE_SIZE = 1376
+CAVE_SIZE = 1088
 
 
 def _synthetic_stock_dat() -> bytes:
@@ -43,7 +43,8 @@ class CatDvsUploadDspTests(unittest.TestCase):
         self.obj = self.objs[0]
 
     def test_spec_metadata_allocations_and_hardware_guard(self) -> None:
-        self.assertEqual(self.spec.version, "0.1.0")
+        self.assertEqual(self.spec.version, "0.1.1")
+        self.assertEqual(self.spec.conflicts, ())
         self.assertEqual(set(self.spec.targets), {"main", "dsp"})
         self.assertEqual(self.dsp.release, "02-05")
         self.assertEqual(self.dsp.image_format, "dat-l2")
@@ -72,7 +73,6 @@ class CatDvsUploadDspTests(unittest.TestCase):
             "dsp_upload_cmd_hook",
             "dsp_upload_poll_hook",
             "dsp_upload_int5_hook",
-            "adpcm_idx_table",
             "adpcm_step_table",
         ):
             self.assertIn(sym, self.placed_syms)

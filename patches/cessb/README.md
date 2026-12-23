@@ -62,23 +62,23 @@ Two C-ABI hooks intercept only voice SSB when `PROC` is enabled (`PROC OFF` and 
 flowchart LR
     IN["Post-Hilbert I/Q (96 kHz)"] --> DEC["8:1 Decimate (12 kHz, >72 dB AA)"]
     DEC --> FOLD["Weaver Fold (-1500 Hz, 8-pt LUT)"]
-    FOLD --> PRE["Pre-FIR1 (95-tap LP Parks-McClellan, 280-2720 Hz)"]
+    FOLD --> PRE["Pre-FIR1 (79-tap Q17 Kaiser LP, fc=1380 Hz)"]
     PRE --> CLIP["Complex Clipper (PROC drive, limit 0.106f)"]
     CLIP -. "min gain" .-> COMP["Stock COMP Meter (0x11832b74)"]
-    CLIP --> FIR1["FIR1 Cleanup (95-tap LP, strips clipping IMD)"]
+    CLIP --> FIR1["FIR1 Cleanup (79-tap Q17 Kaiser LP, strips clipping IMD)"]
     FIR1 --> OSC["W9GR Overshoot Compensator (3-sample stretcher, g=1.95)"]
-    OSC --> FIR2["FIR2 Cleanup (95-tap LP, 200-2800 Hz)"]
+    OSC --> FIR2["FIR2 Cleanup (shared 79-tap Q17 Kaiser LP)"]
     FIR2 --> UNFOLD["Weaver Unfold (+1500 Hz)"]
-    UNFOLD --> POLY["64-tap (8x8) Linear-Phase 1:8 Polyphase Interp (96 kHz)"]
+    UNFOLD --> POLY["64-tap (8x8) Symmetric Q15 Linear-Phase 1:8 Polyphase Interp (96 kHz)"]
     POLY --> NCO["24 kHz Quadrature NCO (tracks 0x59 shift) + [-0.30f, +0.30f] Clamp"]
 ```
 
 Key design details:
 
 - **Weaver `-1500 Hz` / `+1500 Hz` folding:** Centers the `300–2700 Hz` SSB passband at DC (`±1200 Hz`) at `12 kHz` using an exact 8-point LUT so 3rd- and 5th-order clipping IMD stays below the `6 kHz` Nyquist limit with zero aliasing.
-- **95-tap symmetric linear-phase Parks-McClellan FIRs:** Exploit coefficient symmetry (48 unique taps) with flat passband ripple (`±0.12 dB`) and sharp stopbands (`−93 dB` opposite-sideband suppression).
-- **W9GR overshoot compensator:** 3-sample centered peak stretcher (`max(e[n-1], e[n], e[n+1])`) with over-compensating complex scaling `1 / (1 + 1.95 * max(0, e_st/limit - 1))`, evaluated with hardware `RSQRSP`/`RCPSP` plus 2 Newton-Raphson iterations for full 24-bit float32 accuracy.
-- **64-tap linear-phase 1:8 polyphase interpolator:** Replaces the stock 9-biquad IIR IF filter with a zero-dispersion `−75.4 dB` image-rejecting FIR interpolator feeding a quadrature `24 kHz` NCO that tracks live `0x59` TX IF shift.
+- **Shared 79-tap symmetric linear-phase Q17 Kaiser(5.0) FIR:** Exploits coefficient symmetry (40 halfwords, `80 B`, with pre-halved center tap for a single unified loop) with `0.08 dB` passband ripple, monotonic sidelobes (`−53.5 dB` single-stage / `−107.1 dB` cascaded), and `−97 dB` opposite-sideband suppression.
+- **W9GR overshoot compensator:** 3-sample centered peak stretcher (`max(e[n-1], e[n], e[n+1])`) with over-compensating complex scaling `1 / ((1.95/limit) * e_st - 0.95)`, evaluated via stock ROM `dsp_fast_sqrtf` and `dsp_math_divf` for full 24-bit float32 accuracy with minimal cave size.
+- **Symmetric 64-tap Q15 linear-phase 1:8 polyphase interpolator:** Stores only phases `0..3` (`64 B`) and mirrors `4..7` in reverse, replacing the stock 9-biquad IIR IF filter with a zero-dispersion `−71 dB` image-rejecting FIR interpolator feeding a quadrature `24 kHz` NCO that tracks live `0x59` TX IF shift.
 - **Click-free state reset:** Re-keying PTT or toggling `PROC OFF ↔ ON` zeroes all delay rings cleanly on the first active frame.
 
 ---
@@ -107,22 +107,22 @@ Verified on the native C99 `TMS320C6746` emulator (`AH065_V0205.dat` composed im
 | Stock `PROC 30` | 14.3 W | 8.71 dB | 2.76 dB | −0.49 dB | 23.8 W | 2408 Hz | −56.5 dB | −36.3 dB |
 | Stock `PROC 50` | 16.0 W | 8.15 dB | 2.42 dB | baseline | 24.9 W | 2437 Hz | −56.7 dB | −36.2 dB |
 | Stock `PROC 80` | 16.2 W | 8.07 dB | 2.24 dB | +0.05 dB | 24.3 W | 2464 Hz | −56.6 dB | −35.9 dB |
-| **CESSB `PROC 30`** | **37.1 W** | **4.40 dB** | **0.35 dB** | **+3.65 dB** | **35.2 W** | **2260 Hz** | **−94.1 dB** | **−37.6 dB** |
-| **CESSB `PROC 50`** | **42.7 W** | **3.76 dB** | **0.33 dB** | **+4.27 dB** | **40.2 W** | **2281 Hz** | **−93.3 dB** | **−37.7 dB** |
-| **CESSB `PROC 80`** | **47.0 W** | **3.33 dB** | **0.34 dB** | **+4.69 dB** | **44.3 W** | **2309 Hz** | **−92.8 dB** | **−37.8 dB** |
+| **CESSB `PROC 30`** | **35.4 W** | **4.66 dB** | **0.55 dB** | **+3.45 dB** | **34.9 W** | **2266 Hz** | **−97.5 dB** | **−38.4 dB** |
+| **CESSB `PROC 50`** | **39.5 W** | **4.16 dB** | **0.61 dB** | **+3.93 dB** | **39.4 W** | **2286 Hz** | **−97.0 dB** | **−38.7 dB** |
+| **CESSB `PROC 80`** | **42.2 W** | **3.87 dB** | **0.73 dB** | **+4.22 dB** | **43.0 W** | **2315 Hz** | **−96.5 dB** | **−39.2 dB** |
 
-Every individual voice (4/4 Kokoro TTS and 5/5 real human speakers) gained `+3.43` to `+5.26 dB` at fixed 100 W PEP over Stock `PROC 50`, with the 5 real human voices averaging `47.6 W` (`PAPR 3.26 dB`, `0.25 dB` peak/P99 overshoot) at `CESSB PROC 50`.
+Every individual voice (4/4 Kokoro TTS and 5/5 real human speakers) gained `+2.69` to `+5.06 dB` at fixed 100 W PEP over Stock `PROC 50`, with the 5 real human voices averaging `45.9 W` (`PAPR 3.44 dB`, `0.43 dB` peak/P99 overshoot, `−96.2 dB` Opp-SB, `−38.2 dB` Post-PA ACPR) at `CESSB PROC 50`.
 
 ---
 
 ## Resource budget & stacking
 
 - **MAIN 01-10 (`requires = ["menu-bus"]`):** `280 B` cave (`0x52600..0x52718`), `4 B` RAM (`0xFF958C..0xFF9590`), `2 B` FRAM (`0x5B7C..0x5B7E`), `1` hook (`0x01FBE2`), `menu-bus` slot 12 (`19-13 CESSB` / `EX1913` at `0x51030`). Zero PANEL changes.
-- **DSP L2 cave:** `0x1183D000..0x1183DA80` (`2,688 B`, 32-byte aligned, non-compact — `0 B` added for the bit-14 bypass toggle).
+- **DSP L2 cave:** `0x1183D000..0x1183D660` (`1,632 B`, 32-byte aligned, non-compact).
 - **DSP L2 scratch RAM:** `0x11839000..0x11839D00` (`3,328 B`: 6 × 512 B FIR rings + 2 × 32 B polyphase rings + 192 B state/save block).
 - **Stack & flash safety:** `0 B` of `B15` stack; zero EMIFA (`0x60000000`) references; zero DVS state writes; passes `tools/c674x.py` static load/FP4-latency/CFG audit.
-- **Stacking:** Stacks cleanly with **both** `dsp-idle` (`0x1183E000`) and `ft891_scope` (`0x1183F000`) at `131,044 B <= 131,072 B` (the 2-sector NOR flash ceiling). Declares `conflicts = ["cat-dvs-upload"]` purely because all four DSP patches together exceed `131,072 B` when `ft891_scope` is also installed (zero cave or RAM overlap).
-- **Real-time CPU:** `~54.2k` avg / `~69.5k` max cycles per `122,880`-cycle `3 kHz` `INT5` frame (`~43.5%` headroom, zero overruns).
+- **Stacking:** Stacks simultaneously with **all three** other DSP `02-05` mods — `dsp-idle` (`0x1183E000`, `288 B`), `cat-dvs-upload` (`0x1183E200`, `1,088 B`), and `ft891_scope` (`0x1183F000`) — at **`131,020 B <= 131,072 B`** (`52 B` headroom under the 2-sector NOR flash ceiling) with zero conflicts.
+- **Real-time CPU:** `~51.5k` avg / `~55.5k` max cycles per `122,880`-cycle `3 kHz` `INT5` frame (`~54.9%` headroom, zero overruns).
 
 ---
 
