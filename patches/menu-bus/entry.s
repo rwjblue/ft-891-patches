@@ -28,6 +28,11 @@
 	.global _mb_exit_edit_mode
 	.global _mb_save_cursor_safe
 	.global _mb_cat_ex
+	.global _mb_api_live_to_slot
+	.global _mb_api_slot_to_live
+	.global _mb_api_get_desc
+	.global _mb_api_step_and_commit
+	.global _mb_api_format_toast
 
 ; ---------------------------------------------------------------------------
 ; Internal helpers
@@ -119,6 +124,7 @@ mb_nth_slot:
 	rts
 .Lnth_found:
 	mov.b	r5h, r1l
+	mov.l	er0, er0		; guarantee Z=0 even when r5h == 0 (slot 0)
 	ldm.l	@er7+, er4-er5
 	rts
 
@@ -477,6 +483,94 @@ _mb_build_menu_screen:
 	jsr	@panel_buf_clear_183:24
 	jmp	@panel_build_menu_screen_cont:24
 
+; Shared edit-step helper for a validated, non-read-only descriptor in ER4.
+; Reads direction from band_step_flags bit 2 (0 = CW, 1 = CCW).
+; Returns R0L = 1 (Z=0) if value changed (SET called and accepted new value),
+;         R0L = 0 (Z=1) if already clamped at limit (SET skipped or unchanged).
+; Preserves ER4..ER6 and SP; may clobber ER0..ER3 and CCR.
+mb_step_desc:
+	mov.l	er5, @-er7
+	mov.l	er6, @-er7
+
+	; GET current value
+	sub.b	r0l, r0l
+	sub.b	r0h, r0h
+	mov.l	er4, er1
+	bsr	mb_call_op:16		; r0l = cur_val
+	mov.w	r0, @-er7		; save old cur_val (low byte)
+	extu.w	r0
+	mov.w	r0, r5			; r5 = cur_val (0..255)
+
+	mov.b	@(MB_OFF_STEP:16, er4), r1l
+	bne	.Lstep_step_ok:16
+	mov.b	#1, r1l
+.Lstep_step_ok:
+	extu.w	r1			; r1 = step (1..255)
+
+	mov.b	@(MB_OFF_MIN:16, er4), r6l
+	mov.b	@(MB_OFF_MAX:16, er4), r6h
+
+	btst	#2, @band_step_flags:24
+	bne	.Lstep_dec:16
+
+	; CW increment: r5 = min(r5 + r1, max)
+	add.w	r1, r5
+	mov.b	r6h, r2l
+	extu.w	r2			; r2 = max
+	cmp.w	r2, r5
+	bls	.Lstep_clamp_min:16
+	mov.w	r2, r5
+	bra	.Lstep_clamp_min:16
+
+.Lstep_dec:
+	; CCW decrement: clamp at min without unsigned underflow
+	mov.b	r6l, r2l
+	extu.w	r2			; r2 = min
+	add.w	r1, r2			; r2 = min + step
+	cmp.w	r2, r5
+	bls	.Lstep_set_min:16
+	sub.w	r1, r5
+	mov.b	r6h, r2l
+	extu.w	r2
+	cmp.w	r2, r5
+	bls	.Lstep_apply:16
+	mov.w	r2, r5
+	bra	.Lstep_apply:16
+
+.Lstep_set_min:
+	mov.b	r6l, r5l
+	bra	.Lstep_apply:16
+
+.Lstep_clamp_min:
+	mov.b	r6l, r2l
+	extu.w	r2
+	cmp.w	r2, r5
+	bhs	.Lstep_apply:16
+	mov.w	r2, r5
+
+.Lstep_apply:
+	mov.w	@er7+, r6		; r6l = old cur_val
+	cmp.b	r6l, r5l
+	beq	.Lstep_unchanged:16
+
+	mov.b	#MB_OP_SET, r0l
+	mov.b	r5l, r0h
+	mov.l	er4, er1
+	bsr	mb_call_op:16		; r0l = accepted value
+	cmp.b	r6l, r0l
+	beq	.Lstep_unchanged:16
+
+	mov.l	@er7+, er6
+	mov.l	@er7+, er5
+	mov.b	#1, r0l			; Z=0 -> changed
+	rts
+
+.Lstep_unchanged:
+	mov.l	@er7+, er6
+	mov.l	@er7+, er5
+	sub.b	r0l, r0l		; Z=1 -> unchanged
+	rts
+
 ; ---------------------------------------------------------------------------
 ; 3. Menu edit step hook (0x00b9b4 jsr menu_edit_step)
 ; ---------------------------------------------------------------------------
@@ -505,66 +599,7 @@ _mb_edit_step:
 	btst	#4, r0l			; MB_FLAG_READ_ONLY
 	bne	.Ledit_done:16
 
-	; GET current value
-	sub.b	r0l, r0l
-	sub.b	r0h, r0h
-	mov.l	er4, er1
-	bsr	mb_call_op:16		; r0l = cur_val
-	extu.w	r0
-	mov.w	r0, r5			; r5 = cur_val (0..255)
-
-	mov.b	@(MB_OFF_STEP:16, er4), r1l
-	bne	.Ledit_step_ok:16
-	mov.b	#1, r1l
-.Ledit_step_ok:
-	extu.w	r1			; r1 = step (1..255)
-
-	mov.b	@(MB_OFF_MIN:16, er4), r6l
-	mov.b	@(MB_OFF_MAX:16, er4), r6h
-
-	btst	#2, @band_step_flags:24
-	bne	.Ledit_dec:16
-
-	; CW increment: r5 = min(r5 + r1, max)
-	add.w	r1, r5
-	mov.b	r6h, r2l
-	extu.w	r2			; r2 = max
-	cmp.w	r2, r5
-	bls	.Ledit_clamp_min:16
-	mov.w	r2, r5
-	bra	.Ledit_clamp_min:16
-
-.Ledit_dec:
-	; CCW decrement: clamp at min without unsigned underflow
-	mov.b	r6l, r2l
-	extu.w	r2			; r2 = min
-	add.w	r1, r2			; r2 = min + step
-	cmp.w	r2, r5
-	bls	.Ledit_set_min:16
-	sub.w	r1, r5
-	mov.b	r6h, r2l
-	extu.w	r2
-	cmp.w	r2, r5
-	bls	.Ledit_do_set:16
-	mov.w	r2, r5
-	bra	.Ledit_do_set:16
-
-.Ledit_set_min:
-	mov.b	r6l, r5l
-	bra	.Ledit_do_set:16
-
-.Ledit_clamp_min:
-	mov.b	r6l, r2l
-	extu.w	r2
-	cmp.w	r2, r5
-	bhs	.Ledit_do_set:16
-	mov.w	r2, r5
-
-.Ledit_do_set:
-	mov.b	#MB_OP_SET, r0l
-	mov.b	r5l, r0h
-	mov.l	er4, er1
-	bsr	mb_call_op:16
+	bsr	mb_step_desc:16
 
 .Ledit_done:
 	ldm.l	@er7+, er4-er6
@@ -856,6 +891,175 @@ _mb_cat_ex:
 .Lcat_stock:
 	ldm.l	@er7+, er0-er3
 	jmp	@cat_cmd_ex:24
+
+; ---------------------------------------------------------------------------
+; 8. MBH1 Exported Helper ABI (jumped to from 0x51188..0x5119b)
+;    All entries preserve ER4..ER6 and SP; may clobber ER0..ER3 and CCR.
+; ---------------------------------------------------------------------------
+
+; 0x51188: mb_api_live_to_slot
+; In:  r0l = menu_selected_index
+; Out: er0 = valid desc ptr (0, Z=1 if < 159 or invalid), r1l = slot_k (0..95)
+_mb_api_live_to_slot:
+	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
+	blo	.Lapi_l2s_bad:16
+	add.b	#(256 - MENU_BUS_STOCK_COUNT), r0l
+	bra	mb_nth_slot:16
+.Lapi_l2s_bad:
+	sub.l	er0, er0
+	sub.b	r1l, r1l
+	rts
+
+; 0x5118c: mb_api_slot_to_live
+; In:  r0l = slot_k (0..95)
+; Out: er0 = valid desc ptr (0, Z=1 if uninstalled/invalid), r1l = live index (159..254)
+_mb_api_slot_to_live:
+	cmp.b	#MENU_BUS_MAX_SLOTS, r0l
+	bhs	.Lapi_s2l_bad:16
+	stm.l	er4-er6, @-er7
+	mov.l	#menu_bus_slots, er4
+	mov.b	r0l, r5l		; target slot_k (0..95)
+	sub.b	r5h, r5h		; k = 0..target
+	mov.b	#MENU_BUS_STOCK_COUNT, r6l	; running live index (159..254)
+.Lapi_s2l_loop:
+	cmp.b	r5l, r5h
+	beq	.Lapi_s2l_target:16
+	mov.l	@er4+, er0
+	bsr	mb_validate_desc:16
+	beq	.Lapi_s2l_next:16
+	inc.b	r6l
+.Lapi_s2l_next:
+	inc.b	r5h
+	bra	.Lapi_s2l_loop:16
+.Lapi_s2l_target:
+	mov.l	@er4, er0
+	bsr	mb_validate_desc:16
+	beq	.Lapi_s2l_fail:16
+	mov.b	r6l, r1l
+	mov.l	er0, er0		; guarantee Z=0
+	ldm.l	@er7+, er4-er6
+	rts
+.Lapi_s2l_fail:
+	sub.l	er0, er0
+	sub.b	r1l, r1l
+	ldm.l	@er7+, er4-er6
+	rts
+.Lapi_s2l_bad:
+	sub.l	er0, er0
+	sub.b	r1l, r1l
+	rts
+
+; 0x51190: mb_api_get_desc
+; In:  r0l = slot_k (0..95)
+; Out: er0 = valid desc ptr (0, Z=1 if uninstalled/invalid)
+_mb_api_get_desc:
+	bra	mb_get_slot_by_k:16
+
+; 0x51194: mb_api_step_and_commit
+; In:  r0l = slot_k (0..95); direction from band_step_flags bit 2 (0=CW, 1=CCW)
+; Out: r0l = 1 (Z=0) if editable & active; 0 (Z=1) if uninstalled or READ_ONLY
+_mb_api_step_and_commit:
+	stm.l	er4-er6, @-er7
+	bsr	mb_get_slot_by_k:16
+	mov.l	er0, er4
+	beq	.Lapi_sac_fail:16
+
+	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
+	btst	#4, r0l			; MB_FLAG_READ_ONLY
+	bne	.Lapi_sac_fail:16
+
+	bsr	mb_step_desc:16
+	beq	.Lapi_sac_ok:16		; already clamped -> skip COMMIT, still return 1
+
+	mov.b	#MB_OP_COMMIT, r0l
+	sub.b	r0h, r0h
+	mov.l	er4, er1
+	bsr	mb_call_op:16
+
+	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
+	btst	#5, r0l			; MB_FLAG_VFO_REFRESH
+	beq	.Lapi_sac_ok:16
+	jsr	@vfo_mark_full_refresh:24
+
+.Lapi_sac_ok:
+	mov.b	#1, r0l			; Z=0
+	ldm.l	@er7+, er4-er6
+	rts
+
+.Lapi_sac_fail:
+	sub.b	r0l, r0l		; Z=1
+	ldm.l	@er7+, er4-er6
+	rts
+
+; 0x51198: mb_api_format_toast
+; In:  r0l = slot_k (0..95), er3 = 28-byte toast buffer
+; Out: r0l = 1 (Z=0) if formatted + status_overlay_flags bit 0 set; 0 (Z=1) if uninstalled
+_mb_api_format_toast:
+	stm.l	er4-er6, @-er7
+	mov.l	er3, er5		; er5 = 28-byte toast buffer
+	bsr	mb_get_slot_by_k:16
+	mov.l	er0, er4
+	beq	.Lapi_fmt_fail:16
+
+	; Space-fill 28-byte toast buffer
+	mov.l	er5, er2
+	mov.b	#28, r1l
+	mov.b	#0x20, r1h
+.Lapi_fmt_sp:
+	mov.b	r1h, @er2+
+	dec.b	r1l
+	bne	.Lapi_fmt_sp:16
+
+	; Line 1 ([0..13]): copy first 14 bytes of desc->title
+	mov.l	er4, er1
+	add.l	#MB_OFF_TITLE, er1
+	mov.l	er5, er2
+	mov.b	#14, r0l
+.Lapi_fmt_ttl:
+	mov.b	@er1+, r0h
+	mov.b	r0h, @er2+
+	dec.b	r0l
+	bne	.Lapi_fmt_ttl:16
+
+	; Allocate 16-byte stack scratch (15 bytes space-filled) to guard CALLBACK FORMAT
+	sub.l	#16, er7
+	mov.l	er7, er2
+	mov.b	#15, r1l
+	mov.b	#0x20, r1h
+.Lapi_fmt_vsp:
+	mov.b	r1h, @er2+
+	dec.b	r1l
+	bne	.Lapi_fmt_vsp:16
+
+	; GET current value and format into 15-byte stack scratch
+	sub.b	r0l, r0l		; MB_OP_GET
+	sub.b	r0h, r0h
+	mov.l	er4, er1
+	bsr	mb_call_op:16		; r0l = current value
+	mov.l	er7, er3
+	bsr	mb_format_value:16
+
+	; Line 2 ([14..27]): copy first 14 bytes of formatted value
+	mov.l	er7, er1
+	mov.l	er5, er2
+	add.l	#14, er2
+	mov.b	#14, r0l
+.Lapi_fmt_val:
+	mov.b	@er1+, r0h
+	mov.b	r0h, @er2+
+	dec.b	r0l
+	bne	.Lapi_fmt_val:16
+
+	add.l	#16, er7
+	bset	#0, @status_overlay_flags:24
+	mov.b	#1, r0l			; Z=0
+	ldm.l	@er7+, er4-er6
+	rts
+
+.Lapi_fmt_fail:
+	sub.b	r0l, r0l		; Z=1
+	ldm.l	@er7+, er4-er6
+	rts
 
 	.section .rodata
 	.align 2

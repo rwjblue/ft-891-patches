@@ -80,6 +80,12 @@ options = [
   descriptor pointers. Unpopulated slots are skipped while scrolling; when all 96
   slots are empty, Group `19` does not appear at all.
 - **ABI marker (`0x51180`):** ASCII `"MBB1"`.
+- **Optional Helper ABI (`MBH1`, `0x51184..0x5119b`):** Backwards-compatible with `bus_abi = 1`. Shortcut consumers (`menu-favorites`, `softkey-pages`, `shift-multi`) remain independently installable without requiring `menu-bus` and probe both `*(uint32_t *)0x51180 == "MBB1"` and `*(uint32_t *)0x51184 == "MBH1"` before calling any entry. All entries preserve `ER4`–`ER6` and `ER7` (SP) and may clobber `ER0`–`ER3` and `CCR`:
+  - `0x51188` (`mb_api_live_to_slot`): `r0l = menu_selected_index` → `er0 = valid desc ptr` (`0`, `Z=1` if `< 159` or invalid), `r1l = slot_k (0..95)`.
+  - `0x5118c` (`mb_api_slot_to_live`): `r0l = slot_k (0..95)` → `er0 = valid desc ptr` (`0`, `Z=1` if uninstalled/invalid), `r1l = live index (159..254)`.
+  - `0x51190` (`mb_api_get_desc`): `r0l = slot_k (0..95)` → `er0 = valid desc ptr` (`0`, `Z=1` if uninstalled/invalid).
+  - `0x51194` (`mb_api_step_and_commit`): `r0l = slot_k (0..95)` (reads direction from `band_step_flags` bit 2) → `r0l = 1` (`Z=0`) if editable & active; `0` (`Z=1`) if uninstalled or `MB_FLAG_READ_ONLY`. Runs `GET` → clamped `±step` → `SET` + `COMMIT` (+ `vfo_mark_full_refresh` when flagged) only when the value changes, skips FRAM commit when already at `min`/`max` (still returning `1`), and never touches `menu_selected_index`.
+  - `0x51198` (`mb_api_format_toast`): `r0l = slot_k (0..95)`, `er3 = 28-byte toast buf` → `r0l = 1` (`Z=0`) if formatted + `status_overlay_flags` (`0xff249b`) bit 0 set; `0` (`Z=1`) if uninstalled. Copies `desc->title[0..13]` to `[0..13]`, formats `MB_OP_GET` into a 15-byte stack buffer, and copies `[0..13]` to `[14..27]`.
 - **32-byte `.rodata` descriptor (`MENU_BUS_DESC`, even address in `[0x40000, 0x60000)`):**
   - `+0` `abi` (`1`)
   - `+1` `kind_flags` (`bits 1..0`: `0=BOOL, 1=ENUM, 2=INT, 3=CALLBACK`; `0x10=READ_ONLY`; `0x20=VFO_REFRESH`)

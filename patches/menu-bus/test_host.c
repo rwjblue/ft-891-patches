@@ -223,6 +223,87 @@ static uint8_t mock_ops(uint8_t op, uint8_t arg, void *ctx, char *buf) {
     return 0;
 }
 
+static const mb_desc_t *mb_api_live_to_slot(const mb_desc_t *const slots[MENU_BUS_MAX_SLOTS],
+                                            uint8_t live_idx, uint8_t *out_k) {
+    if (live_idx < MENU_BUS_STOCK_COUNT) {
+        if (out_k) {
+            *out_k = 0;
+        }
+        return NULL;
+    }
+    return nth_slot(slots, (uint8_t)(live_idx - MENU_BUS_STOCK_COUNT), out_k);
+}
+
+static const mb_desc_t *mb_api_slot_to_live(const mb_desc_t *const slots[MENU_BUS_MAX_SLOTS],
+                                            uint8_t slot_k, uint8_t *out_live) {
+    if (slot_k >= MENU_BUS_MAX_SLOTS) {
+        if (out_live) {
+            *out_live = 0;
+        }
+        return NULL;
+    }
+    uint8_t live = MENU_BUS_STOCK_COUNT;
+    for (uint8_t k = 0; k < slot_k; ++k) {
+        if (ptr_valid(slots[k])) {
+            ++live;
+        }
+    }
+    if (!ptr_valid(slots[slot_k])) {
+        if (out_live) {
+            *out_live = 0;
+        }
+        return NULL;
+    }
+    if (out_live) {
+        *out_live = live;
+    }
+    return slots[slot_k];
+}
+
+static const mb_desc_t *mb_api_get_desc(const mb_desc_t *const slots[MENU_BUS_MAX_SLOTS],
+                                        uint8_t slot_k) {
+    if (slot_k >= MENU_BUS_MAX_SLOTS) {
+        return NULL;
+    }
+    return ptr_valid(slots[slot_k]) ? slots[slot_k] : NULL;
+}
+
+static uint8_t mb_api_step_and_commit(const mb_desc_t *const slots[MENU_BUS_MAX_SLOTS],
+                                      uint8_t slot_k, bool ccw, bool *vfo_refreshed) {
+    const mb_desc_t *d = mb_api_get_desc(slots, slot_k);
+    if (!d || (d->kind_flags & MB_FLAG_READ_ONLY)) {
+        return 0;
+    }
+    uint8_t cur = d->ops(MB_OP_GET, 0, d->ctx, NULL);
+    uint8_t next = step_value(d, cur, ccw);
+    if (next != cur) {
+        uint8_t accepted = d->ops(MB_OP_SET, next, d->ctx, NULL);
+        if (accepted != cur) {
+            d->ops(MB_OP_COMMIT, 0, d->ctx, NULL);
+            if (d->kind_flags & MB_FLAG_VFO_REFRESH) {
+                *vfo_refreshed = true;
+            }
+        }
+    }
+    return 1;
+}
+
+static uint8_t mb_api_format_toast(const mb_desc_t *const slots[MENU_BUS_MAX_SLOTS],
+                                   uint8_t slot_k, char toast[28], uint8_t *overlay_flags) {
+    const mb_desc_t *d = mb_api_get_desc(slots, slot_k);
+    if (!d) {
+        return 0;
+    }
+    memset(toast, ' ', 28);
+    memcpy(toast, d->title, 14);
+    char scratch[15];
+    uint8_t val = d->ops(MB_OP_GET, 0, d->ctx, NULL);
+    format_value(d, val, scratch);
+    memcpy(toast + 14, scratch, 14);
+    *overlay_flags |= 0x01u;
+    return 1;
+}
+
 int main(void) {
     const mb_desc_t *slots[MENU_BUS_MAX_SLOTS];
     memset(slots, 0, sizeof(slots));
@@ -326,6 +407,56 @@ int main(void) {
     assert(strcmp(reply, "EX1908120;") == 0);
     assert(cat_ex19(slots, "EX1908050;", reply, &vfo_refreshed) == -1); /* READ_ONLY */
     assert(st_ro.live == 120);
+
+    /* MBH1 helpers: live_to_slot <-> slot_to_live round-trips on sparse slots. */
+    uint8_t live = 0xAA;
+    assert(mb_api_live_to_slot(slots, 158, &k) == NULL);
+    assert(mb_api_live_to_slot(slots, 159, &k) == &d_bool && k == 0);
+    assert(mb_api_slot_to_live(slots, 0, &live) == &d_bool && live == 159);
+    assert(mb_api_live_to_slot(slots, 162, &k) == &d_ro && k == 7);
+    assert(mb_api_slot_to_live(slots, 7, &live) == &d_ro && live == 162);
+    assert(mb_api_live_to_slot(slots, 163, &k) == &d_int && k == 95);
+    assert(mb_api_slot_to_live(slots, 95, &live) == &d_int && live == 163);
+    assert(mb_api_slot_to_live(slots, 1, &live) == NULL);
+    assert(mb_api_slot_to_live(slots, 3, &live) == NULL);
+    assert(mb_api_slot_to_live(slots, 96, &live) == NULL);
+    assert(mb_api_get_desc(slots, 2) == &d_enum);
+    assert(mb_api_get_desc(slots, 1) == NULL);
+    assert(mb_api_get_desc(slots, 96) == NULL);
+
+    /* MBH1 step_and_commit: steps + commits + VFO refresh, skips commit at clamp, rejects RO/empty. */
+    vfo_refreshed = false;
+    uint8_t prev_commits = st_enum.commits;
+    /* st_enum is at max (2): CW clamp returns 1 without incrementing commits. */
+    assert(mb_api_step_and_commit(slots, 2, false, &vfo_refreshed) == 1);
+    assert(st_enum.live == 2 && st_enum.commits == prev_commits && !vfo_refreshed);
+    /* CCW steps 2 -> 1, commits, triggers VFO_REFRESH. */
+    assert(mb_api_step_and_commit(slots, 2, true, &vfo_refreshed) == 1);
+    assert(st_enum.live == 1 && st_enum.saved == 1 && st_enum.commits == prev_commits + 1 && vfo_refreshed);
+    /* bool, callback, int, READ_ONLY, empty/out-of-range. */
+    assert(mb_api_step_and_commit(slots, 0, false, &vfo_refreshed) == 1 && st_bool.live == 1 && st_bool.saved == 1);
+    assert(mb_api_step_and_commit(slots, 5, false, &vfo_refreshed) == 1 && st_cb.live == 3 && st_cb.saved == 3);
+    assert(mb_api_step_and_commit(slots, 95, false, &vfo_refreshed) == 1 && st_int.live == 130 && st_int.saved == 130);
+    assert(mb_api_step_and_commit(slots, 7, false, &vfo_refreshed) == 0 && st_ro.live == 120);
+    assert(mb_api_step_and_commit(slots, 1, false, &vfo_refreshed) == 0);
+    assert(mb_api_step_and_commit(slots, 96, false, &vfo_refreshed) == 0);
+
+    /* MBH1 format_toast: 28-byte title[0..13] + value[0..13] + status_overlay_flags bit 0. */
+    char toast[28];
+    uint8_t overlay_flags = 0;
+    assert(mb_api_format_toast(slots, 0, toast, &overlay_flags) == 1);
+    assert(overlay_flags == 0x01u);
+    assert(memcmp(toast, "SWR TONE      ON            ", 28) == 0);
+    overlay_flags = 0;
+    assert(mb_api_format_toast(slots, 2, toast, &overlay_flags) == 1);
+    assert(memcmp(toast, "BAND KEY      UP-DN         ", 28) == 0);
+    assert(mb_api_format_toast(slots, 5, toast, &overlay_flags) == 1);
+    assert(memcmp(toast, "ATAS TARGET   MIN DIP       ", 28) == 0);
+    assert(mb_api_format_toast(slots, 95, toast, &overlay_flags) == 1);
+    assert(memcmp(toast, "WAIT DEFER    130           ", 28) == 0);
+    overlay_flags = 0;
+    assert(mb_api_format_toast(slots, 1, toast, &overlay_flags) == 0);
+    assert(overlay_flags == 0u);
 
     puts("menu-bus host C tests passed");
     return 0;

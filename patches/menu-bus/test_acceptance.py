@@ -184,6 +184,13 @@ class MenuBusProbe(RadioTestCase):
         self.assertEqual(self.cat("EX1993;"), "EX19932;")
         self.assert_wdt_healthy()
 
+    def test_mbh1_abi_marker_and_trampolines_placed_at_fixed_addresses(self):
+        main, _ = self.stack_images(self._session)
+        self.assertEqual(main[0x51180:0x51184], b"MBB1")
+        self.assertEqual(main[0x51184:0x51188], b"MBH1")
+        for addr in (0x51188, 0x5118C, 0x51190, 0x51194, 0x51198):
+            self.assertEqual(main[addr], 0x5A)  # H8SX jmp @aa:24
+
     def test_cat_ex19_read_write_errors_and_live_menu_refresh(self):
         # Initial reads across populated, uninstalled, and out-of-range slots
         self.assertEqual(self.cat("EX1991;"), "EX19910;")

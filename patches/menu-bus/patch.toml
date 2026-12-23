@@ -1,7 +1,7 @@
 name = "FT-891 MAIN Menu Bus"
-version = "0.1.0"
+version = "0.2.0"
 bus_abi = 1
-note = "Shared MAIN-only custom Menu group (19-01..19-96, header MODS) with 96 erased descriptor slots (0x51000..0x51180) and native CAT EX1901..EX1996 forwarding. Hidden with zero behavior change when no consumer registers a slot. Zero PANEL changes, zero RAM, zero FRAM, zero key-bus dependency. Simulator tested only."
+note = "Shared MAIN-only custom Menu group (19-01..19-96, header MODS) with 96 erased descriptor slots (0x51000..0x51180), native CAT EX1901..EX1996 forwarding, and optional MBH1 helper ABI (0x51184..0x5119b) for shortcut consumers. Hidden with zero behavior change when no consumer registers a slot. Zero PANEL changes, zero RAM, zero FRAM, zero key-bus dependency. Simulator tested only."
 
 [testing]
 status = "cpu"
@@ -29,13 +29,19 @@ release = "01-10"
 address = 0x51180
 sources = ["abi.s"]
 over = "erased"
-size = 4
+size = 8
 
 [[target.main.place]]
-address = 0x51184
+address = 0x51188
+sources = ["api.s"]
+over = "erased"
+size = 20
+
+[[target.main.place]]
+address = 0x53700
 sources = ["entry.s"]
 over = "erased"
-size = 1876
+size = 2248
 
 # multi_knob_route_dispatch: jsr menu_scroll_item (0x00fdcc)
 [[target.main.hook]]
@@ -106,6 +112,7 @@ panel_build_menu_screen_cont = 0x0252fc
 menu_fmt_call_site = 0x0253a2
 memcpy_bytes = 0x02a7d6
 panel_operating_stage_payload = 0xff2494
+status_overlay_flags = 0xff249b
 panel_screen_stage_buf = 0xff254a
 cat_cmd_buffer = 0xff81c8
 cat_cmd_param_len = 0xff8204
