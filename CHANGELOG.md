@@ -2,6 +2,21 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-23
+
+### Fixed
+
+- Menu Favorites now binds, previews (`19-XX`), live-edits on receive, and configures over CAT `FK` v1 any installed Menu `19-xx` mod setting (with `menu-bus` 0.2+). [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+- Shift MULTI now binds, previews, live-adjusts, and configures over CAT `FK` v1 any editable Menu `19-xx` mod setting (with `menu-bus` 0.2+), while rejecting read-only `19-xx` rows. [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+- Soft-key pages now binds Menu `19-xx` mod settings via double-tap or CAT `FK` v1 (`FKB1`), displays plain `19-XX` labels, recalls via `menu-favorites` live overlay or Menu browse fallback, and passes long-holds on `19-xx` rows through to `menu-favorites`. [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+
+## 2026-12-22
+
+### Added
+
+- Add Controlled-Envelope SSB (CESSB) speech processor (`cessb` 0.2.0, MAIN 01-10 + DSP 02-05 / CS4270 only, simulator tested) with live Menu 19-13 / CAT EX1913 runtime A/B toggle (`ON` = CESSB, `OFF` = Stock PROC) while keeping PROC OFF and DATA modes bit-exact stock. [#102](https://github.com/rwjblue/ft-891-patches/issues/102)
+- Add optional True IPO (true-ipo) MAIN 01-10 mod (0 B cave, 0 B RAM, 0 B FRAM) so IPO-only outputs (PD6=0, PD7=0) to bypass RFAMP1 silently without engaging the 12 dB RL1001 attenuator relay. Simulator tested only; bench RF verification of MDS, S-meter, and IMD is pending. [#269](https://github.com/rwjblue/ft-891-patches/issues/269)
+
 ## 2026-12-21
 
 ### Added
