@@ -17,7 +17,9 @@ from typing import Any
 from tools.acceptance_contracts import (
     FP_KEY_FLAGS_ADDR,
     FP_POPUP_FLAGS_ADDR,
+    KB_ACTIVE_KEY_CODE,
     KB_APO_TIMER_RESET,
+    KB_FRAM_READ_BLOCK,
     KB_FRAM_WRITE_BLOCK,
     KB_HOOK_SPECS,
     KB_KBT1_MAGIC,
@@ -5059,6 +5061,347 @@ class AcceptanceContractsTests(unittest.TestCase):
         with self.assertRaises(ContractFailure) as ctx:
             mon_bad.feed_all(bb.events)
         self.assertEqual(ctx.exception.rule, "fram.unauthorized")
+
+    def test_primary_actor_kb_handler_ext_tail_jump_and_nested_calls_fram_attribution(
+        self,
+    ) -> None:
+        """Primary actors inside kb_handler_ext transfer FRAM ownership across tail-jumps and nested calls."""
+        plan, entries = self._build_keybus_composed_image()
+        fp_action = 0x049020
+        qt_start = 0x04A000
+        qt_end = 0x04A400
+        tx_start = 0x042500
+        tx_end = 0x042900
+        qt_actor = ActorPlan(
+            name="quick-tune",
+            code_ranges=((qt_start, qt_end),),
+            ram_ranges=((0xFF957C, 0xFF958C),),
+            fram_ranges=((0x5B78, 0x5B7C),),
+        )
+        tx_actor = ActorPlan(
+            name="tx-bus",
+            code_ranges=((tx_start, tx_end),),
+            ram_ranges=((0xFF9030, 0xFF9038),),
+            fram_ranges=(),
+        )
+        plan = replace(
+            plan,
+            actors={**plan.actors, "quick-tune": qt_actor},
+            auxiliary_actors={**plan.auxiliary_actors, "tx-bus": tx_actor},
+            require_keybus_hit=True,
+        )
+        er_save = (0x01, 0x02, 0x03, 0x04, 0x44, 0x55, 0x66)
+
+        def _enter_fp_action(b: _StreamBuilder) -> None:
+            # key-bus -> modal_key[4] (fp_key returns 0) -> press[1] shift-multi (kb_handler)
+            # -> internal helper -> tail-jump _fp_action (kb_handler_ext)
+            b.emit(
+                "jump",
+                pc=0x00CF28,
+                addr=entries["press"],
+                sp=INIT_SP - 4,
+                er=er_save,
+            )
+            b.emit(
+                "call",
+                pc=entries["press"] + 4,
+                addr=entries["kb_modal_helper"],
+                value=entries["press"] + 8,
+                sp=INIT_SP - 24,
+                er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "call",
+                pc=entries["kb_modal_helper"] + 8,
+                addr=entries["fp_key"],
+                value=entries["kb_modal_helper"] + 12,
+                sp=INIT_SP - 28,
+                er=(0x01, 0, 0, 0x0402B4, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "return",
+                pc=entries["fp_key"] + 12,
+                addr=entries["kb_modal_helper"] + 12,
+                sp=INIT_SP - 24,
+                er=(0, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "return",
+                pc=entries["kb_modal_helper"] + 20,
+                addr=entries["press"] + 8,
+                sp=INIT_SP - 20,
+                er=(0, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "data_read",
+                pc=entries["press"] + 10,
+                addr=KB_ACTIVE_KEY_CODE,
+                value=1,
+                width=1,
+                sp=INIT_SP - 20,
+                er=er_save,
+            )
+            b.emit(
+                "call",
+                pc=entries["press"] + 12,
+                addr=entries["kb_slot_helper"],
+                value=entries["press"] + 16,
+                sp=INIT_SP - 24,
+                er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "call",
+                pc=entries["kb_slot_helper"] + 8,
+                addr=entries["sm_press"],
+                value=entries["kb_slot_helper"] + 12,
+                sp=INIT_SP - 28,
+                er=(0x01, 0, 0, 0x040004, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "call",
+                pc=entries["sm_press"] + 8,
+                addr=entries["sm_press"] + 0x20,
+                value=entries["sm_press"] + 12,
+                sp=INIT_SP - 32,
+                er=(0x01, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "jump",
+                pc=entries["sm_press"] + 0x28,
+                addr=fp_action,
+                sp=INIT_SP - 32,
+                er=(0x01A1, 0, 0, 0, 0x44, 0x55, 0x66),
+            )
+
+        # 1. Exact #271 path: _fp_action (function-pages, primary actor) -> internal helper ->
+        #    tail-jump _qt_tool (quick-tune, primary actor) -> qt_settings -> .Lload ->
+        #    fram_read_block(0x5b78) + stock routine + auxiliary tx-bus call -> clean return.
+        mon_ok = AcceptanceContractMonitor(plan)
+        b = _StreamBuilder()
+        _enter_fp_action(b)
+        b.emit(
+            "call",
+            pc=fp_action + 0x10,
+            addr=fp_action + 0x80,
+            value=fp_action + 0x14,
+            sp=INIT_SP - 36,
+        )
+        b.emit("return", pc=fp_action + 0x88, addr=fp_action + 0x14, sp=INIT_SP - 32)
+        b.emit("jump", pc=fp_action + 0x40, addr=qt_start, sp=INIT_SP - 32)
+        # quick-tune internal calls qt_settings -> .Lload -> stock fram_read_block(0x5b78)
+        b.emit(
+            "call",
+            pc=qt_start + 0x20,
+            addr=qt_start + 0x100,
+            value=qt_start + 0x24,
+            sp=INIT_SP - 36,
+        )
+        b.emit(
+            "call",
+            pc=qt_start + 0x104,
+            addr=qt_start + 0x140,
+            value=qt_start + 0x108,
+            sp=INIT_SP - 40,
+        )
+        b.emit(
+            "call",
+            pc=qt_start + 0x150,
+            addr=KB_FRAM_READ_BLOCK,
+            value=qt_start + 0x154,
+            sp=INIT_SP - 48,
+        )
+        b.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003976,
+            initiator_pc=0x0037AE,
+            addr=0x5B78,
+            value=0xFF,
+            width=1,
+            sp=INIT_SP - 52,
+        )
+        b.emit(
+            "return",
+            pc=KB_FRAM_READ_BLOCK + 0x38,
+            addr=qt_start + 0x154,
+            sp=INIT_SP - 44,
+        )
+        b.emit("return", pc=qt_start + 0x170, addr=qt_start + 0x108, sp=INIT_SP - 36)
+        b.emit("return", pc=qt_start + 0x120, addr=qt_start + 0x24, sp=INIT_SP - 32)
+        # Higher-level stock call from quick-tune owns its own stock FRAM writes
+        b.emit(
+            "call",
+            pc=qt_start + 0x30,
+            addr=0x006C1C,
+            value=qt_start + 0x34,
+            sp=INIT_SP - 36,
+        )
+        b.emit(
+            "fram_write",
+            board="fram",
+            pc=0x003946,
+            initiator_pc=0x0037F0,
+            addr=0x015A,
+            value=0x01,
+            width=1,
+            sp=INIT_SP - 40,
+        )
+        b.emit("return", pc=0x006D00, addr=qt_start + 0x34, sp=INIT_SP - 32)
+        # Cross-actor call from quick-tune into auxiliary tx-bus
+        b.emit(
+            "call",
+            pc=qt_start + 0x40,
+            addr=tx_start + 4,
+            value=qt_start + 0x44,
+            sp=INIT_SP - 36,
+        )
+        b.emit("return", pc=tx_start + 0x20, addr=qt_start + 0x44, sp=INIT_SP - 32)
+        # _qt_tool returns directly to shift-multi caller (matching _fp_action tail-jump)
+        b.emit(
+            "return",
+            pc=qt_start + 0x60,
+            addr=entries["sm_press"] + 12,
+            sp=INIT_SP - 28,
+            er=(1, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "return",
+            pc=entries["sm_press"] + 16,
+            addr=entries["kb_slot_helper"] + 12,
+            sp=INIT_SP - 24,
+            er=(1, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "return",
+            pc=entries["kb_slot_helper"] + 20,
+            addr=entries["press"] + 16,
+            sp=INIT_SP - 20,
+            er=(1, 0, 0, 0, 0x44, 0x55, 0x66),
+        )
+        b.emit(
+            "return",
+            pc=entries["press"] + 28,
+            addr=0x00CF30,
+            sp=INIT_SP,
+            er=er_save,
+        )
+        mon_ok.feed_all(b.events)
+        mon_ok.finalize()
+
+        # 2. Negative check: function-pages itself reading 0x5b78 STILL fails on function-pages.
+        mon_fp_bad = AcceptanceContractMonitor(plan)
+        b_fp = _StreamBuilder()
+        _enter_fp_action(b_fp)
+        b_fp.emit(
+            "call",
+            pc=fp_action + 0x20,
+            addr=KB_FRAM_READ_BLOCK,
+            value=fp_action + 0x24,
+            sp=INIT_SP - 36,
+        )
+        b_fp.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003976,
+            initiator_pc=0x0037AE,
+            addr=0x5B78,
+            value=0xFF,
+            width=1,
+            sp=INIT_SP - 40,
+        )
+        with self.assertRaises(ContractFailure) as ctx_fp:
+            mon_fp_bad.feed_all(b_fp.events)
+        self.assertEqual(ctx_fp.exception.rule, "fram.unauthorized")
+        self.assertEqual(ctx_fp.exception.patch, "function-pages")
+
+        # 3. Negative check: after tail-jump to quick-tune, unauthorized FRAM fails on quick-tune.
+        mon_qt_bad = AcceptanceContractMonitor(plan)
+        b_qt = _StreamBuilder()
+        _enter_fp_action(b_qt)
+        b_qt.emit("jump", pc=fp_action + 0x40, addr=qt_start, sp=INIT_SP - 32)
+        b_qt.emit(
+            "call",
+            pc=qt_start + 0x20,
+            addr=KB_FRAM_READ_BLOCK,
+            value=qt_start + 0x24,
+            sp=INIT_SP - 36,
+        )
+        b_qt.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003976,
+            initiator_pc=0x0037AE,
+            addr=0x6000,
+            value=0xFF,
+            width=1,
+            sp=INIT_SP - 40,
+        )
+        with self.assertRaises(ContractFailure) as ctx_qt:
+            mon_qt_bad.feed_all(b_qt.events)
+        self.assertEqual(ctx_qt.exception.rule, "fram.unauthorized")
+        self.assertEqual(ctx_qt.exception.patch, "quick-tune")
+
+        # 4. Negative check: nested call to quick-tune does NOT leak FRAM rights back to function-pages.
+        mon_leak = AcceptanceContractMonitor(plan)
+        b_leak = _StreamBuilder()
+        _enter_fp_action(b_leak)
+        b_leak.emit(
+            "call",
+            pc=fp_action + 0x30,
+            addr=qt_start,
+            value=fp_action + 0x34,
+            sp=INIT_SP - 36,
+        )
+        b_leak.emit(
+            "call",
+            pc=qt_start + 0x20,
+            addr=KB_FRAM_READ_BLOCK,
+            value=qt_start + 0x24,
+            sp=INIT_SP - 40,
+        )
+        b_leak.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003976,
+            initiator_pc=0x0037AE,
+            addr=0x5B78,
+            value=0xFF,
+            width=1,
+            sp=INIT_SP - 44,
+        )
+        b_leak.emit(
+            "return",
+            pc=KB_FRAM_READ_BLOCK + 0x38,
+            addr=qt_start + 0x24,
+            sp=INIT_SP - 36,
+        )
+        b_leak.emit(
+            "return",
+            pc=qt_start + 0x60,
+            addr=fp_action + 0x34,
+            sp=INIT_SP - 32,
+        )
+        b_leak.emit(
+            "call",
+            pc=fp_action + 0x38,
+            addr=KB_FRAM_READ_BLOCK,
+            value=fp_action + 0x3C,
+            sp=INIT_SP - 36,
+        )
+        b_leak.emit(
+            "fram_read",
+            board="fram",
+            pc=0x003976,
+            initiator_pc=0x0037AE,
+            addr=0x5B78,
+            value=0xFF,
+            width=1,
+            sp=INIT_SP - 40,
+        )
+        with self.assertRaises(ContractFailure) as ctx_leak:
+            mon_leak.feed_all(b_leak.events)
+        self.assertEqual(ctx_leak.exception.rule, "fram.unauthorized")
+        self.assertEqual(ctx_leak.exception.patch, "function-pages")
 
     def test_observed_checkpoint_restore_and_cached_snapshot_bypass(self) -> None:
         """Observed checkpoint restore restores monitor state; foreign restores fail; cached_snapshot bypasses."""
