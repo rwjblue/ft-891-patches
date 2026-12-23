@@ -1,4 +1,5 @@
 	.h8300sx
+	.include "include/swr_math.inc"
 	.bss
 	.align 2
 	.global frozen_a
@@ -104,6 +105,7 @@ scale_high: .space 1
 record: .space 64
 provider_token: .space 4
 provider_phase: .space 1
+tx_owned: .space 1
 	.text
 	.global build_frame, acquire, inspect, finish, confirm, swr_sample
 	.global tx_call, mark_dirty, beep_error, _main
@@ -162,9 +164,48 @@ flush_vfo:
 	mov.l #0xdead0006, er6
 	rts
 build_frame:
-swr_sample:
-tx_call:
 mark_dirty:
+	rts
+tx_call:
+	cmp.w #0x0201, r0
+	beq .Ltx_start
+	cmp.w #0x0202, r0
+	beq .Ltx_stop
+	cmp.w #0x0200, r0
+	bne .Ltx_none
+	mov.b @tx_owned:24, r0l
+	beq .Ltx_none
+	mov.b #3, r0l
+	rts
+.Ltx_start:
+	mov.b #1, r0l
+	mov.b r0l, @tx_owned:24
+	rts
+.Ltx_stop:
+	sub.b r0l, r0l
+	mov.b r0l, @tx_owned:24
+.Ltx_none:
+	sub.b r0l, r0l
+	rts
+swr_sample:
+	cmp.b #1, r2h
+	bne .Lswr_bad
+	cmp.b #10, r0l
+	blo .Lswr_bad
+	cmp.b #255, r0l
+	beq .Lswr_bad
+	cmp.b #255, r1l
+	beq .Lswr_bad
+	cmp.b #0, r2l
+	beq .Lswr_bad
+	cmp.b #255, r2l
+	beq .Lswr_bad
+	mulxu.b r2l, r1
+	mov.b #128, r2l
+	mulxu.b r2l, r0
+	SWR_DEFINE_RATIO_10 .Lsim_swr_ratio
+.Lswr_bad:
+	mov.w #0xffff, r0
 	rts
 beep_error:
 	mov.l #0xdead0004, er4      ; model stock beep_error clobbering ER4-ER6
@@ -333,9 +374,148 @@ _main:
 	mov.l @vfo:24, er0
 	cmp.l #14100000, er0
 	bne .Lbad
+	; Exercise settled-sample window, jitter tolerance, floor rounding, and trips.
+	; Point 0: +/-1 LSB jitter toggling 2.1 <-> 2.2 ([21, 22, 21, 22, 21]) -> 21.
+	mov.l #.Lseq_jitter_21_22, er5
+	bsr .Lrun_point:16
+	mov.b @record:24, r0l
+	cmp.b #21, r0l
+	bne .Lbad:16
+	; Point 1: single downward glitch 1.3 <-> 1.2 ([13, 12, 13, 13, 13]) -> 13.
+	mov.l #.Lseq_jitter_12_13, er5
+	bsr .Lrun_point:16
+	mov.b @record+1:24, r0l
+	cmp.b #13, r0l
+	bne .Lbad:16
+	; Point 2: late settle + 4-sample tie ([18, 12, 13, 12, 13]) -> 13.
+	mov.l #.Lseq_late_tie, er5
+	bsr .Lrun_point:16
+	mov.b @record+2:24, r0l
+	cmp.b #13, r0l
+	bne .Lbad:16
+	; Point 3: floor vs ceiling (F=100, R=8 -> 1.1739 -> floor 11, not ceil 12).
+	mov.l #.Lseq_floor_11, er5
+	bsr .Lrun_point:16
+	mov.b @record+3:24, r0l
+	cmp.b #11, r0l
+	bne .Lbad:16
+	; Point 4: wild swing (1.2 <-> 2.5) -> GAP (0).
+	mov.l #.Lseq_wild, er5
+	bsr .Lrun_point:16
+	mov.b @record+4:24, r0l
+	bne .Lbad:16
+	; Point 5: monotonic rising ramp (1.5 -> 1.9) -> GAP (0).
+	mov.l #.Lseq_ramp, er5
+	bsr .Lrun_point:16
+	mov.b @record+5:24, r0l
+	bne .Lbad:16
+	; Point 6: reflected == 0 with healthy forward -> GAP (0).
+	mov.l #.Lseq_rev_zero, er5
+	bsr .Lrun_point:16
+	mov.b @record+6:24, r0l
+	bne .Lbad:16
+	; Point 7: window shift down preserving suffix ([21, 22, 21, 20, 21]) -> 21.
+	mov.l #.Lseq_shift_down, er5
+	bsr .Lrun_point:16
+	mov.b @record+7:24, r0l
+	cmp.b #21, r0l
+	bne .Lbad:16
+	; Point 8: window shift up preserving suffix ([21, 20, 21, 22, 21]) -> 21.
+	mov.l #.Lseq_shift_up, er5
+	bsr .Lrun_point:16
+	mov.b @record+8:24, r0l
+	cmp.b #21, r0l
+	bne .Lbad:16
+	; Point 9: conservative ceiling >= 3.0 trip even when floor == 29 (F=100, R=49).
+	bsr .Lenter_sample:16
+	mov.b #100, r0l
+	mov.b r0l, @forward:24
+	mov.b #20, r0l
+	mov.b r0l, @reflected:24
+	bsr .Lsample_tick:16
+	bsr .Lsample_tick:16
+	bsr .Lsample_tick:16
+	mov.b #49, r0l
+	mov.b r0l, @reflected:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #9, r0l               ; STOP
+	bne .Lbad:16
+	btst #0, @abort_scan:24
+	beq .Lbad:16
+	; Reflected == 255 during first settle tick aborts immediately.
+	sub.b r0l, r0l
+	mov.b r0l, @abort_scan:24
+	bsr .Lenter_sample:16
+	mov.b #255, r0l
+	mov.b r0l, @reflected:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #9, r0l               ; STOP
+	bne .Lbad:16
+	btst #0, @abort_scan:24
+	beq .Lbad:16
 	cmp.l er6, er7
 	bne .Lbad
 	sub.l er0, er0
+	rts
+.Lenter_sample:
+	mov.l #14100000, er0
+	mov.l er0, @vfo:24
+	mov.l er0, @rx_hz:24
+	mov.l er0, @tx_hz:24
+	mov.l er0, @record+52:24
+	mov.w #500, r0
+	mov.w r0, @record+58:24
+	mov.b #1, r0l
+	mov.b r0l, @tx_owned:24
+	mov.b #3, r0l
+	mov.b r0l, @seq:24
+	mov.b #0x80, r0l
+	mov.b r0l, @wait_flags:24
+	mov.b #0x04, r0l
+	mov.b r0l, @phdr:24
+	mov.b #3, r0l               ; KEYING
+	mov.b r0l, @phase:24
+	mov.b #12, r0l
+	mov.b r0l, @ticks:24
+	mov.b #20, r0l
+	mov.b r0l, @reflected:24
+	mov.b #100, r0l
+	mov.b r0l, @forward:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #4, r0l               ; SAMPLE
+	bne .Lbad:16
+	mov.b @ticks:24, r0l
+	cmp.b #8, r0l               ; 3 settle + 5 sample ticks
+	bne .Lbad:16
+	rts
+.Lsample_tick:
+	mov.b #1, r0l
+	jmp @_scan_event:24
+.Lrun_point:
+	bsr .Lenter_sample:16
+	mov.b #8, r4l
+.Lpt_loop:
+	mov.b @er5+, r0l
+	mov.b r0l, @forward:24
+	mov.b @er5+, r0l
+	mov.b r0l, @reflected:24
+	bsr .Lsample_tick:16
+	dec.b r4l
+	bne .Lpt_loop
+	mov.b @phase:24, r0l
+	cmp.b #5, r0l               ; DRAIN
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @seq:24
+	mov.b r0l, @wait_flags:24
+	mov.b r0l, @phdr:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #6, r0l               ; QUIET
+	bne .Lbad:16
 	rts
 .Ldismiss_busy:
 	mov.b @fp_active:24, r0l
@@ -350,3 +530,22 @@ _main:
 .Lbad:
 	mov.l #1, er0
 	rts
+	.section .rodata
+.Lseq_jitter_21_22:
+	.byte 25,9, 25,9, 25,9, 25,9, 24,9, 25,9, 24,9, 25,9
+.Lseq_jitter_12_13:
+	.byte 30,4, 30,4, 30,4, 30,4, 31,4, 30,4, 30,4, 30,4
+.Lseq_late_tie:
+	.byte 100,10, 100,10, 100,10, 100,29, 31,4, 30,4, 31,4, 30,4
+.Lseq_floor_11:
+	.byte 100,8, 100,8, 100,8, 100,8, 100,8, 100,8, 100,8, 100,8
+.Lseq_wild:
+	.byte 100,10, 100,10, 100,10, 100,10, 100,43, 100,10, 100,43, 100,10
+.Lseq_ramp:
+	.byte 100,20, 100,20, 100,20, 100,20, 100,24, 100,27, 100,29, 100,32
+.Lseq_rev_zero:
+	.byte 100,0, 100,0, 100,0, 100,0, 100,0, 100,0, 100,0, 100,0
+.Lseq_shift_down:
+	.byte 100,36, 100,36, 100,36, 100,36, 100,38, 100,36, 100,34, 100,36
+.Lseq_shift_up:
+	.byte 100,36, 100,36, 100,36, 100,36, 100,34, 100,36, 100,38, 100,36

@@ -1,8 +1,8 @@
 ; MAIN 01-10. All times count foreground pulses, never assume RX on timeout.
 ; Scratch 0..40 trace, 41 progress, 42 step kHz, 43 initial cursor,
-; 44 lower kHz, 46 candidate, 47 consecutive count,
+; 44 lower kHz, 46 window min, 47 consecutive count,
 ; 48 original Hz, 52 expected VFO Hz, 56 mode, 57 MODS cursor, 58 deadline.
-; 60 repeat flag, 61 active VFO selector, 62 opening key mask.
+; 60 repeat flag, 61 active VFO selector, 62 opening key mask, 63 window tail/hi.
 	.h8300sx
 	.include "include/rx_guards.inc"
 	.include "include/swr_math.inc"
@@ -421,15 +421,15 @@ _scan_turn:
 	beq .Lunsafe:16
 	btst #4, @link_flags:24
 	beq .Llink_ok
-	; A single late display ACK can overlap a point. Don't extend it or
-	; start another. The idle RX check waits out the full retransmission.
+	; Busy PANEL plot redraws can trigger up to two stock retries before ACK.
+	; Never extend a point or advance RX until ACK; abort on a third miss.
 	mov.b @phase:24, r0l
 	cmp.b #SETTLE, r0l
 	blo .Lunsafe:16
 	cmp.b #NEXT, r0l
 	bhi .Lunsafe:16
 	mov.b @retries:24, r0l
-	cmp.b #3, r0l
+	cmp.b #2, r0l
 	blo .Lunsafe:16
 .Llink_ok:
 	RX_GUARD_CALL_PRESERVE_ER23 sweep_common_guards, sweep_rx_guard_walk
@@ -514,7 +514,7 @@ _scan_event:
 	beq .Labort:16
 	; Retry clears for retransmission. Wait for ACK, not just that bit.
 	mov.b @retries:24, r0l
-	cmp.b #2, r0l
+	cmp.b #1, r0l
 	blo .Labort:16
 	mov.b @link_flags:24, r0l
 	and.b #0x58, r0l
@@ -652,7 +652,8 @@ _scan_event:
 	mov.b r0l, @phase:24
 	sub.w r0, r0
 	mov.w r0, @(46,er4)
-	mov.b #7, r0l              ; nominal 70 ms after observing the gate
+	mov.b r0l, @(63,er4)
+	mov.b #8, r0l              ; nominal 80 ms after observing the gate
 	bra .Ltimer:16
 .Lsample:
 	bsr .Lowned:16
@@ -662,7 +663,7 @@ _scan_event:
 	bsr .Lread_reflected:16
 	beq .Labort:16
 	bsr .Lcount:16
-	cmp.b #3, r0l              ; skip first three full ticks
+	cmp.b #4, r0l              ; skip first three full ticks (take ticks 4..0)
 	bhi .Ldone:16
 	bsr .Lreading:16
 	mov.b @abort_scan:24, r0l
@@ -696,8 +697,16 @@ _scan_event:
 	mov.b @(47,er4), r1l
 	cmp.b #3, r1l
 	blo .Lgap
-	mov.b @(46,er4), r1l
-	mov.b r1l, @er2
+	mov.b @(46,er4), r0h
+	mov.b @(63,er4), r1h
+	and.b #0x70, r1h
+	shlr.b #2, r1h
+	shlr.b r1h                  ; 2 * hi_count
+	cmp.b r1l, r1h              ; round up when at least half hit min + 1
+	blo .Lstore
+	inc.b r0h
+.Lstore:
+	mov.b r0h, @er2
 .Lgap:
 	inc.b r0l
 	mov.b r0l, @(41,er4)
@@ -739,38 +748,106 @@ _scan_event:
 	cmp.b #255, r1l
 	rts
 
-; Require three agreeing final readings. Do not interpolate detector gaps.
+; Require at least three consecutive settled floor readings within a 1-tenth
+; span (max - min <= 1). Keep the 3.0 safety trip on the conservative ceiling.
+; Zero reflected remains a gap: indistinguishable from detector floor.
 .Lreading:
 	bsr .Lscale:16
 	beq .Ltrip
 	cmp.b #0, r1l
-	beq .Linvalid
+	beq .Linvalid:16
 	mov.b @forward:24, r0l
 	mov.b #1, r2h
 	jsr @swr_sample:24
 	cmp.b #255, r0h
-	beq .Linvalid
+	beq .Linvalid:16
 	cmp.b #30, r0h              ; conservative simulated trip, including overrange
 	blo .Lcandidate
 .Ltrip:
 	bset #0, @abort_scan:24
 	rts
 .Lcandidate:
+	; r0l = floor swr10 (10..29).
+	; Scratch 46 = min, 47 = count (0..5),
+	; 63 = [bit 7: last_is_hi | bits 6..4: hi_count (0..5) | bits 2..0: tail_len].
+	mov.b @(47,er4), r1h
+	beq .Lseed:16
 	mov.b @(46,er4), r1l
-	cmp.b r0h, r1l
-	beq .Lsame
-	mov.b r0h, @(46,er4)
+	mov.b @(63,er4), r2l
+	cmp.b r1l, r0l
+	beq .Lhit_min
+	blo .Lbelow_min
+	; r0l > min: check min + 1, then min + 2 (shift up preserving trailing min + 1 run)
+	inc.b r1l
+	cmp.b r1l, r0l
+	beq .Lhit_hi
+	inc.b r1l
+	cmp.b r1l, r0l
+	bne .Lseed:16
+	btst #7, r2l
+	beq .Lseed:16
+	dec.b r1l                   ; new min = old min + 1
+	mov.b r1l, @(46,er4)
+	and.b #0x07, r2l
+	inc.b r2l
+	mov.b r2l, @(47,er4)        ; new count = tail_len + 1
+	mov.b #0x91, r2l            ; last_is_hi=1, hi_count=1, tail_len=1
+	mov.b r2l, @(63,er4)
+	rts
+.Lhit_min:
+	inc.b r1h
+	mov.b r1h, @(47,er4)
+	btst #7, r2l
+	bne .Lhit_min_flip
+	inc.b r2l
+	mov.b r2l, @(63,er4)
+	rts
+.Lhit_min_flip:
+	and.b #0x70, r2l
+	or.b #0x01, r2l
+	mov.b r2l, @(63,er4)
+	rts
+.Lhit_hi:
+	inc.b r1h
+	mov.b r1h, @(47,er4)
+	add.b #0x10, r2l            ; hi_count++ (<= 5, bit 7 preserved)
+	btst #7, r2l
+	beq .Lhit_hi_flip
+	inc.b r2l
+	mov.b r2l, @(63,er4)
+	rts
+.Lhit_hi_flip:
+	and.b #0x70, r2l
+	or.b #0x81, r2l
+	mov.b r2l, @(63,er4)
+	rts
+.Lbelow_min:
+	; r0l < min: accept iff x == min - 1 and last_is_hi == 0 (preserve trailing min run)
+	dec.b r1l
+	cmp.b r1l, r0l
+	bne .Lseed
+	btst #7, r2l
+	bne .Lseed
+	mov.b r0l, @(46,er4)
+	and.b #0x07, r2l
+	mov.b r2l, r1h
+	inc.b r1h
+	mov.b r1h, @(47,er4)        ; new count = tail_len + 1
+	shll.b #2, r2l
+	shll.b #2, r2l              ; new hi_count = tail_len << 4, last_is_hi = 0
+	or.b #0x01, r2l             ; tail_len = 1
+	mov.b r2l, @(63,er4)
+	rts
+.Lseed:
+	mov.b r0l, @(46,er4)
 	mov.b #1, r0l
-	bra .Lrecord
-.Lsame:
-	mov.b @(47,er4), r0l
-	inc.b r0l
-.Lrecord:
 	mov.b r0l, @(47,er4)
+	mov.b r0l, @(63,er4)        ; last_is_hi=0, hi_count=0, tail_len=1
 	rts
 .Linvalid:
 	sub.w r0, r0
 	mov.w r0, @(46,er4)
+	mov.b r0l, @(63,er4)
 	rts
 
 ; Only reached after checking the sequencer, PANEL, synth and both frequencies.

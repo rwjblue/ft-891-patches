@@ -1,6 +1,6 @@
 # SWR Sweep · verification
 
-**Version 0.5 has no hardware results.** Do not use it on-air. SWEEP
+**Version 0.5.1 has no hardware results.** Do not use it on-air. SWEEP
 changes frequency and requests TX automatically on release of MULTI.
 Repeat does not stop after three passes: the RX rests do not establish a
 safe duty cycle or guarantee cooling. Never leave a sweep unattended or
@@ -29,7 +29,11 @@ cursor, explicit restart, F exit, busy scratch, release timeout, competing
 keys and PTT, lost PANEL ready, lease expiry, generation exhaustion,
 reset, power targets, accessory state and FRAM write count. Check that
 full-scale reflected input stops and discards the trace in single-pass
-and repeat, even if it clears before the settled sample window. Verify
+and repeat, even if it clears before the settled sample window. Check that
+±1 LSB 5 W ADC jitter toggling adjacent tenths completes without spurious
+gaps, while wild swings, drifting ramps, weak forward and zero reflected
+still leave gaps, displayed readings use floor truncation, and ceiling
+`>= 3.0` (including 2.92:1) still aborts conservatively. Verify
 ordinary PTT and Quick Tune after the sweep. Never infer continuous RF
 timing from sampled simulator flags.
 
@@ -49,8 +53,12 @@ timing from sampled simulator flags.
   verify actual cumulative TX duty and stock thermal behavior; neither is
   qualified by the simulator.
 - Compare known loads against an independent analyzer at the same reference
-  plane and frequencies. Disconnect the analyzer before applying TX power.
-  Check for detector floor, settling, missing points and repeated minima.
-  Never connect the transmitter output to a RigExpert analyzer.
+  plane and frequencies, and compare 5 W SWEEP readings against the stock CW
+  SWR bar at both 5 W and normal operating power (diode-detector low-power
+  curvature and coarse 5 W ADC quantization can still leave a small positive
+  offset vs higher-power transmit). Disconnect the analyzer before applying TX
+  power. Check for detector floor, settling, spurious gaps on ~1.3 and ~2.1
+  loads, missing points and repeated minima. Never connect the transmitter
+  output to a RigExpert analyzer.
 - Document versions, setup and measurements separately from simulation.
   Do not infer authorization to radiate from an accepted stock band check.
