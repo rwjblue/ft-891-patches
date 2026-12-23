@@ -1,13 +1,15 @@
-; FKH1, entered only by the shared idle-RX FK handler.
-; Fixed 8-byte jump table at 0x46200:
-;   +0: fk_pages_binding  (R1L = slot 0..14, R1H = Menu, c0+FUNC, or ff read)
-;   +4: fk_hybrid_stable  (Z set if uninitialized or mode-class switch pending)
-; Return the effective entry, a0 + ER2 pointing to a typed dynamic suffix,
-; fe BUSY or ff SAVE. Use only cat_cmd_buffer+48..59 (12 free staging bytes).
+; FKH1 + FKB1, entered only by the shared idle-RX FK handler.
+; Fixed 8-byte jump table at 0x46200 (FKH1) + 4-byte entry at 0x4620c (FKB1):
+;   +0 (0x46200): fk_pages_binding         (R1L = slot 0..14, R1H = Menu, c0+FUNC, or ff read)
+;   +4 (0x46204): fk_hybrid_stable         (Z set if uninitialized or mode-class switch pending)
+;   +c (0x4620c): fk_pages_menubus_binding (R1L = slot 0..14, R1H = Menu 19 slot_k 0..95)
+; Return the effective entry (f0 + R0H=slot_k for Menu 19), a0 + ER2 pointing to
+; a typed dynamic suffix, fe BUSY or ff SAVE. Use only cat_cmd_buffer+48..59.
 	.h8300sx
 	.text
 	.align 2
-	.global fk_pages_binding_impl, fk_hybrid_stable_impl, fk_save_action, fk_identities
+	.global fk_pages_binding_impl, fk_hybrid_stable_impl
+	.global fk_pages_menubus_binding_impl, fk_save_action, fk_identities
 
 fk_hybrid_stable_impl:
 	mov.w @skp_ram_magic:24, r0
@@ -31,6 +33,14 @@ fk_save_action:
 	mov.w r1, e4
 	mov.w r1, r4
 	mov.b #0x9f, r4h
+	bra .Lload
+; FKB1 only. R1L = abs_slot (0..14), R1H = Menu 19 physical slot_k (0..95).
+fk_pages_menubus_binding_impl:
+	cmp.b #96, r1h
+	bhs .Lfailed:16
+	mov.w r1, e4
+	mov.w r1, r4
+	mov.b #0xf0, r4h
 .Lload:
 	jsr @skp_ensure_loaded:24
 	mov.l #skp_ram_buf, er1
@@ -69,6 +79,8 @@ fk_save_action:
 .Lpropose:
 	bsr .Loverride:16
 	mov.b r0l, r6l
+	cmp.b #0xf0, r4h              ; FKB1 Menu Bus write (slot_k in e4 high byte)
+	beq .Lpropose_mb
 	mov.b #0x4b, r0h              ; 'K'
 	cmp.b #0x9f, r4h
 	bhi .Lfunction:16
@@ -76,14 +88,24 @@ fk_save_action:
 	mov.w e4, r0
 	mov.b r0h, r4h
 	mov.b #0x4d, r0h              ; 'M'
+	bra .Lreplace
+.Lpropose_mb:
+	mov.w e4, r0
+	mov.b r0h, r4h                ; slot_k (0..95)
+	mov.b #0x42, r0h              ; 'B'
 .Lreplace:
-	mov.b r0h, r1h                ; stash 'K' or 'M' in r1h
+	mov.b r0h, r1h                ; stash 'K', 'M', or 'B' in r1h
 	jsr @fk_idle:24
 	beq .Lbusy:16
 	bsr fk_hybrid_stable_impl:16
 	beq .Lbusy:16
-	cmp.b r4h, r6l
-	beq .Leffective:16            ; no-op: zero FRAM writes
+	; Zero-write no-op ONLY when BOTH record tag ('K'/'M'/'B') AND code match.
+	bsr .Loverride:16
+	cmp.b r1h, r0h
+	bne .Lreplace_write
+	cmp.b r4h, r0l
+	beq .Leffective:16
+.Lreplace_write:
 	mov.b r1h, r0h
 	mov.b r4l, r0l
 	mov.w r0, @er5
@@ -91,12 +113,19 @@ fk_save_action:
 	mov.b r4h, r0l
 	not.b r0l
 	mov.w r0, @(2,er5)
+	mov.w r1, @-er7
 	bsr .Lsave_record:16
-	bne .Luncertain:16
+	bne .Luncertain_pop:16
+	mov.w @er7+, r1
 	bsr .Loverride:16
+	cmp.b r1h, r0h
+	bne .Luncertain:16
 	cmp.b r4h, r0l
 	bne .Luncertain:16
 	bra .Loverlaid:16
+.Luncertain_pop:
+	adds #2, er7
+	bra .Luncertain:16
 
 .Lfunction:
 	; Persist and verify the underlying stock ID BEFORE clearing any override.
@@ -246,6 +275,12 @@ fk_save_action:
 	add.b #0xc0, r0l
 	rts
 .Loverlaid:
+	cmp.b #0x42, r0h              ; 'B' (Menu Bus 19-xx) -> (r0l=0xf0, r0h=slot_k)
+	bne .Loverlaid_km
+	mov.b r0l, r0h
+	mov.b #0xf0, r0l
+	rts
+.Loverlaid_km:
 	cmp.b #0x9e, r0l
 	bls .Lreturn
 	mov.l #fk_identities, er2

@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Soft-key pages now binds Menu `19-xx` mod settings via double-tap or CAT `FK` v1 (`FKB1`), displays plain `19-XX` labels, recalls via `menu-favorites` live overlay or Menu browse fallback, and passes long-holds on `19-xx` rows through to `menu-favorites`."
+mods = ["softkey-pages"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/272"]

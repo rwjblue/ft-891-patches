@@ -269,10 +269,11 @@ class StackedMenuBusProbe(MenuBusProbe):
         self.assertEqual(num3, b"19-04")
         self.assertEqual(title3, b"ECO DIM        ")
 
-        # Holding A/B/C on 19-04 must not corrupt menu-favorites FRAM (0x5800..0x5804)
-        fav_before = self.sim.fram_bytes()[0x5800:0x5804]
+        # Holding A on 19-04 (slot 3 = eco-dim) passes through softkey-pages to
+        # menu-favorites, which stores tag 0x9f in 0x5801 and slot_k=3 in 0x5bf1.
         self.long_hold("A", hold_ms=1100)
-        self.assertEqual(self.sim.fram_bytes()[0x5800:0x5804], fav_before)
+        self.assertEqual(self.sim.fram_bytes()[0x5800:0x5804], b"F\x9f\xc5\xca")
+        self.assertEqual(self.sim.fram_bytes()[0x5BF0:0x5BF4], b"B\x03\xff\xff")
 
         # Edit 19-04, commit, exit Menu, and verify MODE SELECT (long hold BAND) still opens cleanly
         self.tap("MULTI")
