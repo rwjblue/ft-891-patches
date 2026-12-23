@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Fixed"
+summary = "Transfer FRAM ownership across primary-actor tail-jumps and nested calls inside kb_handler_ext in acceptance_contracts.py so softkey-pages shortcuts routed through function-pages (_fp_action) into quick-tune attribute cold-cache FRAM reads to quick-tune instead of function-pages."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/271"]

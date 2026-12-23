@@ -3514,55 +3514,10 @@ class AcceptanceContractMonitor:
             )
             return
 
-        # 7d) Calls from an auxiliary patch inside kb_handler_ext (both internal
-        #     helpers and stock callees, so helper tail-jumps to stock never strip
-        #     the enclosing auxiliary frame's FRAM ownership on return).
-        if (
-            active is not None
-            and active.kind == "kb_handler_ext"
-            and active.actor in self.plan.auxiliary_actors
-        ):
-            aux_plan = self.plan.auxiliary_actors[active.actor]
-            if aux_plan.contains_pc(caller_pc):
-                if aux_plan.contains_pc(target):
-                    self._frames.append(
-                        _CallFrame(
-                            kind="kb_handler_ext",
-                            actor=active.actor,
-                            entry_pc=target,
-                            caller_pc=caller_pc,
-                            expected_ret_pc=ret_pc,
-                            pre_call_sp=pre_call_sp,
-                            entry_sp=ev.sp,
-                            min_sp=ev.sp,
-                            entry_fg_insn=ev.fg_insn,
-                            entry_total_insn=ev.insn,
-                            irq_depth=ev.irq_depth,
-                            saved_er4_6=er4_6,
-                        )
-                    )
-                    return
-                if self.plan.resolve_any_actor(target) is None:
-                    self._frames.append(
-                        _CallFrame(
-                            kind="kb_handler_ext",
-                            actor="stock",
-                            entry_pc=target,
-                            caller_pc=caller_pc,
-                            expected_ret_pc=ret_pc,
-                            pre_call_sp=pre_call_sp,
-                            entry_sp=ev.sp,
-                            min_sp=ev.sp,
-                            entry_fg_insn=ev.fg_insn,
-                            entry_total_insn=ev.insn,
-                            irq_depth=ev.irq_depth,
-                            saved_er4_6=er4_6,
-                        )
-                    )
-                    return
-
-        # 8) Foreground calls into a workspace-capable client outside lifecycle dispatch
-        #    (e.g. function-pages invoking swr-plot _plot_tool or swr-sweep _scan_tool).
+        # 7d) Foreground calls into a workspace-capable client outside lifecycle dispatch
+        #     (e.g. function-pages invoking swr-plot _plot_tool or swr-sweep _scan_tool).
+        #     Checked before nested kb_handler_ext tracking so a kb_handler_ext actor
+        #     calling a workspace client promotes cleanly to ws_client.
         if ev.irq_depth == 0 and "scratch-bus" in self.plan.contracts:
             target_actor = self.plan.resolve_actor(target)
             if (
@@ -3575,6 +3530,38 @@ class AcceptanceContractMonitor:
                     _CallFrame(
                         kind="ws_client",
                         actor=target_actor.name,
+                        entry_pc=target,
+                        caller_pc=caller_pc,
+                        expected_ret_pc=ret_pc,
+                        pre_call_sp=pre_call_sp,
+                        entry_sp=ev.sp,
+                        min_sp=ev.sp,
+                        entry_fg_insn=ev.fg_insn,
+                        entry_total_insn=ev.insn,
+                        irq_depth=ev.irq_depth,
+                        saved_er4_6=er4_6,
+                    )
+                )
+                return
+
+        # 8) Calls from any patch actor (primary or auxiliary) inside kb_handler_ext:
+        #    track internal helpers, cross-actor callees, and stock callees so nested
+        #    calls and helper tail-jumps attribute FRAM accurately without stripping
+        #    the enclosing frame's ownership on return.
+        if active is not None and active.kind == "kb_handler_ext":
+            ext_plan = self.plan.actors.get(
+                active.actor
+            ) or self.plan.auxiliary_actors.get(active.actor)
+            if ext_plan is not None and ext_plan.contains_pc(caller_pc):
+                if ext_plan.contains_pc(target):
+                    ext_actor = active.actor
+                else:
+                    any_target = self.plan.resolve_any_actor(target)
+                    ext_actor = any_target.name if any_target is not None else "stock"
+                self._frames.append(
+                    _CallFrame(
+                        kind="kb_handler_ext",
+                        actor=ext_actor,
                         entry_pc=target,
                         caller_pc=caller_pc,
                         expected_ret_pc=ret_pc,
@@ -3873,16 +3860,44 @@ class AcceptanceContractMonitor:
                 )
             )
             return
-        if (
-            active.kind == "kb_handler_ext"
-            and active.actor in self.plan.auxiliary_actors
-        ):
-            aux_plan = self.plan.auxiliary_actors[active.actor]
-            if (
-                aux_plan.contains_pc(ev.pc)
-                and self.plan.resolve_any_actor(target) is None
-            ):
-                if target not in KB_FRAM_PRIMITIVE_ENTRIES:
+        if active.kind == "kb_handler_ext":
+            ext_plan = self.plan.actors.get(
+                active.actor
+            ) or self.plan.auxiliary_actors.get(active.actor)
+            if ext_plan is not None and ext_plan.contains_pc(ev.pc):
+                if ext_plan.contains_pc(target):
+                    return
+                if ev.irq_depth == 0 and "scratch-bus" in self.plan.contracts:
+                    ws_target = self.plan.resolve_actor(target)
+                    if (
+                        ws_target is not None
+                        and ws_target.max_scratch_bytes > 0
+                        and not ws_target.contains_pc(ev.pc)
+                    ):
+                        self._revoke_all_inspections()
+                        prev = self._frames.pop()
+                        self._frames.append(
+                            _CallFrame(
+                                kind="ws_client",
+                                actor=ws_target.name,
+                                entry_pc=target,
+                                caller_pc=ev.pc,
+                                expected_ret_pc=prev.expected_ret_pc,
+                                pre_call_sp=prev.pre_call_sp,
+                                entry_sp=ev.sp,
+                                min_sp=ev.sp,
+                                entry_fg_insn=ev.fg_insn,
+                                entry_total_insn=ev.insn,
+                                irq_depth=ev.irq_depth,
+                                saved_er4_6=prev.saved_er4_6,
+                                tail_from=prev.tail_from,
+                            )
+                        )
+                        return
+                any_target = self.plan.resolve_any_actor(target)
+                if any_target is not None:
+                    active.actor = any_target.name
+                elif target not in KB_FRAM_PRIMITIVE_ENTRIES:
                     active.actor = "stock"
                 active.entry_pc = target
             return
