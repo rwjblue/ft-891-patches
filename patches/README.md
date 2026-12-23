@@ -119,6 +119,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
   ON, persists in 2 B FRAM, keeps stock rollback flags in `0..2`, and rescales
   outgoing frames non-destructively for instant A/B comparison on a frozen
   trace. Standalone MAIN mod (`0 B` PANEL flash, disjoint from `ft891_scope`).
+- [Spectrum Scope Band Switch Fix](scope-band-switch/README.md) fixes stock
+  MAIN `01-10`'s spectrum scope sweep omitting `rf_shift_reg_update`
+  (`0x027e1c`) so sweeps crossing RX BPF (`1.7`, `9.9`, `20.9`, `33.0 MHz`) or
+  1st-LO VCO (`13.9`, `33.0 MHz`) boundaries actually latch the new filter and
+  VCO bank over Port A latch 6 and restore the operating VFO cleanly on
+  completion. Standalone MAIN mod (`8 B` cave, `0 B` RAM, `0 B` FRAM).
+  **Simulator tested only.**
 - [Band filters](band-filters/README.md) keeps filter and Clarifier settings
   across band changes and VFO swaps. Check XIT before transmitting and
   restore stock before service alignment. Don't combine with IF-SHIFT Preserve.
@@ -276,6 +283,7 @@ conflict is declared, not that every combination has been tested.
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
+| [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.7.0` | Simulator tested | MAIN: 3011 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
