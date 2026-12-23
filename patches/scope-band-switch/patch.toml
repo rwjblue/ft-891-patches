@@ -1,0 +1,32 @@
+name = "FT-891 Spectrum Scope RX BPF & VCO Band Switch Fix"
+version = "0.1.0"
+note = "Fixes stock MAIN 01-10 synth_tune_scope_freq (0x028648) omitting rf_shift_reg_update (0x027e1c) after programming the 1st-LO PLL and dual DDS chips. Hooks the tail call at 0x0286c2 (`jsr @0x028526` -> `jmp _scope_band_switch_tail`) to call dds_program_2nd_3rd_lo (0x028526) and tail-jump to rf_shift_reg_update (0x027e1c), matching vfo_frequency_synth_task (0x0266a0 -> 0x0266a4). Sweeps crossing RX BPF (1.7, 9.9, 20.9, 33.0 MHz) or 1st-LO VCO (13.9, 33.0 MHz) boundaries now latch updated shift-register bits over Port A latch 6, while in-band bins add zero Port A traffic and state 4 restores the operating VFO cleanly. Standalone MAIN 01-10 mod (8 B flash cave, 0 B RAM, 0 B FRAM). Simulator tested only."
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests across 9.9 MHz RX BPF, 13.9 MHz 1st-LO VCO, and 33.0 MHz combined BPF+VCO boundaries (decoding live Port A latch-6 shift-register frames), state-4 VFO restoration, and Recommended stack coexistence; physical bench check pending."
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x54700
+sources = ["entry.s"]
+over = "erased"
+size = 8
+
+# synth_tune_scope_freq (0x028648) tail at 0x0286c2: replace `jsr @0x028526:24`
+# (immediately before `rts` at 0x0286c6) with a tail jump into the cave.
+[[target.main.hook]]
+address = 0x0286c2
+insn = "jmp"
+symbol = "_scope_band_switch_tail"
+expect = "5e028526"
+
+[target.main.symbols]
+rf_shift_reg_update = 0x027e1c
+dds_program_2nd_3rd_lo = 0x028526

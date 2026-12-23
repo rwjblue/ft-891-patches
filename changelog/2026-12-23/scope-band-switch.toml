@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["scope-band-switch"]
+summary = "Add Spectrum Scope RX BPF & VCO Band Switch Fix (scope-band-switch) for MAIN 01-10 (8 B cave, 0 B RAM, 0 B FRAM) so scope sweeps crossing 1.7, 9.9, 13.9, 20.9, or 33.0 MHz latch updated RX BPF and 1st-LO VCO bits via rf_shift_reg_update and restore the operating VFO on completion. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/282"]
