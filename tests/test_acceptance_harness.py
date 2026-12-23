@@ -65,7 +65,11 @@ from tools.acceptance import (
 from tools.acceptance import (
     main as acceptance_main,
 )
-from tools.ci_acceptance_scope import classify_acceptance_scope, parse_nul_paths
+from tools.ci_acceptance_scope import (
+    classify_acceptance_scope,
+    classify_contract_scope,
+    parse_nul_paths,
+)
 from tools.patchbuild import Region
 
 
@@ -1194,6 +1198,96 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
 
         self.assertEqual(
             parse_nul_paths("docs/a.md\0README.md\0"), ["docs/a.md", "README.md"]
+        )
+
+    def test_ci_contract_scope_targets_changed_patches_and_harness(self) -> None:
+        # Harness/observer edits promote all 4 shards to --assert-contracts.
+        for harness in (
+            "tools/acceptance_contracts.py",
+            "tools/sim_contracts.py",
+            "tools/acceptance.py",
+        ):
+            full, filters, reason = classify_contract_scope([harness])
+            self.assertTrue(full, f"expected full_contracts for {harness}")
+            self.assertEqual(filters, ())
+            self.assertEqual(reason, f"harness:{harness}")
+
+        # Single consumer patch PR targets that patch on Shard 2/4.
+        full, filters, _ = classify_contract_scope(["patches/shift-multi/menubus.s"])
+        self.assertFalse(full)
+        self.assertEqual(filters, ("shift-multi",))
+
+        # Shared provider PR expands to representative contract consumers.
+        full, filters, _ = classify_contract_scope(["patches/menu-bus/entry.s"])
+        self.assertFalse(full)
+        self.assertEqual(
+            filters, ("menu-bus", "menu-favorites", "shift-multi", "softkey-pages")
+        )
+
+        # Provider whose own acceptance suite does not install contract buses
+        # only schedules its contract-exercising consumers (never 0-verified).
+        full, filters, _ = classify_contract_scope(["patches/tx-bus/entry.s"])
+        self.assertFalse(full)
+        self.assertEqual(filters, ("quick-tune", "voice-memory-repeat"))
+
+        # Standalone non-contract-bus patch stays on baseline-only (never 0-verified).
+        full, filters, _ = classify_contract_scope(["patches/dual-tx-meter/entry.s"])
+        self.assertFalse(full)
+        self.assertEqual(filters, ())
+
+        # Non-RadioTestCase custom-driver suites (even if they import bench_kit or
+        # mention a bus name) must be excluded so --assert-contracts never hits 0 verified.
+        for non_observer in (
+            "patches/panel-relay/entry.s",
+            "patches/cat-dvs-upload/entry.s",
+        ):
+            full, filters, _ = classify_contract_scope([non_observer])
+            self.assertFalse(full, f"expected non-full for {non_observer}")
+            self.assertEqual(filters, (), f"expected exclusion for {non_observer}")
+
+        # Standalone patches whose acceptance tests include RecommendedLayeredStack
+        # coexistence suites exercise contract buses and must be included.
+        for layered_slug in (
+            "ctcss-lpf-sync",
+            "idle-sleep",
+            "scope-band-switch",
+            "true-ipo",
+        ):
+            full, filters, _ = classify_contract_scope(
+                [f"patches/{layered_slug}/entry.s"]
+            )
+            self.assertFalse(full, f"expected non-full for {layered_slug}")
+            self.assertEqual(
+                filters, (layered_slug,), f"expected layered filter for {layered_slug}"
+            )
+
+        # Baseline providers are excluded from contract_filters (Shard 3/4 runs them),
+        # while still expanding to representative consumers.
+        full, filters, _ = classify_contract_scope(["patches/key-bus/entry.s"])
+        self.assertFalse(full)
+        self.assertEqual(filters, ("function-pages", "menu-favorites", "shift-multi"))
+
+        # Broad PR touching > MAX_PR_CONTRACT_FILTERS patches promotes to full_contracts.
+        full, filters, _ = classify_contract_scope(
+            [
+                "patches/band-key/entry.s",
+                "patches/clar-xit/entry.s",
+                "patches/eco-dim/entry.s",
+                "patches/menu-favorites/entry.s",
+                "patches/mode-select/entry.s",
+                "patches/shift-multi/entry.s",
+                "patches/softkey-pages/plain.s",
+            ]
+        )
+        self.assertTrue(full)
+        self.assertEqual(filters, ())
+
+        # Docs-only or non-patch tool changes leave PR contracts on baseline-only.
+        self.assertEqual(
+            classify_contract_scope(["docs/menu-bus.md"]), (False, (), None)
+        )
+        self.assertEqual(
+            classify_contract_scope(["tools/gen_catalog.py"]), (False, (), None)
         )
 
     def test_radio_test_case_stack_snapshot_delegates_to_stack_images_and_fram_setup(

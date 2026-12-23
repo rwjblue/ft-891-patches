@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Run PR-scoped --assert-contracts checks on modified patches (plus representative bus consumers) in Check CI, and promote all four acceptance shards to --assert-contracts when contract-harness files change."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/284"]

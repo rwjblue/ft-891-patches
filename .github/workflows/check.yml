@@ -69,6 +69,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_acceptance: ${{ steps.scope.outputs.run_acceptance }}
+      full_contracts: ${{ steps.scope.outputs.full_contracts }}
+      contract_filters: ${{ steps.scope.outputs.contract_filters }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         if: github.event_name == 'pull_request' && env.IS_FORK_PR == 'false'
@@ -83,10 +85,14 @@ jobs:
         run: |
           if [ "$IS_FORK_PR" = "true" ]; then
             echo "run_acceptance=false" >> "$GITHUB_OUTPUT"
+            echo "full_contracts=false" >> "$GITHUB_OUTPUT"
+            echo "contract_filters=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "run_acceptance=true" >> "$GITHUB_OUTPUT"
+            echo "full_contracts=false" >> "$GITHUB_OUTPUT"
+            echo "contract_filters=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if git rev-parse --verify HEAD^2 >/dev/null 2>&1 \
@@ -95,6 +101,8 @@ jobs:
           else
             echo "::warning::Could not classify PR diff cleanly; failing closed to run Dual-MCU Acceptance."
             echo "run_acceptance=true" >> "$GITHUB_OUTPUT"
+            echo "full_contracts=false" >> "$GITHUB_OUTPUT"
+            echo "contract_filters=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Require private stock fixture access for acceptance
@@ -112,7 +120,7 @@ jobs:
     needs: acceptance-changes
     if: needs.acceptance-changes.outputs.run_acceptance == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.reviewed_sha && 30 || 15 }}
+    timeout-minutes: ${{ (inputs.reviewed_sha || needs.acceptance-changes.outputs.full_contracts == 'true') && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +186,7 @@ jobs:
       - name: Verify stock archive SHA-256 and run dual-MCU acceptance shard ${{ matrix.shard }}
         env:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          FULL_CONTRACTS: ${{ needs.acceptance-changes.outputs.full_contracts }}
         run: |
           python - <<'PY'
           import hashlib, os, tomllib
@@ -196,15 +205,42 @@ jobs:
             test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_SHA"
             runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec python -m tools.acceptance "$@"' bash)
           fi
+          extra_args=()
+          if [ "$FULL_CONTRACTS" = "true" ]; then
+            echo "Running full-shard --assert-contracts (contract harness or broad patch change)."
+            extra_args+=(--assert-contracts)
+          fi
           "${runner[@]}" \
             --jobs auto \
             --shard "${{ matrix.shard }}" \
             --zip "$RUNNER_TEMP/ft891-stock.zip" \
             --study-dir "$RUNNER_TEMP/ft-891-firmware-study" \
-            --flash-dir "$RUNNER_TEMP/891flash"
+            --flash-dir "$RUNNER_TEMP/891flash" \
+            "${extra_args[@]}"
+
+      - name: Run PR-scoped dual-MCU contract assertions
+        if: matrix.shard == '2/4' && needs.acceptance-changes.outputs.full_contracts != 'true' && needs.acceptance-changes.outputs.contract_filters != ''
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          CONTRACT_FILTERS: ${{ needs.acceptance-changes.outputs.contract_filters }}
+        run: |
+          echo "study=$(git -C "$RUNNER_TEMP/ft-891-firmware-study" rev-parse HEAD) patches=$(git rev-parse HEAD)"
+          echo "PR-scoped contract filters: $CONTRACT_FILTERS"
+          read -r -a filter_args <<< "$CONTRACT_FILTERS"
+          runner=(mise -E h8 run test-acceptance)
+          if [ -n "$REVIEWED_SHA" ]; then
+            test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_SHA"
+            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec python -m tools.acceptance "$@"' bash)
+          fi
+          "${runner[@]}" \
+            --jobs auto \
+            --zip "$RUNNER_TEMP/ft891-stock.zip" \
+            --study-dir "$RUNNER_TEMP/ft-891-firmware-study" \
+            --flash-dir "$RUNNER_TEMP/891flash" \
+            --assert-contracts -- "${filter_args[@]}"
 
       - name: Run dual-MCU contract assertions (lifecycle-bus, scratch-bus, key-bus)
-        if: matrix.shard == '3/4'
+        if: matrix.shard == '3/4' && needs.acceptance-changes.outputs.full_contracts != 'true'
         env:
           REVIEWED_SHA: ${{ inputs.reviewed_sha }}
         run: |
@@ -219,7 +255,7 @@ jobs:
             --zip "$RUNNER_TEMP/ft891-stock.zip" \
             --study-dir "$RUNNER_TEMP/ft-891-firmware-study" \
             --flash-dir "$RUNNER_TEMP/891flash" \
-            --assert-contracts lifecycle-bus scratch-bus key-bus
+            --assert-contracts -- lifecycle-bus scratch-bus key-bus
 
       - name: Clean up stock firmware archive
         if: always()
