@@ -95,7 +95,10 @@ _cw_tool:
 	rts
 .Lrun:
 	cmp.b #7, r0l
+	beq .Ltoggle
+	cmp.b #8, r0l               ; SHORTCUT: toggle CW send decode directly
 	bne .Lreturn:16
+.Ltoggle:
 	mov.l #guards, er2
 	bsr rx_guard_walk:16
 	beq .Lreturn:16
@@ -104,7 +107,9 @@ _cw_tool:
 	mov.b #MB_OP_SET, r0l
 	bsr menu_ops:16
 	bsr save:16
-	bra notice:16
+	bsr notice:8
+	sub.w r0, r0
+	rts
 	RX_GUARD_DEFINE_WALKER
 
 ; Display slot 3. ER1 points one byte BEFORE the operating payload. Yield

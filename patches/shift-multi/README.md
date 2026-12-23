@@ -1,14 +1,33 @@
 # Shift MULTI (`shift-multi`)
 
-Hold **F** and turn **MULTI** on the receive screen to adjust one setting
-without giving up a soft key. For example, keep DNR on MULTI and use F + turn
-for CW speed. Release F and the next plain turn goes back to the radio.
-There is no need to deselect DNR. Plain turns, pushes and long holds don't
-assign or invoke this shortcut.
+Hold **F** and turn **MULTI** on the receive screen to adjust any rotary
+setting without giving up a soft key, or press **F + push MULTI** on RX to
+invoke any bound non-rotary `F-LIST` function, `MODS` page/tool, or browse-only
+Menu row. For example, keep DNR on MULTI and use F + turn for CW speed, or bind
+`QTUNE` / `PROFL` / `SPL` to `F + push MULTI`. Release F and the next plain turn
+goes back to the radio. There is no need to deselect DNR. Plain turns, pushes
+and long holds don't assign or invoke this shortcut.
 
-**0.7.0 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
+**0.8.0 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
 The earlier on-radio SPEED check in [#70](https://github.com/rwjblue/ft-891-patches/issues/70)
 doesn't qualify this version. See the [bench card](bench-card.md).
+
+## Hotkey-binding policy
+
+Everything from `F-LIST` (including `PAGE:MODS` and every installed `MODS` tool)
+and the numbered Menu (including all `01-01`–`18-03` and `19-xx` Menu Bus items)
+is bindable to Shift MULTI unless genuinely technically impossible:
+
+- **Excluded (genuine technical limit):** Momentary press-and-hold `F-LIST`
+  functions (`MOX` 18, `TXW` 19, `ATAS UP` 41, `ATAS DN` 42), which require a
+  paired key-release event that Shift chords do not provide.
+- **Rotary vs. push dispatch:** Editable Menu items (`01-01`–`16-23`, editable
+  `19-xx`), `TOOL:PWR`, and stock rotary-adjustable `F-LIST` functions adjust
+  live on **`F + turn MULTI`**. Non-rotary items (`PAGE:MODS`, `QTUNE`, `SWEEP`,
+  `PROFL`, `PLOT`, `CWDEC`, non-adjustable `F-LIST` toggles, stock browse-only
+  Menu `17-01`–`18-03`, and read-only `19-xx`) stay a **safe no-op on `F + turn MULTI`**
+  (never keying TX) and invoke cleanly on **`F + push MULTI`** on normal RX.
+- **Uninstalled providers** preview `N/A` and remain inert until reinstalled or rebound.
 
 ## Use and assign
 
@@ -23,26 +42,34 @@ doesn't qualify this version. See the [bench card](bench-card.md).
   on the live turn toast. Explicitly bound `16-01`–`16-06` rows keep their stock
   Menu title and also display the `W` suffix. It changes the saved power setting, not a measurement.
   Check it before TX.
-- **MODS (`TOOL:PWR`):** With [Function Pages 0.7+](../function-pages/README.md)
-  and [Dynamic TX Power](../dynamic-power/README.md), highlight **PWR** in
-  `MODS` and press **`[F]` + push `MULTI`** to rebind Shift MULTI back to
-  dynamic TX power.
-- **F-LIST:** Highlight an adjustable function such as SPD, WDH or MON.
+- **MODS (`PAGE:MODS` and tools):** With [Function Pages 1.1+](../function-pages/README.md)
+  (no `softkey-pages` required), highlight any assignable tool (**`QTUNE`**,
+  **`SWEEP`**, **`PROFL`**, **`PLOT`**, **`PWR`**, **`CWDEC`**) — or tap
+  **`CLAR`** to bind **`MODS`** itself — and press **`[F]` + push `MULTI`**.
+  `TOOL:PWR` adjusts live on **`[F]` + turn `MULTI`**; other `MODS` actions
+  invoke on **`[F]` + push `MULTI`** on normal RX (and safely no-op on turn).
+- **F-LIST:** Highlight any non-momentary function (both rotary controls like
+  `SPD`, `WDH`, `MON` and toggles/actions like `SPL`, `IPO`, `NAR`, `TNR`).
   Hold F and promptly push MULTI, before the one-second hold action. A
-  confirmation beep and the grid closing indicate assignment. Enable the
-  function separately in a supported mode; a binding doesn't enable it.
-- **Numbered Menu:** Hold F for two seconds to open Menu. Highlight an
-  editable row (`01-01` through `16-23`, or an editable `19-xx` mod item when
+  confirmation beep and the grid closing indicate assignment. Rotary functions
+  step on **`[F]` + turn `MULTI`**; non-adjustable functions run on
+  **`[F]` + push `MULTI`** on RX.
+- **Numbered Menu:** Hold F for two seconds to open Menu. Highlight any row
+  (`01-01` through `18-03`, or any installed `19-xx` mod item when
   [`menu-bus`](../menu-bus/README.md) 0.2+ `MBH1` is installed) without entering
   edit mode. Hold F and promptly push MULTI. After the beep, tap F to leave Menu.
-  Reset, firmware version, and read-only `19-xx` rows cannot be bound.
+  Editable items (`01-01`–`16-23`, editable `19-xx`) adjust live on **`[F]` + turn `MULTI`**;
+  browse-only items (`17-01`–`18-03`, read-only `19-xx`) open Menu browse on
+  **`[F]` + push `MULTI`** on RX and no-op on turn.
   When a bound `19-xx` mod is later uninstalled, `[F]`-hold previews `MLT:19-XX N/A`,
-  shifted turns are a clean no-op, and CAT `FK01R` still reports `MENU:19XX`.
-- **Adjust:** On the normal RX screen (including while a DSP bar or value box
-  is open), hold F and turn MULTI. Keep holding F for more steps. Releasing F
+  shifted turns are a clean no-op, `[F]` + push plays an error beep, and CAT
+  `FK01R` still reports `MENU:19XX`.
+- **Adjust or invoke:** On the normal RX screen (including while a DSP bar or value box
+  is open), hold F and turn MULTI to step rotary bindings, or press **`[F]` + push `MULTI`**
+  to invoke non-rotary bindings. Keep holding F for more steps. Releasing F
   immediately dismisses any value box, DSP bar, or Meter/AGC popup opened by
   Shift MULTI without opening F-LIST, and returns plain MULTI to the radio.
-  During TX both turns defer to stock.
+  During TX both turns and pushes defer to stock.
 
 Upgrading from 0.4 keeps any custom **shifted** assignment (such as `SPD`, `MON`,
 or `16-03`) unchanged, and seamlessly upgrades the old uncustomized default
@@ -53,11 +80,11 @@ no longer binds anything.
 
 ## Configure over CAT
 
-With [Menu Favorites 1.10](../menu-favorites/README.md#changing-a-favorite-over-cat),
-FK v1 exposes only `MULTI,SHIFT`. The mask is `002`: SHIFT keeps bit 1;
-NORMAL is unavailable (`SLOT`), not renumbered or redirected. Without a
-matching owner there is no MULTI row and requests return `RESOURCE`.
-`FK01A,MULTI,SHIFT,000;` advertises `TOOL:PWR,Y,001;`, and `001` returns `END`.
+With [Menu Favorites 1.14+](../menu-favorites/README.md#changing-a-favorite-over-cat),
+FK v1 exposes `MULTI,SHIFT` (mask `002`; `NORMAL` stays unavailable with `SLOT`).
+Without a matching owner there is no MULTI row and requests return `RESOURCE`.
+`FK01A,MULTI,SHIFT,000;` advertises `TOOL:PWR` plus every installed `MODS` action
+when Function Pages (`FPA1`) is installed (even without `softkey-pages`).
 
 On idle RX, use one exclusive connection with TX Watch off and `AI;` →
 `AI0;`. Example: assign MONITOR without changing its level. Follow each
@@ -76,8 +103,9 @@ instead of KEYS.
 | **After confirmation:** `FK01W,MULTI,SHIFT,FUNC:03;` | `FK01V,MULTI,SHIFT,FUNC:03;` |
 | `FK01R,MULTI,SHIFT;` | `FK01V,MULTI,SHIFT,FUNC:03;` |
 
-Probe first. Only `TOOL:PWR`, the panel's adjustable functions, and editable Menu rows
-qualify. Stop on errors or uncertain replies. After `SAVE`, reconnect,
+Probe first. All non-momentary `F-LIST` functions (excluding 18, 19, 41, 42),
+all numbered Menu items (`01-01`–`18-03` and all installed `19-xx`), `TOOL:PWR`,
+and all installed assignable `MODS` actions qualify. Stop on errors or uncertain replies. After `SAVE`, reconnect,
 rediscover and reread the binding; don't assume rollback.
 
 ## Implementation
@@ -101,10 +129,11 @@ popups untouched).
 [Menu Favorites](../menu-favorites/fk-multi.s) checks `FKM2` at `0x469FC`
 and verifies the two preceding pointers against the installed F chord and
 rotation call. The [owner](fk-multi.s) supplies eligibility at `0x46A00`,
-read/write at `0x46A04`, and on-panel MODS binding (`fk_multi_bind`, code `0xA5`)
+read/write at `0x46A04`, and on-panel MODS binding (`fk_multi_bind`, codes `0xA0`–`0xBF`)
 at `0x46A08`. Mixing old and new owners disables dial CAT access (and
-`Menu Favorites 1.10` gates `TOOL:PWR` on `fk_multi_valid(0xA5)` for mixed
-`shift-multi 0.4` builds).
+`Menu Favorites 1.14+` gates `MODS` actions on `fk_multi_valid(code)` for older
+`shift-multi` builds). Non-rotary `[F] + push MULTI` RX recall lives in [`mods.s`](mods.s)
+right after `fk-multi.s` at `0x46A00`.
 
 The FRAM record remains `0x5804`–`0x5806`: marker (`'S'` `0x53` for explicit
 0.5+ writes, `'B'` `0x42` for Menu Bus `19-xx` physical `slot_k` `0..95`, or

@@ -6,6 +6,7 @@
 ; Return the effective entry (f0 + R0H=slot_k for Menu 19), a0 + ER2 pointing to
 ; a typed dynamic suffix, fe BUSY or ff SAVE. Use only cat_cmd_buffer+48..59.
 	.h8300sx
+	.include "include/mods_identities.inc"
 	.text
 	.align 2
 	.global fk_pages_binding_impl, fk_hybrid_stable_impl
@@ -379,21 +380,4 @@ fk_pages_menubus_binding_impl:
 	rts
 
 	.section .rodata
-fk_identities:
-	.byte 0xa0
-	.asciz ",PAGE:MODS;"
-	.byte 0xa1
-	.asciz ",TOOL:QTUNE;"
-	.byte 0xa2
-	.asciz ",TOOL:SWEEP;"
-	.byte 0xa3
-	.asciz ",TOOL:PROFL;"
-	.byte 0xa4
-	.asciz ",TOOL:PLOT;"
-	.byte 0xa5
-	.asciz ",TOOL:PWR;"
-	.byte 0xa6
-	.asciz ",TOOL:ECO;"
-	.byte 0xa7
-	.asciz ",TOOL:CWDEC;"
-	.byte 0
+	MODS_IDENTITIES_TABLE fk_identities

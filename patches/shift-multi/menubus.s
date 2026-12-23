@@ -16,6 +16,7 @@
 	.global sm_dispatch_mb
 	.global sm_toast_mb
 	.global sm_preview_mb
+	.global sm_preview_mods
 	.global fk_multi_valid_impl
 	.global fk_multi_owner_impl
 	.global fk_multi_bind_impl
@@ -42,8 +43,11 @@ sm_ensure_loaded_cold:
 	bne	.Lelc_seed:8
 
 	mov.b	@sm_ram_shift:24, r0l
-	cmp.b	#0xa5, r0l		; v0.4 never wrote 0xa5 under 'M'
-	beq	.Lelc_seed:8
+	cmp.b	#0xa0, r0l		; v0.4 never wrote MODS codes (0xa0..0xbf) under 'M'
+	blo	.Lelc_m_chk84:8
+	cmp.b	#0xbf, r0l
+	bls	.Lelc_seed:8
+.Lelc_m_chk84:
 	cmp.b	#0x84, r0l		; legacy default 16-01 -> migrate to TOOL:PWR
 	bne	.Lelc_check_s:8
 	mov.b	#0xa5, r0l
@@ -96,8 +100,8 @@ sm_has_mbh1:
 	sub.b	r0l, r0l
 	rts
 
-; Check whether live Menu index in r0l (>= 0x9f) is an installed, editable Menu 19-xx row.
-; Output: r0l = 1 (Z=0) if editable Menu 19-xx, else 0 (Z=1). Preserves er4..er6.
+; Check whether live Menu index in r0l (>= 0x9f) is an installed Menu 19-xx row.
+; Output: r0l = 1 (Z=0) if installed Menu 19-xx, else 0 (Z=1). Preserves er4..er6.
 sm_in_menu_browse_mb:
 	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
 	blo	.Lsm_mbh_no:8
@@ -108,9 +112,6 @@ sm_in_menu_browse_mb:
 	jsr	@mb_api_live_to_slot:24	; er0 = desc, r1l = slot_k
 	mov.l	er0, er0
 	beq	.Lsm_mbh_no:8
-	mov.b	@(MB_OFF_KIND_FLAGS:16, er0), r0l
-	btst	#4, r0l			; MB_FLAG_READ_ONLY
-	bne	.Lsm_mbh_no:8
 	mov.b	#1, r0l
 	rts
 
@@ -126,7 +127,7 @@ save_dial_mb:
 	jmp	@fram_write_block:24
 
 ; Bind current Menu 19-xx browse row (menu_selected_index >= 0x9f) via [F] + push MULTI.
-; Output: r0l = 1 (Z=0) if saved, 0 (Z=1) if invalid/RO/MBH1 absent. Preserves er4..er6.
+; Output: r0l = 1 (Z=0) if saved, 0 (Z=1) if invalid/MBH1 absent. Preserves er4..er6.
 sm_chord_bind_mb:
 	bsr	sm_has_mbh1:16
 	beq	.Lsm_mbh_no:8
@@ -134,21 +135,25 @@ sm_chord_bind_mb:
 	jsr	@mb_api_live_to_slot:24	; er0 = desc, r1l = slot_k
 	mov.l	er0, er0
 	beq	.Lsm_mbh_no:8
-	mov.b	@(MB_OFF_KIND_FLAGS:16, er0), r0l
-	btst	#4, r0l			; MB_FLAG_READ_ONLY
-	bne	.Lsm_mbh_no:8
 	mov.b	r1l, r1h		; r1h = slot_k
 	bsr	save_dial_mb:16
 	mov.b	#1, r0l
 	rts
 
 ; Dispatch Shift MULTI turn for a Menu 19-xx binding (sm_ram_buf[0] == 'B', slot_k in r1h).
+; Read-only rows are a safe no-op on turn (opened via [F] + push MULTI instead).
 ; Output: r0l = 1 (Z=0) if stepped/valid (caller arms toast with tag 0x9f), 0 (Z=1) if no-op.
 sm_dispatch_mb:
-	mov.b	r1h, r2l		; preserve slot_k
 	bsr	sm_has_mbh1:16
 	beq	.Lsm_mbh_no:16
-	mov.b	r2l, r0l
+	mov.b	@sm_ram_shift:24, r0l
+	jsr	@mb_api_get_desc:24
+	mov.l	er0, er0
+	beq	.Lsm_mbh_no:16
+	mov.b	@(MB_OFF_KIND_FLAGS:16, er0), r0l
+	btst	#4, r0l			; MB_FLAG_READ_ONLY -> no-op on turn
+	bne	.Lsm_mbh_no:16
+	mov.b	@sm_ram_shift:24, r0l
 	jmp	@mb_api_step_and_commit:24
 
 ; Render Shift MULTI toast for tag 0x9f (er3 = 28-byte toast buffer).
@@ -192,6 +197,36 @@ sm_preview_mb:
 	bne	.Lpmb_na_cp:8
 	rts
 
+; Render [F]-hold preview for MODS code (0xa0..0xbf, excluding 0xa5).
+; Input: r0l = code, er2 = &payload[45] (11 chars remaining after "MLT:").
+sm_preview_mods:
+	mov.l	er2, @-er7
+	mov.l	@fp_marker:24, er1
+	cmp.l	#0x46504131, er1	; FPA1
+	bne	.Lspm_na:8
+	sub.b	r0h, r0h		; read-only label lookup
+	jsr	@fp_action:24
+	mov.l	er1, er1
+	beq	.Lspm_na:8
+	mov.l	@er7+, er2
+	adds	#1, er1			; skip length byte, copy 5-char label
+	mov.b	#5, r0h
+.Lspm_cp:
+	mov.b	@er1+, r0l
+	mov.b	r0l, @er2+
+	dec.b	r0h
+	bne	.Lspm_cp:8
+	rts
+.Lspm_na:
+	mov.l	@er7+, er2
+	mov.b	#'N', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'/', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'A', r0l
+	mov.b	r0l, @er2+
+	rts
+
 ; ---------------------------------------------------------------------------
 ; FKM2 owner implementations (jumped to from fixed 12-byte table at 0x46a00).
 ; ---------------------------------------------------------------------------
@@ -212,9 +247,6 @@ fk_multi_valid_impl:
 	jsr	@mb_api_get_desc:24
 	mov.l	er0, er0
 	beq	.Lfmv_pop_no:8
-	mov.b	@(MB_OFF_KIND_FLAGS:16, er0), r0l
-	btst	#4, r0l			; MB_FLAG_READ_ONLY rejected on MULTI,SHIFT
-	bne	.Lfmv_pop_no:8
 	mov.l	@er7+, er2
 	mov.b	#1, r0l
 	rts
@@ -226,10 +258,12 @@ fk_multi_valid_impl:
 .Lfmv_stock:
 	jmp	@entry_is_valid:24
 
-; fk_multi_bind (0x46a08): on-panel MODS -> F+MULTI (TOOL:PWR only).
+; fk_multi_bind (0x46a08): on-panel MODS -> F+MULTI (any durable MODS code 0xa0..0xbf).
 fk_multi_bind_impl:
-	cmp.b	#0xa5, r1h
-	bne	.Lfmb_no:8
+	cmp.b	#0xa0, r1h
+	blo	.Lfmb_no:8
+	cmp.b	#0xbf, r1h
+	bhi	.Lfmb_no:8
 	jsr	@save_dial:24
 	mov.b	#1, r0l
 	rts
@@ -438,8 +472,10 @@ fk_multi_owner_impl:
 	cmp.b	#0x4d, r0l
 	bne	.Linvalid:8
 	mov.b	@er3, r0l
-	cmp.b	#0xa5, r0l
-	beq	.Linvalid:8
+	cmp.b	#0xa0, r0l
+	blo	.Lv_entry:8
+	cmp.b	#0xbf, r0l
+	bls	.Linvalid:8
 .Lv_entry:
 	mov.b	@er3, r0l
 	jmp	@entry_is_valid:24

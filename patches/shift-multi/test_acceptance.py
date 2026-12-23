@@ -289,6 +289,43 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
         with self.hold("F"):
             self.assert_sub_line("MLT:MON")
 
+    def test_non_rotary_flist_and_browse_menu_bind_and_invoke_on_f_push(self) -> None:
+        # 1. Bind non-adjustable F-LIST SPL (func ID 4) via [F]+MULTI.
+        self.tap("F")
+        self.assert_in_flist()
+        self.turn_multi(+4)  # SPL
+        self.chord("F", "MULTI", pre_ms=150, key_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(FRAM_SM_BASE, bytes([0x53, 0xCA, 0xC4]))
+        self.assertEqual(self.cat("ST;"), "ST0;")
+        # [F]+turn MULTI is a safe no-op; [F]+push MULTI toggles Split!
+        with self.hold("F"):
+            self.assert_sub_line("MLT:SPL", board="panel")
+            self.turn_multi(1)
+        self.assertEqual(self.cat("ST;"), "ST0;")
+        self.chord("F", "MULTI")
+        self.assertEqual(self.cat("ST;"), "ST1;")
+        self.chord("F", "MULTI")
+        self.assertEqual(self.cat("ST;"), "ST0;")
+
+        # 2. Bind stock browse-only Menu 17-01 (index 0x9b) via [F]+MULTI.
+        self.long_hold("F", hold_ms=2250)
+        self.turn_multi(self.menu_index("17-01"))
+        self.assert_in_menu("17-01", editing=False)
+        self.chord("F", "MULTI", pre_ms=150)
+        self.assert_fram(FRAM_SM_BASE, bytes([0x53, 0xCA, 0x9B]))
+        self.tap("F")
+        self.assert_on_operating_screen()
+        # [F]+turn MULTI is a safe no-op; [F]+push MULTI opens Menu browse on 17-01!
+        with self.hold("F"):
+            self.turn_multi(1)
+        self.assert_on_operating_screen()
+        self.chord("F", "MULTI")
+        self.assert_in_menu("17-01", editing=False)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
     def idle_screen(self, reserved=0xCA, binding=0x84):
         # Put non-adjustable TNR on focused A. With the factory SFT assignment
         # stock handles an adjustable function instead of a no-op.
@@ -706,12 +743,29 @@ class ShiftMultiMenuBusTests(RadioTestCase):
         self.chord("F", "MULTI")
         self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 7]))
 
-        # 2. Scroll to READ_ONLY 19-96 (live=164): [F] exits immediately (never binds).
+        # 2. Scroll to READ_ONLY 19-96 (live=164): [F]+MULTI binds ['B', 0xca, 95],
+        #    [F]+turn MULTI is a safe no-op, and [F]+push MULTI on RX opens Menu browse at 164.
         for _ in range(4):
             self.turn_multi(1)
         self.assert_in_menu(164, editing=False)
+        self.chord("F", "MULTI")
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 95]))
         self.tap("F")
         self.assert_on_operating_screen()
+        with self.hold("F", hold_ms=550):
+            self.turn_multi(1)
+            self.assert_no_toast(board="panel")
+        self.chord("F", "MULTI")
+        self.assert_in_menu(164, editing=False)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Re-bind 19-08 via CAT FK for live-turn test below.
+        self.assert_cat(
+            "FK01Q,MULTI,SHIFT,MENU:1996;", "FK01Q,MULTI,SHIFT,MENU:1996,Y;"
+        )
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,MENU:1996;")
+        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1908;", "FK01V,MULTI,SHIFT,MENU:1908;")
         self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 7]))
 
         # 3. [F]-hold previews "MLT:SWR HOLD"; [F]+turn MULTI live-steps & commits 19-08.
@@ -727,15 +781,15 @@ class ShiftMultiMenuBusTests(RadioTestCase):
         self.power_cycle()
         self.assertEqual(self.cat("EX1908;"), after_val)
 
-        # 4. CAT FK v1 (FKM2): R/Q/W for Menu 19, RO & uninstalled rejections, zero-write no-op.
+        # 4. CAT FK v1 (FKM2): R/Q/W for Menu 19 (including RO 19-96), uninstalled rejection, zero-write no-op.
         self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,MENU:1908;")
         self.assert_cat(
             "FK01Q,MULTI,SHIFT,MENU:1902;", "FK01Q,MULTI,SHIFT,MENU:1902,Y;"
         )
         self.assert_cat(
-            "FK01Q,MULTI,SHIFT,MENU:1996;", "FK01Q,MULTI,SHIFT,MENU:1996,N;"
+            "FK01Q,MULTI,SHIFT,MENU:1996;", "FK01Q,MULTI,SHIFT,MENU:1996,Y;"
         )
-        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1996;", "FK01E,VALUE;")
+        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1996;", "FK01V,MULTI,SHIFT,MENU:1996;")
         self.assert_cat(
             "FK01Q,MULTI,SHIFT,MENU:1901;", "FK01Q,MULTI,SHIFT,MENU:1901,N;"
         )

@@ -263,11 +263,12 @@ class StackedSendDecode(SendDecoderStack):
 
     def test_grid_toggle_and_shift_preview(self):
         self.cat("MD03;KR0;BI0;", wait_ms=200)
-        self.assert_cat("FK01Q,PAGES,P2B,TOOL:CWDEC;", "FK01Q,PAGES,P2B,TOOL:CWDEC,N;")
-        self.assert_cat("FK01W,PAGES,P2B,TOOL:CWDEC;", "FK01E,VALUE;")
+        for dest in ("PAGES,P2B", "FAV,A", "MULTI,SHIFT"):
+            self.assert_cat(f"FK01Q,{dest},TOOL:CWDEC;", f"FK01Q,{dest},TOOL:CWDEC,Y;")
+            self.assert_cat(f"FK01W,{dest},TOOL:CWDEC;", f"FK01V,{dest},TOOL:CWDEC;")
         self.assert_cat("EX1910;", "EX19100;")
-        self.highlight_mod(b"CWDEC")
-        self.tap("MULTI")
+        # Toggle ON via FAV [F]+[A]
+        self.chord("F", "A")
         self.assert_on_operating_screen()
         self.assert_cat("EX1910;", "EX19101;")
         self.assert_sub_line("CW DECODE SEND", board="panel")
@@ -275,12 +276,22 @@ class StackedSendDecode(SendDecoderStack):
         self.send(".-")
         self.assert_sent("A")
         with self.hold("F"):
-            self.assert_sub_line("MLT:", contains=True, board="panel")
+            self.assert_softkey(0, "CWDEC", inverted=True, board="panel")
+            self.assert_sub_line("MLT:CWDEC", board="panel")
+            self.turn_multi(1)  # non-rotary Shift MULTI turn is a safe no-op
+        self.assert_cat("EX1910;", "EX19101;")
         self.assert_sent("A")
-        self.highlight_mod(b"CWDEC")
-        self.tap("MULTI")
+        # Toggle OFF via Shift MULTI [F]+push MULTI
+        self.chord("F", "MULTI")
         self.assert_cat("EX1910;", "EX19100;")
         self.assert_sub_line("CW DECODE OFF", board="panel")
         self.advance(1600)
         self.assert_sub_line(None, board="panel")
+        # Also verify MODS -> CWDEC direct grid toggle still works.
+        self.highlight_mod(b"CWDEC")
+        self.tap("MULTI")
+        self.assert_cat("EX1910;", "EX19101;")
+        self.highlight_mod(b"CWDEC")
+        self.tap("MULTI")
+        self.assert_cat("EX1910;", "EX19100;")
         self.assert_wdt_healthy()

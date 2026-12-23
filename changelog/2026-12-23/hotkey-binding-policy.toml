@@ -1,0 +1,14 @@
+audience = "operator"
+section = "Changed"
+summary = "Allow binding any F-LIST function, MODS page/tool (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`), or numbered Menu item (including all `19-xx` items) to plain `A`/`B`/`C`, `F+A/B/C` (Menu Favorites), and `F+MULTI` (Shift MULTI) — including without `softkey-pages` installed — excluding only momentary press-and-hold functions (`MOX`, `TXW`, `ATAS UP/DN`) on Shift chords. Non-rotary Shift MULTI bindings safely no-op on `F+turn` and invoke on `F+push MULTI`."
+mods = [
+  "function-pages",
+  "menu-favorites",
+  "shift-multi",
+  "tx-bus",
+  "profiles",
+  "swr-plot",
+  "swr-sweep",
+  "cw-decode",
+]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/290"]

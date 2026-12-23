@@ -29,6 +29,8 @@
 #define MENU_MAX_INDEX 0x9eu /* 158 (18-03) */
 #define FAV_MENUBUS_TAG 0x9fu /* sidecar Menu 19-xx physical slot in fram_mb */
 #define FAV_MB_FRAM_MAGIC 0x42u /* 'B' */
+#define FAV_MODS_MIN 0xa0u   /* durable MODS action codes (0xa0..0xbf) */
+#define FAV_MODS_MAX 0xbfu
 #define TOOL_PWR_CODE 0xa5u  /* TOOL:PWR (dynamic TX power) */
 #define FLIST_TAG_BASE 0xc0u /* 0xc0..0xea -> F-LIST function ID 0..42 */
 #define FLIST_MAX_ID 0x2au   /* 42 */
@@ -84,6 +86,13 @@ typedef struct {
     bool mb_slot_installed[MENU_BUS_MAX_SLOTS];
     bool mb_slot_read_only[MENU_BUS_MAX_SLOTS];
 
+    /* Simulated FPA1 (function-pages) state */
+    bool fpa1_present;
+    bool mods_code_installed[32];
+    uint8_t mods_labels[32][6];
+    unsigned int mods_dispatch_calls;
+    uint8_t last_mods_dispatch_code;
+
     /* Simulated F-LIST cursor return value and dispatch hooks */
     uint8_t flist_cursor_func_id;
     bool func_press_arms_toast;
@@ -115,8 +124,7 @@ typedef struct {
 } MenuFavState;
 
 static inline bool fav_entry_is_valid(uint8_t val) {
-    return (val <= FAV_MENUBUS_TAG) ||
-           (val == TOOL_PWR_CODE) ||
+    return (val <= FAV_MODS_MAX) ||
            (val >= FLIST_TAG_BASE && val <= FLIST_TAG_MAX);
 }
 
@@ -287,7 +295,7 @@ static inline void fav_save_slot_mb(MenuFavState *s, int slot, uint8_t slot_k) {
 }
 
 static inline bool fav_bind_mods(MenuFavState *s, int slot, uint8_t code) {
-    if (slot < 0 || slot > 2 || code != TOOL_PWR_CODE) {
+    if (slot < 0 || slot > 2 || code < FAV_MODS_MIN || code > FAV_MODS_MAX) {
         return false;
     }
     fav_save_slot(s, slot, code);
@@ -435,6 +443,21 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         return true;
     }
 
+    if (entry >= FAV_MODS_MIN && entry <= FAV_MODS_MAX && entry != TOOL_PWR_CODE) {
+        uint8_t idx = (uint8_t)(entry - FAV_MODS_MIN);
+        if (!s->fpa1_present || !s->mods_code_installed[idx]) {
+            s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+            s->beep_error_calls++;
+            return true;
+        }
+        s->panel_popup_screen_flags &= (uint8_t)~0x08u;
+        s->panel_popup_aux_timer = 0u;
+        s->mods_dispatch_calls++;
+        s->last_mods_dispatch_code = entry;
+        s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+        return true;
+    }
+
     if (entry == FAV_MENUBUS_TAG) {
         uint8_t slot_k = s->fav_ram_mb_buf[1 + slot];
         int live_idx = fav_mb_slot_to_live(s, slot_k);
@@ -561,6 +584,21 @@ static inline void fav_f_preview(
             dst[3] = 'R';
             dst[4] = ' ';
             dst[5] = ' ';
+        } else if (entry >= FAV_MODS_MIN && entry <= FAV_MODS_MAX) {
+            uint8_t idx = (uint8_t)(entry - FAV_MODS_MIN);
+            if (s->fpa1_present && s->mods_code_installed[idx]) {
+                dst[0] = (uint8_t)((s->mods_labels[idx][0] & 0x07u) | 0x80u);
+                for (int j = 1; j < 6; j++) {
+                    dst[j] = s->mods_labels[idx][j];
+                }
+            } else {
+                dst[0] = 0x83u;
+                dst[1] = 'N';
+                dst[2] = '/';
+                dst[3] = 'A';
+                dst[4] = ' ';
+                dst[5] = ' ';
+            }
         } else if (entry >= FLIST_TAG_BASE && entry <= FLIST_TAG_MAX) {
             uint8_t fid = (uint8_t)(entry - FLIST_TAG_BASE);
             dst[0] = (uint8_t)((function_labels[fid][0] & 0x07u) | 0x80u);

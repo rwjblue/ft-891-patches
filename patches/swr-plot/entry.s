@@ -16,7 +16,10 @@ _plot_tool:
 	cmp.b #5, r0l               ; fresh hold: discard after grid closes
 	beq .Lfinish:16
 	cmp.b #1, r0l
+	beq .Lopen_req
+	cmp.b #8, r0l               ; SHORTCUT: open/resume plot directly
 	bne .Lno
+.Lopen_req:
 	mov.l @lease:24, er0
 	bne .Lresume
 	mov.l #4, er0

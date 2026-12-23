@@ -52,8 +52,8 @@ tx_call:
 	; and expiry have had a chance to override a stable sample.
 	btst #0, @txb_active:24
 	beq .Ldeny
+	bset #7, @txb_stable:24
 	mov.b #1, r0l
-	mov.b r0l, @txb_stable:24
 	rts
 .Lcancel_request:
 	cmp.b #2, r0l
@@ -171,12 +171,9 @@ _txb_seq_poll:
 	bne	.Lsp_interrupt:16
 
 	; Stock can suppress chord callbacks while a key owns the opening
-	; gesture. Catch a second key here, but leave standalone presses to
-	; the modal handler so it can consume them before stock acts.
-	mov.l	@held_keys:24, er0
-	mov.l	er0, er1
-	dec.l	#1, er1
-	and.l	er1, er0		; nonzero if two or more keys down
+	; gesture. Catch a second key here (allowing only monotonic release of
+	; an opening F+chord), leaving standalone presses to the modal handler.
+	jsr	@txb_chord_check:24
 	bne	.Lsp_cancel:16
 	; Abort if [BAND] or [FAST] pressed (covers ft891_bandupdown which
 	; intercepts keys 11/12 at 0xCE82 ahead of key-bus modal_key).
@@ -227,7 +224,7 @@ _txb_seq_poll:
 	beq	.Lsp_timeout
 
 .Lsp_key:
-	mov.b @txb_stable:24, r0l
+	btst #7, @txb_stable:24
 	beq .Lsp_carrier
 	mov.b #QT_STABLE, r0l
 	bra .Lsp_stop
@@ -391,6 +388,14 @@ _txb_power_cap:
 .Lpublish:
 	mov.w	r0, @txb_ticks:24
 	sub.b r0l, r0l
+	cmp.b #2, r1h
+	beq .Lpub_stable
+	mov.b @held_keys:24, r0h
+	btst #1, r0h
+	beq .Lpub_stable
+	and.b #0x3f, r0h
+	mov.b r0h, r0l
+.Lpub_stable:
 	mov.b r0l, @txb_stable:24
 	mov.b r1l, r0l
 	mov.b	r0l, @txb_active:24

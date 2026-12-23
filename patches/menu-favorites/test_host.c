@@ -61,8 +61,8 @@ static void test_first_boot_uses_ram_defaults_and_recalls_all_three(void) {
 }
 
 static void test_corrupt_fram_reseeds_while_valid_mixed_fram_loads_cleanly(void) {
-    /* Invalid gap values (0x9f..0xa4, 0xa6..0xbf, or > 0xea) force re-seed */
-    const uint8_t bad_vals[] = {0x9fu, 0xa4u, 0xa6u, 0xbfu, 0xebu, 0xffu};
+    /* Invalid gap values (> 0xea) or 0x9f without valid sidecar force re-seed */
+    const uint8_t bad_vals[] = {0x9fu, 0xebu, 0xf0u, 0xffu};
     for (size_t i = 0; i < sizeof(bad_vals); i++) {
         MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_C);
         s.fram[0] = FAV_FRAM_MAGIC;
@@ -348,12 +348,37 @@ static void test_f_preview_renders_menu_mnemonics_and_flist_labels(void) {
 
 static void test_tool_pwr_bind_and_dynamic_resolution(void) {
     MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_B);
-    /* Only TOOL:PWR (0xa5) on valid slots 0..2 can bind via FBM1 */
-    assert(!fav_bind_mods(&s, 0, 0xa1u));
+    /* Any durable MODS code (0xa0..0xbf) on valid slots 0..2 can bind via FBM1 */
+    assert(!fav_bind_mods(&s, 0, 0x9fu));
+    assert(!fav_bind_mods(&s, 0, 0xc0u));
     assert(!fav_bind_mods(&s, 3, TOOL_PWR_CODE));
     assert(s.fram_write_calls == 0u);
+    assert(fav_bind_mods(&s, 0, 0xa1u)); /* TOOL:QTUNE */
+    assert(s.fram_write_calls == 1u && s.fram[1] == 0xa1u);
     assert(fav_bind_mods(&s, 1, TOOL_PWR_CODE));
-    assert(s.fram_write_calls == 1u && s.fram[2] == TOOL_PWR_CODE);
+    assert(s.fram_write_calls == 2u && s.fram[2] == TOOL_PWR_CODE);
+
+    /* MODS preview & recall via FPA1 (QTUNE installed -> inverted QTUNE & dispatch; absent -> N/A & error beep) */
+    uint8_t flist_labels[43][6];
+    memset(flist_labels, ' ', sizeof(flist_labels));
+    uint8_t payload[128];
+    memset(payload, 0, sizeof(payload));
+    s.fpa1_present = true;
+    s.mods_code_installed[1] = true;
+    s.mods_labels[1][0] = 5u;
+    memcpy(&s.mods_labels[1][1], "QTUNE", 5);
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x85u && memcmp(&payload[101], "QTUNE", 5) == 0);
+    s.radio_mode_flags = 0u;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_A;
+    assert(fav_multi_press_step(&s));
+    assert(s.mods_dispatch_calls == 1u && s.last_mods_dispatch_code == 0xa1u);
+    s.mods_code_installed[1] = false;
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "N/A  ", 5) == 0);
+    assert(fav_multi_press_step(&s));
+    assert(s.mods_dispatch_calls == 1u && s.beep_error_calls == 1u);
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
 
     /* Cold boot preserves 0xa5 and resolves all 6 band/mode buckets with AUTO:... + W toast */
     static const char *const kAutoTitles[6] = {

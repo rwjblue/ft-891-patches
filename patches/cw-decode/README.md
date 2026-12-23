@@ -1,6 +1,6 @@
 # CW Send Decoder
 
-**Version 0.1.0: simulator tested only. No physical radio evidence.**
+**Version 0.2.0: simulator tested only. No physical radio evidence.**
 
 Check your own sending, including sidetone practice with break-in disabled.
 This opt-in patch ([#252](https://github.com/rwjblue/ft-891-patches/issues/252))
@@ -20,7 +20,8 @@ decoded in this version.
 | RECEIVE | `EX19102;` | `RX UNAVAILABLE` briefly, then the normal display. No sent text. |
 | BOTH | `EX19103;` | `BOTH: SEND ONLY` briefly, then your own CW. |
 
-- The MODS grid's **CWDEC** cell toggles just sending: OFF ↔ SEND or
+- The MODS grid's **CWDEC** cell (or a hotkey bound to `TOOL:CWDEC` on plain
+  `A`/`B`/`C`, `F + A/B/C`, or `F + push MULTI`) toggles just sending: OFF ↔ SEND or
   RECEIVE ↔ BOTH. CAT `EX1910;` reads the saved direction. Only the setting
   persists across restarts, never the text.
 - For a straight key, turn the keyer off or set **04-01 KEYER TYPE** to
@@ -74,9 +75,9 @@ preview priority. These are synthetic inputs, not physical key or RF tests.
 
 Build [`patch.toml`](patch.toml) with Menu Bus, Display Bus, Function Pages,
 and Lifecycle Bus. Function Pages also pulls in Key Bus. The patch uses
-1,208 MAIN cave bytes at `0x52800`, 28 scratch RAM bytes at `0xff955c`, and
+1,212 MAIN cave bytes at `0x52800`, 28 scratch RAM bytes at `0xff955c`, and
 a two-byte FRAM direction record at `0x5b74`. It registers Menu `19-10`,
-the non-assignable `CWDEC` tool (`0xa7`), Display Bus slot 3 and Lifecycle
+the assignable `CWDEC` tool (`0xa7`), Display Bus slot 3 and Lifecycle
 Bus slot 4.
 
 Turn the setting **OFF** before removing the patch if you want it off when

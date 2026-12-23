@@ -44,10 +44,13 @@ Highlighting alone does nothing, and MODS remembers the cursor until restart.
 Press MULTI once. The grid closes and Quick Tune checks for idle RX and an
 allowed transmit frequency. A rejected request is not queued for later.
 
-With [Soft-key pages 1.1](../function-pages/README.md#assign-mods-or-a-tool-to-a-plain-key),
-hold a letter on QTUNE to assign it, then hold F to exit. **Pressing the
-assigned letter on idle RX requests transmission immediately**, just like
-pushing MULTI on the tool. Don't press it to preview the assignment.
+With [Function Pages 1.1+ hotkeys](../function-pages/README.md#assign-mods-or-a-tool-to-any-hotkey),
+bind QTUNE to a plain key (hold `A`/`B`/`C` on QTUNE with Soft-key pages), a
+Shift favorite (`F + A/B/C` with Menu Favorites 1.14+, no Soft-key pages
+required), or Shift MULTI (`F + push MULTI` with Shift MULTI 0.8+; `F + turn
+MULTI` stays a safe no-op). **Pressing the assigned hotkey on idle RX requests
+transmission immediately**, just like pushing MULTI on the tool. Don't press it
+to preview the assignment (hold `F` alone to preview Shift bindings).
 
 Quick Tune requests a CW carrier at the lower of the ceiling and the active power
 setting and leaves the operating mode alone. `TUNE 7s`, for example, shows

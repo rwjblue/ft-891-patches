@@ -253,55 +253,69 @@ _scan_turn:
 
 .Lshortcut:
 	mov.l @held:24, er0
-	cmp.l #0x04000000, er0
-	beq .Lguard
-	cmp.l #0x08000000, er0
-	beq .Lguard
-	cmp.l #0x20000000, er0
+	cmp.l #0x04000000, er0      ; plain A
+	beq .Lshortcut_ok
+	cmp.l #0x08000000, er0      ; plain B
+	beq .Lshortcut_ok
+	cmp.l #0x20000000, er0      ; plain C
+	beq .Lshortcut_ok
+	cmp.l #0x06000000, er0      ; F + A
+	beq .Lshortcut_ok
+	cmp.l #0x0a000000, er0      ; F + B
+	beq .Lshortcut_ok
+	cmp.l #0x22000000, er0      ; F + C
+	beq .Lshortcut_ok
+	cmp.l #0x03000000, er0      ; F + MULTI
 	bne .Ldeny:16
+.Lshortcut_ok:
+	mov.b #0x80, r0h            ; tag shortcut in scratch byte 62 bit 7
 	bra .Lguard
 .Larm:
 	mov.l @held:24, er0
 	cmp.l #0x01000000, er0
 	bne .Ldeny:16
+	sub.b r0h, r0h              ; grid MULTI: bit 7 clear (allows hold-to-repeat)
 .Lguard:
+	mov.w r0, @-er7             ; preserve shortcut tag in r0h across guards
 	mov.l @tx_abi:24, er0
 	cmp.l #0x54015301, er0
-	bne .Ldeny:16
+	bne .Ldeny_pop:16
 	mov.b @phase:24, r0l
-	bne .Ldeny:16
+	bne .Ldeny_pop:16
 	bsr .Lenvironment:16
-	beq .Ldeny:16
+	beq .Ldeny_pop:16
 	bsr .Lrx:16
-	beq .Ldeny:16
+	beq .Ldeny_pop:16
 	bsr .Lsimplex:16
-	beq .Lsetup_error:16
+	beq .Lsetup_error_pop:16
 	bsr .Lscale:16
-	beq .Lcal_error:16
+	beq .Lcal_error_pop:16
 	bsr .Lvfo_record:16
 	mov.b @er2, r0l
 	cmp.b #9, r0l               ; simplex SSB, CW, AM, FM, RTTY or DATA
-	bhi .Lsetup_error:16
+	bhi .Lsetup_error_pop:16
 	mov.l @(FREQ,er2), er0
 	mov.l @rx_hz:24, er1
 	cmp.l er1, er0
-	bne .Lsetup_error:16
+	bne .Lsetup_error_pop:16
 	mov.l @tx_hz:24, er1
 	cmp.l er1, er0
-	bne .Lsetup_error:16
+	bne .Lsetup_error_pop:16
 	bsr _scan_plan:16
 	cmp.w #0, r0
-	beq .Lrange_error:16
+	beq .Lrange_error_pop:16
 	mov.w r1, @-er7
 	mov.w r0, @-er7
 	bsr .Lacquire_pass:16
 	mov.w @er7+, r2
 	mov.w @er7+, r3
 	cmp.l #2, er0
-	bne .Lbusy:16
+	bne .Lbusy_pop:16
 	mov.w r3, @(42,er1)
 	mov.w r2, @(44,er1)
+	mov.w @er7+, r0             ; r0h = 0x80 (shortcut) or 0x00 (grid MULTI)
 	mov.b @held:24, r0l
+	or.b r0h, r0l
 	mov.b r0l, @(62,er1)
 	bsr .Lvfo_record:16
 	mov.b @split:24, r0l
@@ -359,16 +373,28 @@ _scan_turn:
 .Larmed_restore:
 	ldm.l @er7+, er4-er6
 .Larmed:
+	sub.w r0, r0
 	rts
+.Ldeny_pop:
+	adds #2, er7
+	bra .Ldeny:16
+.Lsetup_error_pop:
+	adds #2, er7
 .Lsetup_error:
 	mov.l #.Lsimplex_msg, er1
 	bra .Lreason
+.Lcal_error_pop:
+	adds #2, er7
 .Lcal_error:
 	mov.l #.Lcal_msg, er1
 	bra .Lreason
+.Lrange_error_pop:
+	adds #2, er7
 .Lrange_error:
 	mov.l #.Lrange_msg, er1
 	bra .Lreason
+.Lbusy_pop:
+	adds #2, er7
 .Lbusy:
 	mov.l #.Lbusy_msg, er1
 .Lreason:
@@ -572,22 +598,31 @@ _scan_event:
 	beq .Labort:16
 	bsr .Lcount:16
 	beq .Labort:16
-	; A shortcut must be released within one second. Never reinterpret a
-	; held or replaced opening key as a request for another pass.
-	sub.l er1, er1
-	mov.b @(62,er4), r1l
-	cmp.b #1, r1l
+	; A shortcut (bit 7 set) must be released within one second. Never
+	; reinterpret a held or replaced opening key as a request for another pass.
+	; For F+chords, allow monotonic narrowing as the two keys release in any order.
+	mov.b @(62,er4), r1h
+	btst #7, r1h
 	beq .Lcheck_held
 	mov.b @ticks:24, r0l
 	cmp.b #100, r0l
 	bls .Labort:16
 .Lcheck_held:
-	shll.l #16, er1
-	shll.l #8, er1
 	mov.l @held:24, er0
 	beq .Lreleased
-	cmp.l er1, er0
+	and.l #0x00ffffff, er0
 	bne .Labort:16
+	mov.b @held:24, r0l
+	mov.b r1h, r1l
+	and.b #0x7f, r1l
+	mov.b r1l, r0h
+	not.b r0h
+	and.b r0l, r0h
+	bne .Labort:16
+	and.b r0l, r1l
+	and.b #0x80, r1h
+	or.b r1l, r1h
+	mov.b r1h, @(62,er4)
 	bra .Ldone:16
 .Lreleased:
 	mov.b @ticks:24, r0l

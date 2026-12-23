@@ -1,6 +1,6 @@
 name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
-version = "1.13.0"
-note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03, plus Menu Bus 19-01..19-96 when menu-bus 0.2+ is installed), dynamic TX power (TOOL:PWR, 0xa5), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803), a 4-byte Menu Bus FRAM sidecar (0x5bf0..0x5bf3), and 14 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — or any editable Menu 19-xx item in a live overlay (exported via FMB1 for softkey-pages). Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including MENU:1901..MENU:1996 across FAV, FKB1 hybrid PAGES/MODEKEYS, and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them. With Soft-key pages 2.0+ (hybrid per-mode Page 1 + universal Page 2), exposes MODEKEYS (SSBA..FMC) and PAGES (P2A..P2C) with full F-LIST, Menu, and MODS shortcut support across all 15 slots. With legacy Soft-key pages 1.x or compatible community modekeys 1.0/1.1, preserves the prior PAGES or MODEKEYS layout. With Shift MULTI 0.4+, configure the shifted binding independently of the key layout."
+version = "1.14.0"
+note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03, plus Menu Bus 19-01..19-96 when menu-bus 0.2+ is installed), any assignable MODS page or tool (PAGE:MODS, TOOL:QTUNE, TOOL:SWEEP, TOOL:PROFL, TOOL:PLOT, TOOL:PWR, TOOL:CWDEC — including without softkey-pages installed), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803), a 4-byte Menu Bus FRAM sidecar (0x5bf0..0x5bf3), and 14 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — or any editable Menu 19-xx item in a live overlay (exported via FMB1 for softkey-pages). Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including MENU:1901..MENU:1996 and installed MODS actions across FAV, FKB1 hybrid PAGES/MODEKEYS, and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them."
 requires = ["key-bus", "display-bus"]
 
 [testing]
@@ -26,7 +26,7 @@ note = "4-byte Menu Bus FRAM sidecar RAM cache ('B' + 3 physical slot_k bytes fo
 [[allocations.fram]]
 start = 0x5800
 end = 0x5804
-note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 0x9f Menu Bus tag, 0xa5 TOOL:PWR, 0xc0..0xea F-LIST)"
+note = "Magic byte 'F' (0x46) + 3 customizable favorite slots (0x00..0x9e menu, 0x9f Menu Bus tag, 0xa0..0xbf MODS actions, 0xc0..0xea F-LIST)"
 
 [[allocations.fram]]
 start = 0x5bf0
@@ -40,7 +40,7 @@ release = "01-10"
 address = 0x40600
 sources = ["entry.s"]
 over = "erased"
-size = 1432
+size = 1468
 
 # FMB1: Menu Bus live recall at 0x43fe8; FDP1: auto-power live recall at 0x43ff0;
 # FBM1: MODS bind at 0x43ff8; FPW1: live recall at 0x44000.
@@ -48,7 +48,7 @@ size = 1432
 address = 0x43800
 sources = ["menubus.s"]
 over = "erased"
-size = 1012
+size = 1791
 
 [[target.main.bytes]]
 address = 0x43fe4
@@ -98,13 +98,13 @@ size = 688
 address = 0x40c00
 sources = ["fk-keys-impl.s", "toast_fmt.s"]
 over = "erased"
-size = 964
+size = 860
 
 [[target.main.place]]
 address = 0x44400
 sources = ["fk.s"]
 over = "erased"
-size = 1676
+size = 1692
 
 [[target.main.place]]
 address = 0x46000
@@ -252,6 +252,11 @@ fk_pages_binding = 0x46200
 fk_hybrid_stable = 0x46204
 fk_pages_menubus_marker = 0x46208
 fk_pages_menubus_binding = 0x4620c
+fp_count = 0xff9052
+fp_tools = 0x49000
+fp_descriptors = 0x49e00
+fp_marker = 0x4901c
+fp_action = 0x49020
 menu_bus_abi = 0x051180
 menu_bus_helper_abi = 0x051184
 mb_api_live_to_slot = 0x051188

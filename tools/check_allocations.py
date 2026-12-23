@@ -372,9 +372,13 @@ def validate_allocations(patch_specs, upstream=None):
                         )
             if board == "main":
                 for symbol, address in target.symbols.items():
-                    # FKA1 reads this byte only after checking FPA1. The grid
-                    # need not be selected, but its ABI still owns the address.
-                    if slug == "softkey-pages" and symbol == "fp_count":
+                    # FKA1 and menu-favorites FAV/MULTI FK read this byte only
+                    # after checking FPA1. The grid need not be selected, but
+                    # its ABI still owns the address.
+                    if (
+                        slug in ("softkey-pages", "menu-favorites")
+                        and symbol == "fp_count"
+                    ):
                         grid = specs_by_slug.get("function-pages")
                         if address != 0xFF9052 or (
                             grid

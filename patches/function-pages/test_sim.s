@@ -86,8 +86,10 @@ beep_long_hold_confirm:
 fav_bind_mods:
 	cmp.b #2, r1l
 	bhi .Lfb_no
-	cmp.b #0xa5, r1h
-	bne .Lfb_no
+	cmp.b #0xa0, r1h
+	blo .Lfb_no
+	cmp.b #0xbf, r1h
+	bhi .Lfb_no
 	mov.b r1l, @fav_bound_slot:24
 	mov.b r1h, @fav_bound_code:24
 	mov.b #1, r0l
@@ -96,16 +98,20 @@ fav_bind_mods:
 	sub.b r0l, r0l
 	rts
 fk_multi_valid:
-	cmp.b #0xa5, r0l
-	bne .Lmv_no
+	cmp.b #0xa0, r0l
+	blo .Lmv_no
+	cmp.b #0xbf, r0l
+	bhi .Lmv_no
 	mov.b @multi_allow_pwr:24, r0l
 	rts
 .Lmv_no:
 	sub.b r0l, r0l
 	rts
 fk_multi_bind:
-	cmp.b #0xa5, r1h
-	bne .Lmv_no
+	cmp.b #0xa0, r1h
+	blo .Lmv_no
+	cmp.b #0xbf, r1h
+	bhi .Lmv_no
 	mov.b r1h, @multi_bound_code:24
 	mov.b #1, r0l
 	rts
@@ -261,6 +267,25 @@ _main:
 	jsr @_fp_action
 	check picked, 8
 	check fp_cursor, 1
+	; SHORTCUT returning CHILD (0x5047) opens child grid directly with er1 != 0.
+	mov.w #0x5047, r0
+	mov.w r0, @request:24
+	sub.b r0l, r0l
+	mov.b r0l, @popup:24
+	mov.b r0l, @fp_active:24
+	mov.b r0l, @fp_timer:24
+	mov.w #0x01a2, r0
+	jsr @_fp_action
+	mov.l er1, er1
+	beq .Lfail:16
+	check picked, 8
+	check fp_active, 2
+	check fp_timer, 120
+	check popup, 0x80
+	sub.b r0l, r0l
+	mov.b r0l, @fp_active:24
+	mov.w #0x5258, r0
+	mov.w r0, @request:24
 	bclr #0, @fp_descriptors+41:24
 	mov.w #0x01a2, r0
 	jsr @_fp_action
@@ -326,7 +351,7 @@ _main:
 	mov.b r0l, @popup:24
 	mov.b #1, r0l
 	mov.b r0l, @fp_active:24
-	; Cursor 0 = slot 1 (0xa1 QTUNE): F+B and F+MULTI stay inert even with markers!
+	; Cursor 0 = slot 1 (0xa1 QTUNE): F+B binds FAV slot 1, closes MODS, beeps!
 	mov.l #0x46424d31, er0        ; FBM1
 	mov.l er0, @fav_bind_marker:24
 	mov.l #0x464b4d32, er0        ; FKM2
@@ -339,35 +364,53 @@ _main:
 	mov.l er0, @held_keys:24
 	mov.w #0x0301, r0             ; F multi_press
 	jsr @_fp_key
-	check fp_active, 1
-	check fav_bound_code, 0
-	check confirms, 0
+	check fp_active, 0
+	check popup, 0
+	check fav_bound_slot, 1
+	check fav_bound_code, 0xa1
+	check confirms, 1
+	; Cursor 0 = slot 1 (0xa1 QTUNE): F+MULTI binds shift-multi, closes MODS, beeps!
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
 	mov.l #0x03000000, er0        ; F + MULTI
 	mov.l er0, @held_keys:24
 	mov.w #0x0301, r0
 	jsr @_fp_key
-	check fp_active, 1
-	check multi_bound_code, 0
-	check confirms, 0
-	; Cursor 1 = slot 5 (0xa5 TOOL:PWR): F+B inside BIND MODS (fp_feedback=1) cancels, does not bind!
+	check fp_active, 0
+	check popup, 0
+	check multi_bound_code, 0xa1
+	check confirms, 2
+	; BIND MODS (fp_feedback=1) WITHOUT softkey-pages: F+B binds PAGE:MODS (0xa0) to FAV!
+	mov.l #-1, er0
+	mov.l er0, @skp_marker:24
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
 	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
 	mov.b r0l, @fp_cursor:24
 	mov.b r0l, @fp_feedback:24
-	mov.l #0x0a000000, er0
+	mov.l #0x0a000000, er0        ; F + B
 	mov.l er0, @held_keys:24
 	mov.w #0x0301, r0
 	jsr @_fp_key
-	check fp_active, 1
+	check fp_active, 0
 	check fp_feedback, 0
-	check fav_bound_code, 0
+	check fav_bound_code, 0xa0
+	check confirms, 3
 	; Cursor 1 = 0xa5 at MODS root: F+B binds FAV slot 1, closes MODS, beeps!
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
 	mov.w #0x0301, r0
 	jsr @_fp_key
 	check fp_active, 0
 	check popup, 0
 	check fav_bound_slot, 1
 	check fav_bound_code, 0xa5
-	check confirms, 1
+	check confirms, 4
 	; Cursor 1 = 0xa5 with old shift-multi 0.4 (multi_allow_pwr=0): F+MULTI stays inert!
 	mov.b #0x80, r0l
 	mov.b r0l, @popup:24
@@ -375,14 +418,15 @@ _main:
 	mov.b r0l, @fp_active:24
 	sub.b r0l, r0l
 	mov.b r0l, @multi_allow_pwr:24
+	mov.b r0l, @multi_bound_code:24
 	mov.l #0x03000000, er0
 	mov.l er0, @held_keys:24
 	mov.w #0x0301, r0
 	jsr @_fp_key
 	check fp_active, 1
 	check multi_bound_code, 0
-	check confirms, 1
-	; Cursor 1 = 0xa5 with updated shift-multi 0.5 (multi_allow_pwr=1): F+MULTI binds, closes MODS, beeps!
+	check confirms, 4
+	; Cursor 1 = 0xa5 with updated shift-multi (multi_allow_pwr=1): F+MULTI binds, closes MODS, beeps!
 	mov.b #1, r0l
 	mov.b r0l, @multi_allow_pwr:24
 	mov.w #0x0301, r0
@@ -390,7 +434,7 @@ _main:
 	check fp_active, 0
 	check popup, 0
 	check multi_bound_code, 0xa5
-	check confirms, 2
+	check confirms, 5
 
 	cmp.l er6, er7
 	bne .Lfail:16
