@@ -92,9 +92,9 @@ fk_multi_slot:
 .Lslot_done:
 	rts
 
-; Q and W share the panel's entry_is_valid. It clobbers ER0 and ER1.
+; Q and W share the panel's entry_is_valid (and MBH1 validation for r0l=0xf0, r0h=slot_k).
 fk_multi_allowed:
-	mov.b r2l, r0l
+	mov.w r2, r0
 	jsr @fk_multi_valid:24
 	bne .Lallowed
 	mov.b #0xff, r2l

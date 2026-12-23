@@ -58,8 +58,8 @@ end = 0xff9000
 note = "Fixture RAM mirror: magic 0x4d + 3 writable values (19-01, 19-03, 19-06)."
 
 [[allocations.fram]]
-start = 0x5bf0
-end = 0x5bf4
+start = 0x5cf0
+end = 0x5cf4
 note = "Fixture FRAM store: magic 0x4d + 3 persisted values."
 
 [target.main]

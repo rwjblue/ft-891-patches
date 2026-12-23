@@ -29,6 +29,7 @@
 	.global _fav_resolve_tx_pwr
 	.global _fav_f_preview
 	.global _fav_bind_mods
+	.global entry_is_valid, ensure_loaded
 	.global fav_read_slot, save_slot, fav_function_allowed
 
 ; ---------------------------------------------------------------------------
@@ -58,10 +59,10 @@ key_to_slot:
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
 ;   Input:  r0l = slot byte
-;   Output: r0l = 1 if valid (0x00..0x9e, 0xa5 TOOL:PWR, or 0xc0..0xea), else 0.
+;   Output: r0l = 1 if valid (0x00..0x9e, 0x9f Menu Bus tag, 0xa5 TOOL:PWR, or 0xc0..0xea), else 0.
 ; ---------------------------------------------------------------------------
 entry_is_valid:
-	cmp.b	#0x9e, r0l
+	cmp.b	#0x9f, r0l
 	bls	.Leiv_ok:8
 	cmp.b	#0xa5, r0l		; TOOL:PWR (dynamic TX power)
 	beq	.Leiv_ok:8
@@ -101,58 +102,15 @@ menu_browse_slot:
 
 ; ---------------------------------------------------------------------------
 ; Internal helper: ensure_loaded
-;   Ensures fav_ram_buf (4 bytes: 'F' + 3 slots) is loaded from FRAM
-;   0x5800..0x5803 (or seeded with defaults if uninitialized/corrupt).
+;   Ensures fav_ram_buf (4 bytes: 'F' + 3 slots) and fav_ram_mb_buf sidecar are
+;   loaded from FRAM (lazy sidecar read only when any slot == 0x9f).
 ;   Preserves er1..er3; clobbers er0.
 ; ---------------------------------------------------------------------------
 ensure_loaded:
 	mov.w	@fav_ram_magic:24, r0
 	cmp.w	#0xfa55, r0
-	beq	.Lel_done:16
-
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-
-	mov.w	#0x5800, r1
-	mov.w	#4, r2
-	mov.l	#fav_ram_buf, er3
-	jsr	@fram_read_block:24
-
-	mov.b	@fav_ram_buf:24, r0l
-	cmp.b	#0x46, r0l		; 'F'
-	bne	.Lel_seed:8
-
-	mov.b	@fav_ram_slots:24, r0l
-	jsr	@entry_is_valid:24
-	beq	.Lel_seed:8
-	mov.b	@fav_ram_slots+1:24, r0l
-	jsr	@entry_is_valid:24
-	beq	.Lel_seed:8
-	mov.b	@fav_ram_slots+2:24, r0l
-	jsr	@entry_is_valid:24
-	beq	.Lel_seed:8
-	bra	.Lel_mark:8
-
-.Lel_seed:
-	mov.b	#0x46, r0l
-	mov.b	r0l, @fav_ram_buf:24
-	mov.b	#0xcf, r0l		; F-LIST 15 (DNR)
-	mov.b	r0l, @fav_ram_slots:24
-	mov.b	#0xc5, r0l		; F-LIST 5 (IPO)
-	mov.b	r0l, @fav_ram_slots+1:24
-	mov.b	#0xca, r0l		; F-LIST 10 (WDH)
-	mov.b	r0l, @fav_ram_slots+2:24
-
-	; Preview and recall never save defaults. Only explicit binds write.
-.Lel_mark:
-	mov.w	#0xfa55, r0
-	mov.w	r0, @fav_ram_magic:24
-
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-
+	beq	.Lel_done:8
+	jmp	@fav_ensure_loaded_cold:24
 .Lel_done:
 	rts
 
@@ -175,6 +133,7 @@ fav_read_slot:
 ; ---------------------------------------------------------------------------
 save_slot:
 	jsr	@ensure_loaded:24
+	jsr	@fav_clear_mb_ram:24
 
 	mov.b	#0x46, r0l
 	mov.b	r0l, @fav_ram_buf:24
@@ -246,10 +205,15 @@ _fav_long_hold:
 	mov.b	r0l, r1l		; slot 0..2
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x9e, r0l
-	bhi	.Llh_finish:8
+	bhi	.Llh_mb:8
 
 	mov.b	r0l, r1h
 	jsr	@save_slot:24
+	bra	.Llh_finish:8
+
+.Llh_mb:
+	jsr	@fav_long_hold_mb:24
+	beq	.Lfc_error:16
 
 .Llh_finish:
 	mov.b	@key_event_flags:24, r0l
@@ -297,10 +261,16 @@ fav_chord_body:
 	cmp.b	#0xc0, r0l
 	bhs	.Lfc_recall_flist:8
 	cmp.b	#0xa5, r0l
-	bne	.Lfc_recall_menu:8
+	bne	.Lfc_chk_mb:8
 	jsr	@_fav_resolve_tx_pwr:24
 	jsr	@_fav_recall_auto_pwr:24
 	bra	.Llh_finish:16		; share release suppression and confirmation
+.Lfc_chk_mb:
+	cmp.b	#0x9f, r0l
+	bne	.Lfc_recall_menu:8
+	jsr	@fav_chord_recall_mb:24
+	beq	.Lfc_error:16
+	bra	.Llh_finish:16
 .Lfc_recall_menu:
 	jsr	@_fav_recall_menu:24
 	bra	.Llh_finish:16		; share release suppression and confirmation
@@ -428,8 +398,10 @@ _fav_f_preview:
 	mov.b	@er4+, r0l		; entry byte
 	cmp.b	#0x9e, r0l
 	bls	.Lfp_menu:16
+	cmp.b	#0x9f, r0l
+	beq	.Lfp_menubus:16
 	cmp.b	#0xa5, r0l
-	beq	.Lfp_pwr:8
+	beq	.Lfp_pwr:16
 	cmp.b	#0xc0, r0l
 	blo	.Lfp_skip:16
 	cmp.b	#0xea, r0l
@@ -469,6 +441,12 @@ _fav_f_preview:
 	mov.w	#0x2020, r0
 	mov.w	r0, @er2
 	adds	#2, er2
+	bra	.Lfp_next:8
+
+.Lfp_menubus:
+	mov.b	#3, r0l
+	sub.b	r3h, r0l		; slot_idx = 0..2
+	jsr	@fav_preview_mb:24
 	bra	.Lfp_next:8
 
 .Lfp_skip:

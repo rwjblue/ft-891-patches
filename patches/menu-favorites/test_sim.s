@@ -77,10 +77,40 @@ fav_ram_buf:
 	.global fav_ram_slots
 fav_ram_slots:
 	.space 3
+	.align 2
+	.global fav_ram_mb_buf, fav_ram_mb_slots
+fav_ram_mb_buf:
+	.space 1
+fav_ram_mb_slots:
+	.space 3
 
 	.align 4
 sim_fram:
 	.space 4
+sim_fram_mb:
+	.space 4
+	.global menu_bus_abi, menu_bus_helper_abi
+menu_bus_abi:
+	.space 4
+menu_bus_helper_abi:
+	.space 4
+sim_mb_step_calls:
+	.space 1
+sim_mb_toast_calls:
+	.space 1
+sim_mb_last_slot:
+	.space 1
+sim_mb_slot7_installed:
+	.space 1
+sim_fram_mb_read_calls:
+	.space 1
+sim_fram_mb_write_calls:
+	.space 1
+	.align 2
+sim_mb_desc_edit:
+	.space 32
+sim_mb_desc_ro:
+	.space 32
 
 	.align 4
 saved_sp:
@@ -231,6 +261,8 @@ fram_read_block:
 	beq .Lmode_read:16
 	cmp.w #2, r2
 	beq .Lkeys_read:16
+	cmp.w	#0x5bf0, r1
+	beq	.Lmb_fram_read:16
 	cmp.w	#0x5800, r1
 	bne	.Lstub_bad_fram:16
 	cmp.w	#4, r2
@@ -239,6 +271,15 @@ fram_read_block:
 	inc.b	r0l
 	mov.b	r0l, @fram_read_calls:24
 	mov.l	#sim_fram, er1
+	bra	.Lfav_copy_read:8
+.Lmb_fram_read:
+	cmp.w	#4, r2
+	bne	.Lstub_bad_fram:16
+	mov.b	@sim_fram_mb_read_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_fram_mb_read_calls:24
+	mov.l	#sim_fram_mb, er1
+.Lfav_copy_read:
 	mov.b	@er1+, r0l
 	mov.b	r0l, @er3
 	add.l	#1, er3
@@ -261,6 +302,8 @@ fram_read_block:
 fram_write_block:
 	cmp.w #3, r2
 	beq .Lmode_write:16
+	cmp.w	#0x5bf0, r1
+	beq	.Lmb_fram_write:16
 	cmp.w	#0x5800, r1
 	bne	.Lstub_bad_fram:16
 	cmp.w	#4, r2
@@ -271,6 +314,17 @@ fram_write_block:
 	btst #0, @drop_write:24
 	bne .Ldrop
 	mov.l	#sim_fram, er1
+	bra	.Lfav_copy_write:8
+.Lmb_fram_write:
+	cmp.w	#4, r2
+	bne	.Lstub_bad_fram:16
+	mov.b	@sim_fram_mb_write_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_fram_mb_write_calls:24
+	btst #0, @drop_write:24
+	bne .Ldrop
+	mov.l	#sim_fram_mb, er1
+.Lfav_copy_write:
 	mov.b	@er3+, r0l
 	mov.b	r0l, @er1
 	add.l	#1, er1
@@ -298,8 +352,118 @@ panel_popup_aux_close:
 	rts
 	.global beep_error_tone
 beep_error_tone:
-	mov.b	#1, r0l
+	mov.b	@error_calls:24, r0l
+	inc.b	r0l
 	mov.b	r0l, @error_calls:24
+	rts
+
+; Mock MBH1 Menu Bus helpers (slots: 1 -> 19-02 editable live=159,
+; 7 -> 19-08 editable live=160 when sim_mb_slot7_installed!=0,
+; 95 -> 19-96 READ_ONLY live=161 or 160).
+	.global mb_api_live_to_slot, mb_api_slot_to_live, mb_api_get_desc
+	.global mb_api_step_and_commit, mb_api_format_toast
+mb_api_live_to_slot:
+	cmp.b	#159, r0l
+	beq	.Lmb_l2s_1:8
+	cmp.b	#160, r0l
+	beq	.Lmb_l2s_160:8
+	cmp.b	#161, r0l
+	beq	.Lmb_l2s_161:8
+	bra	.Lmb_none:8
+.Lmb_l2s_1:
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#1, r1l
+	rts
+.Lmb_l2s_160:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_l2s_95:8
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#7, r1l
+	rts
+.Lmb_l2s_161:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:8
+.Lmb_l2s_95:
+	mov.l	#sim_mb_desc_ro, er0
+	mov.b	#95, r1l
+	rts
+
+mb_api_slot_to_live:
+	cmp.b	#1, r0l
+	beq	.Lmb_s2l_1:8
+	cmp.b	#7, r0l
+	beq	.Lmb_s2l_7:8
+	cmp.b	#95, r0l
+	beq	.Lmb_s2l_95:8
+	bra	.Lmb_none:8
+.Lmb_s2l_1:
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#159, r1l
+	rts
+.Lmb_s2l_7:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:8
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#160, r1l
+	rts
+.Lmb_s2l_95:
+	mov.l	#sim_mb_desc_ro, er0
+	mov.b	#160, r1l
+	mov.b	@sim_mb_slot7_installed:24, r2l
+	beq	.Lmb_s2l_95_ok:8
+	inc.b	r1l
+.Lmb_s2l_95_ok:
+	mov.l	er0, er0
+	rts
+
+mb_api_get_desc:
+	cmp.b	#1, r0l
+	beq	.Lmb_gd_edit:8
+	cmp.b	#7, r0l
+	beq	.Lmb_gd_7:8
+	cmp.b	#95, r0l
+	beq	.Lmb_gd_ro:8
+.Lmb_none:
+	sub.l	er0, er0
+	sub.b	r1l, r1l
+	rts
+.Lmb_gd_7:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:8
+.Lmb_gd_edit:
+	mov.l	#sim_mb_desc_edit, er0
+	rts
+.Lmb_gd_ro:
+	mov.l	#sim_mb_desc_ro, er0
+	rts
+
+mb_api_step_and_commit:
+	mov.b	r0l, @sim_mb_last_slot:24
+	cmp.b	#1, r0l
+	beq	.Lmb_step_ok:8
+	cmp.b	#7, r0l
+	bne	.Lmb_step_fail:8
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_step_fail:8
+.Lmb_step_ok:
+	mov.b	@sim_mb_step_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_mb_step_calls:24
+	mov.b	#1, r0l
+	rts
+.Lmb_step_fail:
+	sub.b	r0l, r0l
+	rts
+
+mb_api_format_toast:
+	mov.b	r0l, @sim_mb_last_slot:24
+	mov.b	@sim_mb_toast_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_mb_toast_calls:24
+	mov.l	#0x4d42544f, er0		; "MBTO"
+	mov.l	er0, @er3
+	bset	#0, @status_overlay_flags:24
+	mov.b	#1, r0l
 	rts
 
 ; Stock dispatch can clobber er4 as well as er0..er3.
@@ -392,7 +556,12 @@ reset_state:
 	mov.b	r0l, @sim_func_sets_suppress:24
 	mov.b	r0l, @sim_turn_mode:24
 	mov.b	r0l, @sim_turn_seen_bit1:24
-	sub.w	r0, r0
+	mov.b	r0l, @error_calls:24
+	mov.b	r0l, @sim_mb_step_calls:24
+	mov.b	r0l, @sim_mb_toast_calls:24
+	mov.b	r0l, @sim_fram_mb_read_calls:24
+	mov.b	r0l, @sim_fram_mb_write_calls:24
+	sub.l	er0, er0
 	mov.w	r0, @softkey_focus_timer:24
 	mov.w	r0, @panel_popup_aux_timer:24
 	mov.l	er0, @live_focus:24
@@ -1072,6 +1241,171 @@ _main:
 	bne	.Lfail_19:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @panel_special_mode_flags:24
+
+	; === Test 9: Menu 19-xx (MBH1) long-hold, error-beep fix, preview, FMB1 live & RO recall ===
+	mov.b	#0x10, r0l
+	mov.b	r0l, @sim_mb_desc_ro+1:24	; MB_FLAG_READ_ONLY
+	sub.b	r0l, r0l
+	mov.b	r0l, @sim_mb_desc_edit+1:24
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @menu_bus_abi:24
+	mov.l	er0, @menu_bus_helper_abi:24
+	mov.l	er0, @sim_fram_mb:24
+
+	; 9a. Absent MBH1: long-hold on Menu >= 0x9f plays error_tone, NOT confirm beep!
+	jsr	@reset_state
+	mov.b	#0x08, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	#159, r0l
+	mov.b	r0l, @menu_selected_index:24
+	mov.b	#2, r0l
+	jsr	@_fav_long_hold
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@error_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@beep_confirm_calls:24, r0l
+	bne	.Lfail_19:16
+	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_19:16
+
+	; 9b. Enable MBH1 + slot 7 installed: bind slot A = 19-08 (live 160), slot B = 19-96 RO (live 161).
+	mov.l	#0x4d424231, er0		; "MBB1"
+	mov.l	er0, @menu_bus_abi:24
+	mov.l	#0x4d424831, er0		; "MBH1"
+	mov.l	er0, @menu_bus_helper_abi:24
+	mov.b	#1, r0l
+	mov.b	r0l, @sim_mb_slot7_installed:24
+
+	jsr	@reset_state
+	mov.b	#0x08, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	mov.b	#160, r0l			; slot 7 -> 19-08
+	mov.b	r0l, @menu_selected_index:24
+	mov.b	#2, r0l				; [A]
+	jsr	@_fav_long_hold
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@beep_confirm_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_fram+1:24, r0l
+	cmp.b	#0x9f, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_fram_mb:24, r0l
+	cmp.b	#0x42, r0l			; 'B'
+	bne	.Lfail_19:16
+	mov.b	@sim_fram_mb+1:24, r0l
+	cmp.b	#7, r0l
+	bne	.Lfail_19:16
+
+	mov.b	#161, r0l			; slot 95 -> 19-96 (READ_ONLY)
+	mov.b	r0l, @menu_selected_index:24
+	mov.b	#3, r0l				; [B]
+	jsr	@_fav_long_hold
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0x9f, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_fram_mb+2:24, r0l
+	cmp.b	#95, r0l
+	bne	.Lfail_19:16
+
+	; 9c. Cold reboot reloads both 0x5800 & 0x5bf0; preview shows inverted "19-08" and "19-96".
+	sub.w	r0, r0
+	mov.w	r0, @fav_ram_magic:24
+	jsr	@reset_state
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.b	@sim_fram_mb_read_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+100:24, r0l
+	cmp.b	#0x85, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+101:24, r0l
+	cmp.b	#'1', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+102:24, r0l
+	cmp.b	#'9', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+103:24, r0l
+	cmp.b	#'-', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+104:24, r0l
+	cmp.b	#'0', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+105:24, r0l
+	cmp.b	#'8', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+106:24, r0l
+	cmp.b	#0x85, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+110:24, r0l
+	cmp.b	#'9', r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_payload+111:24, r0l
+	cmp.b	#'6', r0l
+	bne	.Lfail_19:16
+
+	; 9d. Recall [F]+[A] (editable 19-08) -> live_focus=(0x52, 7), live_turn & live_frame invoke MBH1.
+	jsr	@reset_state
+	mov.b	#2, r0l
+	checked_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.w	@live_focus:24, r0
+	cmp.w	#0x5207, r0
+	bne	.Lfail_19:16
+	jsr	@_fav_live_frame
+	mov.b	@sim_mb_toast_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.l	@live_box:24, er0
+	cmp.l	#0x4d42544f, er0		; "MBTO"
+	bne	.Lfail_19:16
+	jsr	@_fav_live_turn
+	mov.b	@sim_mb_step_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@sim_mb_last_slot:24, r0l
+	cmp.b	#7, r0l
+	bne	.Lfail_19:16
+
+	; 9e. Recall [F]+[B] (READ_ONLY 19-96) -> opens Menu browse at live index 161 (never live overlay).
+	jsr	@reset_state
+	mov.b	#3, r0l
+	checked_chord
+	mov.w	@live_focus:24, r0
+	bne	.Lfail_19:16
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x08, r0l
+	bne	.Lfail_19:16
+	mov.b	@menu_selected_index:24, r0l
+	cmp.b	#161, r0l
+	bne	.Lfail_19:16
+
+	; 9f. Uninstall slot 7: preview shows inverted "N/A", [F]+[A] error-beeps, 19-96 shifts to live 160.
+	sub.b	r0l, r0l
+	mov.b	r0l, @sim_mb_slot7_installed:24
+	jsr	@reset_state
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.l	@sim_payload+100:24, er0
+	cmp.l	#0x834e2f41, er0		; [0x83, 'N', '/', 'A']
+	bne	.Lfail_19:16
+	mov.b	#2, r0l
+	checked_chord
+	mov.b	@error_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_19:16
+	mov.b	@beep_confirm_calls:24, r0l
+	bne	.Lfail_19:16
+	mov.b	#3, r0l				; 19-96 now resolves to shifted live index 160
+	checked_chord
+	mov.b	@menu_selected_index:24, r0l
+	cmp.b	#160, r0l
+	bne	.Lfail_19:16
 
 	sub.b	r0l, r0l
 	rts

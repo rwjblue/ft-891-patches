@@ -34,12 +34,14 @@ mode_task_call: .space 4
 soft_key_assignments: .space 4
 keys_fram: .space 4
 	.global fk_pages_marker, fk_pages_binding, fk_hybrid_stable
+	.global fk_pages_menubus_marker, fk_pages_menubus_binding
 	.global fk_actions_marker
 action_owner: .space 4
 fk_actions_marker: .space 4
 page_mode_owner: .space 4
 page_owner: .space 4
 fk_pages_marker: .space 4
+fk_pages_menubus_marker: .space 4
 hybrid_stable_flag: .space 1
 	.global modekeys_cave, modekeys_magic, modekeys_class, modekeys_current, modekeys_shadow, operating_mode
 modekeys_cave: .space 436
@@ -59,7 +61,9 @@ multi_turn: .space 4
 fk_multi_marker: .space 4
 multi_turn_call: .space 4
 key_bus_f_multi: .space 4
+	.global multi_allow_pwr
 multi_allow_pwr: .space 1
+multi_allow_mb: .space 1
 
 	.section .rodata
 fk_pairs:
@@ -412,6 +416,19 @@ fk_pages_binding:
 	mov.b r1h, r0l
 	rts
 
+fk_pages_menubus_binding:
+	; r1l = abs_slot (0..14), r1h = slot_k (0..95) -> return (r0l=0xf0, r0h=slot_k)
+	cmp.b #15, r1l
+	bhs .Lpmb_err
+	cmp.b #96, r1h
+	bhs .Lpmb_err
+	mov.b r1h, r0h
+	mov.b #0xf0, r0l
+	rts
+.Lpmb_err:
+	mov.b #0xff, r0l
+	rts
+
 fk_hybrid_stable:
 	mov.b @hybrid_stable_flag:24, r0l
 	rts
@@ -426,6 +443,14 @@ fk_multi_valid:
 	beq .Lvalid_dial
 	cmp.b #0xca, r0l
 	beq .Lvalid_dial
+	cmp.b #0xf0, r0l
+	bne .Lchk_pwr_dial
+	mov.b @multi_allow_mb:24, r0l
+	beq .Ldeny_dial
+	cmp.b #95, r0h                ; reject READ_ONLY slot 95 on MULTI,SHIFT
+	beq .Ldeny_dial
+	bra .Lvalid_dial
+.Lchk_pwr_dial:
 	cmp.b #0xa5, r0l
 	bne .Ldeny_dial
 	mov.b @multi_allow_pwr:24, r0l
@@ -440,6 +465,12 @@ fk_multi_owner:
 	mov.b #0xca, r0l
 	cmp.w #0xff21, r1
 	beq .Lreturn_dial
+	cmp.b #0xf0, r1h
+	bne .Lmulti_stock_owner
+	mov.b r1l, r0h                ; return (r0l=0xf0, r0h=slot_k)
+	mov.b #0xf0, r0l
+	rts
+.Lmulti_stock_owner:
 	mov.b #0x84, r0l
 	cmp.w #0x8421, r1
 	beq .Lreturn_dial
@@ -806,6 +837,60 @@ test_fk:
 	mov.l #0xffffffff, er0
 	mov.l er0, @fk_multi_marker:24
 	run_cases fk_hybrid
+
+	; --- Menu Bus (19-xx) FK v1 coverage ---
+	; 1. Absent MBH1: MENU:1902 rejected on FAV, hybrid PAGES/MODEKEYS, and MULTI.
+	mov.l #0x464b4d32, er0        ; restore FKM2
+	mov.l er0, @fk_multi_marker:24
+	mov.l #0xffffffff, er0
+	mov.l er0, @menu_bus_abi:24
+	mov.l er0, @menu_bus_helper_abi:24
+	mov.l er0, @fk_pages_menubus_marker:24
+	mov.b #1, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+	mov.b r0l, @multi_allow_mb:24
+	run_cases fk_mb_absent
+
+	; 2. Enable MBH1 (slots 1=19-02, 7=19-08, 95=19-96 RO), FKH1 WITHOUT FKB1:
+	;    FAV and MULTI accept installed 19-xx (MULTI rejects RO 19-96); PAGES/MODEKEYS reject without FKB1.
+	mov.l #0x4d424231, er0        ; "MBB1"
+	mov.l er0, @menu_bus_abi:24
+	mov.l #0x4d424831, er0        ; "MBH1"
+	mov.l er0, @menu_bus_helper_abi:24
+	mov.l #0x460c8462, er0
+	mov.l er0, @sim_fram:24
+	mov.l #0xffffffff, er0
+	mov.l er0, @sim_fram_mb:24
+	sub.w r0, r0
+	mov.w r0, @fav_ram_magic:24
+	sub.b r0l, r0l
+	mov.b r0l, @fram_write_calls:24
+	mov.b r0l, @sim_fram_mb_write_calls:24
+	run_cases fk_mb_no_fkb1
+	; Confirm repeat W on FAV A MENU:1908 performed exactly 1 primary + 1 sidecar write (zero-write no-op).
+	mov.b @fram_write_calls:24, r0l
+	cmp.b #2, r0l                 ; 1 write for 1908 + 1 write for 1996
+	bne .Lfk_bad:16
+	mov.b @sim_fram_mb_write_calls:24, r0l
+	cmp.b #2, r0l
+	bne .Lfk_bad:16
+
+	; 3. Enable FKB1: hybrid PAGES & MODEKEYS accept installed MENU:19XX.
+	mov.l #0x464b4231, er0        ; "FKB1"
+	mov.l er0, @fk_pages_menubus_marker:24
+	run_cases fk_mb_with_fkb1
+
+	; 4. Uninstall slot 7 (19-08): FAV R still reports MENU:1908, Q returns N, W returns E,VALUE.
+	sub.b r0l, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+	run_cases fk_mb_uninstalled
+
+	; 5. Dropped FRAM write on FAV MENU:1902 returns E,SAVE and invalidates cache.
+	bset #0, @drop_write:24
+	run_cases fk_mb_save_err
+	bclr #0, @drop_write:24
+	sub.b r0l, r0l
+	mov.b r0l, @multi_allow_mb:24
 	sub.b r0l, r0l
 	rts
 
@@ -952,4 +1037,41 @@ fk_hybrid:
 	.asciz "FK01W,PAGES,P2A,TOOL:QTUNE;", "FK01V,PAGES,P2A,TOOL:QTUNE;"
 	.asciz "FK01Q,MODEKEYS,CWB,MENU:1601;", "FK01Q,MODEKEYS,CWB,MENU:1601,Y;"
 	.asciz "FK01Q,PAGES,P2A,TOOL:QTUNE;", "FK01Q,PAGES,P2A,TOOL:QTUNE,Y;"
+	.byte 0
+fk_mb_absent:
+	.asciz "FK01Q,FAV,A,MENU:1902;", "FK01Q,FAV,A,MENU:1902,N;"
+	.asciz "FK01W,FAV,A,MENU:1902;", "FK01E,VALUE;"
+	.asciz "FK01Q,PAGES,P2A,MENU:1902;", "FK01Q,PAGES,P2A,MENU:1902,N;"
+	.asciz "FK01Q,MULTI,SHIFT,MENU:1902;", "FK01Q,MULTI,SHIFT,MENU:1902,N;"
+	.byte 0
+fk_mb_no_fkb1:
+	.asciz "FK01Q,FAV,A,MENU:1900;", "FK01Q,FAV,A,MENU:1900,N;"
+	.asciz "FK01Q,FAV,A,MENU:1997;", "FK01Q,FAV,A,MENU:1997,N;"
+	.asciz "FK01Q,FAV,A,MENU:1901;", "FK01Q,FAV,A,MENU:1901,N;"
+	.asciz "FK01Q,FAV,A,MENU:1908;", "FK01Q,FAV,A,MENU:1908,Y;"
+	.asciz "FK01Q,FAV,B,MENU:1996;", "FK01Q,FAV,B,MENU:1996,Y;"
+	.asciz "FK01W,FAV,A,MENU:1908;", "FK01V,FAV,A,MENU:1908;"
+	.asciz "FK01W,FAV,A,MENU:1908;", "FK01V,FAV,A,MENU:1908;"
+	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,MENU:1908;"
+	.asciz "FK01W,FAV,B,MENU:1996;", "FK01V,FAV,B,MENU:1996;"
+	.asciz "FK01Q,PAGES,P2A,MENU:1902;", "FK01Q,PAGES,P2A,MENU:1902,N;"
+	.asciz "FK01Q,MODEKEYS,SSBA,MENU:1902;", "FK01Q,MODEKEYS,SSBA,MENU:1902,N;"
+	.asciz "FK01Q,MULTI,SHIFT,MENU:1902;", "FK01Q,MULTI,SHIFT,MENU:1902,Y;"
+	.asciz "FK01W,MULTI,SHIFT,MENU:1902;", "FK01V,MULTI,SHIFT,MENU:1902;"
+	.asciz "FK01Q,MULTI,SHIFT,MENU:1996;", "FK01Q,MULTI,SHIFT,MENU:1996,N;"
+	.asciz "FK01W,MULTI,SHIFT,MENU:1996;", "FK01E,VALUE;"
+	.byte 0
+fk_mb_with_fkb1:
+	.asciz "FK01Q,PAGES,P2A,MENU:1902;", "FK01Q,PAGES,P2A,MENU:1902,Y;"
+	.asciz "FK01W,PAGES,P2A,MENU:1902;", "FK01V,PAGES,P2A,MENU:1902;"
+	.asciz "FK01Q,MODEKEYS,SSBA,MENU:1996;", "FK01Q,MODEKEYS,SSBA,MENU:1996,Y;"
+	.asciz "FK01W,MODEKEYS,SSBA,MENU:1996;", "FK01V,MODEKEYS,SSBA,MENU:1996;"
+	.byte 0
+fk_mb_uninstalled:
+	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,MENU:1908;"
+	.asciz "FK01Q,FAV,A,MENU:1908;", "FK01Q,FAV,A,MENU:1908,N;"
+	.asciz "FK01W,FAV,A,MENU:1908;", "FK01E,VALUE;"
+	.byte 0
+fk_mb_save_err:
+	.asciz "FK01W,FAV,A,MENU:1902;", "FK01E,SAVE;"
 	.byte 0

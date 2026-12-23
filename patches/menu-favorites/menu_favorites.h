@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "include/dynamic_power.h"
+#include "include/menu_bus.h"
 #include "include/rx_guards.h"
 
 #define KEY_CODE_F 1u
@@ -26,6 +27,8 @@
 #define KEY_MATRIX_F_PLUS_C 0x22000000u
 
 #define MENU_MAX_INDEX 0x9eu /* 158 (18-03) */
+#define FAV_MENUBUS_TAG 0x9fu /* sidecar Menu 19-xx physical slot in fram_mb */
+#define FAV_MB_FRAM_MAGIC 0x42u /* 'B' */
 #define TOOL_PWR_CODE 0xa5u  /* TOOL:PWR (dynamic TX power) */
 #define FLIST_TAG_BASE 0xc0u /* 0xc0..0xea -> F-LIST function ID 0..42 */
 #define FLIST_MAX_ID 0x2au   /* 42 */
@@ -72,8 +75,14 @@ typedef struct {
     uint8_t synth_tx_mode_id;        /* 0xff23ab: 0/1 SSB, 4 AM, else other */
     uint8_t live_menu; /* zero when the live overlay is closed */
     bool live_is_auto; /* true when live_menu was opened via TOOL:PWR (tag 0x51) */
+    bool live_is_menubus; /* true when live_menu holds Menu Bus slot_k (tag 0x52) */
     unsigned int beep_error_calls;
     bool func_press_arms_aux;
+
+    /* Simulated MBH1 Menu Bus state */
+    bool mbh1_present;
+    bool mb_slot_installed[MENU_BUS_MAX_SLOTS];
+    bool mb_slot_read_only[MENU_BUS_MAX_SLOTS];
 
     /* Simulated F-LIST cursor return value and dispatch hooks */
     uint8_t flist_cursor_func_id;
@@ -81,13 +90,19 @@ typedef struct {
     bool func_press_sets_suppress;
 
     uint16_t fav_ram_magic;
-    uint8_t fav_ram_buf[4]; /* [0] = 'F', [1..3] = slots A, B, C */
-    uint8_t fram[4];        /* FRAM 0x5800..0x5803 */
+    uint8_t fav_ram_buf[4];    /* [0] = 'F', [1..3] = slots A, B, C */
+    uint8_t fav_ram_mb_buf[4]; /* [0] = 'B', [1..3] = physical slot_k (0..95 or 0xff) */
+    uint8_t fram[4];           /* FRAM 0x5800..0x5803 */
+    uint8_t fram_mb[4];        /* FRAM 0x5bf0..0x5bf3 */
 
     unsigned int beep_click_calls;
     unsigned int beep_confirm_calls;
     unsigned int fram_read_calls;
+    unsigned int fram_mb_read_calls;
     unsigned int fram_write_calls;
+    unsigned int fram_mb_write_calls;
+    uint8_t last_fram_write_order[2]; /* tracks 0x5bf0 (2) before 0x5800 (1) */
+    unsigned int last_fram_write_order_len;
     unsigned int func_press_calls;
     unsigned int func_short_release_calls;
     uint8_t last_func_press_id;
@@ -100,9 +115,39 @@ typedef struct {
 } MenuFavState;
 
 static inline bool fav_entry_is_valid(uint8_t val) {
-    return (val <= MENU_MAX_INDEX) ||
+    return (val <= FAV_MENUBUS_TAG) ||
            (val == TOOL_PWR_CODE) ||
            (val >= FLIST_TAG_BASE && val <= FLIST_TAG_MAX);
+}
+
+static inline int fav_mb_live_to_slot(const MenuFavState *s, uint8_t live_idx) {
+    if (!s->mbh1_present || live_idx < MENU_BUS_STOCK_COUNT) {
+        return -1;
+    }
+    uint8_t ord = (uint8_t)(live_idx - MENU_BUS_STOCK_COUNT);
+    for (uint8_t k = 0; k < MENU_BUS_MAX_SLOTS; ++k) {
+        if (!s->mb_slot_installed[k]) {
+            continue;
+        }
+        if (ord == 0u) {
+            return (int)k;
+        }
+        --ord;
+    }
+    return -1;
+}
+
+static inline int fav_mb_slot_to_live(const MenuFavState *s, uint8_t slot_k) {
+    if (!s->mbh1_present || slot_k >= MENU_BUS_MAX_SLOTS || !s->mb_slot_installed[slot_k]) {
+        return -1;
+    }
+    uint8_t live = MENU_BUS_STOCK_COUNT;
+    for (uint8_t k = 0; k < slot_k; ++k) {
+        if (s->mb_slot_installed[k]) {
+            ++live;
+        }
+    }
+    return (int)live;
 }
 
 static inline uint8_t fav_resolve_tx_pwr(const MenuFavState *s) {
@@ -165,25 +210,77 @@ static inline void fav_ensure_loaded(MenuFavState *s) {
         s->fav_ram_buf[i] = s->fram[i];
     }
     bool valid = (s->fav_ram_buf[0] == FAV_FRAM_MAGIC);
+    bool has_mb = false;
     for (int i = 1; i <= 3; i++) {
         if (!fav_entry_is_valid(s->fav_ram_buf[i])) {
             valid = false;
         }
+        if (s->fav_ram_buf[i] == FAV_MENUBUS_TAG) {
+            has_mb = true;
+        }
+    }
+    if (valid && has_mb) {
+        s->fram_mb_read_calls++;
+        for (int i = 0; i < 4; i++) {
+            s->fav_ram_mb_buf[i] = s->fram_mb[i];
+        }
+        if (s->fav_ram_mb_buf[0] != FAV_MB_FRAM_MAGIC) {
+            valid = false;
+        } else {
+            for (int i = 1; i <= 3; i++) {
+                if (s->fav_ram_buf[i] == FAV_MENUBUS_TAG &&
+                    s->fav_ram_mb_buf[i] >= MENU_BUS_MAX_SLOTS) {
+                    valid = false;
+                }
+            }
+        }
+    } else if (valid) {
+        s->fav_ram_mb_buf[0] = FAV_MB_FRAM_MAGIC;
+        s->fav_ram_mb_buf[1] = 0xffu;
+        s->fav_ram_mb_buf[2] = 0xffu;
+        s->fav_ram_mb_buf[3] = 0xffu;
     }
     if (!valid) {
         s->fav_ram_buf[0] = FAV_FRAM_MAGIC;
         s->fav_ram_buf[1] = DEFAULT_SLOT_A;
         s->fav_ram_buf[2] = DEFAULT_SLOT_B;
         s->fav_ram_buf[3] = DEFAULT_SLOT_C;
+        s->fav_ram_mb_buf[0] = FAV_MB_FRAM_MAGIC;
+        s->fav_ram_mb_buf[1] = 0xffu;
+        s->fav_ram_mb_buf[2] = 0xffu;
+        s->fav_ram_mb_buf[3] = 0xffu;
     }
     s->fav_ram_magic = FAV_RAM_MAGIC;
 }
 
 static inline void fav_save_slot(MenuFavState *s, int slot, uint8_t value) {
     fav_ensure_loaded(s);
+    s->fav_ram_mb_buf[1 + slot] = 0xffu;
     s->fav_ram_buf[0] = FAV_FRAM_MAGIC;
     s->fav_ram_buf[1 + slot] = value;
     s->fram_write_calls++;
+    if (s->last_fram_write_order_len < 2u) {
+        s->last_fram_write_order[s->last_fram_write_order_len++] = 1u;
+    }
+    for (int i = 0; i < 4; i++) {
+        s->fram[i] = s->fav_ram_buf[i];
+    }
+}
+
+static inline void fav_save_slot_mb(MenuFavState *s, int slot, uint8_t slot_k) {
+    fav_ensure_loaded(s);
+    s->last_fram_write_order_len = 0u;
+    s->fav_ram_mb_buf[0] = FAV_MB_FRAM_MAGIC;
+    s->fav_ram_mb_buf[1 + slot] = slot_k;
+    s->fram_mb_write_calls++;
+    s->last_fram_write_order[s->last_fram_write_order_len++] = 2u; /* 0x5bf0 first */
+    for (int i = 0; i < 4; i++) {
+        s->fram_mb[i] = s->fav_ram_mb_buf[i];
+    }
+    s->fav_ram_buf[0] = FAV_FRAM_MAGIC;
+    s->fav_ram_buf[1 + slot] = FAV_MENUBUS_TAG;
+    s->fram_write_calls++;
+    s->last_fram_write_order[s->last_fram_write_order_len++] = 1u; /* 0x5800 second */
     for (int i = 0; i < 4; i++) {
         s->fram[i] = s->fav_ram_buf[i];
     }
@@ -225,6 +322,14 @@ static inline bool fav_long_hold_step(MenuFavState *s) {
     }
     if (s->menu_selected_index <= MENU_MAX_INDEX) {
         fav_save_slot(s, slot, s->menu_selected_index);
+    } else {
+        int slot_k = fav_mb_live_to_slot(s, s->menu_selected_index);
+        if (slot_k < 0) {
+            s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+            s->beep_error_calls++;
+            return true;
+        }
+        fav_save_slot_mb(s, slot, (uint8_t)slot_k);
     }
     s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
     s->beep_confirm_calls++;
@@ -330,6 +435,32 @@ static inline bool fav_multi_press_step(MenuFavState *s) {
         return true;
     }
 
+    if (entry == FAV_MENUBUS_TAG) {
+        uint8_t slot_k = s->fav_ram_mb_buf[1 + slot];
+        int live_idx = fav_mb_slot_to_live(s, slot_k);
+        if (live_idx < 0) {
+            s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+            s->beep_error_calls++;
+            return true;
+        }
+        if (!s->mb_slot_read_only[slot_k] &&
+            !(s->panel_popup_screen_flags & 0x08u) &&
+            !(s->panel_special_mode_flags & 2u)) {
+            s->live_menu = slot_k;
+            s->live_is_auto = false;
+            s->live_is_menubus = true;
+        } else {
+            s->menu_selected_index = (uint8_t)live_idx;
+            s->menu_cursor_row = 0u;
+            s->radio_mode_flags =
+                (uint8_t)((s->radio_mode_flags & (uint8_t)~RADIO_MODE_MENU_EDIT_BIT) |
+                          RADIO_MODE_MENU_ACTIVE_BIT);
+        }
+        s->key_event_flags = (uint8_t)(s->key_event_flags | KEY_EVENT_SUPPRESS_BIT);
+        s->beep_confirm_calls++;
+        return true;
+    }
+
     bool is_auto = false;
     if (entry == TOOL_PWR_CODE) {
         entry = fav_resolve_tx_pwr(s);
@@ -405,6 +536,24 @@ static inline void fav_f_preview(
             dst[3] = (uint8_t)abbr[2];
             dst[4] = ' ';
             dst[5] = ' ';
+        } else if (entry == FAV_MENUBUS_TAG) {
+            uint8_t slot_k = s->fav_ram_mb_buf[1 + slot];
+            if (s->mbh1_present && slot_k < MENU_BUS_MAX_SLOTS && s->mb_slot_installed[slot_k]) {
+                uint8_t num = (uint8_t)(slot_k + 1u);
+                dst[0] = 0x85u;
+                dst[1] = '1';
+                dst[2] = '9';
+                dst[3] = '-';
+                dst[4] = (uint8_t)('0' + (num / 10u));
+                dst[5] = (uint8_t)('0' + (num % 10u));
+            } else {
+                dst[0] = 0x83u;
+                dst[1] = 'N';
+                dst[2] = '/';
+                dst[3] = 'A';
+                dst[4] = ' ';
+                dst[5] = ' ';
+            }
         } else if (entry == TOOL_PWR_CODE) {
             dst[0] = 0x83u;
             dst[1] = 'P';

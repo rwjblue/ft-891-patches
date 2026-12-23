@@ -6,7 +6,7 @@
 
 	.global probe_desc_bool, probe_desc_enum, probe_desc_cb, probe_desc_ro
 
-; Ensure 4-byte RAM mirror at probe_ram (0xff8ffc) is loaded from FRAM 0x5bf0.
+; Ensure 4-byte RAM mirror at probe_ram (0xff8ffc) is loaded from FRAM 0x5cf0.
 ; Preserves ER4..ER6.
 probe_ensure_loaded:
 	mov.b	@probe_ram:24, r1l
@@ -14,7 +14,7 @@ probe_ensure_loaded:
 	beq	.Lloaded:16
 	stm.l	er0-er3, @-er7
 	stm.l	er4-er6, @-er7
-	mov.w	#0x5bf0, r1
+	mov.w	#0x5cf0, r1
 	mov.w	#4, r2
 	mov.l	#probe_ram, er3
 	jsr	@fram_read_block:24
@@ -34,7 +34,7 @@ probe_commit_fram:
 	stm.l	er4-er6, @-er7
 	mov.b	#0x4d, r0l
 	mov.b	r0l, @probe_ram:24
-	mov.w	#0x5bf0, r1
+	mov.w	#0x5cf0, r1
 	mov.w	#4, r2
 	mov.l	#probe_ram, er3
 	jsr	@fram_write_block:24

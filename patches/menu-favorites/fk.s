@@ -134,8 +134,13 @@ _fav_fk:
 	mov.b r0l, r3h
 	bsr .Lpair:16
 	bcs .Lformat:16
-	btst #7, r4h                  ; no numbered Menu on KEYS or MODEKEYS
+	btst #7, r4h                  ; no numbered Menu on KEYS or legacy MODEKEYS
 	bne .Lcomplete:16
+	cmp.b #19, r3h                ; Group 19 (menu-bus, 19-01..19-96)
+	bne .Lstock_menu
+	jsr @fav_fk_parse_mb:24
+	bra .Lcomplete:16
+.Lstock_menu:
 	dec.b r3h
 	cmp.b #18, r3h
 	bhs .Lcomplete:16
@@ -254,31 +259,42 @@ _fav_fk:
 	bne .Lpage
 	btst #5, r1l
 	beq .Lload:16
+	cmp.b #0xf0, r1h              ; pass Menu Bus slot_k in r1l for FKM2 write
+	bne .Lmulti_call
+	mov.b r2h, r1l
+.Lmulti_call:
 	jsr @fk_multi_binding:24
 	bra .Ltagged_result
 .Lpage:
 	and.b #0x3f, r1l
 	mov.l er5, @-er7
 	cmp.b #0x9f, r1h              ; issued only by the checked FKA1 extension
-	bne .Lpage_stock
+	bne .Lpage_chk_mb
 	mov.b r2h, r1h
 	jsr @fk_action_binding:24
+	bra .Lpage_result
+.Lpage_chk_mb:
+	cmp.b #0xf0, r1h              ; issued only by the checked FKB1 extension
+	bne .Lpage_stock
+	mov.b r2h, r1h                ; r1l = abs_slot (0..14), r1h = slot_k (0..95)
+	jsr @fk_pages_menubus_binding:24
 	bra .Lpage_result
 .Lpage_stock:
 	jsr @fk_pages_binding:24
 .Lpage_result:
 	mov.l @er7+, er5
 	; Find the end of "FK01x,res,slot" dynamically (PAGES=+15, MODEKEYS=+18..+20).
+	; Preserve r0h (Menu Bus slot_k when r0l == 0xf0) by using r3l as scratch.
 	mov.l #cat_cmd_buffer+6, er1
 .Lpr_c1:
-	mov.b @er1+, r0h
-	cmp.b #',', r0h
+	mov.b @er1+, r3l
+	cmp.b #',', r3l
 	bne .Lpr_c1
 .Lpr_c2:
 	cmp.l er5, er1
 	beq .Ltagged_result
-	mov.b @er1+, r0h
-	cmp.b #',', r0h
+	mov.b @er1+, r3l
+	cmp.b #',', r3l
 	bne .Lpr_c2
 	subs #1, er1
 .Ltagged_result:
@@ -319,7 +335,21 @@ _fav_fk:
 .Lload:
 	jsr @fav_read_slot:24
 	cmp.b #0xff, r1h
-	beq .Lreport
+	beq .Lload_read
+	cmp.b #0xf0, r1h
+	bne .Lload_stock_w
+	jsr @fav_fk_write_mb:24
+	cmp.b #0xfe, r0l
+	beq .Lbusy:16
+	cmp.b #0xff, r0l
+	beq .Lsave_error:16
+	bra .Lreport:16
+.Lload_read:
+	cmp.b #0x9f, r0l
+	bne .Lreport:16
+	jsr @fav_fk_read_mb:24
+	bra .Lreport:16
+.Lload_stock_w:
 	cmp.b r1h, r0l
 	beq .Lreport                  ; including an unpersisted default
 	bsr fk_idle:16                ; recheck after any SPI load
@@ -346,10 +376,10 @@ _fav_fk:
 	; R and W share one formatter, starting from the effective slot byte.
 	mov.l #cat_cmd_buffer+11, er1
 .Lreport_key:
-	mov.b #'V', r0h
-	mov.b r0h, @cat_cmd_buffer+4:24
-	mov.b #',', r0h
-	mov.b r0h, @er1+
+	mov.b #'V', r3l
+	mov.b r3l, @cat_cmd_buffer+4:24
+	mov.b #',', r3l
+	mov.b r3l, @er1+
 	mov.b r0l, r2l
 	cmp.b #0x9e, r2l
 	bhi .Lcheck_pwr
@@ -370,9 +400,23 @@ _fav_fk:
 	bra .Llast_pair
 .Lcheck_pwr:
 	cmp.b #0xa5, r2l
-	bne .Lfunction
+	bne .Lcheck_mb
 	mov.l #.Ltool_pwr, er0
 	bra .Lappend:16
+.Lcheck_mb:
+	cmp.b #0xf0, r2l
+	bne .Lfunction
+	cmp.b #96, r0h
+	bhs .Luncertain:16
+	mov.b r0h, r2l
+	inc.b r2l                     ; 1..96
+	mov.l #.Lmenu_name, er0
+	bsr .Lcopy:16
+	mov.b #'1', r0l
+	mov.b r0l, @er1+
+	mov.b #'9', r0l
+	mov.b r0l, @er1+
+	bra .Llast_pair
 .Lfunction:
 	add.b #0x40, r2l
 	cmp.b #42, r2l
