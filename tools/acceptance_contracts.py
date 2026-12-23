@@ -136,6 +136,11 @@ FP_POPUP_FLAGS_ADDR = 0xFF2031
 FP_TOOLS_TABLE_START = 0x049000
 FP_TOOLS_TABLE_END = 0x049018
 
+# Menu-bus optional MBH1 helper ABI (MAIN 01-10, 0x051184..0x05119b).
+MB_HELPER_ABI_ADDR = 0x051184
+MB_HELPER_MAGIC = b"MBH1"
+MB_API_GET_DESC = 0x051190
+
 # Default per-callback foreground budgets for dual-MCU acceptance runs.
 DEFAULT_MAX_CALLBACK_FG_INSNS = 2048
 DEFAULT_MAX_CALLBACK_STACK_BYTES = 128
@@ -448,6 +453,7 @@ def default_contract_exceptions(
     main_image: bytes | None = None,
     has_key_bus: bool = False,
     has_function_pages: bool = False,
+    has_menu_bus: bool = False,
     has_cw_decode: bool = False,
     has_swr_plot: bool = False,
     has_swr_sweep: bool = False,
@@ -580,6 +586,41 @@ def default_contract_exceptions(
                     test_ref="tests/test_acceptance_contracts.py::test_keybus_preview_er2_bounds_and_restored_write_counterexample",
                 )
             )
+        has_mbh1 = has_menu_bus and (
+            main_image is None
+            or (
+                len(main_image) >= MB_HELPER_ABI_ADDR + len(MB_HELPER_MAGIC)
+                and main_image[
+                    MB_HELPER_ABI_ADDR : MB_HELPER_ABI_ADDR + len(MB_HELPER_MAGIC)
+                ]
+                == MB_HELPER_MAGIC
+            )
+        )
+        if has_mbh1:
+            excs.extend(
+                [
+                    ContractException(
+                        id="menu-favorites.f_preview_mbh1_get_desc",
+                        actor="menu-favorites",
+                        entry_or_phase="kb_f_preview",
+                        access_kind="call",
+                        lo=MB_API_GET_DESC,
+                        hi=MB_API_GET_DESC + 2,
+                        rationale="menu-favorites fav_preview_mb calls menu-bus MBH1 mb_api_get_desc (0x051190) for read-only Menu 19-xx descriptor validation.",
+                        test_ref="tests/test_acceptance_contracts.py::test_keybus_f_preview_mbh1_get_desc_and_counterexamples",
+                    ),
+                    ContractException(
+                        id="shift-multi.f_preview_mbh1_get_desc",
+                        actor="shift-multi",
+                        entry_or_phase="kb_f_preview",
+                        access_kind="call",
+                        lo=MB_API_GET_DESC,
+                        hi=MB_API_GET_DESC + 2,
+                        rationale="shift-multi sm_preview_mb calls menu-bus MBH1 mb_api_get_desc (0x051190) for read-only Menu 19-xx title lookup.",
+                        test_ref="tests/test_acceptance_contracts.py::test_keybus_f_preview_mbh1_get_desc_and_counterexamples",
+                    ),
+                ]
+            )
     if has_function_pages:
         excs.extend(
             [
@@ -649,18 +690,19 @@ def default_contract_exceptions(
             for slot_off in range(FP_TOOLS_TABLE_START, FP_TOOLS_TABLE_END, PTR_SIZE):
                 ptr = int.from_bytes(main_image[slot_off : slot_off + PTR_SIZE], "big")
                 if 0x040000 <= ptr < 0x060000 and (ptr & 1) == 0:
-                    excs.append(
-                        ContractException(
-                            id=f"function-pages.dismiss_tool_0x{ptr:06x}",
-                            actor="function-pages",
-                            entry_or_phase="*",
-                            access_kind="jump",
-                            lo=ptr,
-                            hi=ptr + 2,
-                            rationale="function-pages dismiss_view tail-jumps to an installed MODS tool handler with DISMISS.",
-                            test_ref="tests/test_acceptance_contracts.py::test_function_pages_lifecycle_client_exceptions_and_no_lease",
+                    for phase in ("CANCEL", "TICK", "CLEANUP"):
+                        excs.append(
+                            ContractException(
+                                id=f"function-pages.dismiss_tool_0x{ptr:06x}_{phase.lower()}",
+                                actor="function-pages",
+                                entry_or_phase=phase,
+                                access_kind="jump",
+                                lo=ptr,
+                                hi=ptr + 2,
+                                rationale=f"function-pages _fp_event ({phase}) dismiss_view tail-jumps to an installed MODS tool handler with DISMISS.",
+                                test_ref="tests/test_acceptance_contracts.py::test_function_pages_lifecycle_client_exceptions_and_no_lease",
+                            )
                         )
-                    )
     if has_swr_plot:
         excs.append(
             ContractException(
@@ -1321,6 +1363,7 @@ def build_composed_contract_plan(
             main_image=main_image,
             has_key_bus=("key-bus" in active),
             has_function_pages=("function-pages" in actors),
+            has_menu_bus=("menu-bus" in actors or "menu-bus" in auxiliary_actors),
             has_cw_decode=("cw-decode" in actors),
             has_swr_plot=("swr-plot" in actors),
             has_swr_sweep=("swr-sweep" in actors),
@@ -1499,6 +1542,10 @@ class AcceptanceContractMonitor:
             if plan.keybus is not None
             else {}
         )
+
+    @property
+    def failed(self) -> bool:
+        return self._failed
 
     def _fail(
         self,
@@ -3790,16 +3837,45 @@ class AcceptanceContractMonitor:
         actor_plan = self.plan.actors.get(active.actor)
         if actor_plan is not None and actor_plan.contains_pc(target):
             return
-        if self._matches_edge_exception(
+        if active.kind not in (
+            "kb_handler",
+            "kb_handler_internal",
+            "kb_handler_ext",
+        ) and self._matches_edge_exception(
             actor=active.actor,
             phase=self._phase_label(active),
             kind="jump",
             target=target,
         ):
-            # Permitted tail transfer: drop caller permissions (no inheritance)
-            active.inspected_token = None
-            active.inspected_phase = None
-            active.inspected_size = 0
+            # Permitted tail transfer from lifecycle/other frames: revoke caller
+            # permissions (no inheritance) and transfer actor attribution to callee.
+            self._revoke_all_inspections()
+            prev = self._frames.pop()
+            any_target = self.plan.resolve_any_actor(target)
+            ext_actor = (
+                any_target.name
+                if any_target is not None
+                else (prev.actor if target in KB_FRAM_PRIMITIVE_ENTRIES else "stock")
+            )
+            self._frames.append(
+                _CallFrame(
+                    kind="ext_service",
+                    actor=ext_actor,
+                    entry_pc=target,
+                    caller_pc=ev.pc,
+                    expected_ret_pc=prev.expected_ret_pc,
+                    pre_call_sp=prev.pre_call_sp,
+                    entry_sp=ev.sp,
+                    min_sp=ev.sp,
+                    entry_fg_insn=ev.fg_insn,
+                    entry_total_insn=ev.insn,
+                    irq_depth=ev.irq_depth,
+                    saved_er4_6=prev.saved_er4_6,
+                    tail_from=(
+                        prev if prev.kind == "lc_subscriber" else prev.tail_from
+                    ),
+                )
+            )
             return
         if active.kind in ("kb_handler", "kb_handler_internal"):
             if active.kb_table == "f_preview":
@@ -4065,6 +4141,10 @@ class AcceptanceContractMonitor:
             sub = self._active_subscriber_frame()
             if sub is not None:
                 sub.ext_fg_insns += fg_insns
+            if frame.tail_from is not None and frame.tail_from.kind == "lc_subscriber":
+                frame.tail_from.min_sp = min(frame.tail_from.min_sp, frame.min_sp)
+                frame.tail_from.ext_fg_insns += fg_insns
+                self._finish_lc_subscriber_return(frame.tail_from, ev)
             return
 
         if frame.kind == "kb_stock_call":
@@ -5246,11 +5326,16 @@ def create_observed_sim(
             self._contract_observing = True
 
         def _drain_and_check(self) -> None:
-            if not self._contract_observing:
+            if not self._contract_observing or self._contract_monitor.failed:
                 return
             events = self.drain_observer_events()
             if events:
-                self._contract_monitor.feed_all(events)
+                try:
+                    self._contract_monitor.feed_all(events)
+                except ContractFailure:
+                    self.disable_observer()
+                    self._contract_observing = False
+                    raise
 
         def _quiesce_active_invocations(
             self, *, max_ms: int = 20, stop_when_quiesced: bool = False
@@ -5260,6 +5345,7 @@ def create_observed_sim(
             elapsed = 0
             while (
                 self._contract_observing
+                and not self._contract_monitor.failed
                 and self._contract_monitor.has_active_frames()
                 and elapsed < max_ms
             ):
@@ -5290,7 +5376,7 @@ def create_observed_sim(
             if ms <= 0:
                 return
             self._stepped_since_snapshot = True
-            if not self._contract_observing:
+            if not self._contract_observing or self._contract_monitor.failed:
                 super().step_ms(ms)
                 return
             remaining = int(ms)
