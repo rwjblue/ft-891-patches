@@ -1,6 +1,6 @@
 # MAIN Menu Bus (`menu-bus`)
 
-**0.1.0 · MAIN 01-10 · Simulator tested only.** Shared provider (`bus_abi = 1`).
+**0.2.0 · MAIN 01-10 · Simulator tested only.** Shared provider (`bus_abi = 1`).
 Works with stock PANEL and DSP. No `key-bus`, RAM, or FRAM footprint of its own.
 
 ## What it does
@@ -55,7 +55,7 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
   - `r0l = 2` (`MB_OP_COMMIT`) → persists to FRAM / finalizes edit.
   - `r0l = 3` (`MB_OP_FORMAT`), `r0h = value`, `er3 = 15-byte space-filled buffer` (`MB_KIND_CALLBACK` only; first 10 chars visible on LCD).
   - Must preserve `ER4`–`ER6` and `ER7` (may clobber `ER0`–`ER3` and `CCR`).
-- **ABI marker:** `"MBB1"` at `0x51180`.
+- **ABI markers:** `"MBB1"` at `0x51180` and optional `"MBH1"` helper ABI at `0x51184` followed by 5 fixed `jmp :24` entries (`0x51188..0x5119b`: `mb_api_live_to_slot`, `mb_api_slot_to_live`, `mb_api_get_desc`, `mb_api_step_and_commit`, `mb_api_format_toast`) for shortcut consumers.
 
 ## Planned slot registry
 
@@ -76,7 +76,7 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
 ## Footprint
 
 - **MAIN slots:** `0x51000..0x51180` (384 B erased, 96 × 4 B)
-- **MAIN cave:** `0x51180..0x51184` (4 B `"MBB1"`) + `0x51184` (code)
+- **MAIN cave:** `0x51180..0x51188` (8 B `"MBB1"` + `"MBH1"`), `0x51188..0x5119c` (20 B `MBH1` jump table), and `0x53700` (code)
 - **MAIN hooks / ptrs:** `0x00b9ae`, `0x00b9b4`, `0x0252f8`, `0x005da8`,
   `0x0043a6`, `0x004146`, `0x004e1a`, and `0x019434` (`cat_handler_table[32]`)
 - **MAIN RAM / FRAM / PANEL:** 0 B / 0 B / 0 B

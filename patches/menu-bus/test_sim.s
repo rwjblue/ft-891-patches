@@ -8,7 +8,7 @@
 	.global menu_bus_slots, menu_selected_index, menu_cursor_row
 	.global radio_mode_flags, band_step_flags, menu_labels
 	.global menu_fmt_call_site, panel_operating_stage_payload, panel_screen_stage_buf
-	.global cat_cmd_buffer, cat_cmd_param_len
+	.global status_overlay_flags, cat_cmd_buffer, cat_cmd_param_len
 
 ; 96-slot table (slots 0..95). Seed slots 0, 2, 5, 7, 95 + bad pointers.
 menu_bus_slots:
@@ -98,6 +98,9 @@ ops_cb:
 	mov.b	r1l, @er3+
 	add.b	#'0', r0h
 	mov.b	r0h, @er3
+	; Also write byte 14 (er3+11 since er3 advanced by 3) to verify 15-byte scratch prevents overrun.
+	mov.b	#'!', r1l
+	mov.b	r1l, @(11:16, er3)
 	rts
 .Lcb_rw:
 	mov.l	#val_cb, er2
@@ -146,6 +149,11 @@ menu_cursor_row:	.byte 0
 radio_mode_flags:	.byte 0
 band_step_flags:	.byte 0
 cat_cmd_param_len:	.byte 0
+status_overlay_flags:	.byte 0
+	.align 2
+toast_guard_pre:	.long 0xa5a5a5a5
+toast_buf:		.space 28
+toast_guard_post:	.long 0x5a5a5a5a
 	.align 2
 cat_cmd_buffer:		.space 64
 	.align 2
@@ -546,6 +554,230 @@ _main:
 	bne	.Lfail:16
 	mov.b	@val_ro:24, r0l
 	cmp.b	#42, r0l
+	bne	.Lfail:16
+
+	; --- 8. MBH1 ABI markers & 5 exported helpers (via api.s trampolines) ---
+	mov.l	@menu_bus_abi:24, er0
+	cmp.l	#MENU_BUS_ABI_MAGIC, er0
+	bne	.Lfail:16
+	mov.l	@menu_bus_helper_abi:24, er0
+	cmp.l	#MENU_BUS_HELPER_MAGIC, er0
+	bne	.Lfail:16
+
+	; Preserve ER4..ER6 across every MBH1 call
+	mov.l	#0x13572468, er4
+	mov.l	#0x24681357, er5
+
+	; 8a. mb_api_live_to_slot <-> mb_api_slot_to_live round-trips (slots 0, 7, 95 + bad)
+	mov.b	#158, r0l
+	jsr	@mb_api_live_to_slot:24
+	bne	.Lfail:16			; Z=1 expected for stock index
+	mov.l	er0, er0
+	bne	.Lfail:16
+
+	mov.b	#159, r0l			; slot 0 -> 19-01 (verify Z=0 even when r1l==0!)
+	jsr	@mb_api_live_to_slot:24
+	beq	.Lfail:16
+	cmp.l	#desc_bool, er0
+	bne	.Lfail:16
+	cmp.b	#0, r1l
+	bne	.Lfail:16
+
+	mov.b	#0, r0l
+	jsr	@mb_api_slot_to_live:24
+	beq	.Lfail:16
+	cmp.l	#desc_bool, er0
+	bne	.Lfail:16
+	cmp.b	#159, r1l
+	bne	.Lfail:16
+
+	mov.b	#162, r0l			; slot 7 -> 19-08
+	jsr	@mb_api_live_to_slot:24
+	beq	.Lfail:16
+	cmp.l	#desc_ro, er0
+	bne	.Lfail:16
+	cmp.b	#7, r1l
+	bne	.Lfail:16
+
+	mov.b	#7, r0l
+	jsr	@mb_api_slot_to_live:24
+	beq	.Lfail:16
+	cmp.l	#desc_ro, er0
+	bne	.Lfail:16
+	cmp.b	#162, r1l
+	bne	.Lfail:16
+
+	mov.b	#163, r0l			; slot 95 -> 19-96
+	jsr	@mb_api_live_to_slot:24
+	beq	.Lfail:16
+	cmp.l	#desc_int, er0
+	bne	.Lfail:16
+	cmp.b	#95, r1l
+	bne	.Lfail:16
+
+	mov.b	#95, r0l
+	jsr	@mb_api_slot_to_live:24
+	beq	.Lfail:16
+	cmp.l	#desc_int, er0
+	bne	.Lfail:16
+	cmp.b	#163, r1l
+	bne	.Lfail:16
+
+	; Empty/invalid/out-of-range return 0, Z=1
+	mov.b	#1, r0l
+	jsr	@mb_api_slot_to_live:24
+	bne	.Lfail:16
+	mov.b	#96, r0l
+	jsr	@mb_api_slot_to_live:24
+	bne	.Lfail:16
+	mov.b	#164, r0l
+	jsr	@mb_api_live_to_slot:24
+	bne	.Lfail:16
+
+	; 8b. mb_api_get_desc
+	mov.b	#2, r0l
+	jsr	@mb_api_get_desc:24
+	beq	.Lfail:16
+	cmp.l	#desc_enum, er0
+	bne	.Lfail:16
+	mov.b	#1, r0l
+	jsr	@mb_api_get_desc:24
+	bne	.Lfail:16
+	mov.b	#96, r0l
+	jsr	@mb_api_get_desc:24
+	bne	.Lfail:16
+
+	; 8c. mb_api_step_and_commit:
+	; Seed menu_selected_index = 42 and confirm it stays untouched.
+	mov.b	#42, r0l
+	mov.b	r0l, @menu_selected_index:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @cnt_vfo_refresh:24
+	mov.b	r0l, @band_step_flags:24	; CW
+
+	; slot 0 (bool, val=0 -> 1, commits=1)
+	mov.b	#0, r0l
+	jsr	@mb_api_step_and_commit:24
+	beq	.Lfail:16
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@val_bool:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@val_bool+2:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	; Second CW at max=1: returns 1, skips FRAM commit (commits still 1)
+	mov.b	#0, r0l
+	jsr	@mb_api_step_and_commit:24
+	beq	.Lfail:16
+	mov.b	@val_bool+2:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; slot 2 (enum + VFO_REFRESH, val=1 -> 2, triggers vfo_mark_full_refresh)
+	mov.b	#2, r0l
+	jsr	@mb_api_step_and_commit:24
+	beq	.Lfail:16
+	mov.b	@val_enum:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_vfo_refresh:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; slot 5 (callback, val=2 -> 3) & slot 95 (int, val=125 -> CCW -> 120)
+	mov.b	#5, r0l
+	jsr	@mb_api_step_and_commit:24
+	beq	.Lfail:16
+	mov.b	@val_cb:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail:16
+	mov.b	#0x04, r0l
+	mov.b	r0l, @band_step_flags:24	; CCW
+	mov.b	#95, r0l
+	jsr	@mb_api_step_and_commit:24
+	beq	.Lfail:16
+	mov.b	@val_int:24, r0l
+	cmp.b	#120, r0l
+	bne	.Lfail:16
+	mov.b	@val_int+1:24, r0l
+	cmp.b	#120, r0l
+	bne	.Lfail:16
+
+	; READ_ONLY (slot 7) and uninstalled (slot 1) return 0 (Z=1)
+	mov.b	#7, r0l
+	jsr	@mb_api_step_and_commit:24
+	bne	.Lfail:16
+	mov.b	#1, r0l
+	jsr	@mb_api_step_and_commit:24
+	bne	.Lfail:16
+	; menu_selected_index untouched
+	mov.b	@menu_selected_index:24, r0l
+	cmp.b	#42, r0l
+	bne	.Lfail:16
+
+	; 8d. mb_api_format_toast across all 4 kinds + buffer guard + overlay flag
+	sub.b	r0l, r0l
+	mov.b	r0l, @status_overlay_flags:24
+	mov.b	#0, r0l				; bool (ON)
+	mov.l	#toast_buf, er3
+	jsr	@mb_api_format_toast:24
+	beq	.Lfail:16
+	mov.b	@status_overlay_flags:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.l	@toast_buf:24, er0
+	cmp.l	#0x53575220, er0		; "SWR "
+	bne	.Lfail:16
+	mov.l	@toast_buf+14:24, er0
+	cmp.l	#0x4f4e2020, er0		; "ON  "
+	bne	.Lfail:16
+
+	mov.b	#2, r0l				; enum (HYBRID)
+	mov.l	#toast_buf, er3
+	jsr	@mb_api_format_toast:24
+	beq	.Lfail:16
+	mov.l	@toast_buf+14:24, er0
+	cmp.l	#0x48594252, er0		; "HYBR"
+	bne	.Lfail:16
+
+	mov.b	#5, r0l				; callback (CB=3 + byte 14 '!' guard)
+	mov.l	#toast_buf, er3
+	jsr	@mb_api_format_toast:24
+	beq	.Lfail:16
+	mov.l	@toast_buf+14:24, er0
+	cmp.l	#0x43423d33, er0		; "CB=3"
+	bne	.Lfail:16
+	mov.l	@toast_guard_pre:24, er0
+	cmp.l	#0xa5a5a5a5, er0
+	bne	.Lfail:16
+	mov.l	@toast_guard_post:24, er0
+	cmp.l	#0x5a5a5a5a, er0
+	bne	.Lfail:16
+
+	mov.b	#95, r0l			; int (120)
+	mov.l	#toast_buf, er3
+	jsr	@mb_api_format_toast:24
+	beq	.Lfail:16
+	mov.l	@toast_buf+14:24, er0
+	cmp.l	#0x31323020, er0		; "120 "
+	bne	.Lfail:16
+
+	; Uninstalled slot returns 0 and leaves status_overlay_flags clear
+	sub.b	r0l, r0l
+	mov.b	r0l, @status_overlay_flags:24
+	mov.b	#1, r0l
+	mov.l	#toast_buf, er3
+	jsr	@mb_api_format_toast:24
+	bne	.Lfail:16
+	mov.b	@status_overlay_flags:24, r0l
+	bne	.Lfail:16
+
+	; Confirm ER4..ER6 and SP preserved across all MBH1 calls
+	cmp.l	#0x13572468, er4
+	bne	.Lfail:16
+	cmp.l	#0x24681357, er5
 	bne	.Lfail:16
 
 	cmp.l	er7, er6

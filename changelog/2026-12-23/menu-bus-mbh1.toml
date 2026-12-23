@@ -1,0 +1,5 @@
+audience = "developer"
+section = "Added"
+summary = "Exported the optional MBH1 helper ABI (0x51184..0x5119b) from menu-bus so shortcut patches can look up, step, commit, and format Menu 19-xx items by stable slot index."
+mods = ["menu-bus"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/272"]
