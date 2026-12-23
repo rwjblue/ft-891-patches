@@ -1,7 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.5.1 has been tested only in simulation.
+not a receive-only analyzer. Version 0.5.2 has been tested only in simulation.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
 not leave SWEEP unattended or use it on-air. Never adjust or touch an
 antenna during a sweep. See the [bench card](bench-card.md) for limits.
@@ -63,7 +63,7 @@ On a refusal screen press MULTI or tap F to go back, not to transmit.
   The effective RX and TX frequencies must both match it.
 - **CHECK SWR CAL**: the selected detector correction is unavailable or
   invalid. Stop here. Don't substitute simulator values on a radio.
-- **SWEEP BUSY**: another tool owns scratch or both VFOs need full saves.
+- **SWEEP BUSY**: another tool owns the shared scratch workspace.
   Finish the other operation first.
 
 Stock warnings or competing inputs take priority. A beep or return to RX
@@ -96,10 +96,11 @@ commands.
 Factory checks still apply to each point. The 5 W limit is a setting,
 not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
 
-A dial turn or a CW mode change can leave a frequency save pending.
-On the opening press, SWEEP lets stock MAIN save the active VFO at the
-original frequency before any pass. It never asks to save a sweep point.
-A new pending save interrupts the pass.
+A dial turn, band change or CW mode change can leave a VFO save pending.
+On the opening press, SWEEP lets stock MAIN flush pending VFO saves at the
+original frequency before any pass (saving the inactive VFO first if both
+VFOs need a full-record save so neither record is lost). It never asks to
+save a sweep point. A new pending save interrupts the pass.
 
 ## Build
 
@@ -108,7 +109,7 @@ Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
 provider versions. Not part of Recommended.
 
-MAIN uses 3,788 bytes at 0x4C000, four dispatch pointers and one display
+MAIN uses 3,828 bytes at 0x4C000, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

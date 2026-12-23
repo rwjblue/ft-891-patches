@@ -167,13 +167,17 @@ _scan_tool:
 	mov.b r0h, @er2+
 	dec.b r0l
 	bne .Lclear_notice
-	mov.b #9, r0l
-	mov.b r0l, @(1,er1)
+	mov.b #1, r0l
+	mov.b r0l, @er1             ; cursor 1 (centered middle cell)
+	mov.b #10, r0l
+	mov.b r0l, @(1,er1)         ; layout 10 (3-cell single row)
 	adds #2, er1
 	adds #1, er1
 	mov.l #frozen_a, er2
 	mov.b #16, r0l
 	bsr .Lcopy:16
+	adds #4, er1
+	adds #2, er1                ; slot 1 (grid + 25): centered BACK button
 	mov.l #.Lback_cell, er2
 	mov.b #6, r0l
 	bra .Lcopy:16
@@ -274,12 +278,6 @@ _scan_turn:
 	beq .Lsetup_error:16
 	bsr .Lscale:16
 	beq .Lcal_error:16
-	; A full stock flush clears BOTH full-record flags. Never lose a
-	; pending save on the other VFO when both records need a full save.
-	mov.b @motion:24, r0l
-	and.b #0xa0, r0l
-	cmp.b #0xa0, r0l
-	beq .Lbusy:16
 	bsr .Lvfo_record:16
 	mov.b @er2, r0l
 	cmp.b #9, r0l               ; simplex SSB, CW, AM, FM, RTTY or DATA
@@ -324,15 +322,35 @@ _scan_turn:
 	mov.b r0l, @ticks:24
 	mov.b #RELEASE, r0l
 	mov.b r0l, @phase:24
-	; Settle an existing dial save while still at the operator's exact
+	; Settle existing VFO saves while still at the operator's exact
 	; frequency. Never write dirty flags ourselves or flush a scan point.
-	; Stock flush_vfo / beep_error are not guaranteed to preserve ER4-ER6
+	; Stock flush_vfo clears BOTH full-record bits (0x80 and 0x20) at once,
+	; so when both VFOs need a full save, flush the inactive VFO first and
+	; then persist the active VFO via save_vfo before settling any remaining
+	; active mode/frequency dirty bit. Preserve ER4-ER6 across stock calls
 	; for key-bus callers (modal_key / function-pages).
 	bsr .Lpending:16
 	beq .Larmed
 	stm.l er4-er6, @-er7
+	mov.b @motion:24, r0l
+	and.b #0xa0, r0l
+	cmp.b #0xa0, r0l
+	bne .Lflush_active
+	btst #7, @split:24
+	bne .Lflush_other_a
+	jsr @load_b:24
+	bra .Lflush_other
+.Lflush_other_a:
+	jsr @load_a:24
+.Lflush_other:
+	jsr @flush_vfo:24
+	jsr @load_rx:24
+	jsr @save_vfo:24
+	bra .Lflush_check
+.Lflush_active:
 	jsr @load_rx:24
 	jsr @flush_vfo:24
+.Lflush_check:
 	; A full flush can leave the mode/frequency bit pending.
 	bsr .Lpending:16
 	beq .Larmed_restore

@@ -1,6 +1,6 @@
 # SWR Sweep · verification
 
-**Version 0.5.1 has no hardware results.** Do not use it on-air. SWEEP
+**Version 0.5.2 has no hardware results.** Do not use it on-air. SWEEP
 changes frequency and requests TX automatically on release of MULTI.
 Repeat does not stop after three passes: the RX rests do not establish a
 safe duty cycle or guarantee cooling. Never leave a sweep unattended or
@@ -18,10 +18,13 @@ Check all ten [supported bands](README.md#where-will-it-sweep), all five
 spacings, the 41 actual gate frequencies, LOW/CUR labels and exact VFO
 restoration. Compare 7.150 MHz on full and narrower regional tables.
 Include both edge shifts, a non-kHz start, a narrow repeat and a pause
-interrupted by PTT. Check that denied starts show the right reason and
-BACK never starts a pass, including 60 m with broad stock limits. Include
-ordinary dial steps, a front-panel CW → LSB change, both simplex VFOs and
-the supported mode families. Check that a pending save records only the
+interrupted by PTT. Check that denied starts show the right reason with
+`[BACK]` centered in the 3-cell notice row and BACK never starts a pass,
+including 60 m with broad stock limits. Include ordinary dial steps, a
+front-panel CW → LSB change, both simplex VFOs, dual full-record dirty VFO
+saves (both VFOs persisted cleanly without `SWEEP BUSY`), consecutive passes
+(exit via `F`, direct `MULTI` restart, pause, and abort), and the supported
+mode families. Check that a pending save records only the
 starting frequency and a simulated mid-pass reset returns to it. Repeat
 past three passes and past the former whole-session lease, verifying
 new tokens only after RX rest at the original frequency. Check pause,

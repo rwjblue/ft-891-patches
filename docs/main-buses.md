@@ -161,8 +161,11 @@ calibration and detector inputs, not the answers or the next frequency.
   single dial step. On a valid press with scratch acquired, load the active
   RX record and run the stock flush only if that record is dirty. A full
   flush can leave a frequency save pending, so allow one more stock flush
-  at home. Refuse two simultaneous full saves because stock clears both
-  full-record bits together. Preserve an inactive frequency save. Every
+  at home. When both VFO records have pending full saves (`0xff200d & 0xa0 == 0xa0`),
+  flush the inactive VFO first (since stock clears both full-record bits together)
+  and then persist the active VFO via stock `vfo_update_band_and_save` before
+  settling any remaining mode/frequency bit, preserving an inactive frequency save
+  instead of refusing with `SWEEP BUSY`. Every
   active tick checks the captured selector, mode and active dirty bits;
   a change aborts rather than saving a temporary point or starting again.
 - **Acquire:** Recheck the plan before each move. Scratch bytes 42–45
