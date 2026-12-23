@@ -13,7 +13,7 @@ Use this checklist when verifying `patches/cessb` v0.2.0 (`MAIN 01-10` + `DSP 02
 
 - [ ] Confirmed **Menu `18-02 DSP VERSION == 02-05`** on the target radio.
 - [ ] Verified stock `AH065_V0205.dat` (`124,260` bytes, SHA-256 `c5ca7361d8baa5891994c54baf94b1f879a7e504bc2a3f8f3e4181c7f7d53600`).
-- [ ] Built private `.dat` / stackable `"dat-l2"` JSON strictly outside any Git/jj checkout and confirmed composed `.dat` length is `<= 131,072` bytes (`126,956 B` solo; `127,316 B` with `dsp-idle`; `131,044 B` with both `dsp-idle` and `ft891_scope`).
+- [ ] Built private `.dat` / stackable `"dat-l2"` JSON strictly outside any Git/jj checkout and confirmed composed `.dat` length is `<= 131,072` bytes (`125,900 B` solo; `126,196 B` with `dsp-idle`; `127,292 B` with `dsp-idle` + `cat-dvs-upload`; `131,020 B` with all four including `ft891_scope`).
 - [ ] Flashed in **`DSP WRITE MODE`** (`[PWR/LOCK]` + `[F]` + `[C]` while powering on; keep rear `PGM` switch at `RIGHT`) with version and SHA-256 guards.
 - [ ] Confirmed stock recovery readiness: `cessb` contains zero EMIFA (`0x60000000`) references, so stock `AH065_V0205.dat` can be reflashed via `DSP WRITE MODE` at any time.
 

@@ -33,7 +33,7 @@ Stock FT-891 DSP `02-05` (`TMS320C6746` at `368.64 MHz`) busy-spins 100% in `dsp
 - **Target:** DSP `02-05` (`CS4270` codec only). Zero MAIN or PANEL changes.
 - **Requires:** None (standalone).
 - **Conflicts:** None.
-- **Stacks cleanly with `ft891_scope`:** Uses `0x1183E000..0x1183E15F` (352 B), completely disjoint from `ft891_scope`'s hook (`0x1180EB24`), FFT buffers (`0x1183A000..0x1183C3FF`), cave (`0x1183F000..0x1183FE87`), and virtual peek (`0x1183FF00..0x1183FFFF`). Combined `.dat` size (`128,348 B`) stays safely under the `131,072 B` (`0x20000`, 2 × 64 KiB) NOR sector ceiling (`2,724 B` headroom).
+- **Stacks cleanly with `ft891_scope`, `cat-dvs-upload`, and `cessb`:** Uses `0x1183E000..0x1183E11F` (288 B), completely disjoint from `ft891_scope`'s hook (`0x1180EB24`), FFT buffers (`0x1183A000..0x1183C3FF`), cave (`0x1183F000..0x1183FE87`), and virtual peek (`0x1183FF00..0x1183FFFF`), as well as `cat-dvs-upload` (`0x1183E200..0x1183E63F`) and `cessb` (`0x1183D000..0x1183D65F`). Full 4-way combined `.dat` size (`131,020 B`) stays safely under the `131,072 B` (`0x20000`, 2 × 64 KiB) NOR sector ceiling (`52 B` headroom).
 - **Excluded from universal `bench-kit` Stage 2D:** Opt-in only via `--include-dsp-0205` with explicit `Menu 18-02 == 02-05` verification.
 
 ## Resource footprint
@@ -42,7 +42,7 @@ Stock FT-891 DSP `02-05` (`TMS320C6746` at `368.64 MHz`) busy-spins 100% in `dsp
 | --- | --- | --- |
 | DSP `02-05` in-place edits | `0x11812ed0`, `0x11812ed4`, `0x11812f00`, `0x11812f64`, `0x11812f68` | 5 words in `dsp_isr_int7` (250 Hz `SPI1` throttle + continuous AGC/S-meter averaging + 208 ms `LED1` blink). |
 | DSP `02-05` hooks | `0x1180928c` (`CALLP.S2 dsp_auto_notch_gate, B3 \|\|`), `0x11809294` (`CALLP.S2 dsp_dnr_gate, B3 \|\|`), `0x11815170` (`B.S1 dsp_idle_loop`) | Preserves parallel `p`-bit in non-compact FP `0x11809280`; reuses stock `0x11815174` `NOP 5`. |
-| DSP L2 cave | `0x1183E000`–`0x1183E15F` (352 B) | 84 active instructions + 4 `NOP` padding words = 11 non-compact 32-byte fetch packets; zero EMIFA (`0x60000000`) references. |
+| DSP L2 cave | `0x1183E000`–`0x1183E11F` (288 B) | 68 active instructions + 4 `NOP` padding words = 9 non-compact 32-byte fetch packets; zero EMIFA (`0x60000000`) references. |
 | DSP L2 RAM / Stack | `0 B` L2 RAM, `0 B` stack | Uses only caller-saved `A0..A7`, `B0`, and `B3`. |
 | MAIN / PANEL | `0 B` | DSP-only patch (`"format": "dat-l2"`). |
 

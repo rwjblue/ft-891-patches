@@ -1,6 +1,7 @@
 ; FT-891 Controlled-Envelope SSB (CESSB) Speech Processor (DSP 02-05 / CS4270 only).
 ;
-; Placed at L2 SRAM 0x1183D000..0x1183DA7F (2688 B, 32-byte aligned, non-compact).
+; Compact single-table Q17 79-tap Kaiser(5.0) FIR + symmetric Q15 64-tap polyphase
+; implementation placed at L2 SRAM 0x1183D000 (32-byte aligned, non-compact).
 ; Scratch L2 RAM: 0x11839000..0x11839CFF (3328 B):
 ;   0x11839000..0x11839BFF : 6 x 512 B (128-float) power-of-2 FIR delay rings
 ;   0x11839C00..0x11839C3F : 2 x 32 B (8-float) 1:8 polyphase interpolator rings
@@ -8,82 +9,58 @@
 ;
 ; Hooks:
 ;   1. 0x1180a6cc (dsp_tx_proc_run_main): CALLP.S2 cessb_proc_bypass, B3 ||
-;      Runs after stock PROC level/drive math (0x11832b5a/0x11832b5c).
-;      Skips pre-filter dsp_tx_proc_compress when USB/LSB (mode 0/1) & PROC ON;
-;      tail-branches to stock dsp_tx_proc_compress otherwise.
+;      Skips pre-filter dsp_tx_proc_compress when USB/LSB (mode <= 1), PROC ON
+;      (low 12 bits != 0), and bit 14 == 0 (Menu 19-13 CESSB = ON).
 ;   2. 0x11815c70 (dsp_tx_mod_run): CALLP.S2 cessb_mod_ssb_hook, B3 ||
 ;      (A4 = I_96k[32], B4 = Q_96k[32], A6 = IF_out_96k[32])
-;      Falls back bit-exact to stock dsp_tx_mod_ssb_run when PROC OFF or mode >= 2.
-;      When USB/LSB & PROC ON, runs:
-;        8:1 decimate (already <4.8 kHz, >72 dB down above 6 kHz)
-;        -> Weaver -1500 Hz fold (exact 8-pt LUT)
-;        -> 95-tap symmetric linear-phase FIR1 pre-bandlimit (280-2720 Hz)
-;        -> complex envelope clipper (drive from 0x11832b5c, limit 0.106f, COMP meter 0x11832b74)
-;        -> 95-tap symmetric linear-phase FIR1 cleanup
-;        -> 3-sample centered W9GR overshoot compensator (g = 1.95f)
-;        -> 95-tap symmetric linear-phase FIR2 final cleanup (200-2800 Hz)
-;        -> Weaver +1500 Hz unfold
-;        -> 64-tap (8x8) linear-phase 1:8 polyphase FIR interpolator
-;        -> 24 kHz quadrature NCO upconverter (tracks 0x59 shift) + [-0.30f, +0.30f] clamp.
-;
-; ABI contract:
-;   - Uses 0 bytes of B15 stack; preserves A10..A15, B10..B15 across all paths.
-;   - Zero EMIFA (0x60000000..0x603FFFFF) or DVS state writes; all stores statically
-;     bounded to cessb_l2_ram (0x11839000..0x11839D00), stock SSB/COMP globals, or A6.
+;      Falls back bit-exact to stock dsp_tx_mod_ssb_run when PROC OFF, mode >= 2,
+;      or bit 14 == 1 (Menu 19-13 CESSB = OFF).
+;      Uses stock DSP math helpers (dsp_memset, dsp_fast_sqrtf, dsp_math_divf,
+;      dsp_math_cosf, dsp_math_sinf) to fit all 4 DSP patches (ft891_scope +
+;      dsp-idle + cat-dvs-upload + cessb) under the 131,072 B 2-sector NOR ceiling.
 
 ; ============================================================================
-; Hook 1: cessb_proc_bypass (0x1180a6cc -> skips pre-filter compressor in SSB+PROC)
-;   Checks USB/LSB (mode <= 1), PROC ON (low 12 bits != 0), and bit 14 == 0
-;   (CESSB_BYPASS clear; bit 14 = 1 from Menu 19-13 OFF forces stock PROC).
+; Hook 1: cessb_proc_bypass (0x1180a6cc)
 ; ============================================================================
 cessb_proc_bypass:
-    ; Load dsp_reg_tx_mode (0x118320ae) and dsp_reg_tx_proc_level (+5 halfwords).
     MVKL.S1   dsp_reg_tx_mode, A1
     MVKH.S1   dsp_reg_tx_mode, A1
-    LDHU.D1T1 *A1, A0              ; tx_mode: USB=0, LSB=1 -> (mode >> 1) == 0
-    LDHU.D1T1 *+A1[5], A2          ; raw 0x56 word: bit 14 = CESSB_BYPASS, low 12 = level
+    LDHU.D1T1 *A1, A0              ; tx_mode: USB=0, LSB=1
+    LDHU.D1T1 *+A1[5], A2          ; raw 0x56 word (+10 B): bit 14 = CESSB_BYPASS
     MVK.S1    0x0FFF, A1
     NOP       3
-    SHRU.S1   A0, 1, A0
-    [A0] B.S1 dsp_tx_proc_compress
-    NOP       5
-    AND.L1    A1, A2, A0           ; level = raw & 0x0FFF (0 if PROC OFF 0x1000)
-    SHRU.S1   A2, 14, A2           ; bit 14 = CESSB_BYPASS (1 = stock PROC)
-    [A2] ZERO.L1 A0
-    [!A0] B.S1 dsp_tx_proc_compress
-    NOP       5
-
-    ; USB/LSB with PROC ON & CESSB enabled: bypass stock pre-filter compressor cleanly.
-    B.S2      B3
+    SHRU.S1   A0, 1, A3            ; != 0 if mode >= 2
+    AND.L1    A1, A2, A0           ; level = raw & 0x0FFF
+    SHRU.S1   A2, 14, A1           ; != 0 if bit 14 set
+    OR.L1     A3, A1, A1           ; != 0 if bypassed (predicate reg A1)
+    [A1] ZERO.L1 A0
+    [A0] BNOP.S2 B3, 5             ; active -> skip stock pre-compressor
+    B.S1      dsp_tx_proc_compress ; inactive -> run stock pre-compressor
     NOP       5
 
 ; ============================================================================
-; Hook 2: cessb_mod_ssb_hook (0x11815c70 -> Weaver-folded CESSB + polyphase IF)
+; Hook 2: cessb_mod_ssb_hook (0x11815c70)
 ;   Entry: A4 = I_96k[32], B4 = Q_96k[32], A6 = IF_out_96k[32], B3 = return addr
 ; ============================================================================
 cessb_mod_ssb_hook:
-    ; Load dsp_reg_tx_mode (0x118320ae) and dsp_reg_tx_proc_level (+5 halfwords).
     MVKL.S1   dsp_reg_tx_mode, A1
     MVKH.S1   dsp_reg_tx_mode, A1
-    LDHU.D1T1 *A1, A0              ; tx_mode <= 1 (USB=0, LSB=1; skip DATA-L=4/DATA-U=9)
-    LDHU.D1T1 *+A1[5], A2          ; raw 0x56 word: bit 14 = CESSB_BYPASS, low 12 = level
+    LDHU.D1T1 *A1, A0
+    LDHU.D1T1 *+A1[5], A2
     MVK.S1    0x0FFF, A1
     NOP       3
-    SHRU.S1   A0, 1, A0
-    [A0] B.S1 cessb_fallback_stock
-    NOP       5
-    AND.L1    A1, A2, A0           ; level = raw & 0x0FFF (0 if PROC OFF 0x1000)
-    SHRU.S1   A2, 14, A2           ; bit 14 = CESSB_BYPASS (1 = stock PROC)
-    [A2] ZERO.L1 A0
-    [!A0] B.S1 cessb_fallback_stock
-    NOP       5
+    SHRU.S1   A0, 1, A3
+    AND.L1    A1, A2, A0
+    SHRU.S1   A2, 14, A1
+    OR.L1     A3, A1, A1
+    [A1] ZERO.L1 A0
+    [!A0] BNOP.S1 cessb_fallback_stock, 5
 
-    ; ---- Active CESSB path: save callee-saved regs (zero B15 stack used) ----
-    MVKL.S2   cessb_save_b12, B1
-    MVKH.S2   cessb_save_b12, B1
-    STW.D2T2  B12, *B1
-    MVKL.S2   cessb_state, B12
-    MVKH.S2   cessb_state, B12
+    ; Save callee-saved regs (zero B15 stack used).
+    MVKL.S2   cessb_state, B1
+    MVKH.S2   cessb_state, B1
+    STW.D2T2  B12, *+B1[25]
+    MV.L2     B1, B12
     STW.D2T1  A10, *+B12[16]
     STW.D2T1  A11, *+B12[17]
     STW.D2T1  A12, *+B12[18]
@@ -94,424 +71,276 @@ cessb_mod_ssb_hook:
     STW.D2T2  B11, *+B12[23]
     STW.D2T2  B13, *+B12[24]
 
-    ; Preserve return address in B10, output arg buf in A14, I/Q ptrs in A15/B11.
-    MV.L2     B3, B10
-    MV.L1     A6, A14
-    MV.L1     A4, A15
-    MV.L2     B4, B11
-
-    ; ---- Check click-free reset trigger (active_flag == 0 OR stock nco_cos_phase == 0) ----
-    LDW.D2T1  *+B12[0], A0
-    MVKL.S1   dsp_tx_mod_ssb_nco_cos_phase, A1
-    MVKH.S1   dsp_tx_mod_ssb_nco_cos_phase, A1
-    LDW.D1T2  *A1, B0
-    NOP       4
-    [!A0] B.S1 cessb_do_reset
-    NOP       5
-    [B0] B.S2 cessb_after_reset
-    NOP       5
-
-cessb_do_reset:
-    ; Zero 0x11839000..0x11839C5F (792 words = 6 FIR rings + 2 interp rings + wr_idx + os_*).
-    ; Mask offset with 0x3FF (1024 words = 4096 B aligned at 0x11839000) for sound CFG proof.
-    MVKL.S1   cessb_ring_pre_i, A5
-    MVKH.S1   cessb_ring_pre_i, A5
-    MVK.S1    0x03FF, A6
-    MVK.S2    792, B0
-    ZERO.L1   A2
-    ZERO.L1   A3
-cessb_zero_loop:
-    AND.L1    A6, A3, A7
-    SHL.S1    A7, 2, A7
-    OR.L1     A5, A7, A8
-    STW.D1T1  A2, *A8
-    ADD.L1    1, A3, A3
-    ADD.L2    -1, B0, B0
-    [B0] B.S2 cessb_zero_loop
-    NOP       5
-
-    ; Initialize active_flag=1, nco_c=1.0f, nco_s=0.0f, cached_inc=0, min_gain=1.0f, sentinel=1.0f.
-    MVK.S1    1, A0
-    STW.D2T1  A0, *+B12[0]
-    MVKL.S1   0x3F800000, A1
-    MVKH.S1   0x3F800000, A1
-    STW.D2T1  A1, *+B12[8]         ; nco_c = 1.0f
-    ZERO.L1   A2
-    STW.D2T1  A2, *+B12[9]         ; nco_s = 0.0f
-    STW.D2T1  A2, *+B12[12]        ; cached_inc = 0 (forces cos/sin refresh)
-    MVKL.S1   dsp_tx_proc_min_gain, A3
-    MVKH.S1   dsp_tx_proc_min_gain, A3
-    STW.D1T1  A1, *A3              ; COMP meter min_gain = 1.0f
-    MVKL.S1   dsp_tx_mod_ssb_nco_cos_phase, A3
-    MVKH.S1   dsp_tx_mod_ssb_nco_cos_phase, A3
-    STW.D1T1  A1, *A3              ; non-zero sentinel (cleared by stock ssb_init on re-key)
-
-cessb_after_reset:
-    ; ---- Sync TX IF shift (0x59) if changed mid-TX ----
-    MVKL.S1   dsp_reg_tx_if_shift, A1
-    MVKH.S1   dsp_reg_tx_if_shift, A1
-    LDH.D1T1  *A1, A2
+    ; Anchor B13 at cessb_weaver_lut; check click-free reset while preserving args.
+    MVKL.S2   cessb_weaver_lut, B13
+    MVKH.S2   cessb_weaver_lut, B13
     MVKL.S2   dsp_tx_mod_ssb_cached_shift, B1
     MVKH.S2   dsp_tx_mod_ssb_cached_shift, B1
-    LDH.D2T2  *B1, B2
-    NOP       4
-    CMPEQ.L1X A2, B2, A0
-    [A0] B.S1 cessb_check_nco_inc
-    NOP       5
+    LDW.D2T1  *+B12[0], A0         ; active_flag
+    LDW.D2T2  *+B1[3], B0          ; dsp_tx_mod_ssb_nco_cos_phase (+12 B)
+    MV.L2     B3, B10              ; save outer return addr
+    MV.L1     A6, A14              ; IF_out_96k
+    MV.L1     A4, A15              ; I_96k
+    MV.L2     B4, B11              ; Q_96k
+    [!A0] BNOP.S1 cessb_do_reset, 5
+    [B0] BNOP.S2 cessb_after_reset, 5
 
-    ; Shift changed: update cached_shift and phase_inc = (24000 + 10*shift) * (2*pi/96000).
-    STH.D2T1  A2, *B1
-    INTSP.L1  A2, A3
-    MVKL.S1   0x41200000, A4       ; 10.0f
-    MVKH.S1   0x41200000, A4
-    NOP       1
-    MPYSP.M1  A3, A4, A3
-    MVKL.S1   0x46BB8000, A4       ; 24000.0f
-    MVKH.S1   0x46BB8000, A4
-    NOP       1
-    ADDSP.L1  A3, A4, A3
-    MVKL.S1   0x3889421E, A4       ; 2*pi / 96000.0f
-    MVKH.S1   0x3889421E, A4
-    NOP       1
-    MPYSP.M1  A3, A4, A3
-    MVKL.S1   dsp_tx_mod_ssb_phase_inc, A1
-    MVKH.S1   dsp_tx_mod_ssb_phase_inc, A1
-    NOP       1
-    STW.D1T1  A3, *A1
-
-cessb_check_nco_inc:
-    ; ---- Refresh (step_c, step_s) via stock cosf/sinf if phase_inc changed ----
-    MVKL.S1   dsp_tx_mod_ssb_phase_inc, A1
-    MVKH.S1   dsp_tx_mod_ssb_phase_inc, A1
-    LDW.D1T1  *A1, A4
-    LDW.D2T2  *+B12[12], B0
-    NOP       4
-    CMPEQ.L1X A4, B0, A0
-    [A0] B.S1 cessb_start_block
-    NOP       5
-
-    STW.D2T1  A4, *+B12[12]        ; cached_inc = phase_inc
-    MV.L1     A4, A12              ; save phase_inc in callee-saved A12
-    CALLP.S2  dsp_math_cosf, B3
-    STW.D2T1  A4, *+B12[10]        ; step_c = cos(phase_inc)
-    MV.L1     A12, A4
-    CALLP.S2  dsp_math_sinf, B3
-    STW.D2T1  A4, *+B12[11]        ; step_s = sin(phase_inc)
-
-cessb_start_block:
-    ; Load PROC drive gain (10^(0.12*lvl/20)) into A12, wr_idx into A13, loop count 4 into B13.
-    MVKL.S1   dsp_tx_proc_drive_gain, A1
-    MVKH.S1   dsp_tx_proc_drive_gain, A1
-    LDW.D1T1  *A1, A12
-    LDW.D2T1  *+B12[1], A13
-    MVK.S2    4, B13
-    NOP       3
-
-; ============================================================================
-; Outer 12 kHz sample loop (4 samples/block, indices 0, 8, 16, 24 of I_96k/Q_96k)
-;   Live callee-saved across loop:
-;     A12 = drive, A13 = wr_idx (0..127), A14 = IF_out ptr (_ARG_BUF),
-;     A15 = I_96k ptr, B10 = return addr, B11 = Q_96k ptr, B12 = cessb_state, B13 = count
-; ============================================================================
-cessb_sample_loop:
-    ; 1. Read decimated I/Q sample (advance pointers by 8 floats = 32 bytes; 2x ADD +16).
-    LDW.D1T1  *A15, A10
-    LDW.D2T1  *B11, A11
-    ADD.D1    A15, 16, A15
-    ADD.D2    B11, 16, B11
-    ADD.D1    A15, 16, A15
-    ADD.D2    B11, 16, B11
-
-    ; 2. Weaver fold down by -1500 Hz using cessb_weaver_lut[(wr_idx & 7)*2]:
-    ;    If = I*wc + Q*ws,  Qf = Q*wc - I*ws.
-    AND.L1    7, A13, A0
-    SHL.S1    A0, 3, A0            ; byte offset = (wr_idx & 7) * 8
-    MVKL.S1   cessb_weaver_lut, A1
-    MVKH.S1   cessb_weaver_lut, A1
-    ADD.L1    A1, A0, A1
-    LDW.D1T1  *+A1[0], A2          ; wc
-    LDW.D1T1  *+A1[1], A3          ; ws
-    NOP       4
-    MPYSP.M1  A10, A2, A4          ; I*wc
-    MPYSP.M1  A11, A3, A5          ; Q*ws
-    MPYSP.M1  A11, A2, A6          ; Q*wc
-    MPYSP.M1  A10, A3, A7          ; I*ws
-    NOP       3
-    ADDSP.L1  A4, A5, A10          ; If = I*wc + Q*ws
-    SUBSP.L1  A6, A7, A11          ; Qf = Q*wc - I*ws
-    NOP       3
-
-    ; 3. Pre-FIR1 (95-tap linear-phase bandlimit 280-2720 Hz on folded I & Q).
+cessb_do_reset:
+    ; Zero 0x11839000..0x11839C7F (3200 B: rings + cessb_state[0..15], incl. nco_s & cached_inc)
+    ; via stock dsp_memset, preserving callee-saved slots cessb_state[16..25] at 0x11839C80+.
     MVKL.S1   cessb_ring_pre_i, A4
     MVKH.S1   cessb_ring_pre_i, A4
-    MVKL.S2   cessb_fir1_half, B4
-    MVKH.S2   cessb_fir1_half, B4
+    ZERO.L2   B4
+    MVK.S1    3200, A6
+    CALLP.S2  dsp_memset, B3
+
+    ; Init active_flag(non-zero), nco_c, min_gain, sentinel all = 1.0f (leaves B1=cached_shift).
+    LDW.D2T1  *+B13[8], A1         ; 1.0f (0x3f800000 != 0)
+    MVKL.S1   dsp_tx_proc_min_gain, A3
+    MVKH.S1   dsp_tx_proc_min_gain, A3
+    MVKL.S2   dsp_tx_mod_ssb_cached_shift, B1
+    MVKH.S2   dsp_tx_mod_ssb_cached_shift, B1
+    STW.D2T1  A1, *+B12[0]         ; active_flag != 0
+    STW.D2T1  A1, *+B12[8]         ; nco_c = 1.0f
+    STW.D1T1  A1, *A3              ; COMP meter min_gain = 1.0f
+    STW.D2T1  A1, *+B1[3]          ; nco_cos_phase sentinel = 1.0f
+
+cessb_after_reset:
+    ; B1 = dsp_tx_mod_ssb_cached_shift. Compute phase_inc = pi/2 + shift*(pi/4800),
+    ; pre-fold scale_Q = sideband_sign * (0.281f / 32768), and update cos/sin on change.
+    MVKL.S1   dsp_reg_tx_if_shift, A1
+    MVKH.S1   dsp_reg_tx_if_shift, A1
+    LDH.D1T1  *A1, A2              ; tx_if_shift
+    LDW.D2T1  *+B1[5], A3          ; sideband_sign (+20 B)
+    LDW.D2T1  *+B13[15], A1        ; 0.281f / 32768.0f
+    LDW.D2T1  *+B13[18], A4        ; pi/4800.0f
+    LDW.D2T1  *+B13[19], A5        ; pi/2.0f
+    LDW.D2T2  *+B12[12], B0        ; cached_inc
+    INTSP.L1  A2, A6               ; A2 ready!
+    MPYSP.M1  A3, A1, A3           ; scale_Q = sideband_sign * (0.281f/32768)
+    NOP       2
+    MPYSP.M1  A6, A4, A6           ; shift * (pi/4800)
+    STW.D2T1  A3, *+B12[14]        ; cache scale_Q for phase_loop
+    NOP       2
+    ADDSP.L1  A6, A5, A4           ; phase_inc = pi/2 + shift * (pi/4800)
+    NOP       3
+    CMPEQ.L1X A4, B0, A0
+    [A0] BNOP.S1 cessb_start_block, 5
+
+    STH.D2T1  A2, *B1              ; keep stock cached_shift synced
+    STW.D2T1  A4, *+B1[2]          ; keep stock phase_inc synced
+    STW.D2T1  A4, *+B12[12]
+    MV.L1     A4, A12
+    CALLP.S2  dsp_math_cosf, B3
+    STW.D2T1  A4, *+B12[10]
+    MV.L1     A12, A4
+    CALLP.S2  dsp_math_sinf, B3
+    STW.D2T1  A4, *+B12[11]
+
+cessb_start_block:
+    LDW.D2T1  *+B12[1], A13        ; wr_idx (always multiple of 4 at block start!)
+
+; ============================================================================
+; Outer 12 kHz sample loop (4 samples/block; stops when (wr_idx & 3) == 0)
+; ============================================================================
+cessb_sample_loop:
+    ; 1. Read decimated I/Q sample (advance pointers by 32 B).
+    LDW.D1T1  *A15, A10
+    LDW.D2T1  *B11, A11
+    MVK.S1    32, A1
+    ADD.L1    A15, A1, A15
+    ADD.L2X   B11, A1, B11
+
+    ; 2. Weaver fold (-1500 Hz -> sin offset = -2).
+    MVK.S1    -2, A0
+    CALLP.S2  cessb_weaver_rot, B3
+
+    ; 3. Pre-FIR1 (79-tap Q17 Kaiser LP).
+    MVKL.S1   cessb_ring_pre_i, A4
+    MVKH.S1   cessb_ring_pre_i, A4
     CALLP.S2  cessb_fir_pair, B3
 
-    ; 4. Stage 2: Complex envelope clipper (drive * (If, Qf) clamped to |z| <= 0.106f).
-    MPYSP.M1  A10, A12, A10        ; I_d = If * drive
-    MPYSP.M1  A11, A12, A11        ; Q_d = Qf * drive
+    ; 4. Complex envelope clipper (drive * (If, Qf) clamped to |z| <= 0.106f).
+    MVKL.S1   dsp_tx_proc_drive_gain, A1
+    MVKH.S1   dsp_tx_proc_drive_gain, A1
+    LDW.D1T1  *A1, A2              ; drive_gain
+    LDW.D2T1  *+B13[9], A6         ; LIMIT_SQ (preserved across cessb_mag_sq)
+    LDW.D2T1  *+B13[10], A5        ; LIMIT (preserved across cessb_mag_sq)
+    NOP       2
+    MPYSP.M1  A10, A2, A10
+    MPYSP.M1  A11, A2, A11
     NOP       3
-    MPYSP.M1  A10, A10, A4         ; I_d^2
-    MPYSP.M1  A11, A11, A5         ; Q_d^2
-    NOP       3
-    ADDSP.L1  A4, A5, A4           ; m2 = I_d^2 + Q_d^2
-    MVKL.S1   0x3C381733, A5       ; LIMIT_SQ = 0.106f^2
-    MVKH.S1   0x3C381733, A5
-    NOP       1
-    CMPGTSP.S1 A4, A5, A0
-    [!A0] B.S1 cessb_no_clip
-    NOP       5
+    CALLP.S2  cessb_mag_sq, B3     ; A4 = A10^2 + A11^2 (clobbers only A3, A4)
+    CMPGTSP.S1 A4, A6, A0
+    [!A0] BNOP.S1 cessb_no_clip, 5
 
-    ; Clip: scale = LIMIT * rsqrt_nr(m2); update COMP meter min_gain (0x11832b74).
-    CALLP.S2  rsqrt_nr, B3         ; A4 = 1 / sqrt(m2)
-    MVKL.S1   0x3DD91687, A5       ; LIMIT = 0.106f
-    MVKH.S1   0x3DD91687, A5
-    MPYSP.M1  A4, A5, A6           ; scale = LIMIT / mag1
-    NOP       3
-    MPYSP.M1  A10, A6, A10
-    MPYSP.M1  A11, A6, A11
+    CALLP.S2  cessb_scale_mag, B3  ; A4 = LIMIT / sqrt(m2); A10 *= A4; A11 *= A4
     MVKL.S1   dsp_tx_proc_min_gain, A1
     MVKH.S1   dsp_tx_proc_min_gain, A1
-    LDW.D1T1  *A1, A2              ; current min_gain
+    LDW.D1T1  *A1, A2              ; current COMP min_gain
     NOP       4
-    CMPLTSP.S1 A6, A2, A0
-    [A0] STW.D1T1 A6, *A1
+    CMPLTSP.S1 A4, A2, A0
+    [A0] STW.D1T1 A4, *A1
 
 cessb_no_clip:
-    ; 5. FIR1 cleanup (95-tap linear-phase LPF removes clipping IMD).
+    ; 5. FIR1 cleanup (79-tap Q17 Kaiser LP).
     MVKL.S1   cessb_ring_f1_i, A4
     MVKH.S1   cessb_ring_f1_i, A4
-    MVKL.S2   cessb_fir1_half, B4
-    MVKH.S2   cessb_fir1_half, B4
     CALLP.S2  cessb_fir_pair, B3
 
-    ; 6. Stage 3: W9GR Overshoot Compensator (3-sample centered peak stretcher, g=1.95f).
-    ;    Compute m_next = sqrt(I1^2 + Q1^2) = m2 * rsqrt_nr(m2) if m2 > 1e-12 else 0.
-    MPYSP.M1  A10, A10, A4
-    MPYSP.M1  A11, A11, A5
-    NOP       3
-    ADDSP.L1  A4, A5, A4           ; m2
-    MVKL.S1   0x2B8CBCCC, A5       ; 1e-12f
-    MVKH.S1   0x2B8CBCCC, A5
-    NOP       1
-    CMPGTSP.S1 A4, A5, A0
-    ZERO.L1   A6                   ; default m_next = 0.0f
-    [!A0] B.S1 cessb_have_mnext
-    NOP       5
-
-    STW.D2T1  A4, *+B12[13]
-    CALLP.S2  rsqrt_nr, B3         ; A4 = 1 / sqrt(m2)
-    LDW.D2T1  *+B12[13], A5        ; m2
+    ; 6. W9GR Overshoot Compensator (3-sample centered peak stretcher, g = 1.95f).
+    CALLP.S2  cessb_mag_sq, B3     ; A4 = A10^2 + A11^2
+    LDW.D2T1  *+B13[13], A7        ; 1e-12f
     NOP       4
-    MPYSP.M1  A4, A5, A6           ; m_next = sqrt(m2)
-    NOP       3
+    CMPGTSP.S1 A4, A7, A0
+    [!A0] ZERO.L1 A4               ; default m_next = 0
+    [!A0] BNOP.S1 cessb_have_mnext, 5
+    CALLP.S2  dsp_fast_sqrtf, B3   ; A4 = m_next = sqrt(m2)
 
 cessb_have_mnext:
-    ; Load (os_m0, os_i1, os_q1, os_m1) from state, shift pipeline, compute e_st = max(m0, m1, m_next).
     LDW.D2T1  *+B12[4], A2         ; os_m0
-    LDW.D2T1  *+B12[5], A3         ; os_i1 (center sample to compensate)
-    LDW.D2T1  *+B12[6], A4         ; os_q1 (center sample to compensate)
+    LDW.D2T1  *+B12[5], A3         ; os_i1
+    LDW.D2T1  *+B12[6], A6         ; os_q1
     LDW.D2T1  *+B12[7], A5         ; os_m1
-    NOP       4
-    ; Shift pipeline: 0 <- 1, 1 <- (A10, A11, A6)
-    STW.D2T1  A3, *+B12[2]         ; os_i0 = os_i1
-    STW.D2T1  A4, *+B12[3]         ; os_q0 = os_q1
-    STW.D2T1  A5, *+B12[4]         ; os_m0 = os_m1
-    STW.D2T1  A10, *+B12[5]        ; os_i1 = I1
-    STW.D2T1  A11, *+B12[6]        ; os_q1 = Q1
-    STW.D2T1  A6, *+B12[7]         ; os_m1 = m_next
-
-    ; Move center sample (os_i1, os_q1) into A10, A11 for compensation & FIR2.
+    LDW.D2T1  *+B13[10], A8        ; LIMIT
+    STW.D2T1  A10, *+B12[5]
+    STW.D2T1  A11, *+B12[6]
+    STW.D2T1  A4, *+B12[7]         ; os_m1 = m_next
+    STW.D2T1  A5, *+B12[4]
     MV.L1     A3, A10
-    MV.L1     A4, A11
+    MV.L1     A6, A11
 
-    ; e_st = max(A2, A5, A6) -> A7
     CMPGTSP.S1 A5, A2, A0
-    MV.L1     A2, A7
-    [A0] MV.L1 A5, A7
-    CMPGTSP.S1 A6, A7, A0
-    [A0] MV.L1 A6, A7
+    [A0] MV.L1 A5, A2              ; A2 = max(m0, m1)
+    CMPGTSP.S1 A4, A2, A0
+    [A0] MV.L1 A4, A2              ; A2 = max(m0, m1, m_next)
 
-    ; If e_st > LIMIT (0.106f): denom = 1.0f + 1.95f * (e_st * INV_LIMIT - 1.0f); z /= denom.
-    MVKL.S1   0x3DD91687, A5       ; LIMIT = 0.106f
-    MVKH.S1   0x3DD91687, A5
-    CMPGTSP.S1 A7, A5, A0
-    [!A0] B.S1 cessb_no_os
-    NOP       5
+    CMPGTSP.S1 A2, A8, A0
+    [!A0] BNOP.S1 cessb_no_os, 5
 
-    MVKL.S1   0x4116F182, A5       ; INV_LIMIT = 1/0.106f
-    MVKH.S1   0x4116F182, A5
-    MPYSP.M1  A7, A5, A4           ; e_st / LIMIT
-    MVKL.S1   0x3F800000, A5       ; 1.0f
-    MVKH.S1   0x3F800000, A5
-    NOP       1
-    SUBSP.L1  A4, A5, A4           ; over = e_st/LIMIT - 1.0f
-    MVKL.S1   0x3FF9999A, A6       ; os_gain = 1.95f
-    MVKH.S1   0x3FF9999A, A6
-    NOP       1
-    MPYSP.M1  A4, A6, A4           ; 1.95f * over
+    ; denom = 1 + 1.95*(peak/LIMIT - 1) = (1.95/LIMIT)*peak - 0.95
+    LDW.D2T1  *+B13[11], A5        ; 1.95f / LIMIT
+    LDW.D2T1  *+B13[12], A6        ; 0.95f
     NOP       3
-    ADDSP.L1  A4, A5, A4           ; denom = 1.0f + 1.95f * over
+    MPYSP.M1  A2, A5, A5
+    LDW.D2T1  *+B13[8], A4         ; 1.0f (overlaps MPYSP latency!)
+    NOP       2
+    SUBSP.L1  A5, A6, A5           ; denom
     NOP       3
-    CALLP.S2  rcp_nr, B3           ; A4 = 1 / denom
-    MPYSP.M1  A10, A4, A10
-    MPYSP.M1  A11, A4, A11
-    NOP       3
+    MV.L2X    A5, B4
+    CALLP.S2  cessb_div_scale, B3  ; A10 /= denom; A11 /= denom
 
 cessb_no_os:
-    ; 7. Final FIR2 cleanup (95-tap linear-phase LPF, 200-2800 Hz).
+    ; 7. Final FIR2 cleanup (shared 79-tap Q17 Kaiser LP).
     MVKL.S1   cessb_ring_f2_i, A4
     MVKH.S1   cessb_ring_f2_i, A4
-    MVKL.S2   cessb_fir2_half, B4
-    MVKH.S2   cessb_fir2_half, B4
     CALLP.S2  cessb_fir_pair, B3
 
-    ; 8. Weaver unfold up by +1500 Hz (same wr_idx & 7):
-    ;    Iu = I2*wc - Q2*ws,  Qu = Q2*wc + I2*ws.
+    ; 8. Weaver unfold (+1500 Hz -> sin offset = +2, negates sin cleanly!).
+    MVK.S1    2, A0
+    CALLP.S2  cessb_weaver_rot, B3
+
+    ; 9. Push (Iu, Qu) into 32 B aligned polyphase rings (interp_q = interp_i + 32 = *+A2[8]).
     AND.L1    7, A13, A0
-    SHL.S1    A0, 3, A0
-    MVKL.S1   cessb_weaver_lut, A1
-    MVKH.S1   cessb_weaver_lut, A1
-    ADD.L1    A1, A0, A1
-    LDW.D1T1  *+A1[0], A2          ; wc
-    LDW.D1T1  *+A1[1], A3          ; ws
-    NOP       4
-    MPYSP.M1  A10, A2, A4          ; I2*wc
-    MPYSP.M1  A11, A3, A5          ; Q2*ws
-    MPYSP.M1  A11, A2, A6          ; Q2*wc
-    MPYSP.M1  A10, A3, A7          ; I2*ws
-    NOP       3
-    SUBSP.L1  A4, A5, A10          ; Iu
-    ADDSP.L1  A6, A7, A11          ; Qu
-    NOP       3
-
-    ; 9. Push (Iu, Qu) into 8-sample 32-byte-aligned polyphase rings (0x11839C00 / 0x11839C20).
-    AND.L1    7, A13, A0
-    SHL.S1    A0, 2, A0            ; byte offset in [0, 28]
-    MVKL.S1   cessb_interp_i, A1
-    MVKH.S1   cessb_interp_i, A1
-    OR.L1     A1, A0, A2
-    STW.D1T1  A10, *A2
-    MVKL.S1   cessb_interp_q, A1
-    MVKH.S1   cessb_interp_q, A1
-    OR.L1     A1, A0, A2
-    STW.D1T1  A11, *A2
-
-    ; 10. Generate 8 interpolated & quadrature-mixed 96 kHz IF samples (p = 0..7).
-    ;     B5 = phase ptr into cessb_poly_phases, B6 = phase count (8..1).
-    MVKL.S2   cessb_poly_phases, B5
-    MVKH.S2   cessb_poly_phases, B5
-    MVK.S2    8, B6
-
-cessb_phase_loop:
-    ; 8-tap polyphase dot product on I & Q rings -> A10 = I_96, A11 = Q_96.
-    ZERO.L1   A10
-    ZERO.L1   A11
-    MV.L1     A13, A3              ; ring tap idx = wr_idx (decrements mod 8)
-    MVK.S2    8, B0                ; 8 taps per phase
+    SHL.S1    A0, 2, A0
     MVKL.S1   cessb_interp_i, A8
     MVKH.S1   cessb_interp_i, A8
-    MVKL.S1   cessb_interp_q, A9
-    MVKH.S1   cessb_interp_q, A9
+    OR.L1     A8, A0, A2
+    STW.D1T1  A10, *A2
+    STW.D1T1  A11, *+A2[8]
+
+    ; 10. Generate 8 interpolated & quadrature-mixed 96 kHz IF samples (p = 0..7).
+    ZERO.L2   B6
+
+cessb_phase_loop:
+    SHRU.S2   B6, 2, B0            ; 0 for p=0..3, 1 for p=4..7
+    MV.L2     B6, B2
+    [B0] SUB.L2 7, B6, B2          ; mirrored phase 7 - p
+    SHL.S2    B2, 4, B2            ; * 16 B per phase
+    MVK.S2    80, B1               ; offset of cessb_poly_q15 from B13 (32 + 48)
+    ADD.L2    B13, B1, B5
+    ADD.L2    B5, B2, B5
+    [B0] ADD.D2 B5, 14, B5         ; reverse start for p=4..7
+    MVK.S2    2, B7
+    [B0] MVK.S2 -2, B7
+
+    ZERO.L1   A10
+    ZERO.L1   A11
+    MV.L1     A13, A3
+    MVK.S2    8, B0
 
 cessb_poly_tap_loop:
-    LDW.D2T2  *B5, B4              ; h_poly[p][m]
+    LDH.D2T2  *B5, B4              ; h_poly (ready at cycle 5)
     AND.L1    7, A3, A0
     SHL.S1    A0, 2, A0
-    OR.L1     A8, A0, A1
-    OR.L1     A9, A0, A2
-    LDW.D1T1  *A1, A4              ; ring_i[(wr_idx - m) & 7]
-    LDW.D1T1  *A2, A5              ; ring_q[(wr_idx - m) & 7]
-    ADD.D2    B5, 4, B5
+    OR.L1     A8, A0, A1           ; &interp_i[idx]
+    LDW.D1T1  *A1, A4              ; interp_i[idx] (ready at cycle 9)
+    LDW.D1T1  *+A1[8], A5          ; interp_q[idx] (ready at cycle 10)
+    INTSP.L2  B4, B4               ; B4 ready! (INTSP ready at cycle 10)
+    ADD.L2    B5, B7, B5
     ADD.L1    -1, A3, A3
     ADD.L2    -1, B0, B0
-    NOP       1
-    MPYSP.M1X A4, B4, A6
-    MPYSP.M1X A5, B4, A7
+    MPYSP.M1X A4, B4, A6           ; A4 & B4 both ready!
+    MPYSP.M1X A5, B4, A7           ; A5 & B4 both ready!
     NOP       3
     ADDSP.L1  A10, A6, A10
     ADDSP.L1  A11, A7, A11
     NOP       3
-    [B0] B.S2 cessb_poly_tap_loop
-    NOP       5
+    [B0] BNOP.S2 cessb_poly_tap_loop, 5
 
-    ; Advance 24 kHz NCO phasor:
-    ;   c_new = c*step_c - s*step_s
-    ;   s_new = s*step_c + c*step_s
+    ; Advance 24 kHz NCO phasor & quadrature-mix with pre-folded scale_I/scale_Q.
     LDW.D2T1  *+B12[8], A2         ; nco_c
     LDW.D2T1  *+B12[9], A3         ; nco_s
-    LDW.D2T2  *+B12[10], B1        ; step_c
-    LDW.D2T2  *+B12[11], B2        ; step_s
-    NOP       4
-    MPYSP.M1X A2, B1, A4           ; c*step_c
-    MPYSP.M1X A3, B2, A5           ; s*step_s
-    MPYSP.M1X A3, B1, A6           ; s*step_c
-    MPYSP.M1X A2, B2, A7           ; c*step_s
+    LDW.D2T2  *+B12[10], B1        ; inc_c
+    LDW.D2T2  *+B12[11], B2        ; inc_s
+    LDW.D2T1  *+B13[15], A1        ; scale_I = 0.281f / 32768.0f
+    LDW.D2T2  *+B12[14], B4        ; scale_Q = sideband_sign * scale_I
+    LDW.D2T1  *+B13[16], A6        ; +0.30f
+    LDW.D2T1  *+B13[17], A7        ; -0.30f
+    MPYSP.M1X A2, B1, A4           ; c*ic
+    MPYSP.M1X A3, B2, A5           ; s*is
+    MPYSP.M1X A3, B1, A0           ; s*ic
+    MPYSP.M1X A2, B2, A2           ; c*is
+    MPYSP.M1  A10, A1, A10         ; A10 *= scale_I (overlaps NCO MPYSP latency!)
+    MPYSP.M1X A11, B4, A11         ; A11 *= scale_Q (overlaps NCO MPYSP latency!)
+    SUBSP.L1  A4, A5, A4           ; new nco_c (A4 & A5 ready!)
+    ADDSP.L1  A0, A2, A3           ; new nco_s (A0 & A2 ready!)
     NOP       3
-    SUBSP.L1  A4, A5, A2           ; c_new
-    ADDSP.L1  A6, A7, A3           ; s_new
-    NOP       3
-    STW.D2T1  A2, *+B12[8]
+    STW.D2T1  A4, *+B12[8]
     STW.D2T1  A3, *+B12[9]
-
-    ; Quadrature mix: out = 0.281f * (I_96*c_new + sideband_sign*Q_96*s_new)
-    MVKL.S2   dsp_tx_mod_ssb_sideband_sign, B1
-    MVKH.S2   dsp_tx_mod_ssb_sideband_sign, B1
-    LDW.D2T2  *B1, B2              ; sideband_sign (+1.0f USB, -1.0f LSB)
-    MPYSP.M1  A10, A2, A4          ; I_96 * c_new
-    MPYSP.M1  A11, A3, A5          ; Q_96 * s_new
+    MPYSP.M1  A10, A4, A4          ; A10*scale_I * nco_c
+    MPYSP.M1  A11, A3, A5          ; A11*scale_Q * nco_s
     NOP       3
-    MPYSP.M1X A5, B2, A5           ; sign * Q_96 * s_new
+    ADDSP.L1  A4, A5, A4           ; final IF sample
     NOP       3
-    ADDSP.L1  A4, A5, A4           ; I*c + sign*Q*s
-    MVKL.S1   0x3E8FDF3B, A5       ; 0.281f
-    MVKH.S1   0x3E8FDF3B, A5
-    NOP       1
-    MPYSP.M1  A4, A5, A4           ; out
-    MVKL.S1   0x3E99999A, A6       ; +0.30f DAC-safe clamp
-    MVKH.S1   0x3E99999A, A6
-    MVKL.S1   0xBE99999A, A7       ; -0.30f DAC-safe clamp
-    MVKH.S1   0xBE99999A, A7
     CMPGTSP.S1 A4, A6, A0
     [A0] MV.L1 A6, A4
     CMPLTSP.S1 A4, A7, A0
     [A0] MV.L1 A7, A4
-    STW.D1T1  A4, *A14             ; write IF_out[j]
-    ADD.D1    A14, 4, A14          ; advance _ARG_BUF pointer
+    STW.D1T1  A4, *A14
+    ADD.D1    A14, 4, A14
 
-    ADD.L2    -1, B6, B6
-    MV.L2     B6, B0
-    [B0] B.S2 cessb_phase_loop
-    NOP       5
+    ADD.L2    1, B6, B6
+    CMPEQ.L2  8, B6, B0
+    [!B0] BNOP.S2 cessb_phase_loop, 5
 
-    ; Advance wr_idx = (wr_idx + 1) & 127 and continue 4-sample outer loop.
+    ; Advance wr_idx; loop until (wr_idx & 3) == 0 (4 samples per block).
     ADD.L1    1, A13, A13
-    MVK.S1    127, A1
-    AND.L1    A1, A13, A13
+    AND.L1    3, A13, A0
+    [A0] BNOP.S1 cessb_sample_loop, 5
     STW.D2T1  A13, *+B12[1]
-    ADD.L2    -1, B13, B13
-    MV.L2     B13, B0
-    [B0] B.S2 cessb_sample_loop
-    NOP       5
 
-    ; ---- Once per 32-sample block: renormalize NCO phasor (nco_c, nco_s) ----
+    ; Once per 32-sample block: renormalize NCO phasor (nco_c, nco_s).
     LDW.D2T1  *+B12[8], A10
     LDW.D2T1  *+B12[9], A11
+    LDW.D2T1  *+B13[8], A5         ; 1.0f (preserved across cessb_mag_sq)
     NOP       4
-    MPYSP.M1  A10, A10, A4
-    MPYSP.M1  A11, A11, A5
-    NOP       3
-    ADDSP.L1  A4, A5, A4
-    NOP       3
-    CALLP.S2  rsqrt_nr, B3         ; A4 = 1 / sqrt(c^2 + s^2)
-    MPYSP.M1  A10, A4, A10
-    MPYSP.M1  A11, A4, A11
-    NOP       3
+    CALLP.S2  cessb_mag_sq, B3     ; A4 = nco_c^2 + nco_s^2
+    CALLP.S2  cessb_scale_mag, B3  ; A10 /= mag; A11 /= mag
     STW.D2T1  A10, *+B12[8]
     STW.D2T1  A11, *+B12[9]
 
-    ; ---- Restore callee-saved regs and return via B3 ----
+    ; Restore callee-saved regs and return via B3.
     MV.L2     B10, B3
     LDW.D2T1  *+B12[16], A10
     LDW.D2T1  *+B12[17], A11
@@ -524,214 +353,159 @@ cessb_poly_tap_loop:
     LDW.D2T2  *+B12[24], B13
     LDW.D2T2  *+B12[25], B12
     NOP       4
-    B.S2      B3
-    NOP       5
+    BNOP.S2   B3, 5
 
 cessb_fallback_stock:
-    ; PROC OFF or DATA/CW/AM/FM: arm click-free reset for next CESSB enable and
-    ; tail-branch directly to stock dsp_tx_mod_ssb_run with A4, B4, A6, B3 intact.
+    ; A0 is guaranteed 0 on entry from [!A0] BNOP cessb_fallback_stock!
     MVKL.S1   cessb_state, A1
     MVKH.S1   cessb_state, A1
-    ZERO.L1   A2
-    STW.D1T1  A2, *A1
+    STW.D1T1  A0, *A1
     B.S1      dsp_tx_mod_ssb_run
     NOP       5
 
 ; ============================================================================
+; Compact math helpers (A12 preserves helper return addr across stock calls)
+; ============================================================================
+cessb_mag_sq:
+    MPYSP.M1  A10, A10, A4
+    MPYSP.M1  A11, A11, A3         ; leaves A5, A6, A7 intact for callers!
+    NOP       3
+    ADDSP.L1  A4, A3, A4
+    NOP       3
+    BNOP.S2   B3, 5
+
+cessb_scale_mag:
+    MV.L1X    B3, A12
+    STW.D2T1  A5, *+B12[3]         ; save numerator across dsp_fast_sqrtf
+    CALLP.S2  dsp_fast_sqrtf, B3
+    MV.L2X    A4, B4
+    LDW.D2T1  *+B12[3], A4
+    NOP       4
+    BNOP.S1   cessb_div_scale_body, 5
+
+cessb_div_scale:
+    MV.L1X    B3, A12
+cessb_div_scale_body:
+    CALLP.S2  dsp_math_divf, B3
+    MV.L2X    A12, B3
+    MPYSP.M1  A10, A4, A10
+    MPYSP.M1  A11, A4, A11
+    NOP       3
+    BNOP.S2   B3, 5
+
+; ============================================================================
+; Leaf helper: cessb_weaver_rot (cessb_weaver_lut anchored directly at B13 + 0)
+;   A0 = -2 (fold -1500 Hz) or +2 (unfold +1500 Hz):
+;   wc = lut[k & 7], ws = lut[(k + A0) & 7] -> I' = I*wc + Q*ws, Q' = Q*wc - I*ws.
+; ============================================================================
+cessb_weaver_rot:
+    AND.L1    7, A13, A1
+    ADD.L1    A13, A0, A2
+    AND.L1    7, A2, A2
+    SHL.S1    A1, 2, A1
+    SHL.S1    A2, 2, A2
+    ADD.L2X   B13, A1, B4
+    ADD.L2X   B13, A2, B5
+    LDW.D2T1  *B4, A2              ; wc
+    LDW.D2T1  *B5, A3              ; ws (+sin for fold, -sin for unfold)
+    NOP       4
+    MPYSP.M1  A10, A2, A4
+    MPYSP.M1  A11, A3, A5
+    MPYSP.M1  A11, A2, A6
+    MPYSP.M1  A10, A3, A7
+    NOP       3
+    ADDSP.L1  A4, A5, A10
+    SUBSP.L1  A6, A7, A11
+    NOP       3
+    BNOP.S2   B3, 5
+
+; ============================================================================
 ; Leaf helper: cessb_fir_pair
-;   Runs symmetric 95-tap FIR (48 unique taps at B4) on complex (A10, A11)
-;   using ring_i = A4 and ring_q = A4 + 0x200 (both 512 B aligned, 128 floats)
-;   at wr_idx = A13. Updates A10 (filtered I) and A11 (filtered Q) in place.
-;   Zero nested calls; clobbers only caller-saved A0..A9, B0..B2, B4..B8.
+;   Symmetric 79-tap Q17 Kaiser(5.0) LP FIR (fc = 1380 Hz, -3 dB = 1319 Hz,
+;   0.08 dB passband ripple <= 1150 Hz, -53.5 dB single-stage / -107.1 dB cascaded >= 1650 Hz).
+;   Center tap h[39] is pre-halved (30126 -> 15063, exact) so k=39 evaluates
+;   (x[n-39] + x[n-39]) * (h[39]/2) == x[n-39] * h[39] bit-exact in the loop.
 ; ============================================================================
 cessb_fir_pair:
-    MVK.S2    2, B6                ; 2 passes: pass 2 = I (A10), pass 1 = Q (A11)
-    MV.L2     B4, B8               ; save coeff base for pass 2
-    MV.L1     A10, A8              ; x_new = I
-    MVK.S1    127, A9              ; ring mask = 127
+    MVK.S2    2, B1                ; B1 = channel counter (2 -> 1 -> 0, predicate reg)
+    MVK.S2    144, B8              ; offset of cessb_fir_q15 from B13 (32+48+64)
+    ADD.L2    B13, B8, B8
+    MV.L1     A10, A8
+    MVK.S1    127, A9
 
 cessb_fir_chan_loop:
-    ; Push x_new (A8) at ring[wr_idx & 127]
     AND.L1    A9, A13, A0
     SHL.S1    A0, 2, A0
     OR.L1     A4, A0, A1
     STW.D1T1  A8, *A1
-
-    ; Center tap k = 47: acc = h[47] * ring[(wr_idx - 47) & 127]
-    MVK.S1    47, A2
-    SUB.L1    A13, A2, A0
-    AND.L1    A9, A0, A0
-    SHL.S1    A0, 2, A0
-    OR.L1     A4, A0, A1
-    LDW.D1T1  *A1, A3              ; ring[center]
-    MVK.S2    188, B1              ; 47 * 4
-    ADD.L2    B8, B1, B1
-    LDW.D2T2  *B1, B2              ; h[47]
-    NOP       4
-    MPYSP.M1X A3, B2, A7           ; acc = h[47] * ring[center]
-
-    ; Symmetric pair loop: k = 0..46 (i_a = wr_idx - k, i_b = wr_idx - 94 + k)
-    MV.L1     A13, A5              ; i_a = wr_idx
-    MVK.S1    94, A2
-    SUB.L1    A13, A2, A6          ; i_b = wr_idx - 94
-    MV.L2     B8, B4               ; reset coeff ptr to h[0]
-    MVK.S2    47, B0
+    ZERO.L1   A7                   ; acc = 0.0f
+    MV.L1     A13, A5              ; n - k
+    MVK.S1    78, A2               ; 79 - 1
+    SUB.L1    A13, A2, A6          ; n - 78 + k
+    MV.L2     B8, B4               ; &cessb_fir_q15[0]
+    MVK.S2    40, B0               ; 40 symmetric pairs (k = 0..39)
 
 sym_fir_loop:
+    LDH.D2T2  *B4, B2              ; h[k] (ready in 4 cycles)
     AND.L1    A9, A5, A0
     AND.L1    A9, A6, A1
     SHL.S1    A0, 2, A0
     SHL.S1    A1, 2, A1
     OR.L1     A4, A0, A0
     OR.L1     A4, A1, A1
-    LDW.D1T1  *A0, A2              ; ring[i_a]
-    LDW.D1T1  *A1, A3              ; ring[i_b]
-    LDW.D2T2  *B4, B2              ; h[k]
-    ADD.D2    B4, 4, B4
-    ADD.L1    -1, A5, A5           ; i_a--
-    ADD.L1    1, A6, A6            ; i_b++
+    INTSP.L2  B2, B2               ; ready in 3 cycles
+    LDW.D1T1  *A0, A2              ; x[n - k]
+    LDW.D1T1  *A1, A3              ; x[n - 78 + k]
+    ADD.D2    B4, 2, B4
+    ADD.L1    -1, A5, A5
+    ADD.L1    1, A6, A6
     ADD.L2    -1, B0, B0
-    ADDSP.L1  A2, A3, A8           ; sum = ring[i_a] + ring[i_b]
+    ADDSP.L1  A2, A3, A8           ; A2 & A3 ready!
     NOP       3
-    MPYSP.M1X A8, B2, A8           ; prod = h[k] * sum
+    MPYSP.M1X A8, B2, A8           ; A8 & B2 ready!
     NOP       3
-    ADDSP.L1  A7, A8, A7           ; acc += prod
+    ADDSP.L1  A7, A8, A7
     NOP       3
-    [B0] B.S2 sym_fir_loop
-    NOP       5
+    [B0] BNOP.S2 sym_fir_loop, 5
 
-    ; Pass 2 (B6 == 2): store filtered I in A10, switch to ring_q = A4 + 0x200 & x_new = A11.
-    ; Pass 1 (B6 == 1): store filtered Q in A11 and return.
-    ADD.L2    -1, B6, B6
-    MV.L2     B6, B0
-    [B0] MV.L1 A7, A10
-    [!B0] MV.L1 A7, A11
-    [B0] MV.L1 A11, A8
+    LDW.D2T2  *+B13[14], B2        ; 1/131072.0f (ready in 4 cycles)
+    ADD.L2    -1, B1, B1           ; 2->1 (I done), 1->0 (Q done)
     MVK.S1    0x0200, A2
-    [B0] OR.L1 A4, A2, A4
-    [B0] B.S2 cessb_fir_chan_loop
-    NOP       5
-
-    B.S2      B3
-    NOP       5
-
-; ============================================================================
-; Leaf helper: rsqrt_nr
-;   Input: A4 = x > 0 (float32). Output: A4 = 1 / sqrt(x) (24-bit accurate).
-;   1x RSQRSP + 2x Newton-Raphson: y = y * (1.5 - 0.5*x*y*y).
-; ============================================================================
-rsqrt_nr:
-    RSQRSP.S1 A4, A5               ; y0 (~8-bit)
-    MVKL.S1   0x3F000000, A6       ; 0.5f
-    MVKH.S1   0x3F000000, A6
-    MPYSP.M1  A4, A6, A6           ; half_x = 0.5f * x
-    MVKL.S1   0x3FC00000, A7       ; 1.5f
-    MVKH.S1   0x3FC00000, A7
-    NOP       1
-    ; NR iter 1
-    MPYSP.M1  A5, A5, A8           ; y^2
+    MV.L1     A11, A8
+    [B1] OR.L1 A4, A2, A4          ; switch ring_i -> ring_q for Q pass
+    MPYSP.M1X A7, B2, A7           ; B2 ready!
     NOP       3
-    MPYSP.M1  A6, A8, A8           ; half_x * y^2
-    NOP       3
-    SUBSP.L1  A7, A8, A8           ; 1.5 - half_x * y^2
-    NOP       3
-    MPYSP.M1  A5, A8, A5           ; y1 (~16-bit)
-    NOP       3
-    ; NR iter 2
-    MPYSP.M1  A5, A5, A8
-    NOP       3
-    MPYSP.M1  A6, A8, A8
-    NOP       3
-    SUBSP.L1  A7, A8, A8
-    NOP       3
-    MPYSP.M1  A5, A8, A4           ; y2 (~24-bit)
-    NOP       3
-    B.S2      B3
-    NOP       5
+    [B1] MV.L1 A7, A10
+    [!B1] MV.L1 A7, A11
+    [B1] BNOP.S2 cessb_fir_chan_loop, 5
+    BNOP.S2   B3, 5
 
 ; ============================================================================
-; Leaf helper: rcp_nr
-;   Input: A4 = x > 0 (float32). Output: A4 = 1 / x (24-bit accurate).
-;   1x RCPSP + 2x Newton-Raphson: y = y * (2.0 - x*y).
+; Read-only tables anchored at B13 (224 B total):
+;   +0..+28   cessb_weaver_lut     (8 circular float32 cosines = 32 B)
+;   +32..+76  cessb_consts[0..11]  (12 float32 constants = 48 B, B13[8..19])
+;   +80..+140 cessb_poly_q15       (64-tap phases 0..3, 32 packed int16 = 64 B)
+;   +144..+220 cessb_fir_q15       (79-tap Kaiser(5.0) half, h[39] pre-halved = 80 B)
 ; ============================================================================
-rcp_nr:
-    RCPSP.S1  A4, A5               ; y0 (~8-bit)
-    MVKL.S1   0x40000000, A7       ; 2.0f
-    MVKH.S1   0x40000000, A7
-    ; NR iter 1
-    MPYSP.M1  A4, A5, A8           ; x * y
-    NOP       3
-    SUBSP.L1  A7, A8, A8           ; 2.0 - x * y
-    NOP       3
-    MPYSP.M1  A5, A8, A5           ; y1 (~16-bit)
-    NOP       3
-    ; NR iter 2
-    MPYSP.M1  A4, A5, A8
-    NOP       3
-    SUBSP.L1  A7, A8, A8
-    NOP       3
-    MPYSP.M1  A5, A8, A4           ; y2 (~24-bit)
-    NOP       3
-    B.S2      B3
-    NOP       5
-
-; ============================================================================
-; Read-only IEEE-754 float32 filter & LUT tables (704 B total)
-; Original Parks-McClellan linear-phase designs (MIT).
-; ============================================================================
-cessb_fir1_half:
-    .word 0x39433dc0, 0xba82a8fc, 0xbad71cd2, 0xbb17e883
-    .word 0xbb25a528, 0xbb01a301, 0xba32e967, 0x3a7effde
-    .word 0x3b184a0a, 0x3b30e88f, 0x3ae6fc07, 0xb9800beb
-    .word 0xbb239b8c, 0xbb7f26b7, 0xbb69a406, 0xbab29a33
-    .word 0x3afcf197, 0x3b9e3b2a, 0x3bbd93e6, 0x3b821e1d
-    .word 0xb9351b2e, 0xbba1c3ab, 0xbc031e65, 0xbbf673ef
-    .word 0xbb4d66f7, 0x3b6b3a08, 0x3c1db52f, 0x3c412077
-    .word 0x3c081c1b, 0xb7d29481, 0xbc20fe0a, 0xbc861364
-    .word 0xbc80afad, 0xbbdf5c41, 0x3bf24023, 0x3ca9f330
-    .word 0x3cd6b94f, 0x3c9cf1e2, 0x38d6d910, 0xbcc7b911
-    .word 0xbd3139de, 0xbd37d45e, 0xbcb05da2, 0x3cdb6b1e
-    .word 0x3dbadf4f, 0x3e201542, 0x3e517d8d, 0x3e63b60a
-
-cessb_fir2_half:
-    .word 0x3a913665, 0x3ab4fed3, 0x3ac7756f, 0x3a839af8
-    .word 0xb93e99c7, 0xbadae724, 0xbb387d59, 0xbb4345dd
-    .word 0xbaf94d4f, 0x38848988, 0x3b035a84, 0x3b3af21b
-    .word 0x3b00223e, 0xb9f709be, 0xbb5824b2, 0xbba29848
-    .word 0xbb8c6827, 0xba9f1439, 0x3b40ad1f, 0x3bc522e8
-    .word 0x3bc7a121, 0x3b2be9bf, 0xbb453a4c, 0xbc026e89
-    .word 0xbc184598, 0xbbb8a2b4, 0x3aea4be9, 0x3c19fcd9
-    .word 0x3c5383c2, 0x3c1d99e4, 0x39595fb8, 0xbc35375a
-    .word 0xbc9442d5, 0xbc83c0ff, 0xbb8f9244, 0x3c498e12
-    .word 0x3cd0b0fc, 0x3cdb26ac, 0x3c4be3de, 0xbc5b466c
-    .word 0xbd208559, 0xbd4c8106, 0xbd089c4d, 0x3c653989
-    .word 0x3dabbc1a, 0x3e21dda8, 0x3e5bc8f8, 0x3e7169d4
-
-cessb_poly_phases:
-    .word 0xbabe1b75, 0x3c879aaf, 0xbd45ca8d, 0x3ddf78f3
-    .word 0x3f6eab0a, 0x3b6b5184, 0xbc8e8c33, 0x3c17c26a
-    .word 0xbb045a22, 0x3cc7391e, 0xbda72ba8, 0x3e74a14d
-    .word 0x3f62ceef, 0xbd953fe2, 0x3bf2124a, 0x3b61a0da
-    .word 0xbb39b16f, 0x3cfde54d, 0xbde58a7c, 0x3ec4e679
-    .word 0x3f4c493a, 0xbdf41985, 0x3cc686ba, 0xb9fe0cfd
-    .word 0xbb50b900, 0x3d0da1f3, 0xbe0848f5, 0x3f08f165
-    .word 0x3f2d5647, 0xbe0cee90, 0x3d06ed9e, 0xbb2885db
-    .word 0xbb2885db, 0x3d06ed9e, 0xbe0cee90, 0x3f2d5647
-    .word 0x3f08f165, 0xbe0848f5, 0x3d0da1f3, 0xbb50b900
-    .word 0xb9fe0cfd, 0x3cc686ba, 0xbdf41985, 0x3f4c493a
-    .word 0x3ec4e679, 0xbde58a7c, 0x3cfde54d, 0xbb39b16f
-    .word 0x3b61a0da, 0x3bf2124a, 0xbd953fe2, 0x3f62ceef
-    .word 0x3e74a14d, 0xbda72ba8, 0x3cc7391e, 0xbb045a22
-    .word 0x3c17c26a, 0xbc8e8c33, 0x3b6b5184, 0x3f6eab0a
-    .word 0x3ddf78f3, 0xbd45ca8d, 0x3c879aaf, 0xbabe1b75
-
 cessb_weaver_lut:
-    .word 0x3f800000, 0x00000000
-    .word 0x3f3504f3, 0x3f3504f3
-    .word 0x00000000, 0x3f800000
-    .word 0xbf3504f3, 0x3f3504f3
-    .word 0xbf800000, 0x00000000
-    .word 0xbf3504f3, 0xbf3504f3
-    .word 0x00000000, 0xbf800000
-    .word 0x3f3504f3, 0xbf3504f3
+    .word 0x3f800000, 0x3f3504f3, 0x00000000, 0xbf3504f3
+    .word 0xbf800000, 0xbf3504f3, 0x00000000, 0x3f3504f3
+
+cessb_consts:
+    .word 0x3f800000, 0x3c381733, 0x3dd91687, 0x41932b79
+    .word 0x3f733333, 0x2b8cbccc, 0x37000000, 0x370fdf3b
+    .word 0x3e99999a, 0xbe99999a, 0x3a2b92a6, 0x3fc90fdb
+
+cessb_poly_q15:
+    .word 0x0176ffb4, 0x0a65fbda, 0xfcb47bae, 0x0057000e
+    .word 0x02cdff8b, 0x1bb5f700, 0xf33d7529, 0xff8d0327
+    .word 0x0423ff4c, 0x2f80f237, 0xee0d68d1, 0xff1e04f7
+    .word 0x052cff15, 0x4430ee71, 0xecb857ed, 0xfefd058f
+
+cessb_fir_q15:
+    .word 0x00270004, 0x00470047, 0xffb40012, 0xff44ff5a
+    .word 0x005aff9e, 0x01860126, 0xffdf0119, 0xfd54fe57
+    .word 0xff5bfd9a, 0x042501f9, 0x0256047d, 0xfa30fe49
+    .word 0xfa7df861, 0x077c004e, 0x0b5a0c4d, 0xf7140380
+    .word 0xe811eba4, 0x09e4f1bf, 0x50512c4f, 0x3ad76b8c
     .align 32

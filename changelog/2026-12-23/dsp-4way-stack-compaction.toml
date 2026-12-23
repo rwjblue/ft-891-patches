@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+summary = "Compacted the DSP 02-05 caves for `cessb` (`2,688 → 1,632 B`), `cat-dvs-upload` (`1,376 → 1,088 B`), and `dsp-idle` (`352 → 288 B`) so all four DSP mods (`ft891_scope`, `dsp-idle`, `cat-dvs-upload`, and `cessb`) now install simultaneously under the 131,072 B 2-sector NOR ceiling (`131,020 B`, `52 B` headroom), removing the mutual exclusion between `cessb` and `cat-dvs-upload`."
+mods = ["cessb", "cat-dvs-upload", "dsp-idle"]

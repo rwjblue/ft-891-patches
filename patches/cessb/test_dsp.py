@@ -15,21 +15,24 @@ PATCH_DIR = Path(__file__).resolve().parent
 SPEC_PATH = PATCH_DIR / "patch.toml"
 
 CAVE_BASE = 0x1183D000
-CAVE_SIZE = 2688
+CAVE_SIZE = 1632
 RAM_BASE = 0x11839000
 RAM_END = 0x11839D00
 
 
 def _synthetic_stock_dat() -> bytes:
-    """Create a synthetic stock .dat covering cessb, dsp-idle, and scope hooks."""
+    """Create a synthetic stock .dat covering cessb, dsp-idle, cat-dvs-upload, and scope hooks."""
     entry = 0x11802000
     return c674x.serialize_dsp_dat(
         entry,
         [
             (0x11802000, bytes(32)),
+            (0x11804060, bytes(32)),  # cat-dvs-upload INT5 hook (0x11804064)
             (0x11809280, bytes(32)),  # dsp-idle DNR/DNF hooks
             (0x1180A6C0, bytes(32)),  # cessb_proc_bypass hook (0x1180a6cc)
             (0x1180EB20, bytes(32)),  # ft891_scope hook (0x1180eb24)
+            (0x1180EBE0, bytes(32)),  # cat-dvs-upload UART0 cmd hook (0x1180ebe0)
+            (0x1180EC60, bytes(32)),  # cat-dvs-upload UART0 poll hook (0x1180ec70)
             (0x11812EC0, bytes(0xC0)),  # dsp-idle INT7 edits
             (0x11815160, bytes(32)),  # dsp-idle main loop hook
             (0x11815C60, bytes(32)),  # cessb_mod_ssb_hook (0x11815c70)
@@ -48,7 +51,8 @@ class CessbPatchTests(unittest.TestCase):
         self.obj = self.objs[0]
 
     def test_spec_metadata_allocations_and_hardware_guard(self) -> None:
-        self.assertEqual(self.spec.version, "0.2.0")
+        self.assertEqual(self.spec.version, "0.2.1")
+        self.assertEqual(self.spec.conflicts, ())
         self.assertEqual(set(self.spec.targets), {"main", "dsp"})
         self.assertEqual(self.spec.requires, ("menu-bus",))
         self.assertEqual(len(self.spec.menu_items), 1)
@@ -78,12 +82,14 @@ class CessbPatchTests(unittest.TestCase):
         for name in (
             "cessb_mod_ssb_hook",
             "cessb_fir_pair",
-            "rsqrt_nr",
-            "rcp_nr",
-            "cessb_fir1_half",
-            "cessb_fir2_half",
-            "cessb_poly_phases",
+            "cessb_mag_sq",
+            "cessb_scale_mag",
+            "cessb_div_scale",
+            "cessb_weaver_rot",
             "cessb_weaver_lut",
+            "cessb_consts",
+            "cessb_poly_q15",
+            "cessb_fir_q15",
         ):
             self.assertIn(name, self.placed_syms)
 
@@ -113,9 +119,11 @@ class CessbPatchTests(unittest.TestCase):
                 f"symbol {name} ({addr:#x}) must not target EMIFA NOR flash",
             )
         verified = c674x.audit_dsp_target(self.dsp, self.spec.root, patch_name="cessb")
-        self.assertGreater(verified, 400)
+        self.assertGreater(verified, 300)
 
-    def test_clean_room_dat_l2_and_triple_stack_under_two_sector_ceiling(self) -> None:
+    def test_clean_room_dat_l2_and_four_way_stack_under_two_sector_ceiling(
+        self,
+    ) -> None:
         dsp_only_spec = replace(self.spec, targets={"dsp": self.dsp})
         doc = pb.patch_document(dsp_only_spec, {"dsp": self.regions}, {})
         dsp_doc = doc["targets"]["dsp"]
@@ -127,19 +135,24 @@ class CessbPatchTests(unittest.TestCase):
         for row in dsp_doc["regions"]:
             self.assertNotIn("expect", row)
 
-        # Verify hardware-proven triple-stack budget: ft891_scope + dsp-idle + cessb <= 128 KiB.
+        # Verify full 4-way stack budget: ft891_scope + dsp-idle + cat-dvs-upload + cessb <= 128 KiB.
         idle_spec = pb.read_spec(PATCH_DIR.parent / "dsp-idle" / "patch.toml")
-        _, idle_objs, _ = c674x.link_dsp_target(
+        idle_regions, idle_objs, _ = c674x.link_dsp_target(
             idle_spec.targets["dsp"], idle_spec.root
         )
-        triple_total = (
+        dvs_spec = pb.read_spec(PATCH_DIR.parent / "cat-dvs-upload" / "patch.toml")
+        dvs_regions, dvs_objs, _ = c674x.link_dsp_target(
+            dvs_spec.targets["dsp"], dvs_spec.root
+        )
+        four_way_total = (
             c674x.FT891_SCOPE_DAT_SIZE
             + (len(idle_objs[0].data) + 8)
+            + (len(dvs_objs[0].data) + 8)
             + (len(self.obj.data) + 8)
         )
-        self.assertLessEqual(triple_total, c674x.DSP_TWO_SECTOR_CEILING)
+        self.assertLessEqual(four_way_total, c674x.DSP_TWO_SECTOR_CEILING)
 
-        # Synthetic .dat solo + dsp-idle + scope-like stacking commutativity & collision checks.
+        # Synthetic .dat 4-way stacking commutativity & collision checks.
         stock = _synthetic_stock_dat()
         sha = hashlib.sha256(stock).hexdigest()
         cessb_synth = {
@@ -148,15 +161,24 @@ class CessbPatchTests(unittest.TestCase):
                 "dsp": {**dsp_doc, "base_size": len(stock), "base_sha256": sha}
             },
         }
-        idle_regions, _, _ = c674x.link_dsp_target(
-            idle_spec.targets["dsp"], idle_spec.root
-        )
         idle_doc = pb.patch_document(idle_spec, {"dsp": idle_regions}, {})
         idle_synth = {
             "id": "dsp-idle",
             "targets": {
                 "dsp": {
                     **idle_doc["targets"]["dsp"],
+                    "base_size": len(stock),
+                    "base_sha256": sha,
+                }
+            },
+        }
+        dvs_only = replace(dvs_spec, targets={"dsp": dvs_spec.targets["dsp"]})
+        dvs_doc = pb.patch_document(dvs_only, {"dsp": dvs_regions}, {})
+        dvs_synth = {
+            "id": "cat-dvs-upload",
+            "targets": {
+                "dsp": {
+                    **dvs_doc["targets"]["dsp"],
                     "base_size": len(stock),
                     "base_sha256": sha,
                 }
@@ -179,12 +201,16 @@ class CessbPatchTests(unittest.TestCase):
                 }
             },
         }
-        abc = c674x.compose_dsp_dat(stock, [scope_peer, idle_synth, cessb_synth])
-        cba = c674x.compose_dsp_dat(stock, [cessb_synth, idle_synth, scope_peer])
-        self.assertEqual(len(abc), len(cba))
-        _, l2_abc = c674x.decode_dsp_l2_image(abc)
-        _, l2_cba = c674x.decode_dsp_l2_image(cba)
-        self.assertEqual(l2_abc, l2_cba)
+        abcd = c674x.compose_dsp_dat(
+            stock, [scope_peer, idle_synth, dvs_synth, cessb_synth]
+        )
+        dcba = c674x.compose_dsp_dat(
+            stock, [cessb_synth, dvs_synth, idle_synth, scope_peer]
+        )
+        self.assertEqual(len(abcd), len(dcba))
+        _, l2_abcd = c674x.decode_dsp_l2_image(abcd)
+        _, l2_dcba = c674x.decode_dsp_l2_image(dcba)
+        self.assertEqual(l2_abcd, l2_dcba)
 
         for clash_addr in ("0x1180a6cc", "0x11815c70"):
             clash = {
