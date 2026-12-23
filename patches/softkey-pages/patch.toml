@@ -1,6 +1,6 @@
 name = "FT-891 Hybrid Per-Mode & Two-Page Soft Keys ([F]+[CLAR])"
-version = "2.2.2"
-note = "Combines per-mode Page 1 soft keys (SSB, CW, DATA/RTTY, FM/AM switching automatically with operating mode) with a universal Page 2 toggled via [F]+[CLAR] on the operating screen (15 plain soft-key slots total). All 15 slots support stock F-LIST functions, numbered Menu items (double-tap in Menu browse), and eligible MODS shortcuts (hold on MODS grid). Persists in external FRAM 0x5ba0..0x5bef with non-destructive first-boot migration from softkey-pages 1.x (0x5807/0x5b80) or upstream modekeys (0x5600). Menu Favorites 1.9 adds CAT FK v1 discovery and configuration as MODEKEYS,FFF + PAGES,038. Requires patches/key-bus and conflicts with upstream ft891_modekeys."
+version = "2.3.0"
+note = "Combines per-mode Page 1 soft keys (SSB, CW, DATA/RTTY, FM/AM switching automatically with operating mode) with a universal Page 2 toggled via [F]+[CLAR] on the operating screen (15 plain soft-key slots total). All 15 slots support stock F-LIST functions, numbered Menu items including Menu 19-xx menu-bus rows when menu-bus (MBH1) is installed (double-tap in Menu browse), and eligible MODS shortcuts (hold on MODS grid). Persists in external FRAM 0x5ba0..0x5bef with non-destructive first-boot migration from softkey-pages 1.x (0x5807/0x5b80) or upstream modekeys (0x5600). Menu Favorites 1.13 adds CAT FK v1 discovery and configuration as MODEKEYS,FFF + PAGES,038 including MENU:19XX via FKB1. Requires patches/key-bus and conflicts with upstream ft891_modekeys."
 requires = ["key-bus"]
 conflicts = ["modekeys"]
 
@@ -54,7 +54,7 @@ size = 1508
 address = 0x47400
 sources = ["plain.s"]
 over = "erased"
-size = 2044
+size = 2448
 
 # SKA2: hold-to-bind on the MODS root (15 slots: 0..11 mode P1, 12..14 P2).
 [[target.main.bytes]]
@@ -90,11 +90,23 @@ sources = ["fk-entry.s"]
 over = "erased"
 size = 8
 
+# FKB1: optional Menu Bus (19-xx) CAT FK v1 writes on all 15 slots.
+[[target.main.bytes]]
+address = 0x46208
+hex = "464b4231"
+expect = "ffffffff"
+
+[[target.main.place]]
+address = 0x4620c
+sources = ["fk-mb-entry.s"]
+over = "erased"
+size = 4
+
 [[target.main.place]]
 address = 0x45000
 sources = ["fk-pages.s"]
 over = "erased"
-size = 903
+size = 963
 
 # FKA1: optional dynamic action discovery and writes on all 15 slots.
 [[target.main.ptr]]
@@ -212,8 +224,15 @@ panel_build_menu_screen = 0x0252f8
 panel_popup_aux_timer_noop = 0x004040
 panel_operating_frame = 0xff2493
 panel_operating_continue = 0x02228a
+fav_mb_marker = 0x043fe4
+fav_mb_recall = 0x043fe8
 fav_api_marker = 0x043ffc
 fav_api_recall = 0x044000
+menu_bus_abi = 0x051180
+menu_bus_helper_abi = 0x051184
+mb_api_live_to_slot = 0x051188
+mb_api_slot_to_live = 0x05118c
+mb_api_get_desc = 0x051190
 fav_preview_ptr = 0x040280
 key_hold_a_ptr = 0x040108
 tx_rx_seq_state = 0xff23fc

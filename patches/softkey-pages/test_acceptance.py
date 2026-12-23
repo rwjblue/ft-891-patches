@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import tomllib
 from pathlib import Path
 
 from tools.acceptance import (
     MAIN_SOFT_KEY_ASSIGNMENTS,
+    ContractOverlaySpec,
     EmbeddedMainStack,
     RadioTestCase,
     ReportedMainStack,
+    _apply_region_checked,
     lcd_region_diff_count,
 )
+from tools.patchbuild import binutils_dir, link_target, read_spec
 
 FIXTURES = Path(__file__).parents[2] / "tests/fixtures/fk-v1"
+MENU_PROBE = Path(__file__).parents[2] / "tests/acceptance/menu-probe/fixture.toml"
 VECTORS = json.loads((FIXTURES / "vectors.json").read_text())
 STOCK = tomllib.loads((FIXTURES / "actions.toml").read_text())["stock"]
 FRAM_SKP_BASE = 0x5BA0
@@ -866,5 +871,154 @@ class PagesCATTests(RadioTestCase):
             self.assertEqual(self.sim.fram_bytes(), image)
             self.assert_ram(0xFF241C, active)
             self.assertFalse(self.dsp().tx_active)
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
+
+class SoftkeyPagesMenuBusTests(RadioTestCase):
+    """End-to-end Menu 19-xx bindings on softkey-pages with menu-bus + menu-favorites."""
+
+    patches = (
+        "key-bus",
+        "display-bus",
+        "menu-bus",
+        "swr-tone",  # 19-02 (slot 1 -> live 159)
+        "swr-hold",  # 19-08 (slot 7 -> live 160)
+        "menu-favorites",
+        "softkey-pages",
+    )
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="softkey-pages:menu-probe",
+            code_ranges=((0x52000, 0x521B8),),
+            ram_ranges=((0xFF8FFC, 0xFF9000),),
+            fram_ranges=((0x5CF0, 0x5CF4),),
+        ),
+    )
+
+    @classmethod
+    def stack_images(cls, session):
+        main, panel = session.build_stack(cls.patches, cls.upstream_patches)
+        image, written = bytearray(main), bytearray(len(main))
+        spec = read_spec(MENU_PROBE)
+        with tempfile.TemporaryDirectory() as tmp:
+            for region in link_target(
+                spec.targets["main"],
+                spec.root,
+                binutils_dir(),
+                None,
+                Path(tmp) / "probe",
+            ):
+                _apply_region_checked(
+                    image, written, region, board="main", owner=spec.root.name
+                )
+        return bytes(image), panel
+
+    def test_double_tap_bind_plain_label_live_recall_ro_browse_and_cat_fkb1(self):
+        # 1. Open Menu at 18-03 -> scroll to 19-08 (editable, slot_k=7, live=160).
+        image = bytearray(self.sim.fram_bytes())
+        image[0x156] = 0x9E  # 18-03
+        image[0x157] = 3
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu("18-03", editing=False)
+        self.turn_multi(1)  # 159 = 19-02 (swr-tone)
+        self.turn_multi(1)  # 160 = 19-08 (swr-hold)
+        self.assert_in_menu(160, editing=False)
+
+        # Tap A -> prompt "SSB A?A=OK"; tap A again -> "SSB A DONE", writes ['B', 0, 7, ~7].
+        self.tap("A")
+        row = self.ram(0xFF8CD7)[0]
+        self.assertEqual(self.panel_ram(0xFF2A91 + row * 50, 10), b"SSB A?A=OK")
+        self.tap("A")
+        self.assertEqual(self.panel_ram(0xFF2A91 + row * 50, 10), b"SSB A DONE")
+        self.assert_fram(OVERRIDES, bytes([ord("B"), 0, 7, 7 ^ 0xFF]))
+
+        # Scroll to 19-96 READ_ONLY probe (19-91=161, 19-93=162, 19-95=163, 19-96=164).
+        for _ in range(4):
+            self.turn_multi(1)
+        self.assert_in_menu(164, editing=False)
+
+        # Long-hold B on 19-96 passes through softkey-pages to menu-favorites!
+        self.long_hold("B", hold_ms=1100)
+        self.assert_fram(0x5800, b"F\xcf\x9f\xca")
+        self.assert_fram(0x5BF0, bytes([ord("B"), 0xFF, 95, 0xFF]))
+
+        # Double-tap C on 19-96 (RO) -> binds ['B', 2, 95, ~95] on SSB [C].
+        self.tap("C")
+        self.tap("C")
+        self.assert_fram(OVERRIDES + 8, bytes([ord("B"), 2, 95, 95 ^ 0xFF]))
+
+        # 2. Exit Menu: plain soft-key labels show "19-08" on A and "19-96" on C.
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_softkeys("19-08", "SFT", "19-96", "CLA", board="panel")
+
+        # 3. Tap A on RX -> FMB1 opens live overlay for editable 19-08, turn MULTI edits & commits!
+        before_val = self.cat("EX1908;")
+        self.tap("A")
+        self.assert_toast("SWR HOLD", board="panel")
+        self.turn_multi(1)
+        after_val = self.cat("EX1908;")
+        self.assertNotEqual(after_val, before_val)
+        self.tap("MULTI")
+        self.assert_no_toast(board="panel")
+
+        # 4. Tap C on RX -> FMB1 falls back to Menu browse on READ_ONLY 19-96 (live 164).
+        self.tap("C")
+        self.assert_in_menu(164, editing=False)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # 5. CAT FK v1 (FKB1) reads and writes MENU:19XX on MODEKEYS and PAGES.
+        self.assert_cat("FK01R,MODEKEYS,SSBA;", "FK01V,MODEKEYS,SSBA,MENU:1908;")
+        self.assert_cat("FK01R,MODEKEYS,SSBC;", "FK01V,MODEKEYS,SSBC,MENU:1996;")
+        self.assert_cat("FK01Q,PAGES,P2A,MENU:1902;", "FK01Q,PAGES,P2A,MENU:1902,Y;")
+        self.assert_cat("FK01W,PAGES,P2A,MENU:1902;", "FK01V,PAGES,P2A,MENU:1902;")
+        self.assert_fram(OVERRIDES + 12 * 4, bytes([ord("B"), 12, 1, 1 ^ 0xFF]))
+        self.assert_cat("FK01R,PAGES,P2A;", "FK01V,PAGES,P2A,MENU:1902;")
+
+        # Uninstalled slot 19-01 rejected on Q/W; clearing via F-LIST restores stock key.
+        self.assert_cat("FK01Q,PAGES,P2A,MENU:1901;", "FK01Q,PAGES,P2A,MENU:1901,N;")
+        self.assert_cat("FK01W,PAGES,P2A,MENU:1901;", "FK01E,VALUE;")
+        self.assert_cat("FK01W,MODEKEYS,SSBA,FUNC:10;", "FK01V,MODEKEYS,SSBA,FUNC:10;")
+        self.assert_fram(OVERRIDES, b"\xff" * 4)
+        self.assert_softkey(0, "WDH", board="panel")
+        self.assert_wdt_healthy()
+
+
+class SoftkeyPagesMenuBusNoFavTests(RadioTestCase):
+    """Menu 19-xx on softkey-pages WITHOUT menu-favorites falls back to Menu browse."""
+
+    patches = (
+        "key-bus",
+        "menu-bus",
+        "swr-tone",  # 19-02 (slot 1 -> live 159)
+        "swr-hold",  # 19-08 (slot 7 -> live 160)
+        "softkey-pages",
+    )
+
+    def test_recall_without_menu_favorites_opens_menu_browse(self):
+        image = bytearray(self.sim.fram_bytes())
+        image[FRAM_SKP_BASE : FRAM_SKP_BASE + 20] = hybrid_header(0, (10, 9, 16))
+        image[OVERRIDES : OVERRIDES + 8] = bytes(
+            [ord("B"), 0, 7, 7 ^ 0xFF, ord("B"), 1, 5, 5 ^ 0xFF]
+        )
+        self.sim.load_fram(bytes(image))
+        self.power_cycle()
+
+        # Slot A = installed 19-08 -> "19-08"; slot B = uninstalled 19-06 -> "N/A".
+        self.assert_softkeys("19-08", "N/A", "DNF", "CLA", board="panel")
+
+        # Tapping uninstalled slot B stays inert on operating screen (never runs SFT).
+        self.tap("B")
+        self.assert_on_operating_screen()
+
+        # Tapping installed slot A opens Menu browse directly on 19-08 (live=160).
+        self.tap("A")
+        self.assert_in_menu(160, editing=False)
+        self.tap("F")
         self.assert_on_operating_screen()
         self.assert_wdt_healthy()

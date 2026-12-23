@@ -90,10 +90,20 @@ quick_flags: .space 1
 invocations: .space 1
 record_writes: .space 1
 	.align 4
-	.global fav_api_marker, fav_preview_ptr, key_hold_a_ptr
+	.global fav_mb_marker, fav_api_marker, fav_preview_ptr, key_hold_a_ptr
+	.global menu_bus_abi, menu_bus_helper_abi
+fav_mb_marker: .space 4
 fav_api_marker: .space 4
 fav_preview_ptr: .space 4
 key_hold_a_ptr: .space 4
+menu_bus_abi: .space 4
+menu_bus_helper_abi: .space 4
+sim_mb_slot7_installed: .space 1
+sim_fmb_calls: .space 1
+sim_fmb_last_slot: .space 1
+sim_fmb_return: .space 1
+	.align 2
+sim_mb_desc_stub: .space 32
 	.align 4
 	.global menu_list_group, menu_selected_index, menu_cursor_row
 menu_list_group: .space 200
@@ -117,7 +127,8 @@ panel_operating_frame: .space 183
 	.section .text
 	.align 2
 	.global task_mode_change, panel_operating_continue, panel_build_menu_screen
-	.global panel_popup_aux_timer_noop, fav_api_recall, panel_format_function_label
+	.global panel_popup_aux_timer_noop, fav_api_recall, fav_mb_recall, panel_format_function_label
+	.global mb_api_live_to_slot, mb_api_slot_to_live, mb_api_get_desc
 task_mode_change:
 	mov.b @mode_task_calls:24, r0l
 	inc.b r0l
@@ -154,6 +165,57 @@ panel_popup_aux_timer_noop:
 	rts
 fav_api_recall:
 	bra .Lbad_fram:16
+fav_mb_recall:
+	mov.b r0l, @sim_fmb_last_slot:24
+	mov.b @sim_fmb_calls:24, r0l
+	inc.b r0l
+	mov.b r0l, @sim_fmb_calls:24
+	mov.b @sim_fmb_return:24, r0l
+	rts
+
+; Mock MBH1 helpers: slot 1 (19-02) at live=159, slot 7 (19-08) at live=160 when installed.
+mb_api_live_to_slot:
+	cmp.b #159, r0l
+	beq .Lmb_l2s_1:8
+	cmp.b #160, r0l
+	bne .Lmb_none:8
+	mov.b @sim_mb_slot7_installed:24, r0l
+	beq .Lmb_none:8
+	mov.l #sim_mb_desc_stub, er0
+	mov.b #7, r1l
+	rts
+.Lmb_l2s_1:
+	mov.l #sim_mb_desc_stub, er0
+	mov.b #1, r1l
+	rts
+mb_api_slot_to_live:
+	cmp.b #1, r0l
+	beq .Lmb_s2l_1:8
+	cmp.b #7, r0l
+	bne .Lmb_none:8
+	mov.b @sim_mb_slot7_installed:24, r0l
+	beq .Lmb_none:8
+	mov.l #sim_mb_desc_stub, er0
+	mov.b #160, r1l
+	rts
+.Lmb_s2l_1:
+	mov.l #sim_mb_desc_stub, er0
+	mov.b #159, r1l
+	rts
+mb_api_get_desc:
+	cmp.b #1, r0l
+	beq .Lmb_gd_ok:8
+	cmp.b #7, r0l
+	bne .Lmb_none:8
+	mov.b @sim_mb_slot7_installed:24, r0l
+	beq .Lmb_none:8
+.Lmb_gd_ok:
+	mov.l #sim_mb_desc_stub, er0
+	rts
+.Lmb_none:
+	sub.l er0, er0
+	sub.b r1l, r1l
+	rts
 
 panel_format_function_label:
 	add.l #6, er2
@@ -693,6 +755,179 @@ _main:
 	mov.l @skp_records+56:24, er0
 	cmp.l #0xffffffff, er0      ; NOT overwritten with PAGE:MODS!
 	bne .Lfail_7:16
+
+	; === Test 9: Menu 19-xx (MBH1) double-tap, plain 19-XX / N/A label, FMB1/browse recall, long-hold pass-through, FKB1 ===
+	jsr @wipe_all_fram
+	jsr @reset_flags
+	mov.b #0, r0l               ; SSB
+	mov.b r0l, @operating_mode:24
+	mov.l #0xffffffff, er0
+	mov.l er0, @menu_bus_abi:24
+	mov.l er0, @menu_bus_helper_abi:24
+	mov.l er0, @fav_mb_marker:24
+	mov.l er0, @fav_preview_ptr:24
+	mov.l #0x40600, er0         ; simulate menu-favorites long-hold handler installed
+	mov.l er0, @key_hold_a_ptr:24
+	mov.b #1, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+
+	; 9a. Without MBH1: tapping A on Menu 159 cancels (does not open prompt).
+	mov.b #8, r0l
+	mov.b r0l, @radio_mode_flags:24
+	mov.b #159, r0l
+	mov.b r0l, @menu_selected_index:24
+	jsr @tap_a
+	mov.b @skp_ticks:24, r0l
+	bne .Lfail_7:16
+
+	; 9b. Enable MBH1: double-tap A on Menu 160 (slot 7 -> 19-08) writes ['B', 0, 7, ~7].
+	mov.l #0x4d424231, er0      ; "MBB1"
+	mov.l er0, @menu_bus_abi:24
+	mov.l #0x4d424831, er0      ; "MBH1"
+	mov.l er0, @menu_bus_helper_abi:24
+	mov.b #160, r0l
+	mov.b r0l, @menu_selected_index:24
+	jsr @tap_a
+	jsr @_skp_menu_frame
+	mov.l @menu_list_group:24, er0
+	cmp.l #0x53534220, er0      ; "SSB "
+	bne .Lfail_7:16
+	mov.b #200, r0l
+	mov.b r0l, @skp_ticks:24
+	jsr @tap_a
+	mov.l @sim_fram+20:24, er0  ; slot 0 = 20 + 0
+	cmp.l #0x420007f8, er0      ; 'B', 0, 7, ~7
+	bne .Lfail_7:16
+
+	; 9c. Long-hold A on Menu 160 passes through (returns r0l=0) to menu-favorites!
+	mov.w #0x0002, r0           ; press A
+	jsr @_skp_key
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.w #0x0202, r0           ; long-hold A
+	jsr @_skp_key
+	cmp.b #0, r0l
+	bne .Lfail_7:16
+
+	; 9d. Plain label renders [0x05, '1','9','-','0','8'] when installed.
+	jsr @reset_flags
+	jsr @_skp_labels
+	mov.b @panel_operating_frame+101:24, r0l
+	cmp.b #0x05, r0l
+	bne .Lfail_7:16
+	mov.b @panel_operating_frame+102:24, r0l
+	cmp.b #'1', r0l
+	bne .Lfail_7:16
+	mov.b @panel_operating_frame+105:24, r0l
+	cmp.b #'0', r0l
+	bne .Lfail_7:16
+	mov.b @panel_operating_frame+106:24, r0l
+	cmp.b #'8', r0l
+	bne .Lfail_7:16
+
+	; 9e. RX press without FMB1 opens Menu browse directly at live index 160 + confirm beep.
+	sub.b r0l, r0l
+	mov.b r0l, @beep_confirm_calls:24
+	mov.w #0x0002, r0
+	jsr @_skp_key
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.b @radio_mode_flags:24, r0l
+	cmp.b #0x08, r0l
+	bne .Lfail_7:16
+	mov.b @menu_selected_index:24, r0l
+	cmp.b #160, r0l
+	bne .Lfail_7:16
+	mov.b @beep_confirm_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+
+	; 9f. RX press WITH FMB1 calls fav_mb_recall(7) and plays confirm beep when it returns 1.
+	jsr @reset_flags
+	mov.l #0x464d4231, er0      ; "FMB1"
+	mov.l er0, @fav_mb_marker:24
+	mov.b #1, r0l
+	mov.b r0l, @sim_fmb_return:24
+	sub.b r0l, r0l
+	mov.b r0l, @sim_fmb_calls:24
+	mov.b r0l, @beep_confirm_calls:24
+	mov.w #0x0002, r0
+	jsr @_skp_key
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.b @sim_fmb_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.b @sim_fmb_last_slot:24, r0l
+	cmp.b #7, r0l
+	bne .Lfail_7:16
+	mov.b @beep_confirm_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+
+	; 9g. Uninstall slot 7: plain label renders "N/A", RX press consumes silently without beep.
+	sub.b r0l, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+	mov.b r0l, @sim_fmb_return:24
+	mov.b r0l, @beep_confirm_calls:24
+	jsr @_skp_labels
+	mov.b @panel_operating_frame+101:24, r0l
+	cmp.b #0x03, r0l
+	bne .Lfail_7:16
+	mov.b @panel_operating_frame+102:24, r0l
+	cmp.b #'N', r0l
+	bne .Lfail_7:16
+	mov.w #0x0002, r0
+	jsr @_skp_key
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.b @beep_confirm_calls:24, r0l
+	bne .Lfail_7:16
+
+	; 9h. FKB1 read (even uninstalled -> 0xf0, r0h=7), FKB1 write + no-op, and non-aliasing vs 'K' 7!
+	mov.l er6, @-er7
+	mov.w #0xff00, r1           ; read slot 0 -> (r0l=0xf0, r0h=7)
+	jsr @fk_pages_binding:24
+	cmp.b #0xf0, r0l
+	bne .Lfail_7:16
+	cmp.b #7, r0h
+	bne .Lfail_7:16
+	; Repeat FKB1 write (slot 0, slot_k=7) -> zero FRAM writes (no-op)
+	sub.b r0l, r0l
+	mov.b r0l, @record_writes:24
+	mov.w #0x0700, r1
+	jsr @fk_pages_menubus_binding:24
+	cmp.b #0xf0, r0l
+	bne .Lfail_7:16
+	cmp.b #7, r0h
+	bne .Lfail_7:16
+	mov.b @record_writes:24, r0l
+	bne .Lfail_7:16
+	; Writing stock Menu 0x07 ('K', 0, 7, ~7) over Menu 19 slot 7 ('B', 0, 7, ~7) MUST write!
+	mov.w #0x0700, r1
+	jsr @fk_pages_binding:24
+	cmp.b #0x07, r0l
+	bne .Lfail_7:16
+	mov.b @record_writes:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_7:16
+	mov.l @sim_fram+20:24, er0
+	cmp.l #0x4b0007f8, er0      ; 'K', 0, 7, ~7
+	bne .Lfail_7:16
+	; Writing Menu 19 slot 7 ('B', 0, 7, ~7) back over stock Menu 0x07 MUST write!
+	mov.w #0x0700, r1
+	jsr @fk_pages_menubus_binding:24
+	cmp.b #0xf0, r0l
+	bne .Lfail_7:16
+	cmp.b #7, r0h
+	bne .Lfail_7:16
+	mov.b @record_writes:24, r0l
+	cmp.b #2, r0l
+	bne .Lfail_7:16
+	mov.l @sim_fram+20:24, er0
+	cmp.l #0x420007f8, er0      ; 'B', 0, 7, ~7
+	bne .Lfail_7:16
+	mov.l @er7+, er6
 
 	cmp.l er6, er7
 	bne .Lfail_7:16

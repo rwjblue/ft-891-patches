@@ -50,6 +50,8 @@
 #define SKP_DEFAULT_P2_B 13u /* SCP */
 #define SKP_DEFAULT_P2_C 7u  /* NAR (stock fallback when PAGE:MODS unavailable) */
 #define SKP_MODS_PAGE_CODE 0xa0u
+#define SKP_MENUBUS_MAX_SLOTS 96u
+#define SKP_FK_TOKEN_MENUBUS 0xf0u
 
 #define SKP_SPECIAL_GUARD FT891_GUARD_SPECIAL
 #define SKP_RADIO_NORMAL_GUARD FT891_GUARD_RADIO_NORMAL
@@ -146,17 +148,42 @@ static inline uint8_t skp_sanitize_func(uint8_t val, uint8_t fallback) {
     return (val <= SKP_FLIST_MAX_ID) ? val : fallback;
 }
 
-static inline uint8_t skp_decode_record(const uint8_t r[4], unsigned int slot) {
+typedef struct {
+    uint8_t tag;  /* 'K' (0x4b), 'M' (0x4d), 'B' (0x42), or 0x00 if absent */
+    uint8_t code; /* 0..158 ('K'), 0xa0..0xfe or 0x9f inert ('M'), 0..95 ('B'), 0xff absent */
+} SkpDecodedRecord;
+
+static inline SkpDecodedRecord skp_decode_record_ex(const uint8_t r[4], unsigned int slot) {
+    SkpDecodedRecord out = {0u, 0xffu};
     if (r[0] == 'M') {
+        out.tag = 'M';
         if (r[1] != slot || r[2] < 0xa0u || r[2] == 0xffu || (uint8_t)(r[2] ^ r[3]) != 0xffu) {
-            return 0x9fu; /* inert, not a stock fallback */
+            out.code = 0x9fu; /* inert, not a stock fallback */
+            return out;
         }
-        return r[2];
+        out.code = r[2];
+        return out;
+    }
+    if (r[0] == 'B') {
+        if (r[1] != slot || r[2] >= SKP_MENUBUS_MAX_SLOTS || (uint8_t)(r[2] ^ r[3]) != 0xffu) {
+            out.tag = 'M';
+            out.code = 0x9fu; /* damaged 'B' stays inert, never falls back to stock */
+            return out;
+        }
+        out.tag = 'B';
+        out.code = r[2];
+        return out;
     }
     if (r[0] != 'K' || r[1] != slot || r[2] > 158u || (uint8_t)(r[2] ^ r[3]) != 0xffu) {
-        return 0xffu;
+        return out;
     }
-    return r[2];
+    out.tag = 'K';
+    out.code = r[2];
+    return out;
+}
+
+static inline uint8_t skp_decode_record(const uint8_t r[4], unsigned int slot) {
+    return skp_decode_record_ex(r, slot).code;
 }
 
 static inline unsigned int skp_active_bank_base(const SoftkeyPagesState *s) {
@@ -330,11 +357,16 @@ static inline bool skp_mode_poll(SoftkeyPagesState *s) {
     return true;
 }
 
-static inline uint8_t skp_slot_override(const SoftkeyPagesState *s, unsigned int n) {
+static inline SkpDecodedRecord skp_slot_override_ex(const SoftkeyPagesState *s, unsigned int n) {
+    SkpDecodedRecord absent = {0u, 0xffu};
     if (n >= SKP_SLOTS) {
-        return 0xffu;
+        return absent;
     }
-    return skp_decode_record(s->records[n], n);
+    return skp_decode_record_ex(s->records[n], n);
+}
+
+static inline uint8_t skp_slot_override(const SoftkeyPagesState *s, unsigned int n) {
+    return skp_slot_override_ex(s, n).code;
 }
 
 static inline uint8_t skp_override(const SoftkeyPagesState *s, unsigned int key) {
@@ -344,19 +376,65 @@ static inline uint8_t skp_override(const SoftkeyPagesState *s, unsigned int key)
     return skp_slot_override(s, skp_active_bank_base(s) + key);
 }
 
-static inline uint8_t skp_fk_read(const SoftkeyPagesState *s, unsigned int slot) {
+static inline uint8_t skp_fk_read_ex(const SoftkeyPagesState *s, unsigned int slot,
+                                     uint8_t *mb_slot_out) {
+    if (mb_slot_out) {
+        *mb_slot_out = 0xffu;
+    }
     if (slot >= SKP_SLOTS || !skp_buf_is_valid(s->ram_buf)) {
         return 0xffu;
     }
-    uint8_t entry = skp_slot_override(s, slot);
-    if (entry != 0xffu) {
-        return (entry == 0x9fu || entry > 0xa6u) ? 0xffu : entry;
+    SkpDecodedRecord rec = skp_slot_override_ex(s, slot);
+    if (rec.tag == 'B') {
+        if (mb_slot_out) {
+            *mb_slot_out = rec.code;
+        }
+        return SKP_FK_TOKEN_MENUBUS;
+    }
+    if (rec.code != 0xffu) {
+        return (rec.code == 0x9fu || rec.code > 0xa6u) ? 0xffu : rec.code;
     }
     unsigned int active_base = skp_active_bank_base(s);
     uint8_t id = (slot >= active_base && slot < active_base + 3u)
                      ? s->soft_key_assignments[slot - active_base]
                      : s->ram_buf[2u + slot];
     return id <= SKP_FLIST_MAX_ID ? (uint8_t)(0xc0u + id) : 0xffu;
+}
+
+static inline uint8_t skp_fk_read(const SoftkeyPagesState *s, unsigned int slot) {
+    return skp_fk_read_ex(s, slot, NULL);
+}
+
+static inline bool skp_browse_tap_menubus(SoftkeyPagesState *s, unsigned int key,
+                                          uint8_t live_index, uint8_t slot_k) {
+    if (key >= 3u || live_index < 159u || slot_k >= SKP_MENUBUS_MAX_SLOTS || s->ram_buf[1] > 1u ||
+        s->current_class > 3u || (s->radio_mode_flags & 0x8du) != 8u ||
+        (s->wait_display_flags & 0x80u)) {
+        s->pending_ticks = 0u;
+        return false;
+    }
+    uint8_t n = (uint8_t)(skp_active_bank_base(s) + key);
+    if (s->pending_slot != n || s->pending_menu != live_index || !s->prompt_shown ||
+        !s->pending_ticks || s->pending_ticks > 225u) {
+        s->pending_slot = n;
+        s->pending_menu = live_index;
+        s->prompt_shown = false;
+        s->pending_ticks = 250u;
+        return false;
+    }
+    uint8_t *r = s->records[n];
+    r[0] = 'B';
+    r[1] = n;
+    r[2] = slot_k;
+    r[3] = (uint8_t)~slot_k;
+    if (s->migrated) {
+        skp_flush_all(s);
+    } else {
+        memcpy(&s->fram[20u + 4u * n], r, 4u);
+        s->fram_write_calls++;
+    }
+    s->pending_ticks = 0u;
+    return true;
 }
 
 static inline bool skp_browse_tap(SoftkeyPagesState *s, unsigned int key, uint8_t menu) {

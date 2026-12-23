@@ -310,6 +310,48 @@ static void test_all_fifteen_overrides_and_fk_read(void) {
     assert(skp_fk_read(&s, SKP_SLOTS) == 0xffu);
 }
 
+static void test_menubus_records_and_damaged_inert(void) {
+    SoftkeyPagesState s = make_state();
+    skp_ensure_loaded(&s);
+    s.radio_mode_flags = 8u;
+
+    /* Double-tap Menu 19-08 (live_index=160, slot_k=7) onto SSB [B] (slot 1) */
+    assert(!skp_browse_tap_menubus(&s, 1u, 160u, 7u));
+    s.prompt_shown = true;
+    s.pending_ticks = 200u;
+    assert(skp_browse_tap_menubus(&s, 1u, 160u, 7u));
+
+    SkpDecodedRecord rec = skp_slot_override_ex(&s, 1u);
+    assert(rec.tag == 'B' && rec.code == 7u);
+    uint8_t mb_slot = 0xffu;
+    assert(skp_fk_read_ex(&s, 1u, &mb_slot) == SKP_FK_TOKEN_MENUBUS);
+    assert(mb_slot == 7u);
+
+    /* 'K' code 7 (02-05) vs 'B' code 7 (19-08) have distinct tags */
+    uint8_t k_rec[4] = {'K', 1u, 7u, (uint8_t)~7u};
+    SkpDecodedRecord kd = skp_decode_record_ex(k_rec, 1u);
+    assert(kd.tag == 'K' && kd.code == 7u);
+
+    /* Damaged 'B' records (bad complement, wrong slot, slot_k >= 96) stay inert (0x9f / FK 0xff) */
+    s.records[1][3] ^= 1u;
+    rec = skp_slot_override_ex(&s, 1u);
+    assert(rec.tag == 'M' && rec.code == 0x9fu);
+    assert(skp_fk_read(&s, 1u) == 0xffu);
+
+    s.records[1][2] = 96u;
+    s.records[1][3] = (uint8_t)~96u;
+    rec = skp_slot_override_ex(&s, 1u);
+    assert(rec.tag == 'M' && rec.code == 0x9fu);
+    assert(skp_fk_read(&s, 1u) == 0xffu);
+
+    s.records[1][1] = 2u;
+    s.records[1][2] = 7u;
+    s.records[1][3] = (uint8_t)~7u;
+    rec = skp_slot_override_ex(&s, 1u);
+    assert(rec.tag == 'M' && rec.code == 0x9fu);
+    assert(skp_fk_read(&s, 1u) == 0xffu);
+}
+
 int main(void) {
     test_mode_classification();
     test_first_boot_and_page_toggle();
@@ -318,6 +360,7 @@ int main(void) {
     test_non_destructive_migration();
     test_guards_and_preview_and_badge();
     test_all_fifteen_overrides_and_fk_read();
-    puts("softkey-pages host C tests: 7/7 passed");
+    test_menubus_records_and_damaged_inert();
+    puts("softkey-pages host C tests: 8/8 passed");
     return 0;
 }
