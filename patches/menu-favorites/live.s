@@ -74,17 +74,24 @@ live_supported:
 .Lresult:
 	rts
 
-; Z clear only for an exact live tag (0x50 direct, 0x51 auto power) and running timer.
+; Z clear only for an exact live tag (0x50 direct, 0x51 auto power, 0x52 Menu Bus) and running timer.
 live_active:
 	mov.w	@live_focus:24, r0
+	beq	.Lresult:8		; idle fast path: 0x0000 -> r0=0, Z=1
 	cmp.b	#0x50, r0h
 	beq	.Lchk_direct:8
+	cmp.b	#0x52, r0h
+	beq	.Lchk_mb:8
 	cmp.b	#0x51, r0h
 	bne	.Lunsafe:8
 	cmp.b	#0x84, r0l
 	blo	.Lunsafe:8
 	cmp.b	#0x89, r0l
 	bhi	.Lunsafe:8
+	bra	.Lchk_timer:8
+.Lchk_mb:
+	cmp.b	#96, r0l
+	bhs	.Lunsafe:8
 	bra	.Lchk_timer:8
 .Lchk_direct:
 	jsr	@live_supported:24
@@ -118,6 +125,8 @@ clear_stale_temp_focus:
 ; Wrap the slow tick without borrowing or rearming the stock focus timer.
 _fav_live_tick:
 	mov.l	er0, @-er7
+	mov.w	@live_focus:24, r0
+	beq	.Ltick_done:8
 	jsr	@live_active:24
 	beq	.Ltick_done:8
 	jsr	@live_rx:24
@@ -160,8 +169,15 @@ _fav_live_turn:
 	beq	.Lstock:8
 	jsr	@live_rx:24
 	beq	.Lcancel:8
-	mov.b	@live_focus+1:24, r0l
+	mov.w	@live_focus:24, r0
+	cmp.b	#0x52, r0h
+	beq	.Lturn_mb:8
 	bsr	fav_menu_edit_and_save:16
+	jsr	@.Lrefresh:24
+	bra	.Lconsumed:8
+.Lturn_mb:
+	jsr	@fav_live_turn_mb:24
+	beq	.Lcancel:8
 	jsr	@.Lrefresh:24
 	bra	.Lconsumed:8
 .Lcancel:
@@ -208,14 +224,20 @@ _fav_live_turn:
 ; Display Bus slot 0. Change only the center box and its flag. The
 ; stock top-center warning is left intact and renders after this box.
 _fav_live_frame:
+	mov.w	@live_focus:24, r0
+	beq	.Lframe_done:8
 	jsr	@live_active:24
 	beq	.Lframe_done:8
 	jsr	@live_rx:24
 	beq	.Lframe_done:8
-	mov.w	@live_focus:24, r0	; r0h = 0x50 (direct) or 0x51 (auto), r0l = menu_idx
-	and.b	#0x01, r0h		; r0h = 0 (direct) or 1 (auto)
+	mov.w	@live_focus:24, r0	; r0h = 0x50 (direct), 0x51 (auto), or 0x52 (Menu Bus)
 	mov.l	#live_box, er3
+	cmp.b	#0x52, r0h
+	beq	.Lframe_mb:8
+	and.b	#0x01, r0h		; r0h = 0 (direct) or 1 (auto)
 	jmp	@_fav_format_menu_toast:24
+.Lframe_mb:
+	jmp	@fav_live_frame_mb:24
 .Lframe_done:
 	rts
 

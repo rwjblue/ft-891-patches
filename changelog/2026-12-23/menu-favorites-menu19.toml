@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Menu Favorites now binds, previews (`19-XX`), live-edits on receive, and configures over CAT `FK` v1 any installed Menu `19-xx` mod setting (with `menu-bus` 0.2+)."
+mods = ["menu-favorites"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/272"]

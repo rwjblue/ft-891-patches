@@ -79,7 +79,7 @@ class MenuBusProbe(RadioTestCase):
             name="menu-bus:probe",
             code_ranges=((0x52000, 0x521B8),),
             ram_ranges=((0xFF8FFC, 0xFF9000),),
-            fram_ranges=((0x5BF0, 0x5BF4),),
+            fram_ranges=((0x5CF0, 0x5CF4),),
         ),
     )
 
@@ -177,7 +177,7 @@ class MenuBusProbe(RadioTestCase):
         self.assert_on_operating_screen()
         fram = self.sim.fram_bytes()
         self.assertLessEqual(fram[0x0156], 0x9E)
-        self.assertEqual(fram[0x5BF0:0x5BF4], bytes([0x4D, 0x00, 0x02, 0x00]))
+        self.assertEqual(fram[0x5CF0:0x5CF4], bytes([0x4D, 0x00, 0x02, 0x00]))
 
         # Power cycle and confirm persisted HYBRID value via CAT EX1993;
         self.power_cycle()

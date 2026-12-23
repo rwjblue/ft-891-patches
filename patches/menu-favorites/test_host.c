@@ -19,6 +19,7 @@ static MenuFavState make_normal_chord(uint32_t matrix) {
     s.radio_mode_flags = 0x20u; /* unrelated flag */
     s.key_event_flags = 0x1au;
     memset(s.fram, 0xff, sizeof(s.fram)); /* erased/uninitialized FRAM */
+    memset(s.fram_mb, 0xff, sizeof(s.fram_mb));
     return s;
 }
 
@@ -494,6 +495,92 @@ static void test_temp_focus_preserved_and_stale_cleared(void) {
     assert((s.cw_edit_and_list_flags & CW_TEMP_FUNC_BIT) == 0u);
 }
 
+static void test_menubus_sidecar_bind_preview_recall_and_ordinal_stability(void) {
+    /* 1. Absent MBH1 on Menu 19-xx long-hold: error beep, no confirm beep, no FRAM write. */
+    {
+        MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+        s.radio_mode_flags = RADIO_MODE_MENU_ACTIVE_BIT;
+        s.menu_selected_index = 159u;
+        s.active_key_code = KEY_CODE_A;
+        s.mbh1_present = false;
+        assert(fav_long_hold_step(&s));
+        assert(s.beep_error_calls == 1u && s.beep_confirm_calls == 0u);
+        assert(s.fram_write_calls == 0u && s.fram_mb_write_calls == 0u);
+    }
+
+    /* 2. With MBH1 + sparse slots 1 (19-02), 7 (19-08), 95 (19-96 RO):
+          bind live index 160 (slot 7 -> 19-08) to A and 161 (slot 95 RO -> 19-96) to B. */
+    MenuFavState s = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+    s.mbh1_present = true;
+    s.mb_slot_installed[1] = true;
+    s.mb_slot_installed[7] = true;
+    s.mb_slot_installed[95] = true;
+    s.mb_slot_read_only[95] = true;
+
+    s.radio_mode_flags = RADIO_MODE_MENU_ACTIVE_BIT;
+    s.menu_selected_index = 160u; /* slot 7 (19-08) */
+    s.active_key_code = KEY_CODE_A;
+    assert(fav_long_hold_step(&s));
+    assert(s.beep_confirm_calls == 1u && s.beep_error_calls == 0u);
+    /* Atomic write order: 0x5bf0 (2) first, 0x5800 (1) second. */
+    assert(s.last_fram_write_order_len == 2u);
+    assert(s.last_fram_write_order[0] == 2u && s.last_fram_write_order[1] == 1u);
+    assert(s.fram[1] == FAV_MENUBUS_TAG && s.fram_mb[0] == FAV_MB_FRAM_MAGIC && s.fram_mb[1] == 7u);
+
+    s.menu_selected_index = 161u; /* slot 95 (19-96 RO) */
+    s.active_key_code = KEY_CODE_B;
+    assert(fav_long_hold_step(&s));
+    assert(s.fram[2] == FAV_MENUBUS_TAG && s.fram_mb[2] == 95u);
+
+    /* 3. Shift preview renders inverted "19-08" and "19-96"; ordinal shift after adding slot 0 (19-01). */
+    s.mb_slot_installed[0] = true; /* 19-08 moves 160 -> 161; 19-96 moves 161 -> 162 */
+    s.fav_ram_magic = 0u;          /* simulate cold boot */
+    s.fram_mb_read_calls = 0u;
+    uint8_t flist_labels[43][6];
+    memset(flist_labels, ' ', sizeof(flist_labels));
+    flist_labels[10][0] = 0x33u;
+    memcpy(&flist_labels[10][1], "WDH  ", 5);
+    uint8_t payload[128];
+    memset(payload, 0, sizeof(payload));
+    fav_f_preview(&s, payload, flist_labels);
+    assert(s.fram_mb_read_calls == 1u); /* sidecar loaded because 0x9f present */
+    assert(payload[100] == 0x85u && memcmp(&payload[101], "19-08", 5) == 0);
+    assert(payload[106] == 0x85u && memcmp(&payload[107], "19-96", 5) == 0);
+
+    /* 4. Recall editable 19-08 opens live_is_menubus on slot 7; recall RO 19-96 opens Menu browse at 162. */
+    s.radio_mode_flags = 0u;
+    s.active_key_code = KEY_CODE_F;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_A;
+    assert(fav_multi_press_step(&s));
+    assert(s.live_is_menubus && s.live_menu == 7u && s.radio_mode_flags == 0u);
+
+    s.live_is_menubus = false;
+    s.live_menu = 0u;
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_B;
+    assert(fav_multi_press_step(&s));
+    assert(!s.live_is_menubus && s.radio_mode_flags == RADIO_MODE_MENU_ACTIVE_BIT);
+    assert(s.menu_selected_index == 162u);
+
+    /* 5. Uninstalled consumer mod renders inverted "N/A" and error-beeps on recall. */
+    s.mb_slot_installed[7] = false;
+    s.radio_mode_flags = 0u;
+    fav_f_preview(&s, payload, flist_labels);
+    assert(payload[100] == 0x83u && memcmp(&payload[101], "N/A  ", 5) == 0);
+    s.debounced_key_matrix = KEY_MATRIX_F_PLUS_A;
+    s.beep_error_calls = 0u;
+    assert(fav_multi_press_step(&s));
+    assert(s.beep_error_calls == 1u && !s.live_is_menubus && s.radio_mode_flags == 0u);
+
+    /* 6. Lazy read: non-Menu-19 FRAM performs 0 reads of 0x5bf0. */
+    MenuFavState s2 = make_normal_chord(KEY_MATRIX_F_PLUS_A);
+    s2.fram[0] = FAV_FRAM_MAGIC;
+    s2.fram[1] = 0x0cu;
+    s2.fram[2] = DEFAULT_SLOT_B;
+    s2.fram[3] = DEFAULT_SLOT_C;
+    fav_ensure_loaded(&s2);
+    assert(s2.fram_read_calls == 1u && s2.fram_mb_read_calls == 0u);
+}
+
 int main(void) {
     test_reject_hold_actions_and_honor_tx_and_aux_focus();
     test_temp_focus_preserved_and_stale_cleared();
@@ -505,6 +592,7 @@ int main(void) {
     test_clar_and_guards_always_pass_through();
     test_f_preview_renders_menu_mnemonics_and_flist_labels();
     test_tool_pwr_bind_and_dynamic_resolution();
-    puts("menu-favorites host C tests: 10/10 passed");
+    test_menubus_sidecar_bind_preview_recall_and_ordinal_stability();
+    puts("menu-favorites host C tests: 11/11 passed");
     return 0;
 }

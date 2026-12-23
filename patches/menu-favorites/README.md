@@ -6,6 +6,7 @@ Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]
 
 *(Mockup highlights the Shift-layer favorite boxes in red for clarity; they render as inverted monochrome black boxes on the actual 160×48 LCD.)*
 
+> **1.13 adds full Menu `19-xx` (`menu-bus` 0.2+ `MBH1`) support across front-panel long-hold binding (with error-beep fix when `MBH1` is absent), inverted `19-XX`/`N/A` Shift preview, live RX MULTI editing (exported via `FMB1` at `0x43FE4`/`0x43FE8` for `softkey-pages`), read-only Menu browse recall, and CAT `FK` v1 `MENU:1901`..`MENU:1996`, backed by a power-loss-atomic 4-byte FRAM sidecar (`0x5BF0..0x5BF3`) and 4-byte RAM cache (`0xFF9590..0xFF9593`).** Simulator only.
 > **1.11 shares TX-VFO resolution and 28-byte toast formatting via `include/dynamic_power.inc`, adds `FDP1` (`0x43FEC` / `0x43FF0`) auto-power live recall, and labels dynamic `TOOL:PWR` toasts `AUTO:HF SSB` / `AUTO:HF AM` / `AUTO:HF OTHER` / `AUTO:50M SSB` / `AUTO:50M AM` / `AUTO:50M OTHER` with a `W` suffix while keeping stock titles for direct `16-01`–`16-06` favorites.** Simulator only.
 > **1.10 adds native band- and mode-aware TX power (`TOOL:PWR`, code `0xa5`) across Shift favorites (`FAV`), on-panel `MODS -> PWR` binding (`FBM1`), and CAT `FK` v1 (`FAV` and `MULTI,SHIFT`), and renames numbered `16-01` preview from `PWR` to `HSP` so `PWR` belongs exclusively to dynamic TX power.** Simulator only.
 > **1.8 configures [Shift MULTI 0.4+](../shift-multi/README.md#configure-over-cat) on any key layout.** Simulator only.

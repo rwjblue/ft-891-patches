@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -16,12 +17,16 @@ from tools.acceptance import (
     patch_regions,
     read_upstream_patch,
 )
+from tools.acceptance_contracts import ContractOverlaySpec
+from tools.patchbuild import ROOT, binutils_dir, link_target, read_spec
 
 FIXTURES = Path(__file__).parents[2] / "tests/fixtures/fk-v1"
+MENU_PROBE = ROOT / "tests/acceptance/menu-probe/fixture.toml"
 VECTORS = json.loads((FIXTURES / "vectors.json").read_text())
 STOCK = tomllib.loads((FIXTURES / "actions.toml").read_text())["stock"]
 FRAM_KEYS = 0x16E
 FRAM_FAV_BASE = 0x5800
+FRAM_FAV_MB_BASE = 0x5BF0
 POWER_TITLES = (
     "HF SSB PWR",
     "HF AM PWR",
@@ -1274,7 +1279,8 @@ class FavoritesCATTests(RadioTestCase):
         self.assertTrue(self.ram(0xFF2011)[0] & 0x80)
         busy()
         self.ptt(False)
-        self.cat("MD03;CS1;")
+        self.cat("MD03;")
+        self.cat("CS1;")
         self.assert_cat("CS;", "CS1;")
         self.assert_ram(0xFF23FC, b"\0")  # Spot is active without TX sequencing.
         busy()
@@ -1969,4 +1975,120 @@ class FavoritesCATStackTests(MultiLayout, EmbeddedMainStack, RadioTestCase):
             self.assert_cat(*pair)
         with self.hold("F"):
             self.assert_softkey(1, "HFP", inverted=True, board="panel")
+        self.assert_wdt_healthy()
+
+
+class MenuFavoritesMenuBusTests(RadioTestCase):
+    """End-to-end Menu 19-xx binding, preview, live overlay, RO browse, and CAT FK."""
+
+    patches = (
+        "key-bus",
+        "display-bus",
+        "menu-bus",
+        "swr-tone",  # 19-02 (slot 1)
+        "swr-hold",  # 19-08 (slot 7)
+        "menu-favorites",
+    )
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="menu-favorites:menu-probe",
+            code_ranges=((0x52000, 0x521B8),),
+            ram_ranges=((0xFF8FFC, 0xFF9000),),
+            fram_ranges=((0x5CF0, 0x5CF4),),
+        ),
+    )
+
+    @classmethod
+    def stack_images(cls, session):
+        main, panel = session.build_stack(cls.patches, cls.upstream_patches)
+        image, written = bytearray(main), bytearray(len(main))
+        spec = read_spec(MENU_PROBE)
+        with tempfile.TemporaryDirectory() as tmp:
+            for region in link_target(
+                spec.targets["main"],
+                spec.root,
+                binutils_dir(),
+                None,
+                Path(tmp) / "probe",
+            ):
+                _apply_region_checked(
+                    image, written, region, board="main", owner=spec.root.name
+                )
+        return bytes(image), panel
+
+    def test_bind_preview_live_edit_ro_browse_and_cat_fk(self):
+        # Seed menu cursor at 18-03 (0x9e) so Menu browse opens right before 19-02.
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+
+        # Open Menu (key-bus 2.0 s hold), scroll to 19-08 (slot 7 -> live 160), long-hold A.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(0x9E, editing=False)
+        self.turn_multi(1)  # 19-02 (159)
+        self.turn_multi(1)  # 19-08 (160)
+        self.assert_in_menu(160, editing=False)
+        self.long_hold("A", hold_ms=1100)
+
+        # Scroll to 19-96 READ_ONLY probe (19-91=161, 19-93=162, 19-95=163, 19-96=164), long-hold B.
+        for _ in range(4):
+            self.turn_multi(1)
+        self.assert_in_menu(164, editing=False)
+        self.long_hold("B", hold_ms=1100)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Verify FRAM persistence (primary 0x5800 + sidecar 0x5bf0) and Shift preview labels.
+        self.assert_fram(FRAM_FAV_BASE, bytes([0x46, 0x9F, 0x9F, 0xCA]))
+        self.assert_fram(FRAM_FAV_MB_BASE, bytes([0x42, 7, 95, 0xFF]))
+        with self.hold("F"):
+            self.assert_softkey(0, "19-08", inverted=True, board="panel")
+            self.assert_softkey(1, "19-96", inverted=True, board="panel")
+
+        # Recall [F]+[A] -> editable 19-08 opens live RX MULTI overlay, step CW commits across reboot.
+        before_val = self.cat("EX1908;")
+        self.chord("F", "A")
+        self.assert_on_operating_screen()
+        self.assert_toast("SWR HOLD", board="panel")
+        self.turn_multi(1)
+        after_val = self.cat("EX1908;")
+        self.assertNotEqual(after_val, before_val)
+        self.tap("MULTI")  # dismiss overlay
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1908;"), after_val)
+
+        # Recall [F]+[B] -> READ_ONLY 19-96 opens Menu browse at live index 164 (never live overlay).
+        self.chord("F", "B")
+        self.assert_in_menu(164, editing=False)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # CAT FK v1: Q/W/R for installed 19-xx, zero-write no-op, and invalid/uninstalled rejections.
+        self.assert_cat("FK01R,FAV,A;", "FK01V,FAV,A,MENU:1908;")
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,MENU:1996;")
+        self.assert_cat("FK01Q,FAV,C,MENU:1902;", "FK01Q,FAV,C,MENU:1902,Y;")
+        self.assert_cat("FK01Q,FAV,C,MENU:1901;", "FK01Q,FAV,C,MENU:1901,N;")
+        self.assert_cat("FK01Q,FAV,C,MENU:1900;", "FK01Q,FAV,C,MENU:1900,N;")
+        self.assert_cat("FK01Q,FAV,C,MENU:1997;", "FK01Q,FAV,C,MENU:1997,N;")
+        self.assert_cat("FK01W,FAV,C,MENU:1901;", "FK01E,VALUE;")
+        self.assert_cat("FK01Q,KEYS,A,MENU:1902;", "FK01Q,KEYS,A,MENU:1902,N;")
+        self.assert_cat("FK01W,FAV,C,MENU:1902;", "FK01V,FAV,C,MENU:1902;")
+        writes_before = self.sim.status().fram_write_count
+        self.assert_cat("FK01W,FAV,C,MENU:1902;", "FK01V,FAV,C,MENU:1902;")
+        self.assertEqual(self.sim.status().fram_write_count, writes_before)
+
+        # Uninstalled slot (pre-seed slot 0 / 19-01 in FAV A): Shift preview shows N/A,
+        # recall does not open Menu, and FK01R still reports MENU:1901.
+        fram = bytearray(self.sim.fram_bytes())
+        fram[FRAM_FAV_BASE : FRAM_FAV_BASE + 4] = bytes([0x46, 0x9F, 0x9F, 0x9F])
+        fram[FRAM_FAV_MB_BASE : FRAM_FAV_MB_BASE + 4] = bytes([0x42, 0, 95, 1])
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        with self.hold("F"):
+            self.assert_softkey(0, "N/A", inverted=True, board="panel")
+        self.chord("F", "A")
+        self.assert_on_operating_screen()
+        self.assert_cat("FK01R,FAV,A;", "FK01V,FAV,A,MENU:1901;")
         self.assert_wdt_healthy()
