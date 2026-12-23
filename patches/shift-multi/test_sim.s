@@ -112,6 +112,18 @@ sm_ram_toast_entry:
 sm_f_state: .space 1
 
 	.align 4
+	.global menu_bus_abi, menu_bus_helper_abi
+menu_bus_abi: .space 4
+menu_bus_helper_abi: .space 4
+sim_mb_slot7_installed: .space 1
+sim_mb_step_calls: .space 1
+sim_mb_toast_calls: .space 1
+sim_mb_last_slot: .space 1
+	.align 2
+sim_mb_desc_edit: .space 32
+sim_mb_desc_ro: .space 32
+
+	.align 4
 sim_fram:
 	.space 4
 	.global status_overlay_flags
@@ -358,6 +370,77 @@ panel_build_toast_overlay:
 	rts
 
 	.global menu_item_format_value
+	.global mb_api_live_to_slot, mb_api_get_desc, mb_api_step_and_commit, mb_api_format_toast
+mb_api_live_to_slot:
+	cmp.b	#159, r0l
+	beq	.Lmb_l2s_1:8
+	cmp.b	#160, r0l
+	beq	.Lmb_l2s_7:8
+	cmp.b	#161, r0l
+	beq	.Lmb_l2s_95:8
+	bra	.Lmb_none:8
+.Lmb_l2s_1:
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#1, r1l
+	rts
+.Lmb_l2s_7:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:8
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#7, r1l
+	rts
+.Lmb_l2s_95:
+	mov.l	#sim_mb_desc_ro, er0
+	mov.b	#95, r1l
+	rts
+mb_api_get_desc:
+	cmp.b	#1, r0l
+	beq	.Lmb_gd_edit:8
+	cmp.b	#7, r0l
+	beq	.Lmb_gd_7:8
+	cmp.b	#95, r0l
+	beq	.Lmb_gd_ro:8
+.Lmb_none:
+	sub.l	er0, er0
+	sub.b	r1l, r1l
+	rts
+.Lmb_gd_7:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:8
+.Lmb_gd_edit:
+	mov.l	#sim_mb_desc_edit, er0
+	rts
+.Lmb_gd_ro:
+	mov.l	#sim_mb_desc_ro, er0
+	rts
+mb_api_step_and_commit:
+	mov.b	r0l, @sim_mb_last_slot:24
+	cmp.b	#1, r0l
+	beq	.Lmb_step_ok:8
+	cmp.b	#7, r0l
+	bne	.Lmb_step_no:8
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_step_no:8
+.Lmb_step_ok:
+	mov.b	@sim_mb_step_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_mb_step_calls:24
+	mov.b	#1, r0l
+	rts
+.Lmb_step_no:
+	sub.b	r0l, r0l
+	rts
+mb_api_format_toast:
+	mov.b	r0l, @sim_mb_last_slot:24
+	mov.b	@sim_mb_toast_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @sim_mb_toast_calls:24
+	mov.l	#0x534d4d42, er0		; "SMMB"
+	mov.l	er0, @er3
+	bset	#0, @status_overlay_flags:24
+	mov.b	#1, r0l
+	rts
+
 menu_item_format_value:
 	mov.b	r0l, @last_menu_format_idx:24
 	mov.b	@menu_format_calls:24, r0l
@@ -402,6 +485,8 @@ reset_io:
 	mov.b	r0l, @menu_save_calls:24
 	mov.b	r0l, @stock_toast_calls:24
 	mov.b	r0l, @menu_format_calls:24
+	mov.b	r0l, @sim_mb_step_calls:24
+	mov.b	r0l, @sim_mb_toast_calls:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
 	mov.w	r0, @panel_meter_agc_popup_timer:24
@@ -1084,8 +1169,8 @@ fk_idle:
 	jsr @fk_multi_owner
 	cmp.b #\result, r0l
 	bne .Lfail_fk:16
-	mov.l @(-28:16,er7), er0
-	cmp.l #0x12345678, er0
+	mov.l @(-28:16,er7), er1
+	cmp.l #0x12345678, er1
 	bne .Lfail_fk:16
 	.endm
 	.macro writes n
@@ -1213,6 +1298,155 @@ test_fk_multi:
 	bne .Lfail_fk
 	mov.b @menu_save_calls:24, r0l
 	bne .Lfail_fk
+
+	; === Menu Bus (19-xx, MBH1) panel + FKM2 coverage ===
+	mov.b #0x10, r0l
+	mov.b r0l, @sim_mb_desc_ro+1:24     ; MB_FLAG_READ_ONLY
+	sub.b r0l, r0l
+	mov.b r0l, @sim_mb_desc_edit+1:24
+	; Copy title "SWR HOLD   " into sim_mb_desc_edit+16..26
+	mov.l #0x53575220, er0              ; "SWR "
+	mov.l er0, @sim_mb_desc_edit+16:24
+	mov.l #0x484f4c44, er0              ; "HOLD"
+	mov.l er0, @sim_mb_desc_edit+20:24
+	mov.w #0x2020, r0
+	mov.w r0, @sim_mb_desc_edit+24:24
+	mov.b #' ', r0l
+	mov.b r0l, @sim_mb_desc_edit+26:24
+	mov.l #0x4d424231, er0              ; "MBB1"
+	mov.l er0, @menu_bus_abi:24
+	mov.l #0x4d424831, er0              ; "MBH1"
+	mov.l er0, @menu_bus_helper_abi:24
+	mov.b #1, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+
+	; 1. READ_ONLY 19-96 (live 161): _sm_f_press does NOT defer, _sm_f_chord rejects.
+	jsr @reset_io
+	mov.b #0x08, r0l
+	mov.b r0l, @radio_mode_flags:24
+	mov.b #161, r0l
+	mov.b r0l, @menu_selected_index:24
+	jsr @_sm_f_press
+	cmp.b #0, r0l
+	bne .Lfail_fk:16
+	sub.b r0l, r0l
+	jsr @_sm_f_chord
+	cmp.b #0, r0l
+	bne .Lfail_fk:16
+
+	; 2. Editable 19-08 (live 160, slot 7): _sm_f_press defers, _sm_f_chord writes ['B', 0xca, 7].
+	mov.b #160, r0l
+	mov.b r0l, @menu_selected_index:24
+	jsr @_sm_f_press
+	cmp.b #2, r0l
+	bne .Lfail_fk:16
+	sub.b r0l, r0l
+	jsr @_sm_f_chord
+	cmp.b #1, r0l
+	bne .Lfail_fk:16
+	mov.l @sim_fram:24, er0
+	cmp.l #0x42ca07aa, er0              ; 'B', preserved 0xca, slot_k=7
+	bne .Lfail_fk:16
+
+	; 3. Cold reload keeps ['B', 0xca, 7]; preview renders "MLT:SWR HOLD   ".
+	cold
+	jsr @reset_io
+	mov.l #sim_payload, er2
+	jsr @_sm_f_preview
+	mov.b @sim_payload+45:24, r0l
+	cmp.b #'S', r0l
+	bne .Lfail_fk:16
+	mov.b @sim_payload+49:24, r0l
+	cmp.b #'H', r0l
+	bne .Lfail_fk:16
+
+	; 4. [F]+turn MULTI steps slot 7, arms tag 0x9f toast, overlay calls mb_api_format_toast.
+	mov.b #1, r0l
+	mov.b r0l, @active_key_code:24
+	mov.l #0x02000000, er0
+	mov.l er0, @debounced_key_matrix:24
+	jsr @_sm_multi_knob
+	mov.b @sim_mb_step_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_fk:16
+	mov.b @sim_mb_last_slot:24, r0l
+	cmp.b #7, r0l
+	bne .Lfail_fk:16
+	mov.b @sm_ram_toast_entry:24, r0l
+	cmp.b #0x9f, r0l
+	bne .Lfail_fk:16
+	mov.l #toast_buf, er3
+	jsr @_sm_toast_overlay
+	mov.b @sim_mb_toast_calls:24, r0l
+	cmp.b #1, r0l
+	bne .Lfail_fk:16
+	mov.l @toast_buf:24, er0
+	cmp.l #0x534d4d42, er0              ; "SMMB"
+	bne .Lfail_fk:16
+
+	; 5. Uninstall slot 7: preview shows "MLT:19-XX N/A  ", turn is clean no-op (no toast armed).
+	sub.b r0l, r0l
+	mov.b r0l, @sim_mb_slot7_installed:24
+	sub.w r0, r0
+	mov.w r0, @softkey_focus_timer:24
+	mov.b r0l, @cw_edit_and_list_flags:24
+	mov.l #sim_payload, er2
+	jsr @_sm_f_preview
+	mov.b @sim_payload+45:24, r0l
+	cmp.b #'1', r0l
+	bne .Lfail_fk:16
+	mov.b @sim_payload+51:24, r0l
+	cmp.b #'N', r0l
+	bne .Lfail_fk:16
+	jsr @_sm_multi_knob
+	mov.b @sim_mb_step_calls:24, r0l
+	cmp.b #1, r0l                       ; unchanged
+	bne .Lfail_fk:16
+	mov.w @softkey_focus_timer:24, r0
+	bne .Lfail_fk:16
+
+	; 6. FKM2 fk_multi_valid & fk_multi_owner Menu 19 coverage + non-aliasing vs stock 0x07.
+	mov.w #0x01f0, r0                   ; slot 1 (editable 19-02) -> valid
+	jsr @fk_multi_valid
+	cmp.b #1, r0l
+	bne .Lfail_fk:16
+	mov.w #0x5ff0, r0                   ; slot 95 (RO 19-96) -> denied
+	jsr @fk_multi_valid
+	bne .Lfail_fk:16
+	mov.w #0x07f0, r0                   ; uninstalled slot 7 -> denied
+	jsr @fk_multi_valid
+	bne .Lfail_fk:16
+	; Read uninstalled ['B', 0xca, 7] -> (r0l=0xf0, r0h=7)
+	binding 0xff21, 0xf0
+	cmp.b #7, r0h
+	bne .Lfail_fk:16
+	; Repeat write of same Menu 19 slot 7 -> 0 writes (no-op)
+	sub.b r0l, r0l
+	mov.b r0l, @fram_write_calls:24
+	binding 0xf007, 0xf0
+	cmp.b #7, r0h
+	bne .Lfail_fk:16
+	writes 0
+	; Writing stock Menu 0x07 over ['B', 0xca, 7] MUST write ['S', 0xca, 7] (no alias!)
+	binding 0x0721, 0x07
+	writes 1
+	mov.l @sim_fram:24, er0
+	cmp.l #0x53ca07aa, er0
+	bne .Lfail_fk:16
+	; Writing Menu 19 slot 7 back over ['S', 0xca, 7] MUST write ['B', 0xca, 7]
+	binding 0xf007, 0xf0
+	cmp.b #7, r0h
+	bne .Lfail_fk:16
+	writes 2
+	mov.l @sim_fram:24, er0
+	cmp.l #0x42ca07aa, er0
+	bne .Lfail_fk:16
+	; Cold read of ['B', 0xca, 7] -> (r0l=0xf0, r0h=7)
+	cold
+	binding 0xff21, 0xf0
+	cmp.b #7, r0h
+	bne .Lfail_fk:16
+
 	sub.b r0l, r0l
 	rts
 .Lfail_fk:

@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Shift MULTI now binds, previews, live-adjusts, and configures over CAT `FK` v1 any editable Menu `19-xx` mod setting (with `menu-bus` 0.2+), while rejecting read-only `19-xx` rows."
+mods = ["shift-multi"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/272"]

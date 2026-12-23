@@ -6,7 +6,7 @@ for CW speed. Release F and the next plain turn goes back to the radio.
 There is no need to deselect DNR. Plain turns, pushes and long holds don't
 assign or invoke this shortcut.
 
-**0.6.1 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
+**0.7.0 · Simulator tested.** MAIN 01-10, requires [Key Bus](../key-bus/README.md).
 The earlier on-radio SPEED check in [#70](https://github.com/rwjblue/ft-891-patches/issues/70)
 doesn't qualify this version. See the [bench card](bench-card.md).
 
@@ -32,9 +32,12 @@ doesn't qualify this version. See the [bench card](bench-card.md).
   confirmation beep and the grid closing indicate assignment. Enable the
   function separately in a supported mode; a binding doesn't enable it.
 - **Numbered Menu:** Hold F for two seconds to open Menu. Highlight an
-  editable row (01-01 through 16-23) without entering edit mode. Hold F and
-  promptly push MULTI. After the beep, tap F to leave Menu. Reset and
-  firmware version rows cannot be bound.
+  editable row (`01-01` through `16-23`, or an editable `19-xx` mod item when
+  [`menu-bus`](../menu-bus/README.md) 0.2+ `MBH1` is installed) without entering
+  edit mode. Hold F and promptly push MULTI. After the beep, tap F to leave Menu.
+  Reset, firmware version, and read-only `19-xx` rows cannot be bound.
+  When a bound `19-xx` mod is later uninstalled, `[F]`-hold previews `MLT:19-XX N/A`,
+  shifted turns are a clean no-op, and CAT `FK01R` still reports `MENU:19XX`.
 - **Adjust:** On the normal RX screen (including while a DSP bar or value box
   is open), hold F and turn MULTI. Keep holding F for more steps. Releasing F
   immediately dismisses any value box, DSP bar, or Meter/AGC popup opened by
@@ -104,7 +107,8 @@ at `0x46A08`. Mixing old and new owners disables dial CAT access (and
 `shift-multi 0.4` builds).
 
 The FRAM record remains `0x5804`–`0x5806`: marker (`'S'` `0x53` for explicit
-0.5+ writes, or legacy `'M'` `0x4D` from 0.4), reserved byte, binding.
+0.5+ writes, `'B'` `0x42` for Menu Bus `19-xx` physical `slot_k` `0..95`, or
+legacy `'M'` `0x4D` from 0.4), reserved byte, binding.
 Never interpret the reserved byte as a setting. Preserve it on valid-record
 updates, even if it would have been an invalid assignment. Erased or invalid
 FRAM (including `'M'` + `0xA5`, which 0.4 never wrote) lazy-seeds `TOOL:PWR`

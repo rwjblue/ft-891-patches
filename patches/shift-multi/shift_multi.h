@@ -24,8 +24,11 @@
 #define SM_DEFAULT_BINDING SM_TOOL_PWR_CODE /* TOOL:PWR (dynamic TX power) */
 
 #define SM_RAM_MAGIC 0x1d1eu
-#define SM_FRAM_MAGIC_LEGACY 0x4du /* 'M' (v0.4 legacy record) */
-#define SM_FRAM_MAGIC 0x53u        /* 'S' (v0.5+ explicit record) */
+#define SM_FRAM_MAGIC_LEGACY 0x4du  /* 'M' (v0.4 legacy record) */
+#define SM_FRAM_MAGIC 0x53u         /* 'S' (v0.5+ explicit record) */
+#define SM_FRAM_MAGIC_MENUBUS 0x42u /* 'B' (v0.7+ Menu Bus 19-xx physical slot_k) */
+#define SM_MENUBUS_MAX_SLOTS 96u
+#define SM_MENUBUS_TOAST_TAG 0x9fu
 #define SM_TOAST_SENTINEL 0xfeu
 #define SM_AUX_TIMER_SENTINEL 0x534du /* "SM" in panel_aux_popup_timer */
 
@@ -103,6 +106,14 @@ typedef struct {
     uint8_t last_stock_toast_temp_id;
     unsigned int menu_format_calls;
     uint8_t last_menu_format_idx;
+    /* Menu Bus (MBH1) mock state */
+    bool mbh1_available;
+    bool mb_slot_installed[SM_MENUBUS_MAX_SLOTS];
+    bool mb_slot_read_only[SM_MENUBUS_MAX_SLOTS];
+    uint8_t mb_slot_title[SM_MENUBUS_MAX_SLOTS][15];
+    unsigned int mb_step_calls;
+    uint8_t last_mb_step_slot;
+    unsigned int mb_toast_calls;
 } ShiftMultiState;
 
 static inline bool sm_is_stock_adjustable(uint8_t func_id) {
@@ -144,6 +155,8 @@ static inline void sm_ensure_loaded(ShiftMultiState *s) {
     bool valid = false;
     if (s->ram_buf[0] == SM_FRAM_MAGIC) {
         valid = sm_entry_is_valid(s->ram_buf[2]);
+    } else if (s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS) {
+        valid = s->ram_buf[2] < SM_MENUBUS_MAX_SLOTS;
     } else if (s->ram_buf[0] == SM_FRAM_MAGIC_LEGACY &&
                s->ram_buf[2] != SM_TOOL_PWR_CODE) {
         if (s->ram_buf[2] == 0x84u) {
@@ -172,10 +185,37 @@ static inline void sm_save_dial(ShiftMultiState *s, uint8_t val) {
     }
 }
 
+static inline void sm_save_dial_mb(ShiftMultiState *s, uint8_t slot_k) {
+    sm_ensure_loaded(s);
+    s->ram_buf[0] = SM_FRAM_MAGIC_MENUBUS;
+    s->ram_buf[2] = slot_k;
+    s->fram_write_calls++;
+    for (int i = 0; i < 3; i++) {
+        s->fram[i] = s->ram_buf[i];
+    }
+}
+
 static inline bool sm_in_menu_browse(const ShiftMultiState *s) {
-    return ((s->panel_special_mode_flags & SM_SPECIAL_GUARD) == 0u) &&
-           ((s->radio_mode_flags & SM_RADIO_BROWSE_MASK) == SM_RADIO_BROWSE_VAL) &&
-           (s->menu_selected_index <= SM_MENU_MAX_EDITABLE);
+    if ((s->panel_special_mode_flags & SM_SPECIAL_GUARD) != 0u ||
+        (s->radio_mode_flags & SM_RADIO_BROWSE_MASK) != SM_RADIO_BROWSE_VAL) {
+        return false;
+    }
+    if (s->menu_selected_index <= SM_MENU_MAX_EDITABLE) {
+        return true;
+    }
+    if (s->menu_selected_index >= 159u && s->mbh1_available) {
+        unsigned int n = (unsigned int)(s->menu_selected_index - 159u);
+        for (unsigned int k = 0u; k < SM_MENUBUS_MAX_SLOTS; ++k) {
+            if (!s->mb_slot_installed[k]) {
+                continue;
+            }
+            if (n == 0u) {
+                return !s->mb_slot_read_only[k];
+            }
+            n--;
+        }
+    }
+    return false;
 }
 
 static inline bool sm_on_base_rx_screen(const ShiftMultiState *s) {
@@ -233,7 +273,24 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
         return false;
     }
     if (sm_in_menu_browse(s)) {
-        sm_save_dial(s, s->menu_selected_index);
+        if (s->menu_selected_index <= SM_MENU_MAX_EDITABLE) {
+            sm_save_dial(s, s->menu_selected_index);
+        } else {
+            unsigned int n = (unsigned int)(s->menu_selected_index - 159u);
+            uint8_t slot_k = 0xffu;
+            for (unsigned int k = 0u; k < SM_MENUBUS_MAX_SLOTS; ++k) {
+                if (!s->mb_slot_installed[k]) continue;
+                if (n == 0u) {
+                    slot_k = (uint8_t)k;
+                    break;
+                }
+                n--;
+            }
+            if (slot_k >= SM_MENUBUS_MAX_SLOTS || s->mb_slot_read_only[slot_k]) {
+                return false;
+            }
+            sm_save_dial_mb(s, slot_k);
+        }
         s->key_event_flags = (uint8_t)(s->key_event_flags | SM_KEY_SUPPRESS_BIT);
         s->f_state = SM_PASS;
         s->beep_confirm_calls++;
@@ -273,6 +330,19 @@ static inline void sm_menu_save_cb(void *ctx, uint8_t cursor_at_save) {
 static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
     if ((s->panel_popup_screen_flags & 0x08u) != 0u) {
         sm_close_aux_popup(s);
+    }
+    if (s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS) {
+        if (s->mbh1_available && entry < SM_MENUBUS_MAX_SLOTS && s->mb_slot_installed[entry] &&
+            !s->mb_slot_read_only[entry]) {
+            s->mb_step_calls++;
+            s->last_mb_step_slot = entry;
+            s->toast_entry = SM_MENUBUS_TOAST_TAG;
+            s->softkey_temp_func_id = SM_TOAST_SENTINEL;
+            s->cw_edit_and_list_flags =
+                (uint8_t)(s->cw_edit_and_list_flags | SM_CW_TEMP_FUNC_BIT);
+            s->softkey_focus_timer = 200u;
+        }
+        return;
     }
     uint8_t toast_tag = entry;
     if (entry == SM_TOOL_PWR_CODE) {
@@ -413,6 +483,13 @@ static inline bool sm_toast_overlay_with_labels(
         s->ram_magic == SM_RAM_MAGIC) {
         bool is_auto = s->toast_entry >= SM_AUTO_TOAST_BASE &&
                        s->toast_entry <= SM_AUTO_TOAST_MAX;
+        if (s->toast_entry == SM_MENUBUS_TOAST_TAG && s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS &&
+            s->mbh1_available && s->ram_buf[2] < SM_MENUBUS_MAX_SLOTS &&
+            s->mb_slot_installed[s->ram_buf[2]]) {
+            s->status_overlay_flags |= 1u;
+            s->mb_toast_calls++;
+            return true;
+        }
         if (s->toast_entry <= SM_MENU_MAX_EDITABLE || is_auto) {
             uint8_t idx = is_auto
                               ? (uint8_t)(DP_SHARED_MENU_HF_SSB +
@@ -462,6 +539,21 @@ static inline void sm_f_preview(
     payload[42] = 'L';
     payload[43] = 'T';
     payload[44] = ':';
+
+    if (s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS) {
+        uint8_t k = s->ram_buf[2];
+        if (s->mbh1_available && k < SM_MENUBUS_MAX_SLOTS && s->mb_slot_installed[k]) {
+            for (int i = 0; i < 11; i++) {
+                payload[45 + i] = s->mb_slot_title[k][i];
+            }
+        } else {
+            static const uint8_t kNa[12] = "19-XX N/A  ";
+            for (int i = 0; i < 11; i++) {
+                payload[45 + i] = kNa[i];
+            }
+        }
+        return;
+    }
 
     uint8_t binding = s->ram_buf[2];
     if (binding == SM_TOOL_PWR_CODE) {
