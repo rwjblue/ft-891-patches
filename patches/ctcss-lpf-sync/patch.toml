@@ -1,0 +1,42 @@
+name = "FT-891 CTCSS/DCS RX LPF Select (PD2) Sync Fix"
+version = "0.1.0"
+note = "Fixes stock MAIN 01-10 leaving Port D bit 2 (PD2, io_pddr 0xffff5c bit 2 — the CTCSS/DCS RX analog LPF cutoff select) out of sync with ctcss_isr_flags (0xff2052) bit 4 on cold boot (vector_reset runs vfo_frequency_synth_task before ctcss_dcs_boot_init) and during MULTI-knob tone/code scroll (multi_knob_adjust_dispatch cases 0x25 and 0x26 call ctcss_dcs_sync_mode without refreshing PD2). Hooks the two RX tail calls inside ctcss_dcs_sync_mode (0x02c918 -> ctcss_rx_load_filter_coeffs and 0x02c92e -> dcs_rx_tpu4_start) to mirror ctcss_isr_flags bit 4 onto io_pddr bit 2 immediately on every RX CTCSS/DCS update, preserving all general-purpose registers and adding zero synth churn. Standalone MAIN 01-10 mod (40 B flash cave, 0 B RAM, 0 B FRAM). Simulator tested only."
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests for cold boot in FM TSQL (<= 127.3 Hz and >= 131.8 Hz) and DCS, MULTI-knob scrolling across 127.3 <-> 131.8 Hz and DCS codes, non-FM / non-PD2 Port D preservation, and Recommended stack coexistence; physical bench check pending."
+
+[allocations]
+main_ram = []
+fram = []
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x54800
+sources = ["entry.s"]
+over = "erased"
+size = 40
+
+# ctcss_dcs_sync_mode (0x02c8d6) RX TSQL branch at 0x02c918: replace
+# `jsr @0x02cd12:24` (immediately before `rts` at 0x02c91c) with a tail jump.
+[[target.main.hook]]
+address = 0x02c918
+insn = "jmp"
+symbol = "_ctcss_lpf_sync_ctcss"
+expect = "5e02cd12"
+
+# ctcss_dcs_sync_mode (0x02c8d6) RX DCS branch at 0x02c92e: replace
+# `jsr @0x02d354:24` (immediately before `rts` at 0x02c932) with a tail jump.
+[[target.main.hook]]
+address = 0x02c92e
+insn = "jmp"
+symbol = "_ctcss_lpf_sync_dcs"
+expect = "5e02d354"
+
+[target.main.symbols]
+ctcss_rx_load_filter_coeffs = 0x02cd12
+dcs_rx_tpu4_start = 0x02d354
+ctcss_isr_flags = 0xff2052
+io_pddr = 0xffff5c

@@ -132,6 +132,11 @@ in the client manifest, not as overlapping physical RAM allocations. The
   edit (`0 B` cave, `0 B` RAM, `0 B` FRAM, no new menus); `ATT`-only still
   reproduces stock's `(1, 1)` state for live VFO A/B comparison. **Simulator
   tested only; physical bench RF check of MDS, S-meter, and IMD is pending.**
+- [CTCSS/DCS RX LPF Select Sync](ctcss-lpf-sync/README.md) fixes stock MAIN
+  `01-10` leaving Port D bit 2 (`PD2`) out of sync with `ctcss_isr_flags` bit 4
+  on cold boot in FM TSQL (`67.0–127.3 Hz`) / DCS and when scrolling CTCSS/DCS
+  tones with the `MULTI` knob across `127.3 ↔ 131.8 Hz`. Standalone MAIN mod
+  (`40 B` cave, `0 B` RAM, `0 B` FRAM). **Simulator tested only.**
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
@@ -251,6 +256,7 @@ conflict is declared, not that every combination has been tested.
 | [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1376 | 1176 | 0 | — | cessb |
 | [`cessb`](cessb/patch.toml) · [test](cessb/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 280, DSP (02-05 CS4270): 2688 | 3332 | 2 | menu-bus | cat-dvs-upload |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
+| [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1208 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
