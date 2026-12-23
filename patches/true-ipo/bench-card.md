@@ -7,6 +7,13 @@
 These are proposed physical bench checks, not measured results. All current
 verification is `cpu` (host C, H8SX simulator, and dual-MCU `RadioSim`).
 
+> **Tip — live A/B comparison without reflashing:** With `true-ipo` installed,
+> `ATT`-only (`RA01;PA01;`) still emits `(PD6 = 1, PD7 = 1)`, which is the
+> **exact** hardware state stock firmware uses for `IPO`-only. Putting
+> `IPO`-only (`RA00;PA00;`, True IPO `(0, 0)`) on VFO-A and `ATT`-only
+> (`RA01;PA01;`, stock IPO `(1, 1)`) on VFO-B at the same frequency and mode
+> lets you tap `[A/B]` to A/B compare True IPO against stock IPO live.
+
 ## Pre-flight
 
 - [ ] Confirm `891flash` (`ft891patch`) reports clean `base_sha256`, matching
@@ -26,10 +33,10 @@ verification is `cpu` (host C, H8SX simulator, and dual-MCU `RadioSim`).
    - [ ] **Acoustic relay check:** Confirm **no** mechanical `RL1001` relay
          click when toggling `IPO` ON ↔ OFF while `ATT` is OFF (PIN-diode
          switching only).
-   - [ ] Compare noise floor and S-meter drop vs. stock `IPO`-only (`(1, 1)`):
-         verify the expected preamp-bypass gain drop without the extra 12 dB
-         resistive pad noise-figure penalty.
-3. **ATT-only (`ATT` ON, `IPO` OFF / `AMP` ON):**
+   - [ ] Compare noise floor and S-meter drop vs. `ATT`-only (`(1, 1)`, stock
+         `IPO` hardware state): verify the expected preamp-bypass gain drop
+         without the extra 12 dB resistive pad noise-figure penalty.
+3. **ATT-only (`ATT` ON, `IPO` OFF / `AMP` ON — exact stock `IPO` hardware state):**
    - [ ] Toggle **IPO** OFF and **ATT** ON (`RA01;PA01;`).
    - [ ] **Acoustic relay check:** Confirm audible `RL1001` mechanical relay
          click when toggling `ATT` ON ↔ OFF.
@@ -38,12 +45,13 @@ verification is `cpu` (host C, H8SX simulator, and dual-MCU `RadioSim`).
    - [ ] Enable both `ATT` and `IPO` (`RA01;PA00;`).
    - [ ] Confirm combined 12 dB attenuator + `RFAMP1` bypass attenuation
          matches stock `ATT` + `IPO`.
-5. **Direct VFO A/B swap (`IPO`-only ↔ `ATT`-only):**
-   - [ ] Program VFO-A to 14.200 MHz USB with `IPO`-only and VFO-B to
-         14.200 MHz USB with `ATT`-only.
+5. **Direct VFO A/B swap (`IPO`-only `(0, 0)` ↔ `ATT`-only `(1, 1)`):**
+   - [ ] Program VFO-A to 14.200 MHz USB with `IPO`-only (`RA00;PA00;`) and
+         VFO-B to 14.200 MHz USB with `ATT`-only (`RA01;PA01;`).
    - [ ] Swap VFO A/B (`SV;` or `[A/B]`) repeatedly: confirm `RL1001` clicks
          into place on `ATT`-only and drops out on `IPO`-only with clean audio
-         blanking (`PM2`).
+         blanking (`PM2`), and note audible noise-floor / signal difference
+         between True IPO `(0, 0)` and stock IPO `(1, 1)`.
 6. **Persistence and TX/RX non-regression:**
    - [ ] Power cycle with `IPO`-only active: confirm `IPO` remains active on
          boot without engaging `RL1001`.
@@ -52,13 +60,18 @@ verification is `cpu` (host C, H8SX simulator, and dual-MCU `RadioSim`).
 
 ## RF characterization required before recommending
 
+Use the VFO A/B setup above (`VFO-A = (0, 0)` True IPO vs. `VFO-B = (1, 1)`
+stock IPO) alongside `(0, 1)` Normal RX and `(1, 0)` ATT + IPO:
+
 - [ ] **MDS / noise figure:** Measure MDS on 80 m, 40 m, 20 m, 10 m, and 6 m
-      across all four states (`(0, 1)`, `(0, 0)`, `(1, 1)`, `(1, 0)`).
+      across all four states (`(0, 1)`, `(0, 0)`, `(1, 1)`, `(1, 0)`), noting
+      the exact MDS advantage of `(0, 0)` over `(1, 1)`.
 - [ ] **S-meter tracking:** Record S-meter readings at −73 dBm (S9) and
       −53 dBm (S9+20) across all four states.
-- [ ] **Strong out-of-band IMD / blocking:** Compare two-tone / strong adjacent
-      out-of-band signal behavior in `(0, 0)` (True IPO) vs. `(1, 1)` (stock
-      ATT + RFAMP1) to check for any BPF PIN-diode IMD degradation when
-      `RL1001` is bypassed.
+- [ ] **Strong out-of-band IMD / blocking / LO leakage:** Compare two-tone and
+      strong adjacent out-of-band signal behavior in `(0, 0)` (True IPO) vs.
+      `(1, 1)` (stock `ATT` + `RFAMP1`) to confirm whether Yaesu avoided
+      `(0, 0)` due to BPF PIN-diode IMD or 1st-mixer termination/LO behavior,
+      or simply a firmware table bug.
 - [ ] **RX current draw:** Optionally measure idle RX supply current in
       `(0, 1)` vs. `(0, 0)` to confirm `Q1029` bias current reduction.

@@ -124,12 +124,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
   restore stock before service alignment. Don't combine with IF-SHIFT Preserve.
 - [DATA wide default](data-wide-default/README.md) changes the normal DATA
   default from 500 to 3000 Hz without changing the 300 Hz narrow default.
-- [True IPO](true-ipo/README.md) changes MAIN `01-10`'s `IPO`-only (`ATT` OFF,
-  `IPO` ON) Port D output from `(PD6=1, PD7=1)` to `(PD6=0, PD7=0)` via two
-  in-place bytes (`0 B` cave, `0 B` RAM, `0 B` FRAM), bypassing `RFAMP1`
-  silently through PIN diodes without engaging the 12 dB `RL1001` attenuator
-  relay. **Simulator tested only; physical bench RF check of MDS, S-meter, and
-  IMD is pending.**
+- [True IPO](true-ipo/README.md) makes the existing **IPO** control (`PA00;`)
+  actually turn off the RF preamp (`RFAMP1`) silently via PIN diodes without
+  also engaging the 12 dB attenuator relay (`RL1001`). Stock MAIN `01-10` maps
+  `IPO`-only and `ATT`-only to the exact same `(PD6=1, PD7=1)` relay+preamp
+  state, leaving no way to bypass `RFAMP1` without `ATT`. Pure 2-byte in-place
+  edit (`0 B` cave, `0 B` RAM, `0 B` FRAM, no new menus); `ATT`-only still
+  reproduces stock's `(1, 1)` state for live VFO A/B comparison. **Simulator
+  tested only; physical bench RF check of MDS, S-meter, and IMD is pending.**
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
