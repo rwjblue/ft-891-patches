@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["ctcss-lpf-sync"]
+summary = "Add CTCSS/DCS RX LPF Select (PD2) Sync Fix (ctcss-lpf-sync) for MAIN 01-10 (40 B cave, 0 B RAM, 0 B FRAM) so Port D bit 2 (PD2) stays synchronized with ctcss_isr_flags bit 4 immediately on cold boot in FM TSQL/DCS and when scrolling MULTI across 127.3 <-> 131.8 Hz or DCS codes. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/283"]
