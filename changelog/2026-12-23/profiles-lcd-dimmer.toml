@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Updated `profiles` (`1.1.0`, simulator tested) so display illumination dimmers (`02-02 KEY BACKLIT`, `02-03 LCD DIMMER`, `02-04 TX/BUSY LED`) save and switch per profile for Day/Night setups while `02-01 LCD CONTRAST`, oscillator calibration (`05-17`), and CAT port settings (`05-06`–`05-08`) remain station-global."
+mods = ["profiles"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/294"]

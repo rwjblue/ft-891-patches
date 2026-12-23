@@ -6,10 +6,11 @@
 ;   3. Short-tapping MULTI on an empty slot shows "EMPTY" with zero radio changes.
 ;   4. Long-holding MULTI saves P2 (CW) and P3 (FT8) to FRAM, sets pop_mask,
 ;      and renders "SAVED  P2:CW   " / "SAVED  P3:FT8  ".
-;   5. Loading P2 from FT8 restores non-protected menu bytes + runtime toggles
-;      + switches mode via vfo_set_operating_mode, while preserving ALL 14
-;      protected menu bytes (calibration, CAT, display, mem groups) and
-;      SPLIT/VFO-B bits untouched!
+;   5. Loading P2 from FT8 restores non-protected menu bytes (including 02-02/
+;      02-03/02-04 illumination dimmers) + runtime toggles + switches mode via
+;      vfo_set_operating_mode, while preserving ALL 12 whole-byte protected menu
+;      offsets (calibration, CAT, display/APO/fan flags, beep, mem groups),
+;      02-01 LCD contrast (high nibble of offset 38), and SPLIT/VFO-B untouched!
 ;   6. Reject opening when busy. Key phases are owned by Function Pages.
 
 	.h8300sx
@@ -420,7 +421,17 @@ _main:
 	cmp.b	#0x22, r0l		; 11-05 SSB MIC restored!
 	bne	.Lfail8:16
 
-	; Check protected calibration (offset 30 = 05-17), mem group (0), CAT (24, 53), display (36..39), beep (91), contest (144) stayed 0xbb!
+	; Check 02-02/02-04 dimmers (offset 37) restored to 0x22, and offset 38 merged
+	; live 02-01 LCD contrast (0xb0) with saved 02-03 LCD dimmer (0x02) -> 0xb2!
+	mov.b	@menu_settings_base+37:24, r0l
+	cmp.b	#0x22, r0l
+	bne	.Lfail9:16
+	mov.b	@menu_settings_base+38:24, r0l
+	cmp.b	#0xb2, r0l
+	bne	.Lfail9:16
+
+	; Check protected calibration (30 = 05-17), mem group (0), CAT (24, 53),
+	; display/APO/fan/peak/popup (36, 39), beep (91), contest (144) stayed 0xbb!
 	mov.b	@menu_settings_base:24, r0l
 	cmp.b	#0xbb, r0l
 	bne	.Lfail9:16
@@ -430,7 +441,10 @@ _main:
 	mov.b	@menu_settings_base+30:24, r0l
 	cmp.b	#0xbb, r0l
 	bne	.Lfail9:16
-	mov.b	@menu_settings_base+38:24, r0l
+	mov.b	@menu_settings_base+36:24, r0l
+	cmp.b	#0xbb, r0l
+	bne	.Lfail9:16
+	mov.b	@menu_settings_base+39:24, r0l
 	cmp.b	#0xbb, r0l
 	bne	.Lfail9:16
 	mov.b	@menu_settings_base+53:24, r0l

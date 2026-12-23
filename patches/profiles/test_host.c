@@ -2,8 +2,9 @@
  * Host behavioral unit tests for patches/profiles (MAIN 01-10).
  *
  * Models the 4-slot FRAM profile layout (0x5810..0x5b5f, 4 x 212 B),
- * 14 protected menu-block offsets, bit-masked runtime toggles, safe
- * empty-slot handling and mode switching. Grid input is tested in RadioSim.
+ * 12 whole-byte protected menu-block offsets plus protected 02-01 LCD contrast
+ * (high nibble of offset 38), bit-masked runtime toggles, safe empty-slot
+ * handling and mode switching. Grid input is tested in RadioSim.
  */
 
 #include <assert.h>
@@ -36,8 +37,8 @@ static void seal(uint8_t *slot) {
     slot[PROFILE_CRC_OFFSET + 1] = (uint8_t)crc;
 }
 
-static const uint8_t PROTECTED_OFFSETS[14] = {
-    0, 1, 2, 3, 4, 24, 30, 36, 37, 38, 39, 53, 91, 144
+static const uint8_t PROTECTED_OFFSETS[12] = {
+    0, 1, 2, 3, 4, 24, 30, 36, 39, 53, 91, 144
 };
 
 typedef struct {
@@ -116,14 +117,16 @@ static bool load_profile(Radio *r) {
         return false;
     }
 
-    uint8_t saved_prot[14];
-    for (size_t i = 0; i < 14; i++) {
+    uint8_t saved_prot[12];
+    for (size_t i = 0; i < 12; i++) {
         saved_prot[i] = r->menu[PROTECTED_OFFSETS[i]];
     }
+    uint8_t saved_contrast = (uint8_t)(r->menu[38] & 0xf0u);
     memcpy(r->menu, slot + PROFILE_HDR_LEN, PROFILE_MENU_LEN);
-    for (size_t i = 0; i < 14; i++) {
+    for (size_t i = 0; i < 12; i++) {
         r->menu[PROTECTED_OFFSETS[i]] = saved_prot[i];
     }
+    r->menu[38] = (uint8_t)(saved_contrast | (r->menu[38] & 0x0fu));
 
     r->proc_eq_and_split_flags = (uint8_t)((r->proc_eq_and_split_flags & 0xfau) | (slot[2] & 0x05u));
     r->vox_and_keyer_flags = (uint8_t)((r->vox_and_keyer_flags & 0x3fu) | (slot[3] & 0xc0u));
@@ -229,18 +232,54 @@ static void test_protected_menu_bytes_never_overwritten(void) {
         r.menu[i] = 0xaau;
     }
 
-    /* Load P1: all 14 protected bytes MUST stay 0xaa; all other 186 bytes MUST become 0x11 */
+    /* Load P1: all 12 whole-byte protected offsets stay 0xaa; offset 38 keeps
+       live 02-01 contrast (0xa0) with saved 02-03 LCD dimmer (0x01) -> 0xa1;
+       offset 37 (02-02/02-04 dimmers) and all other 187 bytes become 0x11. */
     assert(load_profile(&r));
     for (size_t i = 0; i < PROFILE_MENU_LEN; i++) {
         bool prot = false;
-        for (size_t j = 0; j < 14; j++) {
+        for (size_t j = 0; j < 12; j++) {
             if (PROTECTED_OFFSETS[j] == i) {
                 prot = true;
                 break;
             }
         }
-        assert(r.menu[i] == (prot ? 0xaau : 0x11u));
+        if (i == 38u) {
+            assert(r.menu[i] == 0xa1u);
+        } else {
+            assert(r.menu[i] == (prot ? 0xaau : 0x11u));
+        }
     }
+}
+
+static void test_day_night_dimmers_switch_while_contrast_stays_global(void) {
+    Radio r;
+    memset(&r, 0, sizeof(r));
+    memset(r.fram, 0xff, sizeof(r.fram));
+
+    /* Save Day profile in P1: 02-01 contrast=8, 02-03 LCD=12, 02-02 key=2, 02-04 LED=10 */
+    r.menu[38] = (uint8_t)((8u << 4) | 12u);
+    r.menu[37] = (uint8_t)((10u << 4) | 2u);
+    r.cursor = 0u;
+    save_profile(&r);
+
+    /* Save Night profile in P2 with updated global contrast=11, LCD=3, key=1, LED=2 */
+    r.menu[38] = (uint8_t)((11u << 4) | 3u);
+    r.menu[37] = (uint8_t)((2u << 4) | 1u);
+    r.cursor = 1u;
+    save_profile(&r);
+
+    /* Load Day (P1): dimmers restore to Day, global 02-01 contrast stays 11! */
+    r.cursor = 0u;
+    assert(load_profile(&r));
+    assert(r.menu[38] == (uint8_t)((11u << 4) | 12u));
+    assert(r.menu[37] == (uint8_t)((10u << 4) | 2u));
+
+    /* Load Night (P2): dimmers restore to Night, global 02-01 contrast stays 11! */
+    r.cursor = 1u;
+    assert(load_profile(&r));
+    assert(r.menu[38] == (uint8_t)((11u << 4) | 3u));
+    assert(r.menu[37] == (uint8_t)((2u << 4) | 1u));
 }
 
 static void test_same_mode_skips_redundant_mode_switch(void) {
@@ -306,7 +345,8 @@ int main(void) {
     test_empty_slots_do_not_modify_radio();
     test_save_and_load_ft8_vs_cw_roundtrip();
     test_protected_menu_bytes_never_overwritten();
+    test_day_night_dimmers_switch_while_contrast_stays_global();
     test_same_mode_skips_redundant_mode_switch();
-    puts("profiles host C tests: 6/6 passed");
+    puts("profiles host C tests: 7/7 passed");
     return 0;
 }

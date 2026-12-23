@@ -5,7 +5,12 @@ from binascii import crc_hqx
 from tools.acceptance import RadioTestCase
 
 SLOT = 0x5810
-PROTECTED = (0, 1, 2, 3, 4, 24, 30, 36, 37, 38, 39, 53, 91, 144)
+PROTECTED = (0, 1, 2, 3, 4, 24, 30, 36, 39, 53, 91, 144)
+PANEL_OP_BYTE4 = 0xFF295F
+PANEL_OP_BYTE5 = 0xFF2960
+PANEL_PWM_CH3_CACHE = 0xFF2D22
+PANEL_PWM_TMR1_CACHE = 0xFF2D23
+PANEL_PWM_TMR0_CACHE = 0xFF2D24
 
 
 class ProfilesAcceptanceTests(RadioTestCase):
@@ -137,10 +142,12 @@ class ProfilesAcceptanceTests(RadioTestCase):
             self.assertEqual(self.cat(command, wait_ms=150), "", command)
         self.assertEqual(settings(), "MD01;PC050;KS031;MS0;")
         live = self.ram(0xFF8D66, 200)
-        # Make every saved protected byte differ, without changing live calibration.
+        # Make every saved protected byte (and 02-01 contrast high nibble at 38)
+        # differ, without changing live calibration.
         saved = bytearray(self.fram(SLOT + 10, 200))
         for i in PROTECTED:
             saved[i] = live[i] ^ 1
+        saved[38] = (live[38] ^ 0x10) & 0xF0 | (live[38] & 0x0F)
         self.seed_valid(10, saved)
         before = self.sim.fram_bytes()
         alignment = self.ram(0xFF8BA2, 302)
@@ -153,6 +160,8 @@ class ProfilesAcceptanceTests(RadioTestCase):
                 for i in PROTECTED:
                     self.assertEqual(self.ram(0xFF8D66 + i)[0], live[i])
                     self.assertEqual(self.fram(0x01E6 + i)[0], live[i])
+                self.assertEqual(self.ram(0xFF8D66 + 38)[0], live[38])
+                self.assertEqual(self.fram(0x01E6 + 38)[0], live[38])
                 self.assert_ram(0xFF8BA2, alignment)
                 self.assert_fram(0, before[:0x138])  # signatures and factory alignment
                 after = self.sim.fram_bytes()
@@ -286,6 +295,54 @@ class ProfilesAcceptanceTests(RadioTestCase):
         ops = {cmd.op for cmd in self.sim.dsp_log(512)[start:]}
         # Contour is off: expect its disable command, TX passband and NB config.
         self.assertTrue({0x4A, 0x55, 0x71} <= ops, ops)
+
+    def test_day_night_dimmers_switch_live_on_panel_while_contrast_stays_global(self):
+        # Day profile in P1: 02-01 contrast=8, 02-02 key=2, 02-03 LCD=12, 02-04 LED=10
+        for cmd in ("EX020108;", "EX020202;", "EX020312;", "EX020410;"):
+            self.assertEqual(self.cat(cmd, wait_ms=150), "", cmd)
+        self.save()
+
+        # Night profile in P2 with updated global 02-01 contrast=11, key=1, LCD=3, LED=2
+        for cmd in ("EX020111;", "EX020201;", "EX020303;", "EX020402;"):
+            self.assertEqual(self.cat(cmd, wait_ms=150), "", cmd)
+        self.open_profiles()
+        self.turn_multi(1)
+        self.long_hold("MULTI")
+        self.assert_sub_line("SAVED  P2:CW", board="panel")
+
+        # Recall Day (P1): 02-02/02-03/02-04 switch live on PANEL; 02-01 stays 11!
+        self.open_profiles()
+        self.turn_multi(-1)
+        self.tap("MULTI")
+        self.assert_sub_line("LOADED P1:SSB", board="panel")
+        for reboot in (False, True):
+            if reboot:
+                self.power_cycle()
+            with self.subTest(profile="day", reboot=reboot):
+                self.assert_cat("EX0201;", "EX020111;")
+                self.assert_cat("EX0202;", "EX020202;")
+                self.assert_cat("EX0203;", "EX020312;")
+                self.assert_cat("EX0204;", "EX020410;")
+                self.assertEqual(self.panel_ram(PANEL_OP_BYTE4)[0], 0xBC)
+                self.assertEqual(self.panel_ram(PANEL_OP_BYTE5)[0], 0xA2)
+                self.assertEqual(self.panel_ram(PANEL_PWM_CH3_CACHE)[0], 12)
+                self.assertEqual(self.panel_ram(PANEL_PWM_TMR1_CACHE)[0], 2)
+                self.assertEqual(self.panel_ram(PANEL_PWM_TMR0_CACHE)[0], 10)
+
+        # Recall Night (P2): 02-02/02-03/02-04 switch back to Night live on PANEL; 02-01 stays 11!
+        self.open_profiles()
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_sub_line("LOADED P2:CW", board="panel")
+        self.assert_cat("EX0201;", "EX020111;")
+        self.assert_cat("EX0202;", "EX020201;")
+        self.assert_cat("EX0203;", "EX020303;")
+        self.assert_cat("EX0204;", "EX020402;")
+        self.assertEqual(self.panel_ram(PANEL_OP_BYTE4)[0], 0xB3)
+        self.assertEqual(self.panel_ram(PANEL_OP_BYTE5)[0], 0x21)
+        self.assertEqual(self.panel_ram(PANEL_PWM_CH3_CACHE)[0], 3)
+        self.assertEqual(self.panel_ram(PANEL_PWM_TMR1_CACHE)[0], 1)
+        self.assertEqual(self.panel_ram(PANEL_PWM_TMR0_CACHE)[0], 2)
 
     def test_menu_edit_leaves_profiles_working(self):
         self.edit_menu_setting_and_exit()
