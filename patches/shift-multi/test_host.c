@@ -411,6 +411,65 @@ static void test_dsp_bar_and_agc_popup_ownership_and_handback(void) {
     assert(s.toast_entry == 0xffu);
 }
 
+static void test_menubus_bind_turn_preview_and_ro_reject(void) {
+    uint8_t menu_labels[159][35];
+    uint8_t func_labels[43][6];
+    uint8_t payload[128];
+    memset(menu_labels, ' ', sizeof(menu_labels));
+    memset(func_labels, ' ', sizeof(func_labels));
+    memset(payload, 0, sizeof(payload));
+
+    ShiftMultiState s = make_base_state();
+    s.fram[0] = SM_FRAM_MAGIC;
+    s.fram[1] = 0x77u; /* reserved byte must survive 'S' -> 'B' -> 'S' transitions */
+    s.fram[2] = 0x84u;
+    s.mbh1_available = true;
+    s.mb_slot_installed[1] = true; /* 19-02 live 159 */
+    memcpy(s.mb_slot_title[1], "SWR TONE       ", 15);
+    s.mb_slot_installed[7] = true; /* 19-08 live 160 */
+    memcpy(s.mb_slot_title[7], "SWR HOLD       ", 15);
+    s.mb_slot_installed[95] = true; /* 19-96 live 161 READ_ONLY */
+    s.mb_slot_read_only[95] = true;
+    memcpy(s.mb_slot_title[95], "PROBE RO       ", 15);
+
+    /* READ_ONLY 19-96 does not defer [F] and refuses [F]+MULTI bind */
+    s.radio_mode_flags = SM_RADIO_BROWSE_VAL;
+    s.menu_selected_index = 161u;
+    assert(!sm_f_press(&s));
+    assert(!sm_f_chord(&s, SM_KEY_MULTI));
+
+    /* Editable 19-08 defers [F] and binds ['B', 0x77, 7] */
+    s.menu_selected_index = 160u;
+    assert(sm_f_press(&s));
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.fram[0] == SM_FRAM_MAGIC_MENUBUS && s.fram[1] == 0x77u && s.fram[2] == 7u);
+
+    /* Cold reload keeps ['B', 0x77, 7]; preview shows "MLT:SWR HOLD   " */
+    s.ram_magic = 0u;
+    sm_f_preview(&s, payload, menu_labels, func_labels);
+    assert(memcmp(&payload[41], "MLT:SWR HOLD   ", 15) == 0);
+
+    /* [F]+turn MULTI steps slot 7 and arms tag 0x9f toast */
+    s.radio_mode_flags = 0u;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_event_flags = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.mb_step_calls == 1u && s.last_mb_step_slot == 7u);
+    assert(s.toast_entry == SM_MENUBUS_TOAST_TAG);
+    assert(sm_toast_overlay(&s));
+    assert(s.mb_toast_calls == 1u);
+
+    /* Uninstalled slot 7: preview shows "MLT:19-XX N/A  ", turn is clean no-op */
+    s.mb_slot_installed[7] = false;
+    s.softkey_focus_timer = 0u;
+    s.cw_edit_and_list_flags = 0u;
+    sm_f_preview(&s, payload, menu_labels, func_labels);
+    assert(memcmp(&payload[41], "MLT:19-XX N/A  ", 15) == 0);
+    sm_multi_knob_turn(&s);
+    assert(s.mb_step_calls == 1u && s.softkey_focus_timer == 0u);
+}
+
 int main(void) {
     test_inactive_adjuster_and_tx_passthrough();
     test_dsp_bar_and_agc_popup_ownership_and_handback();
@@ -420,6 +479,7 @@ int main(void) {
     test_on_radio_binding_menu_and_flist();
     test_f_preview_renders_menu_and_flist();
     test_migration_and_dynamic_power_buckets();
-    puts("shift-multi host C tests: 8/8 passed");
+    test_menubus_bind_turn_preview_and_ro_reject();
+    puts("shift-multi host C tests: 9/9 passed");
     return 0;
 }

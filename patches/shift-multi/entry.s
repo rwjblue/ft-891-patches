@@ -9,7 +9,7 @@
 	.section .text
 	.align 2
 
-	.global entry_is_valid, save_dial
+	.global entry_is_valid, ensure_loaded, save_dial
 	.global _sm_f_press, _sm_menu_exit
 	.global _sm_f_chord
 	.global _sm_multi_knob
@@ -113,57 +113,8 @@ entry_is_valid:
 ensure_loaded:
 	mov.w	@sm_ram_magic:24, r0
 	cmp.w	#0x1d1e, r0
-	beq	.Lel_done:16
-
-	mov.l	er1, @-er7
-	mov.l	er2, @-er7
-	mov.l	er3, @-er7
-
-	mov.w	#0x5804, r1
-	mov.w	#3, r2
-	mov.l	#sm_ram_buf, er3
-	jsr	@fram_read_block:24
-
-	mov.b	@sm_ram_buf:24, r0l
-	cmp.b	#0x53, r0l		; 'S' (explicit v0.5+ record)
-	beq	.Lel_check_s:8
-	cmp.b	#0x4d, r0l		; 'M' (legacy v0.4 record)
-	bne	.Lel_seed:8
-
-	mov.b	@sm_ram_shift:24, r0l
-	cmp.b	#0xa5, r0l		; v0.4 never wrote 0xa5 under 'M'
-	beq	.Lel_seed:8
-	cmp.b	#0x84, r0l		; legacy default 16-01 -> migrate to TOOL:PWR
-	bne	.Lel_check_s:8
-	mov.b	#0xa5, r0l
-	mov.b	r0l, @sm_ram_shift:24
-	bra	.Lel_mark:8
-
-.Lel_check_s:
-	mov.b	@sm_ram_shift:24, r0l
-	jsr	@entry_is_valid:24
-	beq	.Lel_seed:8
-	bra	.Lel_mark:8
-
-.Lel_seed:
-	; Unpersisted default in RAM only (lazy seed: 0 FRAM writes on boot/preview).
-	sub.b	r0l, r0l
-	mov.b	r0l, @sm_ram_buf:24
-	mov.b	#0xca, r0l		; reserved byte; keep the legacy seed
-	mov.b	r0l, @sm_ram_buf+1:24
-	mov.b	#0xa5, r0l		; Shift MULTI default: TOOL:PWR (dynamic TX power)
-	mov.b	r0l, @sm_ram_shift:24
-
-.Lel_mark:
-	mov.b	#0xff, r0l
-	mov.b	r0l, @sm_ram_toast_entry:24
-	mov.w	#0x1d1e, r0
-	mov.w	r0, @sm_ram_magic:24
-
-	mov.l	@er7+, er3
-	mov.l	@er7+, er2
-	mov.l	@er7+, er1
-
+	beq	.Lel_done:8
+	jmp	@sm_ensure_loaded_cold:24
 .Lel_done:
 	rts
 
@@ -200,9 +151,11 @@ in_menu_browse:
 	bne	.Limb_no:8
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#0x9a, r0l
-	bhi	.Limb_no:8
+	bhi	.Limb_mb:8
 	mov.b	#1, r0l
 	rts
+.Limb_mb:
+	jmp	@sm_in_menu_browse_mb:24
 .Limb_no:
 	sub.b	r0l, r0l
 	rts
@@ -320,7 +273,13 @@ _sm_f_chord:
 	beq	.Lbind_try_flist:16
 
 	mov.b	@menu_selected_index:24, r1h
+	cmp.b	#0x9a, r1h
+	bhi	.Lbind_mb:8
 	jsr	@save_dial:24
+	bra	.Lbind_finish:16
+.Lbind_mb:
+	jsr	@sm_chord_bind_mb:24
+	beq	.Lkb_pass:16
 	bra	.Lbind_finish:16
 
 .Lbind_try_flist:
@@ -375,6 +334,9 @@ dispatch_binding:
 	bsr	close_aux_popup:8
 	mov.w	@er7+, r1
 .Ldb_no_aux:
+	mov.b	@sm_ram_buf:24, r0l
+	cmp.b	#0x42, r0l		; 'B' (Menu Bus 19-xx)
+	beq	.Ldb_menubus:16
 	cmp.b	#0xa5, r1h		; TOOL:PWR -> resolve active TX VFO bucket
 	bne	.Ldb_kind:8
 	bsr	resolve_tx_pwr:16
@@ -417,6 +379,17 @@ dispatch_binding:
 	mov.b	#0xff, r1h
 .Ldb_popup:
 	mov.b	r1h, @sm_ram_toast_entry:24
+	ldm.l	@er7+, er4-er6
+	rts
+
+.Ldb_menubus:
+	jsr	@sm_dispatch_mb:24
+	beq	.Ldb_mb_noop:8
+	mov.w	#200, r0
+	mov.w	r0, @softkey_focus_timer:24
+	mov.b	#0x9f, r1h		; SM_MENUBUS_TOAST_TAG
+	bra	.Ldb_toast:8
+.Ldb_mb_noop:
 	ldm.l	@er7+, er4-er6
 	rts
 
@@ -614,6 +587,8 @@ _sm_toast_overlay:
 	mov.b	@sm_ram_toast_entry:24, r0l
 	cmp.b	#0x9a, r0l
 	bls	.Lto_menu_direct:16
+	cmp.b	#0x9f, r0l		; SM_MENUBUS_TOAST_TAG
+	beq	.Lto_menubus:16
 	cmp.b	#0xb0, r0l
 	blo	.Lto_stock:16
 	cmp.b	#0xb5, r0l
@@ -632,6 +607,12 @@ _sm_toast_overlay:
 	mov.b	#0xfe, r0l
 	mov.b	r0l, @softkey_temp_func_id:24
 	bra	.Lto_done:16
+
+.Lto_menubus:
+	mov.l	@er7, er3		; 28-byte toast buffer
+	jsr	@sm_toast_mb:24
+	beq	.Lto_stock:16
+	bra	.Lto_done:8
 
 .Lto_menu_direct:
 	sub.b	r0h, r0h		; direct Menu title (stock menu_labels)
@@ -694,6 +675,11 @@ _sm_f_preview:
 	mov.b	r0l, @(44:16, er2)
 
 	add.l	#45, er2		; dst = @(45, payload) (11 chars remaining)
+	mov.b	@sm_ram_buf:24, r0l
+	cmp.b	#0x42, r0l		; 'B' (Menu Bus 19-xx)
+	bne	.Lfp_not_mb:8
+	jmp	@sm_preview_mb:24
+.Lfp_not_mb:
 	mov.b	@sm_ram_shift:24, r0l	; Shift MULTI ([F] + turn MULTI)
 	cmp.b	#0xa5, r0l
 	bne	.Lfp_kind:8

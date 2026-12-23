@@ -1,6 +1,6 @@
 name = "FT-891 Shift MULTI"
-version = "0.6.2"
-note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row, or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.10 adds CAT TOOL:PWR configuration."
+version = "0.7.0"
+note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row (including editable Menu 19-xx menu-bus rows when menu-bus MBH1 is installed), or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.13 adds CAT TOOL:PWR and MENU:19XX configuration."
 aliases = ["idle-multi"]
 requires = ["key-bus"]
 
@@ -21,7 +21,7 @@ note = "Current F press: stock, shifted turn, or deferred Menu exit"
 [[allocations.fram]]
 start = 0x5804
 end = 0x5807
-note = "Magic byte 'S' (0x53, or legacy 'M' 0x4D) + reserved byte + Shift MULTI ([F] + turn MULTI)"
+note = "Magic byte 'S' (0x53), 'B' (0x42 Menu Bus slot_k), or legacy 'M' (0x4D) + reserved byte + Shift MULTI ([F] + turn MULTI)"
 
 [target.main]
 release = "01-10"
@@ -30,7 +30,13 @@ release = "01-10"
 address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1748
+size = 1712
+
+[[target.main.place]]
+address = 0x54200
+sources = ["menubus.s"]
+over = "erased"
+size = 1035
 
 [[target.main.place]]
 address = 0x4ef00
@@ -58,7 +64,7 @@ expect = "ffffffff"
 address = 0x46a00
 sources = ["fk-multi.s"]
 over = "erased"
-size = 472
+size = 12
 
 # F + push MULTI
 [[target.main.ptr]]
@@ -141,3 +147,9 @@ sm_ram_buf = 0xff9008
 sm_ram_shift = 0xff900a
 sm_ram_toast_entry = 0xff900b
 sm_f_state = 0xff9017
+menu_bus_abi = 0x051180
+menu_bus_helper_abi = 0x051184
+mb_api_live_to_slot = 0x051188
+mb_api_get_desc = 0x051190
+mb_api_step_and_commit = 0x051194
+mb_api_format_toast = 0x051198

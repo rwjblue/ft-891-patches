@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
-from tools.acceptance import OP_OFF_TOAST_CENTER, RadioTestCase, ReportedMainStack
+import tempfile
+from pathlib import Path
+
+from tools.acceptance import (
+    OP_OFF_TOAST_CENTER,
+    ContractOverlaySpec,
+    RadioTestCase,
+    ReportedMainStack,
+    _apply_region_checked,
+)
+from tools.patchbuild import binutils_dir, link_target, read_spec
 
 FRAM_SM_BASE = 0x5804
 HF_SSB_PWR = 0xFF8DCC  # Menu 16-01, even when PC reports another mode's power
+MENU_PROBE = Path(__file__).parents[2] / "tests/acceptance/menu-probe/fixture.toml"
 
 
 class DialFeedback:
@@ -638,3 +649,185 @@ class ShiftMultiAcceptanceTests(DialFeedback, RadioTestCase):
         self.turn_multi(1)
         self.assertEqual(self.cat("SH0;"), w3)
         self.assertNotEqual(self.cat("RL0;"), "RL005;")
+
+
+class ShiftMultiMenuBusTests(RadioTestCase):
+    """End-to-end Menu 19-xx support on shift-multi with menu-bus + menu-favorites."""
+
+    patches = (
+        "key-bus",
+        "display-bus",
+        "menu-bus",
+        "swr-tone",  # 19-02 (slot 1 -> live 159)
+        "swr-hold",  # 19-08 (slot 7 -> live 160)
+        "menu-favorites",
+        "shift-multi",
+    )
+    contract_overlays = (
+        ContractOverlaySpec(
+            name="shift-multi:menu-probe",
+            code_ranges=((0x52000, 0x521B8),),
+            ram_ranges=((0xFF8FFC, 0xFF9000),),
+            fram_ranges=((0x5CF0, 0x5CF4),),
+        ),
+    )
+
+    @classmethod
+    def stack_images(cls, session):
+        main, panel = session.build_stack(cls.patches, cls.upstream_patches)
+        image, written = bytearray(main), bytearray(len(main))
+        spec = read_spec(MENU_PROBE)
+        with tempfile.TemporaryDirectory() as tmp:
+            for region in link_target(
+                spec.targets["main"],
+                spec.root,
+                binutils_dir(),
+                None,
+                Path(tmp) / "probe",
+            ):
+                _apply_region_checked(
+                    image, written, region, board="main", owner=spec.root.name
+                )
+        return bytes(image), panel
+
+    def test_bind_preview_live_turn_ro_reject_and_cat_fk(self):
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x0156] = 0x9E  # 18-03
+        fram[0x0157] = 3
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+
+        # 1. Open Menu, scroll to editable 19-08 (live=160), bind via [F]+push MULTI.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(0x9E, editing=False)
+        self.turn_multi(1)  # 19-02 (159)
+        self.turn_multi(1)  # 19-08 (160)
+        self.assert_in_menu(160, editing=False)
+        self.chord("F", "MULTI")
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 7]))
+
+        # 2. Scroll to READ_ONLY 19-96 (live=164): [F] exits immediately (never binds).
+        for _ in range(4):
+            self.turn_multi(1)
+        self.assert_in_menu(164, editing=False)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 7]))
+
+        # 3. [F]-hold previews "MLT:SWR HOLD"; [F]+turn MULTI live-steps & commits 19-08.
+        before_val = self.cat("EX1908;")
+        with self.hold("F", hold_ms=550):
+            self.assert_sub_line("MLT:SWR HOLD", board="panel")
+            self.turn_multi(1)
+            self.assert_toast("SWR HOLD", board="panel")
+        # Releasing [F] dismisses Shift MULTI toast cleanly.
+        self.assert_no_toast(board="panel")
+        after_val = self.cat("EX1908;")
+        self.assertNotEqual(after_val, before_val)
+        self.power_cycle()
+        self.assertEqual(self.cat("EX1908;"), after_val)
+
+        # 4. CAT FK v1 (FKM2): R/Q/W for Menu 19, RO & uninstalled rejections, zero-write no-op.
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,MENU:1908;")
+        self.assert_cat(
+            "FK01Q,MULTI,SHIFT,MENU:1902;", "FK01Q,MULTI,SHIFT,MENU:1902,Y;"
+        )
+        self.assert_cat(
+            "FK01Q,MULTI,SHIFT,MENU:1996;", "FK01Q,MULTI,SHIFT,MENU:1996,N;"
+        )
+        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1996;", "FK01E,VALUE;")
+        self.assert_cat(
+            "FK01Q,MULTI,SHIFT,MENU:1901;", "FK01Q,MULTI,SHIFT,MENU:1901,N;"
+        )
+        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1902;", "FK01V,MULTI,SHIFT,MENU:1902;")
+        self.assert_fram(FRAM_SM_BASE, bytes([ord("B"), 0xCA, 1]))
+        writes = self.sim.status().fram_write_count
+        self.assert_cat("FK01W,MULTI,SHIFT,MENU:1902;", "FK01V,MULTI,SHIFT,MENU:1902;")
+        self.assertEqual(self.sim.status().fram_write_count, writes)
+
+        # 5. Uninstalled slot (pre-seed ['B', 0xca, 0] for 19-01): preview shows MLT:19-XX N/A,
+        #    shifted turn is clean no-op, and FK01R still reports MENU:1901.
+        fram = bytearray(self.sim.fram_bytes())
+        fram[FRAM_SM_BASE : FRAM_SM_BASE + 3] = bytes([ord("B"), 0xCA, 0])
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        with self.hold("F", hold_ms=550):
+            self.assert_sub_line("MLT:19-XX N/A", board="panel")
+            self.turn_multi(1)
+            self.assert_no_toast(board="panel")
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,MENU:1901;")
+        self.assert_wdt_healthy()
+
+
+class CrossPatchOrdinalStabilityTests(RadioTestCase):
+    """Verify physical slot_k stability across all three shortcut patches when Menu 19 mods shift."""
+
+    patches = (
+        "key-bus",
+        "display-bus",
+        "menu-bus",
+        "swr-tone",  # 19-02 (slot 1)
+        "eco-dim",  # 19-04 (slot 3) — inserted before 19-08, shifting live index 160 -> 161!
+        "swr-hold",  # 19-08 (slot 7 -> live 161)
+        "menu-favorites",
+        "softkey-pages",
+        "shift-multi",
+    )
+
+    def test_bindings_for_1908_survive_lower_slot_insertion_across_all_three_patches(
+        self,
+    ):
+        # Pre-seed FRAM bindings as captured when ONLY 19-02 + 19-08 were installed (slot_k=7):
+        #   - menu-favorites slot A: primary 0x9f at 0x5801, sidecar ['B', 7, 0xff, 0xff] at 0x5bf0
+        #   - softkey-pages SSB P1 A: hybrid header at 0x5ba0 + ['B', 0, 7, ~7] at 0x5bb4
+        #   - shift-multi: ['B', 0xca, 7] at 0x5804
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x5800:0x5804] = bytes([ord("F"), 0x9F, 0xC5, 0xCA])
+        fram[0x5BF0:0x5BF4] = bytes([ord("B"), 7, 0xFF, 0xFF])
+        fram[0x5804:0x5807] = bytes([ord("B"), 0xCA, 7])
+        fram[0x5BA0:0x5BB4] = (
+            bytes([ord("H"), 0])
+            + bytes([10, 9, 16, 30, 31, 32, 6, 12, 9, 39, 36, 37, 4, 13, 7])
+            + b"\xff\xff\xff"
+        )
+        fram[0x5BB4:0x5BB8] = bytes([ord("B"), 0, 7, 7 ^ 0xFF])
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+
+        # Despite eco-dim (19-04) now occupying live index 160, ALL THREE patches resolve 19-08 (SWR HOLD)!
+        self.assert_softkey(0, "19-08", board="panel")
+        with self.hold("F", hold_ms=550):
+            self.assert_softkey(0, "19-08", inverted=True, board="panel")
+            self.assert_sub_line("MLT:SWR HOLD", board="panel")
+
+        # 1. Plain A (softkey-pages -> FMB1) edits SWR HOLD (EX1908), NOT ECO DIM (EX1904).
+        eco_before = self.cat("EX1904;")
+        hold_0 = self.cat("EX1908;")
+        self.tap("A")
+        self.assert_toast("SWR HOLD", board="panel")
+        self.turn_multi(1)
+        self.tap("MULTI")
+        hold_1 = self.cat("EX1908;")
+        self.assertNotEqual(hold_1, hold_0)
+        self.assertEqual(self.cat("EX1904;"), eco_before)
+
+        # 2. [F]+[A] (menu-favorites) edits SWR HOLD (EX1908), NOT ECO DIM.
+        self.chord("F", "A")
+        self.assert_toast("SWR HOLD", board="panel")
+        self.turn_multi(-1)
+        self.tap("MULTI")
+        self.assertEqual(self.cat("EX1908;"), hold_0)
+        self.assertEqual(self.cat("EX1904;"), eco_before)
+
+        # 3. [F]+turn MULTI (shift-multi) edits SWR HOLD (EX1908), NOT ECO DIM.
+        with self.hold("F", hold_ms=550):
+            self.turn_multi(1)
+            self.assert_toast("SWR HOLD", board="panel")
+        self.assertEqual(self.cat("EX1908;"), hold_1)
+        self.assertEqual(self.cat("EX1904;"), eco_before)
+
+        # 4. CAT FK v1 reports MENU:1908 on all three resources.
+        self.assert_cat("FK01R,FAV,A;", "FK01V,FAV,A,MENU:1908;")
+        self.assert_cat("FK01R,MODEKEYS,SSBA;", "FK01V,MODEKEYS,SSBA,MENU:1908;")
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,MENU:1908;")
+        self.assert_wdt_healthy()
