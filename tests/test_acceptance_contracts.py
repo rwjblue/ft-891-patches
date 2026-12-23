@@ -17,6 +17,7 @@ from typing import Any
 from tools.acceptance_contracts import (
     FP_KEY_FLAGS_ADDR,
     FP_POPUP_FLAGS_ADDR,
+    FP_TOOLS_TABLE_START,
     KB_ACTIVE_KEY_CODE,
     KB_APO_TIMER_RESET,
     KB_FRAM_READ_BLOCK,
@@ -34,6 +35,9 @@ from tools.acceptance_contracts import (
     LC_PENDING_CANCEL,
     LC_RAM_START,
     MAIN_RAM_CLEAR_START,
+    MB_API_GET_DESC,
+    MB_HELPER_ABI_ADDR,
+    MB_HELPER_MAGIC,
     OBSERVER_ABI_VERSION,
     AcceptanceContractMonitor,
     ActorPlan,
@@ -5084,10 +5088,30 @@ class AcceptanceContractsTests(unittest.TestCase):
             ram_ranges=((0xFF9030, 0xFF9038),),
             fram_ranges=(),
         )
+        # Include real composed-image fp_tools slot 1 -> _qt_tool so default_contract_exceptions()
+        # emits function-pages.dismiss_tool_* (verifying it never shadows kb_handler_ext transfer!).
+        fp_img = bytearray(b"\xff" * 393216)
+        fp_img[FP_TOOLS_TABLE_START + 4 : FP_TOOLS_TABLE_START + 8] = qt_start.to_bytes(
+            4, "big"
+        )
+        fp_dismiss_excs = [
+            exc
+            for exc in default_contract_exceptions(
+                main_image=bytes(fp_img),
+                has_key_bus=True,
+                has_function_pages=True,
+            )
+            if exc.id.startswith(f"function-pages.dismiss_tool_0x{qt_start:06x}_")
+        ]
+        self.assertEqual(
+            {exc.entry_or_phase for exc in fp_dismiss_excs},
+            {"CANCEL", "TICK", "CLEANUP"},
+        )
         plan = replace(
             plan,
             actors={**plan.actors, "quick-tune": qt_actor},
             auxiliary_actors={**plan.auxiliary_actors, "tx-bus": tx_actor},
+            exceptions=(*plan.exceptions, *fp_dismiss_excs),
             require_keybus_hit=True,
         )
         er_save = (0x01, 0x02, 0x03, 0x04, 0x44, 0x55, 0x66)
@@ -5402,6 +5426,323 @@ class AcceptanceContractsTests(unittest.TestCase):
             mon_leak.feed_all(b_leak.events)
         self.assertEqual(ctx_leak.exception.rule, "fram.unauthorized")
         self.assertEqual(ctx_leak.exception.patch, "function-pages")
+
+    def test_keybus_f_preview_mbh1_get_desc_and_counterexamples(self) -> None:
+        """kb_f_preview allows read-only menu-bus MBH1 mb_api_get_desc (0x051190) and denies mutating/absent calls."""
+        base_plan, entries = self._build_keybus_composed_image()
+        er2_payload = 0xFF2494
+        post_fmt_er = (0, 0, er2_payload + 124, 0, 0x44, 0x55, 0x66)
+        fav_preview = 0x040900
+        fav_preview_mb = 0x0439B0
+        mb_entry_start = 0x053700
+        mb_entry_end = 0x053FC0
+
+        fav_actor = ActorPlan(
+            name="menu-favorites",
+            code_ranges=((0x040600, 0x040BA0), (0x043800, 0x043C00)),
+            ram_ranges=((0xFF9000, 0xFF9008), (0xFF9590, 0xFF9594)),
+            fram_ranges=((0x5800, 0x5804), (0x5BF0, 0x5BF4)),
+        )
+        mb_actor = ActorPlan(
+            name="menu-bus",
+            code_ranges=((0x051188, 0x05119C), (mb_entry_start, mb_entry_end)),
+            ram_ranges=(),
+            fram_ranges=(),
+        )
+
+        img_with_mbh1 = bytearray(b"\xff" * 393216)
+        img_with_mbh1[MB_HELPER_ABI_ADDR : MB_HELPER_ABI_ADDR + 4] = MB_HELPER_MAGIC
+        mb_excs = default_contract_exceptions(
+            main_image=bytes(img_with_mbh1),
+            has_key_bus=True,
+            has_menu_bus=True,
+        )
+        mb_ids = {exc.id for exc in mb_excs}
+        self.assertIn("menu-favorites.f_preview_mbh1_get_desc", mb_ids)
+        self.assertIn("shift-multi.f_preview_mbh1_get_desc", mb_ids)
+
+        kb = base_plan.keybus
+        assert kb is not None
+        new_f_preview = {
+            0: (fav_preview, "menu-favorites"),
+            2: (entries["sm_f_preview"], "shift-multi"),
+        }
+        plan_with_mb = replace(
+            base_plan,
+            actors={**base_plan.actors, "menu-favorites": fav_actor},
+            auxiliary_actors={**base_plan.auxiliary_actors, "menu-bus": mb_actor},
+            exceptions=tuple(mb_excs),
+            keybus=replace(kb, tables={**kb.tables, "f_preview": new_f_preview}),
+            require_keybus_hit=True,
+        )
+
+        def _build_preview_stream(
+            *,
+            fav_target: int = MB_API_GET_DESC,
+            sm_target: int = MB_API_GET_DESC,
+        ) -> _StreamBuilder:
+            b = _StreamBuilder()
+            b.emit(
+                "call",
+                pc=0x022F62,
+                addr=entries["f_preview"],
+                value=0x022F66,
+                sp=INIT_SP - 4,
+            )
+            b.emit(
+                "call",
+                pc=entries["f_preview"] + 4,
+                addr=KB_SOFTKEY_FORMAT,
+                value=entries["f_preview"] + 8,
+                sp=INIT_SP - 8,
+            )
+            b.emit(
+                "return",
+                pc=KB_SOFTKEY_FORMAT + 16,
+                addr=entries["f_preview"] + 8,
+                sp=INIT_SP - 4,
+                er=post_fmt_er,
+            )
+            # f_preview[0]: menu-favorites -> fav_preview_mb -> mb_api_get_desc (0x051190) -> jmp _mb_api_get_desc
+            b.emit(
+                "call",
+                pc=entries["f_preview"] + 16,
+                addr=fav_preview,
+                value=entries["f_preview"] + 20,
+                sp=INIT_SP - 24,
+                er=(0, 0, er2_payload, 0x040284, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "call",
+                pc=fav_preview + 0x50,
+                addr=fav_preview_mb,
+                value=fav_preview + 0x54,
+                sp=INIT_SP - 28,
+            )
+            b.emit(
+                "call",
+                pc=fav_preview_mb + 0x20,
+                addr=fav_target,
+                value=fav_preview_mb + 0x24,
+                sp=INIT_SP - 32,
+            )
+            b.emit(
+                "jump",
+                pc=fav_target,
+                addr=mb_entry_start + 0x200,
+                sp=INIT_SP - 32,
+            )
+            b.emit(
+                "call",
+                pc=mb_entry_start + 0x204,
+                addr=mb_entry_start + 0x40,
+                value=mb_entry_start + 0x208,
+                sp=INIT_SP - 36,
+            )
+            b.emit(
+                "return",
+                pc=mb_entry_start + 0x50,
+                addr=mb_entry_start + 0x208,
+                sp=INIT_SP - 32,
+            )
+            b.emit(
+                "return",
+                pc=mb_entry_start + 0x210,
+                addr=fav_preview_mb + 0x24,
+                sp=INIT_SP - 28,
+            )
+            b.emit(
+                "return",
+                pc=fav_preview_mb + 0x40,
+                addr=fav_preview + 0x54,
+                sp=INIT_SP - 24,
+            )
+            b.emit(
+                "return",
+                pc=fav_preview + 0x60,
+                addr=entries["f_preview"] + 20,
+                sp=INIT_SP - 20,
+                er=(0, 0, er2_payload, 0, 0x44, 0x55, 0x66),
+            )
+            # f_preview[2]: shift-multi -> sm_preview_mb -> mb_api_get_desc (0x051190)
+            b.emit(
+                "call",
+                pc=entries["f_preview"] + 16,
+                addr=entries["sm_f_preview"],
+                value=entries["f_preview"] + 20,
+                sp=INIT_SP - 24,
+                er=(0, 0, er2_payload, 0x04028C, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "call",
+                pc=entries["sm_f_preview"] + 0x10,
+                addr=sm_target,
+                value=entries["sm_f_preview"] + 0x14,
+                sp=INIT_SP - 28,
+            )
+            b.emit(
+                "jump",
+                pc=sm_target,
+                addr=mb_entry_start + 0x200,
+                sp=INIT_SP - 28,
+            )
+            b.emit(
+                "return",
+                pc=mb_entry_start + 0x210,
+                addr=entries["sm_f_preview"] + 0x14,
+                sp=INIT_SP - 24,
+            )
+            b.emit(
+                "return",
+                pc=entries["sm_f_preview"] + 0x20,
+                addr=entries["f_preview"] + 20,
+                sp=INIT_SP - 20,
+                er=(0, 0, er2_payload, 0, 0x44, 0x55, 0x66),
+            )
+            b.emit(
+                "return",
+                pc=entries["f_preview"] + 28,
+                addr=0x022F66,
+                sp=INIT_SP,
+                er=post_fmt_er,
+            )
+            return b
+
+        # 1. Passing: both menu-favorites and shift-multi call read-only mb_api_get_desc (0x051190).
+        mon_ok = AcceptanceContractMonitor(plan_with_mb)
+        mon_ok.feed_all(_build_preview_stream().events)
+        mon_ok.finalize()
+
+        # 2. Counterexample: mutating mb_api_step_and_commit (0x051194) MUST fail in kb_f_preview.
+        mon_mut = AcceptanceContractMonitor(plan_with_mb)
+        with self.assertRaises(ContractFailure) as ctx_mut:
+            mon_mut.feed_all(_build_preview_stream(sm_target=0x051194).events)
+        self.assertEqual(ctx_mut.exception.rule, "exec.unexpected_call")
+        self.assertEqual(ctx_mut.exception.patch, "shift-multi")
+        self.assertEqual(ctx_mut.exception.addr, 0x051194)
+
+        # 3. Counterexample: without menu-bus MBH1 marker in image, 0x051190 MUST still fail.
+        no_mb_excs = default_contract_exceptions(
+            main_image=bytes(b"\xff" * 393216),
+            has_key_bus=True,
+            has_menu_bus=True,
+        )
+        self.assertNotIn(
+            "menu-favorites.f_preview_mbh1_get_desc", {exc.id for exc in no_mb_excs}
+        )
+        plan_no_mbh1 = replace(plan_with_mb, exceptions=tuple(no_mb_excs))
+        mon_no_mbh1 = AcceptanceContractMonitor(plan_no_mbh1)
+        with self.assertRaises(ContractFailure) as ctx_no_mb:
+            mon_no_mbh1.feed_all(_build_preview_stream().events)
+        self.assertEqual(ctx_no_mb.exception.rule, "exec.unexpected_call")
+        self.assertEqual(ctx_no_mb.exception.patch, "menu-favorites")
+        self.assertEqual(ctx_no_mb.exception.addr, MB_API_GET_DESC)
+
+    def test_observed_sim_stops_feeding_after_contract_failure(self) -> None:
+        """Once a ContractFailure fires, subsequent teardown step_ms() calls do not cascade secondary failures."""
+        plan, entries = self._build_keybus_composed_image()
+        er2_payload = 0xFF2494
+        post_fmt_er = (0, 0, er2_payload + 124, 0, 0x44, 0x55, 0x66)
+
+        b_fail = _StreamBuilder()
+        b_fail.emit(
+            "call",
+            pc=0x022F62,
+            addr=entries["f_preview"],
+            value=0x022F66,
+            sp=INIT_SP - 4,
+        )
+        b_fail.emit(
+            "call",
+            pc=entries["f_preview"] + 4,
+            addr=KB_SOFTKEY_FORMAT,
+            value=entries["f_preview"] + 8,
+            sp=INIT_SP - 8,
+        )
+        b_fail.emit(
+            "return",
+            pc=KB_SOFTKEY_FORMAT + 16,
+            addr=entries["f_preview"] + 8,
+            sp=INIT_SP - 4,
+            er=post_fmt_er,
+        )
+        b_fail.emit(
+            "call",
+            pc=entries["f_preview"] + 16,
+            addr=entries["sm_f_preview"],
+            value=entries["f_preview"] + 20,
+            sp=INIT_SP - 24,
+            er=(0, 0, er2_payload, 0x04028C, 0x44, 0x55, 0x66),
+        )
+        # Triggers exec.unexpected_call while sm_f_preview frame is still active.
+        b_fail.emit(
+            "call",
+            pc=entries["sm_f_preview"] + 8,
+            addr=0x051194,
+            value=entries["sm_f_preview"] + 12,
+            sp=INIT_SP - 28,
+        )
+
+        # Unrelated later return that would cause exec.unmatched_return if fed into the failed monitor.
+        b_later = _StreamBuilder()
+        b_later.emit("return", pc=0x02960A, addr=0x050146, sp=INIT_SP - 8)
+
+        batches = [list(b_fail.events), list(b_later.events)]
+        disable_calls = 0
+
+        class _ObsErr(RuntimeError):
+            pass
+
+        class _FakeRadioSim:
+            def __init__(self, main_img: bytes, panel_img: bytes) -> None:
+                self._step_calls = 0
+
+            def enable_observer(
+                self, rules: Any, *, max_events: int = 0, observe_fram: bool = True
+            ) -> None:
+                return None
+
+            def disable_observer(self) -> None:
+                nonlocal disable_calls
+                disable_calls += 1
+
+            def drain_observer_events(self) -> list[Any]:
+                return batches.pop(0) if batches else []
+
+            def observer_status(self) -> Any:
+                return types.SimpleNamespace(
+                    epoch=1, dropped=0, capacity=1024, total_matched=0
+                )
+
+            def step_ms(self, ms: int) -> None:
+                self._step_calls += 1
+
+        fake_mod = types.SimpleNamespace(
+            RadioSim=_FakeRadioSim,
+            SimObserverError=_ObsErr,
+            ObsRule=lambda *a, **k: (a, k),
+            OBS_ABI_VERSION=OBSERVER_ABI_VERSION,
+            OBS_BOARD_MAIN=1,
+            OBS_BOARD_PANEL=2,
+            OBS_WATCH_READ=1,
+            OBS_WATCH_WRITE=2,
+            OBS_WATCH_CONTROL=16,
+            OBS_WATCH_ORIGIN=32,
+            OBS_WATCH_DEST=64,
+        )
+        mon = AcceptanceContractMonitor(plan)
+        sim = create_observed_sim(fake_mod, b"\xff" * 16, b"\xff" * 16, plan, mon)
+
+        with self.assertRaises(ContractFailure) as ctx:
+            sim.step_ms(50)
+        self.assertEqual(ctx.exception.rule, "exec.unexpected_call")
+        self.assertTrue(mon.failed)
+        self.assertEqual(disable_calls, 1)
+
+        # Teardown step_ms() (e.g. RadioTestCase.hold() finally block) must NOT raise a cascaded error.
+        sim.step_ms(260)
+        self.assertEqual(sim._step_calls, 2)
+        self.assertEqual(len(batches), 1)
 
     def test_observed_checkpoint_restore_and_cached_snapshot_bypass(self) -> None:
         """Observed checkpoint restore restores monitor state; foreign restores fail; cached_snapshot bypasses."""

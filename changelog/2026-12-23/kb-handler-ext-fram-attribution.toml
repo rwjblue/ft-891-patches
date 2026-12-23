@@ -1,4 +1,7 @@
 audience = "developer"
 section = "Fixed"
-summary = "Transfer FRAM ownership across primary-actor tail-jumps and nested calls inside kb_handler_ext in acceptance_contracts.py so softkey-pages shortcuts routed through function-pages (_fp_action) into quick-tune attribute cold-cache FRAM reads to quick-tune instead of function-pages."
-links = ["https://github.com/rwjblue/ft-891-patches/issues/271"]
+summary = "Fix nightly dual-MCU contract verification in acceptance_contracts.py: transfer FRAM ownership across primary-actor tail-jumps inside kb_handler_ext without function-pages.dismiss_tool_* shadowing _fp_action -> quick-tune, allow read-only menu-bus MBH1 mb_api_get_desc (0x051190) lookups during kb_f_preview, and stop observer feeding after a contract failure so teardown steps do not emit cascading unmatched-return errors."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/271",
+  "https://github.com/rwjblue/ft-891-patches/issues/284",
+]
