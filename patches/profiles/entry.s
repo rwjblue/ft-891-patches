@@ -227,7 +227,7 @@ pr_load_slot:
 	; Merge global fields into the staged menu, never overwrite them
 	; transiently in live RAM with the saved values.
 	mov.l	#protected_menu_offsets, er3
-	mov.b	#14, r2l
+	mov.b	#12, r2l
 .Lprotected:
 	mov.b	@er3+, r0l
 	extu.w	r0
@@ -237,6 +237,15 @@ pr_load_slot:
 	mov.b	r1l, @(10:16, er0)
 	dec.b	r2l
 	bne	.Lprotected:8
+
+	; Preserve 02-01 LCD CONTRAST (high nibble of offset 38, 0xff8d8c) while
+	; restoring 02-03 LCD DIMMER (low nibble) from the profile.
+	mov.b	@menu_settings_base+38:24, r0l
+	and.b	#0xf0, r0l
+	mov.b	@(48:16, er7), r1l
+	and.b	#0x0f, r1l
+	or.b	r1l, r0l
+	mov.b	r0l, @(48:16, er7)
 
 	jsr	@pr_is_normal_screen:24
 	beq	.Laction_cancel:16
@@ -558,17 +567,20 @@ pr_rx_ready_guards:
 	RX_GUARD_END
 	.align 2
 
-; 14 offsets inside the 200-byte menu block (0xff8d66..0xff8e2d) preserved
-; across every profile load:
-;   0..4:   menu_mem_group_counts (0xff8d66..0xff8d6a)
-;   24:     05-07 CAT TOT & 05-08 CAT RTS (0xff8d7e)
-;   30:     05-17 REF FREQ ADJ oscillator calibration (0xff8d84)
-;   36..39: 02-01..07 display/dimmers/peak/popup, 05-05, 05-19 APO, 05-20 FAN
-;   53:     05-06 CAT RATE & 16-23 EMG (0xff8d9b)
-;   91:     05-04 BEEP LEVEL (0xff8dc1)
-;   144:    menu_cw_contest_flags (0xff8df6)
+; 12 whole-byte offsets inside the 200-byte menu block (0xff8d66..0xff8e2d)
+; preserved across every profile load (plus 02-01 LCD CONTRAST in the high
+; nibble of offset 38, merged above so 02-03 LCD DIMMER switches per profile
+; alongside 02-02 KEY BACKLIT and 02-04 TX/BUSY LED at offset 37):
+;   0..4:  menu_mem_group_counts (0xff8d66..0xff8d6a)
+;   24:    05-07 CAT TOT & 05-08 CAT RTS (0xff8d7e)
+;   30:    05-17 REF FREQ ADJ oscillator calibration (0xff8d84)
+;   36:    02-06 ZIN LED, 05-05 RF/SQL VR, 05-19 APO, 05-20 FAN (0xff8d8a)
+;   39:    02-05 DISPLAY PEAK HOLD & 02-07 DISPLAY POP-UP MENU (0xff8d8d)
+;   53:    05-06 CAT RATE & 16-23 EMG (0xff8d9b)
+;   91:    05-04 BEEP LEVEL (0xff8dc1)
+;   144:   menu_cw_contest_flags (0xff8df6)
 protected_menu_offsets:
-	.byte 0, 1, 2, 3, 4, 24, 30, 36, 37, 38, 39, 53, 91, 144
+	.byte 0, 1, 2, 3, 4, 24, 30, 36, 39, 53, 91, 144
 
 slot_names:
 	.ascii "P1:SSB"

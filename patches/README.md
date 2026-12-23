@@ -282,7 +282,7 @@ conflict is declared, not that every combination has been tested.
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.13.0` | Simulator tested | MAIN: 6890 | 14 | 8 | key-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.0.0` | Radio tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
-| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1568 | 7 | 848 | function-pages | — |
+| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1584 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.0.0` | Radio tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
