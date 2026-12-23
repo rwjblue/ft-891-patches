@@ -1,6 +1,6 @@
 # SSB Voice-Memory CQ Repeat (`voice-memory-repeat`)
 
-> **Draft / simulator-only prototype (`cpu`).** Not qualified for on-air or hardware use. See the [bench card](bench-card.md) and [tracking issue #103](https://github.com/rwjblue/ft-891-patches/issues/103).
+> **Radio tested (`1.0.0`).** DVS voice memory playback and repeat confirmed on a physical FT-891 on 2026-12-23 (Dist 15 `072NWC6KEF`; see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)). Always verify TX into a rated 50 Ω dummy load or matched antenna. See the [bench card](bench-card.md) and [tracking issue #103](https://github.com/rwjblue/ft-891-patches/issues/103).
 
 Operator-attended SSB (USB/LSB, simplex) CQ repeat using stock DVS voice memories (`CH1`–`CH5`), stock TX/RX sequencing, and the stock Menu `04-04 BEACON INTERVAL` timing table.
 

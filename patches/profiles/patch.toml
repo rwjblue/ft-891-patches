@@ -1,5 +1,5 @@
 name = "FT-891 Operating Profiles / Mode Presets"
-version = "0.3.3"
+version = "1.0.0"
 note = "Open MODS > PROFL to see all four profiles. Turn MULTI to select, tap to load or hold to save. Tap F to return to MODS. Preserves version 2 profile slots and protected global settings. Requires function-pages 0.2 or later."
 requires = ["function-pages"]
 
@@ -12,7 +12,9 @@ code = 0xa3
 callback = "_pr_tool"
 
 [testing]
-status = "cpu"
+status = "bench"
+tested_version = "1.0"
+note = "Verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro): saving/loading profiles switched 11-09 SSB TX BPF cleanly while preserving protected global settings (02-03 LCD DIMMER, CAT settings)."
 
 [allocations]
 [[allocations.main_ram]]

@@ -1,6 +1,6 @@
 # Mode & Sideband Select (`mode-select`)
 
-**0.3.1 · MAIN 01-10 · Simulator tested only.** Requires [Key Bus](../key-bus/README.md)
+**1.0.0 · MAIN 01-10 · Radio tested.** Requires [Key Bus](../key-bus/README.md)
 1.1 or newer. Works with stock PANEL and DSP. No favorite or key assignment needed.
 
 ## Pick a mode

@@ -1,6 +1,12 @@
 # Function pages verification
 
-Simulator only. Do not install the synthetic subscribers on a radio.
+## Radio test · 2026-12-23
+
+Verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_pro; see
+[bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): `MODS` grid and tool
+dispatch (`PROFL`, `SWEEP`, `QTUNE`) exercised on real radio.
+
+Do not install the synthetic test fixtures on a radio.
 
 - Run `mise -E h8 run verify-all key-bus function-pages` with the study available.
 - Supply your own verified stock archive via `FT891_STOCK_ZIP` and run

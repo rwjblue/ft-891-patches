@@ -1,6 +1,6 @@
 # Bench Card — SSB Voice-Memory CQ Repeat (`voice-memory-repeat`)
 
-> **Status:** Simulator-verified (`cpu`, including multi-cycle RadioSim DVS `0xC7` EOF/empty-slot acceptance). Do **not** transmit on air until bench-verified into a 50 Ω dummy load.
+> **Status:** Radio tested (`1.0.0`, 2026-12-23, Dist 15 `072NWC6KEF`, Nallo_pro — see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): DVS voice memory playback and repeat confirmed on a physical FT-891. Always verify TX into a rated 50 Ω dummy load or matched antenna.
 
 ## Pre-bench checks (50 Ω dummy load, low SSB power)
 

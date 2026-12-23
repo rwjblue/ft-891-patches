@@ -1,6 +1,13 @@
-# Mode & Sideband Select 0.3.0 — receive-only checks
+# Mode & Sideband Select 1.0.0 — receive-only checks
 
-Simulator evidence only. Keep transmit disabled. Record the build code,
+## Radio test · 2026-12-23
+
+Verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_pro; see
+[bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): Mode & Sideband Select,
+16-count dial sensitivity, Menu `11-07 SSB BFO` restore to `AUTO` on sideband
+pick, and retention across a power cycle without mode change.
+
+Keep transmit disabled during deeper checks. Record the build code,
 manifest, board versions, starting frequencies and modes for both VFOs,
 Menu 11-07 and Menu 07-11. Restore the original settings after the checks.
 

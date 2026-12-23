@@ -9,7 +9,8 @@ The tools here never connect to a radio.
 
 - **I own a radio.** [Browse the patch guides](patches/README.md) by task
   for current SemVer versions (`1.0.0`+ once radio-tested) and bench cards.
-  See the session notes from [2026-12-13](docs/bench-2026-12-13.md) and
+  See the session notes from [2026-12-23](docs/bench-2026-12-23.md),
+  [2026-12-13](docs/bench-2026-12-13.md), and
   [2026-12-12](docs/bench-2026-12-12.md). You can
   [compare the controls in a browser](https://ft891.n1rwj.com/simulator.html)
   with your own ZIP, without plugging in a radio.

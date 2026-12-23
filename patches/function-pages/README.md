@@ -1,4 +1,4 @@
-# Function pages · MAIN 01-10 · simulator only
+# Function pages · MAIN 01-10
 
 [Issue #106 and LCD captures](https://github.com/rwjblue/ft-891-patches/issues/106)
 · [Test checklist](bench-card.md)
@@ -13,13 +13,15 @@ registers PROFL, which opens its own four-slot selection screen. Tap F there
 to return to MODS without losing your place, or hold F to exit. [Quick Tune](../quick-tune/README.md)
 registers QTUNE. **Pressing MULTI on QTUNE immediately requests a tuning
 carrier.** There is no confirmation screen. [Synthetic SWEEP](../swr-replay/README.md) remains a test fixture.
-The grid itself needs no PANEL changes. No hardware qualification.
+The grid itself needs no PANEL changes. Radio tested (`1.0.0`) on 2026-12-23
+([bench-2026-12-23.md](../../docs/bench-2026-12-23.md)) for the MODS grid and
+tool dispatch (`PROFL`, `SWEEP`, `QTUNE`).
 
 ## Assign MODS or a tool to a plain key
 
-Use Function Pages 0.7 with [Soft-key pages 2.1](../softkey-pages/README.md)
+Use Function Pages 0.7+ (`1.0.0`) with [Soft-key pages 2.1](../softkey-pages/README.md)
 (or 1.x) and at least one grid tool. No computer or CAT command is needed. **QTUNE
-and SWEEP can transmit.** These versions are simulator-only.
+and SWEEP can transmit.**
 
 1. In receive, choose the desired mode bank on **P1** (SSB, CW, DATA, FM) or **P2**
    with **F + CLAR**. Tap **F** through F-LIST until **MODS** appears. Stay on
