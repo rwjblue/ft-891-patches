@@ -7,7 +7,7 @@ There is no separate F-LIST page to skip and no **F + QMB** shortcut.
 ![RadioSim LCD showing the four stock cells with CW highlighted and PROFILE 2: SAVED above them](../../docs/mockups/profiles.png)
 
 *Stock PANEL layout 9 in RadioSim, enlarged and tinted for readability.
-Simulator-tested only. See the [verification checklist](bench-card.md).*
+Radio tested (`1.0.0`) on 2026-12-23 ([bench-2026-12-23.md](../../docs/bench-2026-12-23.md)). See the [verification checklist](bench-card.md).*
 
 ## How to use it
 

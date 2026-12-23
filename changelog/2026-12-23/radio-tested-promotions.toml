@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Promoted `true-ipo`, `mode-select`, `profiles`, `s-meter-hold`, `voice-memory-repeat`, and `function-pages` to `1.0.0` (`Radio tested`) after community physical FT-891 verifications on 2026-12-23 (quantitative MDS/IMD RF bench measurements for `true-ipo` remain optional follow-up)."
+mods = ["function-pages", "mode-select", "profiles", "s-meter-hold", "true-ipo", "voice-memory-repeat"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/25", "https://github.com/rwjblue/ft-891-patches/blob/main/docs/bench-2026-12-23.md"]

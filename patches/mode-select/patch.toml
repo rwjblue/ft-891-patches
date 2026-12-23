@@ -1,10 +1,12 @@
 name = "FT-891 Mode & Sideband Select"
-version = "0.3.1"
+version = "1.0.0"
 note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
 requires = ["key-bus"]
 
 [testing]
-status = "cpu"
+status = "bench"
+tested_version = "1.0"
+note = "Verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro): Mode & Sideband Select, 16-count dial sensitivity, 11-07 SSB BFO restore to AUTO on sideband pick, and retention across power cycle without mode change."
 
 [allocations]
 fram = []

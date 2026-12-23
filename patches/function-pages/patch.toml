@@ -1,5 +1,5 @@
 name = "FT-891 F-LIST Function Pages"
-version = "0.7.1"
+version = "1.0.0"
 note = "Optional MAIN-only MODS grid at F-LIST wrap with selectable tool subpages. Hidden without subscribers. Optional plain MODS and tool bindings with Soft-key pages 1.1+ (SKA1) and 2.0+ (SKA2 per-mode/P2 banners), plus on-panel F+A/B/C (Menu Favorites 1.10 FBM1) and F+MULTI (Shift MULTI 0.5 FKM2) binding for eligible tools. Requires key-bus 1.1."
 requires = ["key-bus", "lifecycle-bus"]
 
@@ -11,7 +11,9 @@ assignable = true
 code = 0xa0
 
 [testing]
-status = "cpu"
+status = "bench"
+tested_version = "1.0"
+note = "Verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro): MODS grid and tool dispatch (PROFL, SWEEP, QTUNE) exercised on real radio."
 
 [lifecycle]
 abi = 1

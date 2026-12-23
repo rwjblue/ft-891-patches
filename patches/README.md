@@ -19,8 +19,10 @@ Local patches use SemVer (`MAJOR.MINOR.PATCH`) and key hardware test status to
   this version has not been verified on a physical radio.
 - **Known issue:** broken or flaky on hardware.
 
-Session notes live in [2026-12-13](../docs/bench-2026-12-13.md) (`quick-tune`
-and `menu-favorites` power rows) and [2026-12-12](../docs/bench-2026-12-12.md)
+Session notes live in [2026-12-23](../docs/bench-2026-12-23.md) (`true-ipo`,
+`mode-select`, `profiles`, `s-meter-hold`, `voice-memory-repeat`, and
+`function-pages`), [2026-12-13](../docs/bench-2026-12-13.md) (`quick-tune`
+and `menu-favorites` power rows), and [2026-12-12](../docs/bench-2026-12-12.md)
 (MAIN-only `0CC-000QW3` and paired `0CC-000QC7`). Each patch's `bench-card.md`
 is a thorough QA checklist for deeper verification and upstreaming.
 
@@ -137,8 +139,9 @@ in the client manifest, not as overlapping physical RAM allocations. The
   `IPO`-only and `ATT`-only to the exact same `(PD6=1, PD7=1)` relay+preamp
   state, leaving no way to bypass `RFAMP1` without `ATT`. Pure 2-byte in-place
   edit (`0 B` cave, `0 B` RAM, `0 B` FRAM, no new menus); `ATT`-only still
-  reproduces stock's `(1, 1)` state for live VFO A/B comparison. **Simulator
-  tested only; physical bench RF check of MDS, S-meter, and IMD is pending.**
+  reproduces stock's `(1, 1)` state for live VFO A/B comparison. **Radio
+  tested (`1.0.0`)** on 20 m USB for all four `(ATT, IPO)` S-meter states;
+  quantitative MDS/IMD RF bench measurements remain optional follow-up.
 - [CTCSS/DCS RX LPF Select Sync](ctcss-lpf-sync/README.md) fixes stock MAIN
   `01-10` leaving Port D bit 2 (`PD2`) out of sync with `ctcss_isr_flags` bit 4
   on cold boot in FM TSQL (`67.0–127.3 Hz`) / DCS and when scrolling CTCSS/DCS
@@ -216,7 +219,7 @@ in the client manifest, not as overlapping physical RAM allocations. The
   of `[A]`/`[B]`/`[C]` (assigned to `CH1`–`CH5`, on Page 1 or Page 2) play once
   (stock) and a long hold (~1 s) repeat up to 5 times on USB/LSB simplex using
   F-LIST **`PB`** and Menu `04-04 BEACON INTERVAL` (F-LIST stays 100% stock;
-  Badge Bus readout; instant cancel on keys/MULTI/PTT/dial/fault). **Draft simulator-only prototype; transmits.**
+  Badge Bus readout; instant cancel on keys/MULTI/PTT/dial/fault). **Radio tested (`1.0.0`); transmits.**
 - [US 60 m VFO Operation](us-60m-vfo/README.md) enables simplex VFO transmit on
   unmodified US units across the 2026 US 60 m contiguous sub-band and four
   discrete 100 W channels in CW, USB, and DATA-U, with non-destructive runtime
@@ -271,17 +274,17 @@ conflict is declared, not that every combination has been tested.
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 148, PANEL: 200 | 0 | 0 | — | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1092, PANEL: 152 | 9 | 4 | key-bus, lifecycle-bus, menu-bus | — |
-| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `0.7.1` | Simulator tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
+| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2008 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 248, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1136 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 2276 | 0 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.13.0` | Simulator tested | MAIN: 6890 | 14 | 8 | key-bus, display-bus | — |
-| [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `0.3.1` | Simulator tested | MAIN: 756 | 1 | 0 | key-bus | — |
+| [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.0.0` | Radio tested | MAIN: 756 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
-| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `0.3.3` | Simulator tested | MAIN: 1568 | 7 | 848 | function-pages | — |
+| [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1568 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
-| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
+| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.0.0` | Radio tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
@@ -294,11 +297,11 @@ conflict is declared, not that every combination has been tested.
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.4.0` | Simulator tested | PANEL: 1930 | 0 | 0 | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.5.1` | Simulator tested | MAIN: 3788 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1188 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
-| [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 0 | 0 | 0 | — | — |
+| [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 1112 | 8 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
 
 ### MAIN bus consumers
 

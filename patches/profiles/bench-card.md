@@ -1,8 +1,14 @@
-# Profiles verification · simulator only
+# Profiles verification
+
+## Radio test · 2026-12-23
+
+Verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_pro; see
+[bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): saving and loading
+profiles switched Menu `11-09 SSB TX BPF` cleanly while preserving protected
+global settings (`02-03 LCD DIMMER`, CAT settings).
 
 Use MAIN 01-10 and unmodified PANEL 01-01. Install Key Bus 1.1,
-Lifecycle Bus, Function Pages 0.2 and Profiles 0.3 in the simulator.
-No hardware qualification is implied.
+Lifecycle Bus, Function Pages 1.0 and Profiles 1.0.
 
 - Run `mise -E h8 run verify-all function-pages profiles`, then
   `mise -E h8 run test-acceptance function-pages profiles key-bus recommended_pack`

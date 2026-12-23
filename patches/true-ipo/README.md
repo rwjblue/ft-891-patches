@@ -18,12 +18,14 @@ attenuator**.
 switch with `0 dB` attenuation. No new menus, shortcuts, or settings are added;
 all four combinations of existing **IPO** and **ATT** controls become distinct.
 
-> **Simulator tested only (`cpu`).** Verified in host C unit tests, the H8SX
-> CPU simulator, and full dual-MCU `RadioSim` acceptance tests (F-LIST, CAT,
-> VFO A/B swaps, power-cycle persistence, TX/RX round-trip, and Recommended
-> stack coexistence). **Physical bench RF verification of MDS/noise floor,
-> S-meter behavior, and strong out-of-band signal IMD is still pending** — see
-> the [bench card](bench-card.md).
+> **Radio tested (`1.0.0`).** Verified on a physical FT-891 on 2026-12-23
+> (Dist 16 `07JGVFACYR`, video-confirmed by Vilen; see
+> [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): all four `(ATT, IPO)`
+> states produce distinct S-meter steps on 20 m USB (`AMP` S7 → True `IPO` S3 →
+> `ATT` S3 → `IPO+ATT` S1). Qualitative 4-state S-meter/GPIO behavior is
+> verified on real hardware; quantitative MDS/noise-floor and strong-signal IMD
+> RF bench measurements remain optional follow-up — see the
+> [bench card](bench-card.md).
 
 ## How to use it (and A/B compare live without reflashing)
 

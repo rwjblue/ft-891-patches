@@ -1,6 +1,6 @@
 # S-Meter Hold (MAIN 01-10)
 
-When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. Simulator only.
+When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. Radio tested (`1.0.0`, [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)).
 
 Build with [Badge Bus](../badge-bus/README.md), Display Bus 0.2, and [Menu Bus](../menu-bus/README.md).
 Client slot 1 asks for PK over S7, or S9 over +10. With room for only
