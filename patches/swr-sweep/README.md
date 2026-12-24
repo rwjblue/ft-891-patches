@@ -1,7 +1,9 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.6.0 has been tested only in simulation.
+not a receive-only analyzer. Version 0.7.0 has been tested only in simulation;
+its relay-held, RF-gate-blanked stepping requires physical oscilloscope
+RF-envelope, spectrum-analyzer spur, and thermal verification on hardware.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
 not leave SWEEP unattended or use it on-air. Never adjust or touch an
 antenna during a sweep. See the [bench card](bench-card.md) for limits.
@@ -71,6 +73,26 @@ Stock warnings or competing inputs take priority. A beep or return to RX
 without a graph can also mean a release timeout, a lost link or a safety
 stop. Do not assume that no RF was produced.
 
+## Stepping and RF blanking
+
+Within a single RF hardware segment (constant TX LPF, VCO band, PA band group,
+and TX power calibration index — true across every supported HF and 6 m band),
+SWEEP closes the mechanical TX/RX relay (`io_phdr` bit 1) **once** at pass start
+and opens it **once** at pass end instead of cycling the relay 41 times. Between
+every frequency step, TX Bus 0.8 blanks the RF carrier gate (`io_phdr` bit 2)
+via stock's carrier-blanking path (`cw_spot_flags` bit 6 + blanking timer),
+waits for confirmed `io_phdr` bit 2 == 0 and PANEL ACK before updating the VFO,
+holds RF blanked through `vfo_frequency_synth_task` and a 20 ms settle window,
+re-checks RF hardware segment invariance, raw active-low PLL lock (`io_porti`
+bit 0), and stock TX band limits, and only then unblanks RF for the next point.
+If a segment index ever changes across a step, SWEEP drops to confirmed full RX
+rather than unblanking across a boundary. Repeat mode still performs confirmed
+full RX teardown (both relay and RF gate clear) during every 150-pulse RX rest.
+
+**Simulator-tested only.** Relay-held RF-gate-blanked stepping has NOT been
+measured on physical hardware and requires oscilloscope RF-envelope,
+spectrum-analyzer spur, and PA thermal verification before on-air use.
+
 ## Reading the graph
 
 Compare only complete passes. LOW is the lowest valid indication, not a
@@ -110,7 +132,7 @@ Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
 provider versions. Not part of Recommended.
 
-MAIN uses 3,828 bytes at 0x4C000, four dispatch pointers and one display
+MAIN uses 4,372 bytes at 0x4BE00, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

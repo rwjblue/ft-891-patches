@@ -7,7 +7,7 @@
 	.h8300sx
 	.text
 	.align 2
-	.global tx_call, _txb_seq_poll, _txb_power_cap
+	.global tx_call, _txb_seq_poll, _txb_power_cap, txb_stop
 	.equ QT_TIMEOUT, -1
 	.equ QT_CANCEL, -2
 	.equ QT_INTERRUPT, -3
@@ -15,6 +15,8 @@
 	.equ QT_STABLE, -5
 	.equ QT_REPORT_TAG, 0x8000
 	.equ QT_REPORT_TICKS, 150
+	.equ TXB_PASS_TIMEOUT, 750
+	.equ TXB_POINT_TIMEOUT, 25
 
 tx_call:
 	cmp.b #1, r0h
@@ -30,6 +32,8 @@ tx_call:
 	cmp.b #1, r0l
 	beq .Llegacy:16
 	cmp.w #0x0104, r0
+	beq .Llegacy:16
+	cmp.w #0x0208, r0
 	beq .Llegacy:16
 	cmp.b #2, r0h
 	beq .Lscan
@@ -47,7 +51,7 @@ tx_call:
 	cmp.b #0, r0l
 	beq .Lstatus
 	cmp.w #0x0107, r0
-	bne .Lcancel_request
+	bne .Lscan_ops
 	; The meter runs before the sequencer. Defer until all interlocks
 	; and expiry have had a chance to override a stable sample.
 	btst #0, @txb_active:24
@@ -55,9 +59,11 @@ tx_call:
 	bset #7, @txb_stable:24
 	mov.b #1, r0l
 	rts
-.Lcancel_request:
+.Lscan_ops:
 	cmp.b #2, r0l
-	bne .Ldeny
+	beq .Lcancel_request
+	jmp @txb_scan_op:24
+.Lcancel_request:
 	btst #0, @txb_active:24
 	beq .Ldeny
 	mov.b #QT_CANCEL, r0l
@@ -100,6 +106,7 @@ txb_ensure_init:
 	sub.b	r0l, r0l
 	mov.b	r0l, @txb_active:24
 	mov.b	r0l, @txb_enc1_snap:24
+	jsr	@txb_scan_clr_meta:24
 	sub.w	r0, r0
 	mov.w	r0, @txb_ticks:24
 	mov.w	#0x5154, r0
@@ -150,6 +157,8 @@ _txb_seq_poll:
 	bne .Lsp_abort:16
 	btst #7, @panel_link:24    ; one frame retry isn't a disconnect
 	beq .Lsp_abort:16
+	jsr @txb_scan_pll_check:24
+	bne .Lsp_abort:16
 	bra .Lsp_check
 .Lsp_quick:
 	cmp.b	#3, r0l
@@ -222,6 +231,8 @@ _txb_seq_poll:
 	mov.w	r0, @txb_ticks:24
 	cmp.w	#0, r0
 	beq	.Lsp_timeout
+	jsr	@txb_scan_burst_tick:24
+	bne	.Lsp_timeout
 
 .Lsp_key:
 	btst #7, @txb_stable:24
@@ -229,9 +240,7 @@ _txb_seq_poll:
 	mov.b #QT_STABLE, r0l
 	bra .Lsp_stop
 .Lsp_carrier:
-	mov.b	@cw_spot_flags:24, r0l
-	or.b	#0x02, r0l
-	mov.b	r0l, @cw_spot_flags:24
+	jsr	@txb_scan_carrier:24
 	bra	.Lsp_done:8
 
 .Lsp_abort:
@@ -253,13 +262,14 @@ _txb_seq_poll:
 	mov.b	@tx_rx_seq_state:24, r0l
 	bne	.Lsp_done:8
 	mov.b	@io_phdr:24, r0l
-	btst	#2, r0l
+	and.b	#0x06, r0l
 	bne	.Lsp_done:8
 	mov.b	@wait_display_flags:24, r0l
 	btst	#7, r0l
 	bne	.Lsp_done:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @txb_active:24
+	jsr	@txb_scan_clr_meta:24
 
 .Lsp_done:
 	mov.l	@er7+, er1
@@ -273,6 +283,7 @@ txb_stop:
 	mov.w	#QT_REPORT_TAG+QT_REPORT_TICKS, r0
 	bra	.Lstop_publish
 .Lstop_sweep:
+	jsr	@txb_scan_stop_clr:24
 	sub.w	r0, r0
 .Lstop_publish:
 	mov.w	r0, @txb_ticks:24
@@ -363,6 +374,8 @@ _txb_power_cap:
 	mov.l #txb_start_guards, er2
 	jsr @txb_rx_guard_walk:24
 	beq .Lno:16
+	jsr @txb_scan_start_guard:24
+	bne .Lno:16
 
 	; Enforce stock TX band limits before starting carrier.
 	stm.l	er4-er6, @-er7
@@ -380,11 +393,7 @@ _txb_power_cap:
 	mov.b r0h, @txb_cap:24
 	mov.b #100, r0h
 	mulxu.b r0h, r0
-	mov.b #3, r1l
-	cmp.b #2, r1h
-	bne .Lpublish
-	mov.w #25, r0
-	mov.b #7, r1l
+	jsr @txb_scan_setup_timers:24
 .Lpublish:
 	mov.w	r0, @txb_ticks:24
 	sub.b r0l, r0l

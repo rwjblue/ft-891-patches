@@ -39,6 +39,8 @@ panel_special_mode_flags:	.space 1
 atas_active_and_tx_flags:	.space 1
 	.global tx_rx_seq_state
 tx_rx_seq_state:		.space 1
+	.global tx_carrier_blank_timer
+tx_carrier_blank_timer:		.space 1
 	.global panel_link, panel_test_mode_flags, panel_tx_trigger_flags
 panel_link:			.space 1
 panel_test_mode_flags:		.space 1
@@ -69,6 +71,12 @@ txb_enc1_snap:			.space 1
 txb_cap: .space 1
 	.global txb_stable
 txb_stable: .space 1
+	.global txb_scan_flags
+txb_scan_flags: .space 1
+	.global txb_burst_ticks
+txb_burst_ticks: .space 1
+	.global io_porti
+io_porti:			.space 1
 	.global io_phdr
 io_phdr:			.space 1
 rx_restores:			.space 1

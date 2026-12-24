@@ -170,13 +170,25 @@ calibration and detector inputs, not the answers or the next frequency.
   a change aborts rather than saving a temporary point or starting again.
 - **Acquire:** Recheck the plan before each move. Scratch bytes 42–45
   hold step, initial cursor and lower kHz. For each of 41 slots calculate
-  the frequency from the base and index, not a running sum. Between points
-  withdraw the request, wait for the sequencer, gate, TX indication and power
-  lock to clear, then check the effective RX and TX frequencies. Never advance
-  on a PANEL retry. A busy display can miss an ACK even in simulation. Up to
-  two late ACKs during plot redraws don't extend a point; wait for stock
-  retransmission in RX before proceeding. Stop on a third miss, loss of ready,
-  a competing control or a warning. Don't resume after an interruption.
+  the frequency from the base and index, not a running sum. Within a single
+  RF hardware segment (invariant TX LPF, VCO band, PA band group, and cal band
+  index), TX Bus 0.8 holds the mechanical TX/RX relay (`io_phdr` bit 1) closed
+  across the pass (1 relay cycle per pass) while blanking the RF carrier gate
+  (`io_phdr` bit 2) via stock carrier blanking (`cw_spot_flags` bit 6 + blank
+  timer) before every frequency step. SWEEP waits for confirmed `io_phdr`
+  bit 2 == 0 and PANEL ACK before updating the VFO, holds RF blanked through
+  synth completion and a 20 ms settle window, verifies `synth_tx_effective_hz`,
+  RF segment invariance (falling back to confirmed full RX teardown across any
+  boundary), raw active-low `io_porti` bit 0 PLL lock, and stock TX band limits
+  before unblanking. On pass completion, pause, repeat RX rest, or any abort,
+  SWEEP drops both RF gate and TX/RX relay and waits for confirmed full RX
+  (`seq`, `io_phdr` bits 1 and 2, TX indication, and power lock all clear)
+  before restoring the home VFO and checking both effective RX and TX
+  frequencies. Never advance on a PANEL retry. A busy display can miss an ACK
+  even in simulation. Up to two late ACKs during plot redraws don't extend a
+  point; wait for stock retransmission before proceeding. Stop on a third miss,
+  loss of ready, a competing control, raw PLL unlock, or a warning. Don't
+  resume after an interruption.
 - **Measure:** use the shared group 0, 1–3 or 4 Q7 correction for both
   validation and sampling. Reject unknown groups and zero or erased scales.
   After observing the modeled gate, skip three pulses, sample five settled
@@ -211,8 +223,12 @@ calibration and detector inputs, not the answers or the next frequency.
 Run `mise -E h8 run test-acceptance swr-sweep` with the
 [local prerequisites](../CONTRIBUTING.md). The [tests](../patches/swr-sweep/test_acceptance.py)
 now exercise the actual patch manifests without substituting a test build.
-TX Bus 0.2 adds owner 2, a 25-pulse request timeout and a separate ABI
-marker. It extends the original reservation by 100 bytes to 0x42860. Lifecycle slot 6 supervises a
+TX Bus 0.8 owns Owner 2 relay-held sweep operations (`0x0208` start pass,
+`0x0209` blank RF gate, `0x020a` unblank RF gate) alongside legacy `0x0201`
+point requests, enforcing dual watchdogs: a 750-pulse (7.5 s) whole-pass
+ceiling, a 25-pulse (250 ms) per-point RF-on burst cap, a 60-pulse (600 ms)
+blanked step cap, and sub-millisecond raw `io_porti` bit 0 PLL-lock supervision
+while unblanked. Lifecycle slot 6 supervises a
 64-byte lease (owner 5). The consumer keeps the 1,000-pulse pass budget,
 400-pulse rest budget and 4,000-pulse lease watchdog. It does not refresh
 an active lease or retry a denied grant. These are foreground limits, not
@@ -223,9 +239,12 @@ dismiss the graph on loss of RX focus. During acquisition the patch
 wraps the frame builder at 0x021FFC to present the graph only for the
 duration of that call, not as a persistent menu during TX.
 
-**Simulator evidence only.** Sampling the gate every 5 simulated ms
-can't bound RF duration or peak power. A stalled foreground can outlast the
-nominal point, and held PTT can keep transmitting on a temporary frequency.
+**Simulator evidence only.** Relay-held RF-gate-blanked stepping has not been
+verified on physical hardware and requires oscilloscope RF-envelope,
+spectrum-analyzer spur, and PA thermal verification before on-air use. Sampling
+the gate in RadioSim can't bound continuous RF duration, residual carrier leak,
+or peak power. A stalled foreground can outlast the nominal point, and held PTT
+can keep transmitting on a temporary frequency.
 The [stop experiment](#swr-sweep-stop-experiment) still applies. This does
 not qualify an inhibit, physical disconnect, detector behavior, operating
 privileges, accessories or RF exposure. See the [bench card](../patches/swr-sweep/bench-card.md).

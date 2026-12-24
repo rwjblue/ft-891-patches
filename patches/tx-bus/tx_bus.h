@@ -16,6 +16,10 @@
 #define TXB_SCAN           2u
 #define TXB_SCAN_FLAG      4u
 #define TXB_POINT_TIMEOUT  25u
+#define TXB_PASS_TIMEOUT   750u
+#define TXB_BLANK_TIMEOUT  60u
+#define TXB_SCAN_BLANKED   1u
+#define TXB_SCAN_HOLD      2u
 
 typedef struct {
     /* Patch scratch RAM (0xFF9030..0xFF9035) */
@@ -25,10 +29,14 @@ typedef struct {
     uint8_t enc1_snap;
 
     uint8_t cap_w; /* per-request limit through teardown */
+    uint8_t scan_flags; /* Owner 2 hold/blank state */
+    uint8_t burst_ticks; /* Owner 2 per-point / per-blank timeout */
 
     /* Relevant stock MAIN RAM / flags */
-    uint8_t io_phdr;                  /* 0xfffba4, bit 2 = RF gate */
+    uint8_t io_porti;                 /* 0xfffba1, bit 0 = active-low PLL/SWR fault (1 = OK) */
+    uint8_t io_phdr;                  /* 0xfffba4, bit 1 = TX/RX relay, bit 2 = RF gate */
     uint8_t tx_rx_seq_state;          /* 0xff23fc */
+    uint8_t tx_carrier_blank_timer;   /* 0xff23fe */
     uint8_t dial_motion_flags;        /* 0xff200d (bit 0 = 10 ms pulse) */
     uint8_t key_event_flags;          /* 0xff200f */
     uint8_t wait_display_flags;       /* 0xff2011 (bit 7 = TX) */
@@ -67,6 +75,8 @@ static inline void txb_ensure_init(txb_state_t *s) {
         s->active = 0u;
         s->enc1_snap = 0u;
         s->ticks = 0u;
+        s->scan_flags = 0u;
+        s->burst_ticks = 0u;
         s->ram_magic = TXB_MAGIC;
     }
 }
@@ -117,8 +127,60 @@ static inline void txb_start(txb_state_t *s, uint8_t owner, int shortcut,
     }
     s->enc1_snap = s->panel_enc1_raw;
     s->cap_w = owner == TXB_SCAN ? TXB_POWER_CAP_W : watts;
+    s->scan_flags = 0u;
+    s->burst_ticks = 0u;
     s->ticks = owner == TXB_SCAN ? TXB_POINT_TIMEOUT : seconds * 100u;
     s->active = TXB_REQUEST | TXB_POWER_LOCK | (owner == TXB_SCAN ? TXB_SCAN_FLAG : 0);
+}
+
+static inline uint8_t txb_start_scan_hold(txb_state_t *s) {
+    txb_ensure_init(s);
+    if (!txb_can_start(s, TXB_SCAN, 0)) return 0u;
+    if ((s->io_phdr & 0x06u) != 0u || (s->io_porti & 0x01u) == 0u) return 0u;
+    if (!s->tx_band_allowed) {
+        s->error_beeps++;
+        return 1u;
+    }
+    s->enc1_snap = s->panel_enc1_raw;
+    s->cap_w = TXB_POWER_CAP_W;
+    s->scan_flags = TXB_SCAN_HOLD;
+    s->burst_ticks = TXB_POINT_TIMEOUT;
+    s->ticks = TXB_PASS_TIMEOUT;
+    s->active = TXB_REQUEST | TXB_POWER_LOCK | TXB_SCAN_FLAG;
+    return 1u;
+}
+
+static inline uint8_t txb_scan_blank(txb_state_t *s) {
+    txb_ensure_init(s);
+    if (s->active != (TXB_SCAN_FLAG | TXB_REQUEST | TXB_POWER_LOCK)) return 0u;
+    if ((s->scan_flags & TXB_SCAN_HOLD) == 0u) return 0u;
+    s->scan_flags |= TXB_SCAN_BLANKED;
+    s->burst_ticks = TXB_BLANK_TIMEOUT;
+    s->cw_spot_flags |= 0x40u;
+    s->tx_carrier_blank_timer = 255u;
+    return 1u;
+}
+
+static inline uint8_t txb_scan_unblank(txb_state_t *s) {
+    txb_ensure_init(s);
+    if (s->active != (TXB_SCAN_FLAG | TXB_REQUEST | TXB_POWER_LOCK)) return 0u;
+    if ((s->scan_flags & (TXB_SCAN_HOLD | TXB_SCAN_BLANKED)) != (TXB_SCAN_HOLD | TXB_SCAN_BLANKED)) return 0u;
+    if (s->tx_rx_seq_state != 3u || (s->io_phdr & 0x06u) != 0x02u) return 0u;
+    if ((s->io_porti & 0x01u) == 0u) return 0u;
+    if (!s->tx_band_allowed) {
+        s->cw_spot_flags &= (uint8_t)~0x40u;
+        s->tx_carrier_blank_timer = 0u;
+        s->scan_flags = 0u;
+        s->burst_ticks = 0u;
+        s->ticks = 0u;
+        s->active &= TXB_POWER_LOCK | TXB_SCAN_FLAG;
+        return 0u;
+    }
+    s->burst_ticks = TXB_POINT_TIMEOUT;
+    s->scan_flags &= (uint8_t)~TXB_SCAN_BLANKED;
+    s->cw_spot_flags &= (uint8_t)~0x40u;
+    s->tx_carrier_blank_timer = 0u;
+    return 1u;
 }
 
 static inline void txb_run_rx(txb_state_t *s, uint8_t owner) {
@@ -137,6 +199,8 @@ static inline void txb_on_seq_poll(txb_state_t *s) {
     txb_ensure_init(s);
     if (s->active == (TXB_SCAN_FLAG | TXB_REQUEST | TXB_POWER_LOCK)) {
         if (s->held_keys || !(s->panel_link & 0x80u)) goto abort_tune;
+        if ((s->scan_flags & (TXB_SCAN_HOLD | TXB_SCAN_BLANKED)) == TXB_SCAN_HOLD &&
+            (s->io_porti & 0x01u) == 0u) goto abort_tune;
     } else if (s->active != (TXB_REQUEST | TXB_POWER_LOCK)) goto unlock;
 
     if ((s->cw_spot_flags & 0x02u) != 0u ||
@@ -151,16 +215,31 @@ static inline void txb_on_seq_poll(txb_state_t *s) {
         (s->radio_mode_flags & 0x80u) != 0u ||
         s->tx_rx_seq_state >= 10u) goto abort_tune;
 
-    if ((s->dial_motion_flags & 1u) && (!s->ticks || !--s->ticks)) goto abort_tune;
+    if (s->dial_motion_flags & 1u) {
+        if (!s->ticks || !--s->ticks) goto abort_tune;
+        if ((s->scan_flags & TXB_SCAN_HOLD) && (!s->burst_ticks || !--s->burst_ticks)) goto abort_tune;
+    }
     s->cw_spot_flags |= 0x02u;
+    if (s->scan_flags & TXB_SCAN_BLANKED) {
+        s->cw_spot_flags |= 0x40u;
+        s->tx_carrier_blank_timer = 255u;
+    }
     return;
 
 abort_tune:
+    if ((s->active & TXB_SCAN_FLAG) && (s->scan_flags & TXB_SCAN_BLANKED)) {
+        s->cw_spot_flags &= (uint8_t)~0x40u;
+        s->tx_carrier_blank_timer = 0u;
+    }
+    s->scan_flags = 0u;
+    s->burst_ticks = 0u;
     s->ticks = 0u;
     s->active &= TXB_POWER_LOCK | TXB_SCAN_FLAG;
 unlock:
-    if (!s->tx_rx_seq_state && !(s->io_phdr & 4u) && !(s->wait_display_flags & 0x80u)) {
+    if (!s->tx_rx_seq_state && !(s->io_phdr & 0x06u) && !(s->wait_display_flags & 0x80u)) {
         s->active = 0u;
+        s->scan_flags = 0u;
+        s->burst_ticks = 0u;
     }
 }
 
@@ -188,6 +267,14 @@ static inline uint8_t txb_status(txb_state_t *s, uint8_t owner) {
 
 static inline void txb_cancel(txb_state_t *s, uint8_t owner) {
     if (txb_status(s, owner) != (TXB_REQUEST | TXB_POWER_LOCK)) return;
+    if (owner == TXB_SCAN && (s->scan_flags & TXB_SCAN_BLANKED)) {
+        s->cw_spot_flags &= (uint8_t)~0x40u;
+        s->tx_carrier_blank_timer = 0u;
+    }
+    if (owner == TXB_SCAN) {
+        s->scan_flags = 0u;
+        s->burst_ticks = 0u;
+    }
     s->ticks = 0u;
     s->active &= TXB_POWER_LOCK | TXB_SCAN_FLAG;
 }

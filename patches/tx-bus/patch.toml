@@ -1,5 +1,5 @@
 name = "FT-891 MAIN TX Bus"
-version = "0.7.0"
+version = "0.8.0"
 bus_abi = 1
 note = "Foreground TX request and power-lock service for Quick Tune and SWR Sweep. No standalone trigger. Does not override stock PTT or ATAS. Simulator only."
 
@@ -16,8 +16,8 @@ note = "6 B TX Bus state: guard, carrier/lock flags, timer and dial snapshot. Qu
 
 [[allocations.main_ram]]
 start = 0xff9578
-end = 0xff957a
-note = "Latched TX power ceiling in watts, retained through teardown, and pending Quick Tune stable stop."
+end = 0xff957c
+note = "Latched TX power ceiling in watts, pending Quick Tune stable stop, and SWR Sweep relay-hold/blank flags + per-burst watchdog."
 
 [target.main]
 release = "01-10"
@@ -32,13 +32,13 @@ size = 4
 address = 0x42504
 sources = ["entry.s"]
 over = "erased"
-size = 964
+size = 992
 
 [[target.main.place]]
-address = 0x4e000
+address = 0x4df60
 sources = ["start-keys.s"]
 over = "erased"
-size = 256
+size = 648
 
 # tx_rx_sequencer_task: jsr tx_poll_data_ptt (0x02f0a6)
 [[target.main.hook]]
@@ -73,9 +73,11 @@ panel_list_screen_flags = 0xff2032
 cat_control_flags = 0xff2034
 panel_special_mode_flags = 0xff2045
 atas_active_and_tx_flags = 0xff2054
+io_porti = 0xfffba1
 io_phdr = 0xfffba4
 vfo_load_rx = 0x003a52
 tx_rx_seq_state = 0xff23fc
+tx_carrier_blank_timer = 0xff23fe
 panel_link = 0xff202f
 panel_tx_trigger_flags = 0xff2030
 panel_test_mode_flags = 0xff2033
@@ -85,6 +87,8 @@ panel_enc1_raw = 0xff241f
 txb_ram_magic = 0xff9030
 txb_stable = 0xff9579
 txb_cap = 0xff9578
+txb_scan_flags = 0xff957a
+txb_burst_ticks = 0xff957b
 txb_ticks = 0xff9032
 txb_active = 0xff9034
 txb_enc1_snap = 0xff9035
