@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Type-check and test the Node tools offline"
+set -euo pipefail
+source mise/require-node-tools.sh
+exec npm --offline run test:node

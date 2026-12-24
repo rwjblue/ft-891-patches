@@ -4,4 +4,4 @@
 #USAGE arg "<pr>" help="Open PR number in rwjblue/ft-891-patches"
 set -euo pipefail
 
-exec python -m tools.pr_acceptance dispatch "$usage_pr"
+exec node tools/pr-acceptance.ts dispatch "$usage_pr"

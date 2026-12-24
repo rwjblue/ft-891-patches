@@ -1,0 +1,6 @@
+audience = "developer"
+section = "Changed"
+summary = "Bootstrapped pinned Node 24.24.0 native TypeScript tooling (`mise run setup` and `mise run test-node`) and ported eight self-contained leaf and CI tools (`check-public-files`, `changelog`, `patch-changelog`, `gen-catalog`, `gen-menu-labels`, `ci-acceptance-scope`, `pr-acceptance`, and `nightly-contracts-issue`) and their unit tests from Python to TypeScript."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/pull/310",
+]

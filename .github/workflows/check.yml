@@ -32,6 +32,7 @@ jobs:
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
           version: 2026.12.2
+      - run: mise run setup
       - run: mise run check
 
   h8-sim:
@@ -97,6 +98,15 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+        if: github.event_name == 'pull_request' && env.IS_FORK_PR == 'false'
+        with:
+          version: 2026.12.2
+          install_args: node
+
+      - run: mise run setup
+        if: github.event_name == 'pull_request' && env.IS_FORK_PR == 'false'
+
       - name: Classify whether Dual-MCU Acceptance is required
         id: scope
         env:
@@ -115,7 +125,7 @@ jobs:
             exit 0
           fi
           if git rev-parse --verify HEAD^2 >/dev/null 2>&1 \
-            && out="$(git diff --no-renames --name-only -z HEAD^1 HEAD | python3 tools/ci_acceptance_scope.py)"; then
+            && out="$(git diff --no-renames --name-only -z HEAD^1 HEAD | node tools/ci-acceptance-scope.ts)"; then
             printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::Could not classify PR diff cleanly; failing closed to run Dual-MCU Acceptance."

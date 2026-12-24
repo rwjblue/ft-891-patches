@@ -11,10 +11,11 @@ Use Git, [mise](https://mise.jdx.dev/) and a host C compiler. Run commands from 
 ```sh
 mise trust
 mise install
+mise run setup
 mise run check
 ```
 
-`mise run check` runs Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), patch structure and catalog checks (`tools/verify_patches.py --structure-only`), cave/RAM/FRAM/hook collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check_public_files.py` completely offline with no Yaesu firmware or radio required.
+`mise run check` runs Node TypeScript checks and unit tests (`mise run test-node`), Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), patch structure and catalog checks (`tools/verify_patches.py --structure-only`), cave/RAM/FRAM/hook collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check-public-files.ts` completely offline with no Yaesu firmware or radio required.
 
 To start a new patch with automatically chosen non-overlapping cave/RAM/FRAM addresses and working host + simulator test templates:
 
@@ -25,11 +26,11 @@ mise run new-patch my-feature --ram-bytes 4 --fram-bytes 4
 Add a link to `my-feature/README.md` in the operator section of the [catalog](patches/README.md). After adding a spec or changing its footprint, dependencies or targets, regenerate the stacking table:
 
 ```sh
-mise exec -- python -m tools.gen_catalog
+mise exec -- node tools/gen-catalog.ts
 mise run check
 ```
 
-Edit the prose, not the marked table. [The docs tests](tests/test_docs.py) check relative file links and compare the table with every `patch.toml`. Check the selected ranges against the current [upstream ledgers](https://github.com/fventuri/891flash/blob/main/docs/CAVE_ALLOCATION.md) too: the offline checker only knows the local snapshot.
+Edit the prose, not the marked table. [The docs tests](tests/docs.test.ts) check relative file links and compare the table with every `patch.toml`. Check the selected ranges against the current [upstream ledgers](https://github.com/fventuri/891flash/blob/main/docs/CAVE_ALLOCATION.md) too: the offline checker only knows the local snapshot.
 
 ### Optional H8SX cross-toolchain and CPU simulator
 
@@ -72,7 +73,7 @@ For the Recommended Pack and community-patch tests, [set up the pinned `rwjblue/
 
 Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs, and multi-suite runs execute across CPU cores in parallel by default (`--jobs auto` / `-j 1` to serialize). Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/test_acceptance_harness.py` instead).
 
-CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci_acceptance_scope.py). If the `FT891_STOCK_TOKEN` Actions secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
+CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci-acceptance-scope.ts). If the `FT891_STOCK_TOKEN` Actions secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
 
 ### Run acceptance on a reviewed fork PR
 

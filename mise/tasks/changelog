@@ -2,4 +2,5 @@
 #MISE description="Render operator notes (--developer, --all) or refresh both Markdown files (--write)"
 #MISE raw_args=true
 set -euo pipefail
-exec python -m tools.patch_changelog "$@"
+source mise/require-node-tools.sh
+exec node tools/patch-changelog.ts "$@"
