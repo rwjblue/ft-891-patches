@@ -437,7 +437,7 @@ wait_tuner_flags = 0xff2027
             root = Path(tmp) / "patches"
             pdir = root / "demo-dsp"
             pdir.mkdir(parents=True)
-            for fname in ("README.md", "bench-card.md", "test_dsp.py"):
+            for fname in ("README.md", "bench-card.md", "test-dsp.test.ts"):
                 (pdir / fname).write_text("ok\n", encoding="utf-8")
             (pdir / "dsp_entry.s").write_text(
                 "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n",
@@ -475,10 +475,10 @@ symbol = "dsp_entry"
             verify_patch_structure(root, catalog)
             self.assertEqual(verify_patch_build_and_audit(pdir, None), 8)
 
-            # Missing test_dsp.py must fail
-            (pdir / "test_dsp.py").unlink()
+            # Missing test-dsp.test.ts must fail
+            (pdir / "test-dsp.test.ts").unlink()
             with self.assertRaisesRegex(
-                ValueError, "missing required file test_dsp.py"
+                ValueError, "missing required file test-dsp.test.ts"
             ):
                 verify_patch_structure(root, catalog)
 

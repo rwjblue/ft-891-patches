@@ -1,0 +1,81 @@
+/** Pure-TypeScript TMS320C674x micro-assembler, DSP `.dat`/`dat-l2` composer, and static auditor. */
+
+export {
+  DAT_HEADER_SIZE,
+  DISP12_MAX,
+  DISP12_MIN,
+  DISP21_MAX,
+  DISP21_MIN,
+  DSP_DVS_NOR_WRITERS,
+  DSP_DVS_STATE_END,
+  DSP_DVS_STATE_START,
+  DSP_L2_RESERVED_LOW_END,
+  DSP_TWO_SECTOR_CEILING,
+  DSP_WRITABLE_ARG_REGS,
+  EMIFA_CS2_END,
+  EMIFA_CS2_START,
+  EMIFA_DVS_NOR_START,
+  FT891_SCOPE_DAT_SIZE,
+  L2_RAM_BASE,
+  L2_RAM_END,
+  L2_RAM_SIZE,
+  STOCK_DSP_DAT_SIZE,
+  bytesEqual,
+  bytesToHex,
+  hexAddr,
+  hexToBytes,
+  hexWord,
+  packU32Le,
+  parseIntLiteral,
+  readU32Le,
+  u32,
+  type AssembledInsn,
+  type AssembledObject,
+  type BootSection,
+  type DspAuditCfgResult,
+  type DspBootTable,
+  type DspBranchKind,
+  type DspHookSpec,
+  type DspInPlaceEdit,
+  type DspLinkResult,
+  type DspNewSection,
+  type DspPatchDocumentInput,
+  type DspPatchRegionInput,
+  type DspPatchSectionInput,
+  type DspPatchTargetInput,
+  type DspPlaceSpec,
+  type DspTargetSpec,
+  type HardwareGuard,
+  type NormalizedDspPatch,
+  type Region,
+  type SpanClaim,
+} from "./types.ts";
+
+export { assembleC674x, encodeDspHook, parseC674xSource, type ParsedC674xStmt } from "./asm.ts";
+
+export {
+  composeDspDat,
+  decodeDspL2Image,
+  liftLegacyDatPatch,
+  normalizeDspPatch,
+  parseDspDat,
+  serializeDspDat,
+} from "./dat.ts";
+
+export {
+  auditDspCfg,
+  auditDspTarget,
+  findDvsNorWriterCalls,
+  findDvsStateWrites,
+  findEmifaReferences,
+  linkDspTarget,
+  type AuditDspCfgOptions,
+  type AuditDspTargetOptions,
+} from "./audit.ts";
+
+export {
+  buildDspDatL2Target,
+  readDspPatchSpec,
+  type DspPatchSpec,
+  type StockComponent,
+} from "./spec.ts";
