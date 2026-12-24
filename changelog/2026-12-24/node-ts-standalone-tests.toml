@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported the `cat-dvs-upload` host CLI (`patches/cat-dvs-upload/dvs-upload.ts`) and the remaining standalone offline test suites (`tests/cat-dvs-upload.test.ts`, `tests/fk.test.ts`, `tests/mods-actions.test.ts`, `tests/panel-relay.test.ts`) to native Node 24 TypeScript, retired their Python test files, and retained `patches/cat-dvs-upload/dvs_upload.py` for unmigrated acceptance callers."
