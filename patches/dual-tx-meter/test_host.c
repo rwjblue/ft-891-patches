@@ -1,5 +1,5 @@
 /*
- * Host C99 unit tests for patches/dual-tx-meter (MAIN + PANEL).
+ * Host C99 unit tests for patches/dual-tx-meter (MAIN + PANEL + Menu 19-14).
  */
 
 #include <assert.h>
@@ -14,6 +14,11 @@ static DualTxMainState make_main(void) {
     s.tx_meter_po_bar = 0xc0u;
     s.tx_meter_alc = 0x55u;
     s.tx_meter_swr_bar = 0x33u;
+    s.tx_meter_id = 0x77u;
+    s.comp_bar_val = 0x99u;
+    /* Fresh erased FRAM defaults to AUTO */
+    s.fram[0] = 0xffu;
+    s.fram[1] = 0xffu;
     memset(s.payload_tail, 0xaa, sizeof(s.payload_tail));
     return s;
 }
@@ -54,12 +59,13 @@ static void assert_side_regions_untouched(const DualTxPanelState *p) {
 }
 
 static void test_main_auto_pairing_and_gates(void) {
-    /* RX clears offsets 168..169 and still calls stock status badge */
+    /* RX clears offsets 168..169, still calls stock status badge, and skips FRAM */
     DualTxMainState s = make_main();
     s.panel_meter_mode_byte = 0x00u; /* PO */
     s.io_phdr = DTM_IO_TX_KEY_BIT;
     dtm_main_hook(&s);
     assert(s.status_badge_calls == 1u);
+    assert(s.fram_reads == 0u);
     assert(s.payload_tail[6] == 0x00u);
     assert(s.payload_tail[7] == 0x00u);
 
@@ -69,10 +75,11 @@ static void test_main_auto_pairing_and_gates(void) {
     s.wait_display_flags = DTM_WAIT_TX_BIT;
     s.io_phdr = DTM_IO_TX_KEY_BIT;
     dtm_main_hook(&s);
+    assert(s.fram_reads == 0u);
     assert(s.payload_tail[6] == 0x00u);
     assert(s.payload_tail[7] == 0x00u);
 
-    /* All 5 normal primary TX scales pair cleanly without duplicating primary */
+    /* All 5 normal primary TX scales pair cleanly in AUTO without duplicating primary */
     const struct {
         uint8_t primary_mode_byte;
         uint8_t expect_mode;
@@ -90,12 +97,16 @@ static void test_main_auto_pairing_and_gates(void) {
         s.io_phdr = DTM_IO_TX_KEY_BIT;
         s.panel_meter_mode_byte = cases[i].primary_mode_byte;
         dtm_main_hook(&s);
+        assert(s.fram_reads == 1u);
         assert(s.payload_tail[6] == cases[i].expect_mode);
         assert(s.payload_tail[7] == cases[i].expect_val);
         assert((s.payload_tail[6] & 0x07u) != (cases[i].primary_mode_byte & 0x07u));
+        /* Second TX frame hits RAM cache without re-reading FRAM */
+        dtm_main_hook(&s);
+        assert(s.fram_reads == 1u);
     }
 
-    /* Out-of-range primary scale (e.g. 5=VDD) stays disabled */
+    /* Out-of-range primary scale (e.g. 5=VDD) stays disabled in AUTO */
     s = make_main();
     s.wait_display_flags = DTM_WAIT_TX_BIT;
     s.io_phdr = DTM_IO_TX_KEY_BIT;
@@ -121,6 +132,87 @@ static void test_main_auto_pairing_and_gates(void) {
     dtm_main_hook(&s);
     assert(s.payload_tail[6] == (DTM_MODE_ACTIVE_BIT | DTM_SCALE_PO));
     assert(s.payload_tail[7] == 0x00u);
+}
+
+static void test_menu_19_14_persistence_and_explicit_meters(void) {
+    /* Fresh erased FRAM defaults to AUTO (0) */
+    DualTxMainState s = make_main();
+    assert(dtm_menu_ops(&s, MB_OP_GET, 0u) == DTM_CFG_AUTO);
+    assert(s.fram_reads == 1u);
+    assert(s.fram_writes == 0u);
+
+    /* Out-of-range SET is rejected without changing RAM */
+    assert(dtm_menu_ops(&s, MB_OP_SET, DTM_CFG_COUNT) == DTM_CFG_AUTO);
+    assert(dtm_menu_ops(&s, MB_OP_SET, 0xffu) == DTM_CFG_AUTO);
+
+    /* SET + COMMIT persists [0xab, val] and survives cold boot */
+    assert(dtm_menu_ops(&s, MB_OP_SET, DTM_CFG_ALC) == DTM_CFG_ALC);
+    assert(s.fram_writes == 0u);
+    assert(dtm_menu_ops(&s, MB_OP_COMMIT, 0u) == DTM_CFG_ALC);
+    assert(s.fram_writes == 1u);
+    assert(s.fram[0] == DTM_FRAM_MAGIC);
+    assert(s.fram[1] == DTM_CFG_ALC);
+
+    /* Simulate cold boot (RAM cleared, FRAM preserved) */
+    s.ram_magic = 0u;
+    s.ram_setting = 0u;
+    assert(dtm_menu_ops(&s, MB_OP_GET, 0u) == DTM_CFG_ALC);
+    assert(s.fram_reads == 2u);
+
+    /* Out-of-range FRAM byte with valid magic falls back to AUTO (0) */
+    s = make_main();
+    s.fram[0] = DTM_FRAM_MAGIC;
+    s.fram[1] = 6u;
+    assert(dtm_menu_ops(&s, MB_OP_GET, 0u) == DTM_CFG_AUTO);
+
+    /* Corrupt FRAM magic falls back to AUTO (0) */
+    s = make_main();
+    s.fram[0] = 0x55u;
+    s.fram[1] = DTM_CFG_ID;
+    assert(dtm_menu_ops(&s, MB_OP_GET, 0u) == DTM_CFG_AUTO);
+
+    /* Explicit choices 1..5 emit the chosen scale regardless of primary meter */
+    const struct {
+        uint8_t cfg;
+        uint8_t primary;
+        uint8_t expect_mode;
+        uint8_t expect_val;
+        uint8_t expect_comp_calls;
+    } explicit_cases[] = {
+        {DTM_CFG_PO,   DTM_SCALE_PO,   DTM_MODE_ACTIVE_BIT | DTM_SCALE_PO,   0xc0u, 0u},
+        {DTM_CFG_ALC,  DTM_SCALE_SWR,  DTM_MODE_ACTIVE_BIT | DTM_SCALE_ALC,  0x55u, 0u},
+        {DTM_CFG_SWR,  DTM_SCALE_SWR,  DTM_MODE_ACTIVE_BIT | DTM_SCALE_SWR,  0x33u, 0u},
+        {DTM_CFG_COMP, DTM_SCALE_PO,   DTM_MODE_ACTIVE_BIT | DTM_SCALE_COMP, 0x99u, 1u},
+        {DTM_CFG_ID,   DTM_SCALE_ALC,  DTM_MODE_ACTIVE_BIT | DTM_SCALE_ID,   0x77u, 0u},
+    };
+    for (size_t i = 0; i < sizeof(explicit_cases) / sizeof(explicit_cases[0]); i++) {
+        s = make_main();
+        s.wait_display_flags = DTM_WAIT_TX_BIT;
+        s.io_phdr = DTM_IO_TX_KEY_BIT;
+        s.panel_meter_mode_byte = (uint8_t)(0x10u | explicit_cases[i].primary);
+        assert(dtm_menu_ops(&s, MB_OP_SET, explicit_cases[i].cfg) == explicit_cases[i].cfg);
+        dtm_main_hook(&s);
+        assert(s.payload_tail[6] == explicit_cases[i].expect_mode);
+        assert(s.payload_tail[7] == explicit_cases[i].expect_val);
+        assert(s.comp_calc_calls == explicit_cases[i].expect_comp_calls);
+    }
+
+    /* COMP secondary skips meter_calc_comp when PTT unkeyed or tuner muted */
+    s = make_main();
+    s.wait_display_flags = DTM_WAIT_TX_BIT;
+    s.panel_meter_mode_byte = 0x10u | DTM_SCALE_PO;
+    dtm_menu_ops(&s, MB_OP_SET, DTM_CFG_COMP);
+    dtm_main_hook(&s); /* io_phdr bit 2 == 0 */
+    assert(s.payload_tail[6] == (DTM_MODE_ACTIVE_BIT | DTM_SCALE_COMP));
+    assert(s.payload_tail[7] == 0x00u);
+    assert(s.comp_calc_calls == 0u);
+
+    s.io_phdr = DTM_IO_TX_KEY_BIT;
+    s.tuner_active_flags = DTM_TUNER_MUTE_BIT;
+    dtm_main_hook(&s);
+    assert(s.payload_tail[6] == (DTM_MODE_ACTIVE_BIT | DTM_SCALE_COMP));
+    assert(s.payload_tail[7] == 0x00u);
+    assert(s.comp_calc_calls == 0u);
 }
 
 static void test_panel_fallback_and_scaling(void) {
@@ -183,7 +275,33 @@ static void test_panel_framebuffer_geometry_and_e2e(void) {
     assert(p.page4[DTM_BAR_X + 1u + 72u] == DTM_PIX_TICK);
     assert(p.page4[DTM_BAR_X + DTM_BAR_TOTAL_W - 1u] == DTM_PIX_BORDER);
 
+    /* End-to-end: explicit COMP and ID render their stock badges cleanly on PANEL */
+    for (uint8_t cfg = DTM_CFG_PO; cfg <= DTM_CFG_ID; cfg++) {
+        uint8_t want_scale = (uint8_t)(cfg - 1u);
+        m = make_main();
+        m.wait_display_flags = DTM_WAIT_TX_BIT;
+        m.io_phdr = DTM_IO_TX_KEY_BIT;
+        m.panel_meter_mode_byte = 0x10u | DTM_SCALE_SWR;
+        dtm_menu_ops(&m, MB_OP_SET, cfg);
+        dtm_main_hook(&m);
+
+        p = make_panel();
+        p.op_tx_meter2_mode = m.payload_tail[6];
+        p.op_tx_meter2_value = m.payload_tail[7];
+        dtm_panel_hook(&p);
+
+        assert(p.stock_sub_display_calls == 0u);
+        assert(p.last_badge_idx == want_scale);
+        assert_side_regions_untouched(&p);
+        for (uint8_t i = 0u; i < DTM_BADGE_W; i++) {
+            assert(p.page4[DTM_BADGE_X + i] == p.badge_bitmaps[want_scale][i]);
+        }
+    }
+
     /* Full-scale PO secondary (val = 255): all 96 inner cols filled, bit 7 clear */
+    m = make_main();
+    m.wait_display_flags = DTM_WAIT_TX_BIT;
+    m.io_phdr = DTM_IO_TX_KEY_BIT;
     m.panel_meter_mode_byte = 0x10u | DTM_SCALE_SWR;
     m.tx_meter_po_bar = 255u;
     dtm_main_hook(&m);
@@ -208,8 +326,9 @@ static void test_panel_framebuffer_geometry_and_e2e(void) {
 
 int main(void) {
     test_main_auto_pairing_and_gates();
+    test_menu_19_14_persistence_and_explicit_meters();
     test_panel_fallback_and_scaling();
     test_panel_framebuffer_geometry_and_e2e();
-    puts("dual-tx-meter host C tests: 3/3 passed");
+    puts("dual-tx-meter host C tests: 4/4 passed");
     return 0;
 }

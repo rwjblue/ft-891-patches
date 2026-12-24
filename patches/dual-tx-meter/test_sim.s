@@ -3,19 +3,24 @@
 ;
 ; Verifies:
 ;   1. MAIN RX & alignment mode call stock panel_format_status_badge and write
-;      0x00, 0x00 to payload offsets 168..169.
-;   2. MAIN TX auto-pairing: PO->SWR, ALC->PO, SWR->PO, COMP->ALC, ID->PO, plus
-;      >=5 disabled, hardware PTT gating (io_phdr bit 2), and tuner mute gating.
-;   3. PANEL RX (bit 7 clear) and scale >= 5 tail-jump to draw_sub_display_area.
-;   4. End-to-end MAIN -> PANEL TX rendering:
-;      - PO primary + SWR=0 -> SWR badge blitted to Page 4 x=21..39, 98-col
-;        frame with 1-col SWR floor at x=42 and quarter ticks at +24/+48/+72.
-;      - COMP primary + ALC=128 -> ALC badge + exact 48 filled inner columns
-;        (covering tick 24, leaving ticks 48 and 72 visible).
-;      - SWR primary + PO=255 -> PO badge + all 96 inner columns filled.
-;      - Side badges (x=0..20, x=40, x=139..159) untouched; er4..er6 preserved.
+;      0x00, 0x00 to payload offsets 168..169 without touching FRAM.
+;   2. Erased FRAM (0xff, 0xff) defaults to AUTO (0); AUTO pairs PO->SWR,
+;      ALC->PO, SWR->PO, COMP->ALC, ID->PO, >=5 disabled; hardware PTT gating
+;      (io_phdr bit 2) and tuner mute gating work identically.
+;   3. Menu 19-14 (_dtm_menu_ops): GET, SET (0..5), out-of-range SET rejected,
+;      COMMIT writes [0xab, val] to FRAM 0x5b7e..0x5b7f, cold-boot reload
+;      restores persisted setting, out-of-range FRAM byte defaults to AUTO.
+;   4. Explicit secondary meter choices (1=PO, 2=ALC, 3=SWR, 4=COMP, 5=ID):
+;      - SWR primary + explicit ALC -> ALC badge + bar (issue #293 case).
+;      - PO primary + explicit COMP -> calls meter_calc_comp, renders COMP badge + bar.
+;      - PO primary + explicit ID -> reads tx_meter_id, renders ID badge + bar.
+;      - SWR primary + explicit SWR (same as primary) -> renders cleanly.
+;      - PTT unkeyed / tuner mute skip meter_calc_comp and zero value.
+;   5. PANEL RX (bit 7 clear) and scale >= 5 tail-jump to draw_sub_display_area;
+;      side badges (x=0..20, x=40, x=139..159) untouched; er4..er6 preserved.
 
 	.h8300sx
+	.include "include/menu_bus.inc"
 
 	.section .rodata
 	.align 4
@@ -102,10 +107,32 @@ tx_meter_alc:
 	.global tx_meter_swr_bar
 tx_meter_swr_bar:
 	.space 1
+	.global tx_meter_id
+tx_meter_id:
+	.space 1
+
+	.align 4
+	.global dtm_cfg
+dtm_cfg:
+	.space 4
 
 	.align 4
 sim_payload_tail:
 	.space 10			; [0..5] status badge, [6..7] dual meter
+
+; Simulated 2-byte FRAM backing 0x5b7e..0x5b7f
+sim_fram:
+	.space 2
+sim_comp_val:
+	.space 1
+comp_calc_calls:
+	.space 1
+fram_read_calls:
+	.space 1
+fram_write_calls:
+	.space 1
+sim_fram_bad_addr:
+	.space 1
 
 ; PANEL RAM symbols
 	.global op_tx_meter2_mode
@@ -140,6 +167,70 @@ blit_7px_calls:
 
 	.section .text
 	.align 2
+
+; Stub: stock fram_read_block(r1=addr, r2=len, er3=dst); clobbers er0..er3
+	.global fram_read_block
+fram_read_block:
+	cmp.w	#0x5b7e, r1
+	bne	.Lfr_bad:8
+	cmp.w	#2, r2
+	bne	.Lfr_bad:8
+	mov.b	@fram_read_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @fram_read_calls:24
+	mov.b	@sim_fram:24, r0l
+	mov.b	r0l, @er3+
+	mov.b	@sim_fram+1:24, r0l
+	mov.b	r0l, @er3+
+	mov.l	#0xdead1111, er0
+	mov.l	#0xdead2222, er1
+	mov.l	#0xdead3333, er2
+	mov.l	#0xdead4444, er3
+	rts
+.Lfr_bad:
+	mov.b	#1, r0l
+	mov.b	r0l, @sim_fram_bad_addr:24
+	rts
+
+; Stub: stock fram_write_block(r1=addr, r2=len, er3=src); clobbers er0..er3
+	.global fram_write_block
+fram_write_block:
+	cmp.w	#0x5b7e, r1
+	bne	.Lfw_bad:8
+	cmp.w	#2, r2
+	bne	.Lfw_bad:8
+	mov.b	@fram_write_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @fram_write_calls:24
+	mov.b	@er3+, r0l
+	mov.b	r0l, @sim_fram:24
+	mov.b	@er3+, r0l
+	mov.b	r0l, @sim_fram+1:24
+	mov.l	#0xbeef1111, er0
+	mov.l	#0xbeef2222, er1
+	mov.l	#0xbeef3333, er2
+	mov.l	#0xbeef4444, er3
+	rts
+.Lfw_bad:
+	mov.b	#1, r0l
+	mov.b	r0l, @sim_fram_bad_addr:24
+	rts
+
+; Stub: stock meter_calc_comp returns bar reading in r0l and intentionally clobbers er0..er6
+	.global meter_calc_comp
+meter_calc_comp:
+	mov.b	@comp_calc_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @comp_calc_calls:24
+	mov.l	#0x13572468, er1
+	mov.l	#0x24681357, er2
+	mov.l	#0x35792468, er3
+	mov.l	#0x468a3579, er4
+	mov.l	#0x579b468a, er5
+	mov.l	#0x68ac579b, er6
+	mov.l	#0xaaaa5500, er0
+	mov.b	@sim_comp_val:24, r0l
+	rts
 
 ; Stub: stock panel_format_status_badge writes 6 spaces at er3 and clobbers er0..er2
 	.global panel_format_status_badge
@@ -261,15 +352,22 @@ _main:
 	mov.l	#0x55667788, er5
 	mov.l	#0x99aabbcc, er6
 
-	; Seed stock MAIN meter RAM
+	; Seed erased FRAM (0xff, 0xff) and stock MAIN meter RAM
+	mov.b	#0xff, r0l
+	mov.b	r0l, @sim_fram:24
+	mov.b	r0l, @sim_fram+1:24
 	mov.b	#0xff, r0l
 	mov.b	r0l, @tx_meter_po_bar:24
 	mov.b	#0x80, r0l
 	mov.b	r0l, @tx_meter_alc:24
 	mov.b	#0x00, r0l
 	mov.b	r0l, @tx_meter_swr_bar:24
+	mov.b	#0x40, r0l
+	mov.b	r0l, @tx_meter_id:24
+	mov.b	#0xc0, r0l
+	mov.b	r0l, @sim_comp_val:24
 
-	; === Test 1: RX writes 0x00, 0x00 and PANEL falls back to stock ===
+	; === Test 1: RX writes 0x00, 0x00 without FRAM read and PANEL falls back to stock ===
 	sub.b	r0l, r0l
 	mov.b	r0l, @radio_mode_flags:24
 	mov.b	r0l, @wait_display_flags:24
@@ -286,6 +384,9 @@ _main:
 	jsr	@_dtm_main_hook
 	mov.b	@status_badge_calls:24, r0l
 	cmp.b	#1, r0l
+	bne	.Lfail_1:16
+	mov.b	@fram_read_calls:24, r0l
+	cmp.b	#0, r0l
 	bne	.Lfail_1:16
 	mov.b	@sim_payload_tail+6:24, r0l
 	cmp.b	#0x00, r0l
@@ -322,13 +423,16 @@ _main:
 	sub.b	r0l, r0l
 	mov.b	r0l, @radio_mode_flags:24
 
-	; === Test 3: TX PO primary + SWR=0 -> SWR badge + 1-col floor + ticks ===
+	; === Test 3: Erased FRAM -> AUTO: TX PO primary + SWR=0 -> SWR badge + 1-col floor ===
 	mov.b	#0x80, r0l
 	mov.b	r0l, @wait_display_flags:24
 	mov.b	#0x10, r0l			; TX bit 4 | PO (0)
 	mov.b	r0l, @panel_meter_mode_byte:24
 	mov.l	#sim_payload_tail, er3
 	jsr	@_dtm_main_hook
+	mov.b	@fram_read_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_3:16
 	mov.b	@sim_payload_tail+6:24, r0l
 	cmp.b	#0x82, r0l			; active | SWR (2)
 	bne	.Lfail_3:16
@@ -345,14 +449,12 @@ _main:
 	jsr	@check_page4_guards
 	cmp.b	#0, r0l
 	bne	.Lfail_3:16
-	; Verify SWR badge first & last byte blitted at x=21 and x=39
 	mov.b	@lcd_page4_base+21:24, r0l
 	cmp.b	#0x61, r0l
 	bne	.Lfail_3:16
 	mov.b	@lcd_page4_base+39:24, r0l
 	cmp.b	#0x73, r0l
 	bne	.Lfail_3:16
-	; Verify left border (x=41), SWR 1-col floor (x=42), empty (x=43), ticks, right border (x=138)
 	mov.b	@lcd_page4_base+41:24, r0l
 	cmp.b	#0x7f, r0l
 	bne	.Lfail_3:16
@@ -375,11 +477,14 @@ _main:
 	cmp.b	#0x7f, r0l
 	bne	.Lfail_3:16
 
-	; === Test 4: TX COMP primary + ALC=128 -> ALC badge + exact 48 filled cols ===
+	; === Test 4: AUTO COMP primary + ALC=128 -> ALC badge + exact 48 filled cols ===
 	mov.b	#0x13, r0l			; TX | COMP (3)
 	mov.b	r0l, @panel_meter_mode_byte:24
 	mov.l	#sim_payload_tail, er3
 	jsr	@_dtm_main_hook
+	mov.b	@fram_read_calls:24, r0l	; cached in RAM, still 1 read
+	cmp.b	#1, r0l
+	bne	.Lfail_4:16
 	mov.b	@sim_payload_tail+6:24, r0l
 	cmp.b	#0x81, r0l			; active | ALC (1)
 	bne	.Lfail_4:16
@@ -399,7 +504,6 @@ _main:
 	mov.b	@lcd_page4_base+21:24, r0l
 	cmp.b	#0x51, r0l			; ALC badge[0]
 	bne	.Lfail_4:16
-	; Inner col 24 (x=66) is covered by bar; col 47 (x=89) filled; col 48 (x=90) is tick!
 	mov.b	@lcd_page4_base+66:24, r0l
 	cmp.b	#0x5d, r0l
 	bne	.Lfail_4:16
@@ -413,7 +517,7 @@ _main:
 	cmp.b	#0x41, r0l
 	bne	.Lfail_4:16
 
-	; === Test 5: TX SWR primary + PO=255 -> PO badge + all 96 inner cols filled ===
+	; === Test 5: AUTO SWR primary + PO=255 -> PO badge + all 96 inner cols filled ===
 	mov.b	#0x12, r0l			; TX | SWR (2)
 	mov.b	r0l, @panel_meter_mode_byte:24
 	mov.l	#sim_payload_tail, er3
@@ -437,34 +541,170 @@ _main:
 	mov.b	@lcd_page4_base+21:24, r0l
 	cmp.b	#0x41, r0l			; PO badge[0]
 	bne	.Lfail_5:16
-	mov.b	@lcd_page4_base+137:24, r0l	; col 95 (last inner col)
+	mov.b	@lcd_page4_base+137:24, r0l
 	cmp.b	#0x5d, r0l
 	bne	.Lfail_5:16
-	mov.b	@lcd_page4_base+138:24, r0l	; right border
+	mov.b	@lcd_page4_base+138:24, r0l
 	cmp.b	#0x7f, r0l
 	bne	.Lfail_5:16
 
-	; === Test 6: Hardware PTT unkeyed & tuner mute zero value; invalid mode falls back ===
-	sub.b	r0l, r0l
-	mov.b	r0l, @io_phdr:24		; hardware TX unkeyed
-	mov.l	#sim_payload_tail, er3
-	jsr	@_dtm_main_hook
-	mov.b	@sim_payload_tail+6:24, r0l
-	cmp.b	#0x80, r0l
-	bne	.Lfail_6:16
-	mov.b	@sim_payload_tail+7:24, r0l
-	cmp.b	#0x00, r0l
+	; === Test 6: Menu 19-14 SET/COMMIT/cold-boot & explicit SWR+ALC (#293) ===
+	mov.b	#MB_OP_GET, r0l
+	jsr	@_dtm_menu_ops
+	cmp.b	#0, r0l
 	bne	.Lfail_6:16
 
+	; Out-of-range SET(6) must be ignored
+	mov.b	#6, r0h
+	mov.b	#MB_OP_SET, r0l
+	jsr	@_dtm_menu_ops
+	cmp.b	#0, r0l
+	bne	.Lfail_6:16
+
+	; SET(2 = ALC) + COMMIT -> FRAM [0xab, 2]
+	mov.b	#2, r0h
+	mov.b	#MB_OP_SET, r0l
+	jsr	@_dtm_menu_ops
+	cmp.b	#2, r0l
+	bne	.Lfail_6:16
+	mov.b	#MB_OP_COMMIT, r0l
+	jsr	@_dtm_menu_ops
+	cmp.b	#2, r0l
+	bne	.Lfail_6:16
+	mov.b	@sim_fram:24, r0l
+	cmp.b	#0xab, r0l
+	bne	.Lfail_6:16
+	mov.b	@sim_fram+1:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_6:16
+	mov.b	@fram_write_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_6:16
+
+	; Cold boot reload (clear RAM magic) restores 2 (ALC)
+	sub.w	r0, r0
+	mov.w	r0, @dtm_cfg:24
+	mov.b	#0x12, r0l			; TX | SWR (2) primary
+	mov.b	r0l, @panel_meter_mode_byte:24
+	mov.l	#sim_payload_tail, er3
+	jsr	@_dtm_main_hook
+	mov.b	@fram_read_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_6:16
+	mov.b	@sim_payload_tail+6:24, r0l
+	cmp.b	#0x81, r0l			; active | ALC (1) paired with SWR primary!
+	bne	.Lfail_6:16
+	mov.b	@sim_payload_tail+7:24, r0l
+	cmp.b	#0x80, r0l
+	bne	.Lfail_6:16
+
+	; === Test 7: Explicit COMP (4) & ID (5) & same-as-primary SWR (3) ===
+	; Explicit COMP (4) -> calls meter_calc_comp, emits 0x83 + 0xc0, renders COMP badge
+	mov.b	#4, r0h
+	mov.b	#MB_OP_SET, r0l
+	jsr	@_dtm_menu_ops
+	mov.b	#0x10, r0l			; TX | PO primary
+	mov.b	r0l, @panel_meter_mode_byte:24
+	mov.l	#sim_payload_tail, er3
+	jsr	@_dtm_main_hook
+	mov.b	@comp_calc_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+6:24, r0l
+	cmp.b	#0x83, r0l			; active | COMP (3)
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+7:24, r0l
+	cmp.b	#0xc0, r0l
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+6:24, r0l
+	mov.b	r0l, @op_tx_meter2_mode:24
+	mov.b	@sim_payload_tail+7:24, r0l
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	jsr	@check_page4_guards
+	cmp.b	#0, r0l
+	bne	.Lfail_7:16
+	mov.b	@lcd_page4_base+21:24, r0l
+	cmp.b	#0x21, r0l			; COMP badge[0]
+	bne	.Lfail_7:16
+
+	; PTT unkeyed skips meter_calc_comp and zeroes value
+	sub.b	r0l, r0l
+	mov.b	r0l, @io_phdr:24
+	mov.l	#sim_payload_tail, er3
+	jsr	@_dtm_main_hook
+	mov.b	@comp_calc_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+6:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+7:24, r0l
+	cmp.b	#0x00, r0l
+	bne	.Lfail_7:16
+
+	; Tuner mute skips meter_calc_comp and zeroes value
 	mov.b	#0x04, r0l
 	mov.b	r0l, @io_phdr:24
 	mov.b	#0x02, r0l
 	mov.b	r0l, @tuner_active_flags:24
 	mov.l	#sim_payload_tail, er3
 	jsr	@_dtm_main_hook
+	mov.b	@comp_calc_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_7:16
 	mov.b	@sim_payload_tail+7:24, r0l
 	cmp.b	#0x00, r0l
-	bne	.Lfail_6:16
+	bne	.Lfail_7:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @tuner_active_flags:24
+
+	; Explicit ID (5) -> reads tx_meter_id (0x40), renders ID badge
+	mov.b	#5, r0h
+	mov.b	#MB_OP_SET, r0l
+	jsr	@_dtm_menu_ops
+	mov.l	#sim_payload_tail, er3
+	jsr	@_dtm_main_hook
+	mov.b	@sim_payload_tail+6:24, r0l
+	cmp.b	#0x84, r0l			; active | ID (4)
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+7:24, r0l
+	cmp.b	#0x40, r0l
+	bne	.Lfail_7:16
+	mov.b	@sim_payload_tail+6:24, r0l
+	mov.b	r0l, @op_tx_meter2_mode:24
+	mov.b	@sim_payload_tail+7:24, r0l
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	mov.b	@lcd_page4_base+21:24, r0l
+	cmp.b	#0x31, r0l			; ID badge[0]
+	bne	.Lfail_7:16
+
+	; Explicit SWR (3) when primary is also SWR (2) -> emits 0x82 cleanly
+	mov.b	#3, r0h
+	mov.b	#MB_OP_SET, r0l
+	jsr	@_dtm_menu_ops
+	mov.b	#0x12, r0l			; TX | SWR primary
+	mov.b	r0l, @panel_meter_mode_byte:24
+	mov.l	#sim_payload_tail, er3
+	jsr	@_dtm_main_hook
+	mov.b	@sim_payload_tail+6:24, r0l
+	cmp.b	#0x82, r0l
+	bne	.Lfail_7:16
+
+	; === Test 8: Out-of-range FRAM defaults to AUTO; invalid PANEL scale falls back ===
+	mov.b	#0xab, r0l
+	mov.b	r0l, @sim_fram:24
+	mov.b	#7, r0l				; out of range (>= 6)
+	mov.b	r0l, @sim_fram+1:24
+	sub.w	r0, r0
+	mov.w	r0, @dtm_cfg:24
+	mov.b	#MB_OP_GET, r0l
+	jsr	@_dtm_menu_ops
+	cmp.b	#0, r0l
+	bne	.Lfail_8:16
 
 	; Invalid PANEL scale (>=5) falls back to draw_sub_display_area
 	mov.b	#0x85, r0l
@@ -472,15 +712,20 @@ _main:
 	jsr	@_dtm_panel_hook
 	mov.b	@sub_display_calls:24, r0l
 	cmp.b	#2, r0l
-	bne	.Lfail_6:16
+	bne	.Lfail_8:16
+
+	; No bad FRAM addresses/lengths
+	mov.b	@sim_fram_bad_addr:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail_8:16
 
 	; Verify callee-saved registers er4..er6 survived every call
 	cmp.l	#0x11223344, er4
-	bne	.Lfail_7:16
+	bne	.Lfail_9:16
 	cmp.l	#0x55667788, er5
-	bne	.Lfail_7:16
+	bne	.Lfail_9:16
 	cmp.l	#0x99aabbcc, er6
-	bne	.Lfail_7:16
+	bne	.Lfail_9:16
 
 	sub.b	r0l, r0l
 	rts
@@ -505,4 +750,10 @@ _main:
 	rts
 .Lfail_7:
 	mov.b	#7, r0l
+	rts
+.Lfail_8:
+	mov.b	#8, r0l
+	rts
+.Lfail_9:
+	mov.b	#9, r0l
 	rts

@@ -478,12 +478,31 @@ note = "Legacy migration read"
         )
         self.assertEqual(eco_doc["targets"]["panel"]["requires"], [])
 
-        # Multi-target patch without requires does not emit per-target requires.
+        # Multi-target patch requiring MAIN-only menu-bus keeps panel requires empty.
         dtm_spec = pb.read_spec(pb.ROOT / "patches" / "dual-tx-meter" / "patch.toml")
         dtm_doc = pb.patch_document(dtm_spec, {"main": [], "panel": []}, {})
-        self.assertNotIn("requires", dtm_doc)
-        self.assertNotIn("requires", dtm_doc["targets"]["main"])
-        self.assertNotIn("requires", dtm_doc["targets"]["panel"])
+        self.assertEqual(dtm_doc["requires"], ["menu-bus"])
+        self.assertEqual(dtm_doc["targets"]["main"]["requires"], ["menu-bus"])
+        self.assertEqual(dtm_doc["targets"]["panel"]["requires"], [])
+
+        # Multi-target patch without requires does not emit per-target requires.
+        with tempfile.TemporaryDirectory() as tmp_no_req:
+            no_req_dir = Path(tmp_no_req) / "dual-no-req"
+            no_req_dir.mkdir()
+            no_req_path = no_req_dir / "patch.toml"
+            no_req_path.write_text(
+                'name = "Dual No Req"\nversion = "0.1.0"\nnote = "standalone"\n'
+                '[target.main]\nrelease = "01-10"\n'
+                '[[target.main.bytes]]\naddress = 0x1000\nhex = "10"\n'
+                '[target.panel]\nrelease = "01-01"\n'
+                '[[target.panel.bytes]]\naddress = 0x1000\nhex = "20"\n',
+                encoding="utf-8",
+            )
+            no_req_spec = pb.read_spec(no_req_path)
+            no_req_doc = pb.patch_document(no_req_spec, {"main": [], "panel": []}, {})
+            self.assertNotIn("requires", no_req_doc)
+            self.assertNotIn("requires", no_req_doc["targets"]["main"])
+            self.assertNotIn("requires", no_req_doc["targets"]["panel"])
 
         # Mixed MAIN-only, PANEL-only, and dual-MCU dependencies filter per board.
         with tempfile.TemporaryDirectory() as tmp:

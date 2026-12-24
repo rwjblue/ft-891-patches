@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["dual-tx-meter"]
+summary = "Add Menu 19-14 (DUAL TX MTR) and CAT EX1914 to dual-tx-meter 1.1.0 so operators can pick AUTO smart pairing (default) or any fixed secondary TX meter (PO, ALC, SWR, COMP, ID) independently of F-LIST MTR (for example SWR + ALC), persisted in FRAM and bindable to A/B/C, F+A/B/C, and F+MULTI hotkeys. Now requires menu-bus on MAIN; PANEL is unchanged from 1.0.0. Simulator tested only for 1.1.0."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/293"]

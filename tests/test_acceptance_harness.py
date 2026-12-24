@@ -1231,7 +1231,7 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
         self.assertEqual(filters, ("quick-tune", "voice-memory-repeat"))
 
         # Standalone non-contract-bus patch stays on baseline-only (never 0-verified).
-        full, filters, _ = classify_contract_scope(["patches/dual-tx-meter/entry.s"])
+        full, filters, _ = classify_contract_scope(["patches/build-version/entry.s"])
         self.assertFalse(full)
         self.assertEqual(filters, ())
 
