@@ -29,6 +29,29 @@ static void accept(struct state *vfo, unsigned cell, unsigned hz, bool permitted
     }
 }
 
+static unsigned mode_id_to_cursor(unsigned mode_id) {
+    static const uint8_t map[11] = {0, 0, 1, 1, 4, 5, 2, 2, 3, 3, 5};
+    return mode_id <= 10 ? map[mode_id] : 0;
+}
+
+static bool tool_rx_allowed(
+    uint8_t radio_mode,
+    uint8_t popup,
+    uint8_t tx_state,
+    uint8_t tuner_active,
+    uint8_t port2
+) {
+    if (radio_mode & 0x89u)
+        return false;
+    if (popup & 0xf0u)
+        return false;
+    if (tx_state != 0)
+        return false;
+    if (tuner_active & 0x02u)
+        return false;
+    return (port2 & 0x90u) == 0x90u;
+}
+
 int main(void) {
     static const struct { unsigned hz, standard; } cases[] = {
         {4999999, LSB}, {5000000, USB}, {5499999, USB}, {5500000, LSB},
@@ -56,6 +79,19 @@ int main(void) {
             }
         }
     }
-    puts("mode-select: effective mode, VFO and menu choices passed");
+    assert(mode_id_to_cursor(0) == 0 && mode_id_to_cursor(1) == 0);
+    assert(mode_id_to_cursor(2) == 1 && mode_id_to_cursor(3) == 1);
+    assert(mode_id_to_cursor(6) == 2 && mode_id_to_cursor(7) == 2);
+    assert(mode_id_to_cursor(8) == 3 && mode_id_to_cursor(9) == 3);
+    assert(mode_id_to_cursor(4) == 4 && mode_id_to_cursor(5) == 5);
+    assert(mode_id_to_cursor(10) == 5 && mode_id_to_cursor(11) == 0);
+    assert(tool_rx_allowed(0x00, 0x00, 0, 0, 0xff));
+    assert(tool_rx_allowed(0x06, 0x08, 0, 0, 0x90));
+    assert(!tool_rx_allowed(0x08, 0x00, 0, 0, 0xff));
+    assert(!tool_rx_allowed(0x00, 0x20, 0, 0, 0xff));
+    assert(!tool_rx_allowed(0x00, 0x00, 1, 0, 0xff));
+    assert(!tool_rx_allowed(0x00, 0x00, 0, 2, 0xff));
+    assert(!tool_rx_allowed(0x00, 0x00, 0, 0, 0x10));
+    puts("mode-select: effective mode, VFO, hotkey guard and menu choices passed");
     return 0;
 }

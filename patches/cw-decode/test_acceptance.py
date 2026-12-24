@@ -262,7 +262,10 @@ class StackedSendDecode(SendDecoderStack):
     )
 
     def test_grid_toggle_and_shift_preview(self):
-        self.cat("MD03;KR0;BI0;", wait_ms=200)
+        # Send commands separately across the mode change: a multi-command CAT
+        # burst can return ?; depending on stock CAT task phase alignment.
+        for command in ("MD03;", "KR0;", "BI0;"):
+            self.assertEqual(self.cat(command, wait_ms=200), "", command)
         for dest in ("PAGES,P2B", "FAV,A", "MULTI,SHIFT"):
             self.assert_cat(f"FK01Q,{dest},TOOL:CWDEC;", f"FK01Q,{dest},TOOL:CWDEC,Y;")
             self.assert_cat(f"FK01W,{dest},TOOL:CWDEC;", f"FK01V,{dest},TOOL:CWDEC;")

@@ -313,8 +313,11 @@ class QuickTuneAcceptanceTests(RadioTestCase):
         self.assertNotEqual((ref_bias_5w, ref_alc_5w), (ref_bias_10w, ref_alc_10w))
         self.assertNotEqual((ref_bias_5w, ref_alc_5w), (ref_bias_50w, ref_alc_50w))
 
-        # Configure USB at 50 W with PO meter (0), then snapshot full 32 KiB FRAM
-        self.cat("FA014200000;MD02;PC050;MS0;", wait_ms=200)
+        # Configure USB at 50 W with PO meter (0), then snapshot full 32 KiB FRAM.
+        # Send commands separately across the mode change: a multi-command CAT
+        # burst can return ?; depending on stock CAT task phase alignment.
+        for command in ("FA014200000;", "MD02;", "PC050;", "MS0;"):
+            self.assertEqual(self.cat(command, wait_ms=200), "", command)
         self.assertEqual(self.cat("MD0;"), "MD02;")
         self.assertEqual(self.cat("PC;"), "PC050;")
         self.assertEqual(self.cat("MS;"), "MS0;")

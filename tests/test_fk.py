@@ -96,8 +96,15 @@ class FKTests(unittest.TestCase):
         entry = next(p for p in pages["place"] if "fk-actions.s" in p["sources"])
         self.assertEqual(handler["fk_page_actions"], entry["address"])
         self.assertEqual(handler["fk_action_binding"], entry["address"] + 4)
-        for name in ("fp_count", "fp_tools", "fp_descriptors"):
+        for name in (
+            "fp_count",
+            "fp_tools",
+            "fp_tools_ext",
+            "fp_descriptors",
+            "fp_descriptors_ext",
+        ):
             self.assertEqual(pages["symbols"][name], grid["symbols"][name])
+            self.assertEqual(handler[name], grid["symbols"][name])
         self.assertEqual(pages["symbols"]["fp_action"], grid["place"][0]["address"])
         self.assertEqual(pages["symbols"]["cat_cmd_buffer"], handler["cat_cmd_buffer"])
 

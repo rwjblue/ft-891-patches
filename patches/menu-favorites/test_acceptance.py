@@ -1835,7 +1835,12 @@ class ModeKeysCATTests(ModeKeysStack, OwnedLayout, RadioTestCase):
 
 class MixedModeKeysCATTests(MultiLayout, ModeKeysStack, RadioTestCase):
     layout = "MODEKEYS,FFF"
-    multi_actions = (("PAGE:MODS", "Y"), ("TOOL:QTUNE", "Y"), ("TOOL:PWR", "Y"))
+    multi_actions = (
+        ("PAGE:MODS", "Y"),
+        ("TOOL:QTUNE", "Y"),
+        ("TOOL:PWR", "Y"),
+        ("TOOL:MODE", "Y"),
+    )
     patches = (
         *ModeKeysStack.patches,
         "shift-multi",

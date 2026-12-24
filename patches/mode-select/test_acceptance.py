@@ -489,3 +489,332 @@ class SelectWithBandUpDownTests(RadioTestCase):
         self.assert_cat("MD0;", "MD02;")
         self.assert_cat("FA;", frequency)
         self.assert_wdt_healthy()
+
+
+class SelectHotkeyTests(RadioTestCase):
+    """Bind & launch MODE SELECT via MODS, plain A/B/C, F+A/B/C, and F+MULTI."""
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "display-bus",
+        "menu-bus",
+        "function-pages",
+        "menu-favorites",
+        "softkey-pages",
+        "shift-multi",
+        "band-key",
+        "mode-select",
+    )
+
+    def open_mods(self):
+        self.tap("F")
+        for _ in range(10):
+            if self.ram(0xFF9050)[0] == 1:
+                return
+            self.tap("F")
+        self.fail("MODS page did not appear when cycling F-LIST")
+
+    def assert_mode_open(self, cursor):
+        self.assertEqual(
+            self.panel_ram(GRID, 14), bytes([cursor, 7, 0]) + b"MODE SELECT"
+        )
+        self.assertEqual(self.ram(0xFF9050)[0], 0)  # function-pages not stuck active
+
+    def assert_side_open(self, cursor=1):
+        cells = bytearray(b"\x03LSB  \x04AUTO \x03USB  ")
+        cells[6 * cursor] |= 0x80
+        self.assertEqual(
+            self.panel_ram(GRID, 37),
+            bytes([cursor, 10, 0]) + b"SSB SIDEBAND    " + cells,
+        )
+
+    def chord_release_f_first(self, second_key):
+        """Press F + second_key, then release F BEFORE second_key."""
+        self.sim.key_down("F")
+        self.advance(80)
+        self.sim.key_down(second_key)
+        self.advance(80)
+        self.sim.key_up("F")
+        self.advance(80)
+        self.sim.key_up(second_key)
+        self.advance(160)
+
+    def test_mods_grid_launch_and_sideband_pick(self):
+        # Launch MODE from MODS grid on 40 m LSB -> pick SSB -> USB.
+        self.open_mods()
+        self.assertEqual(self.panel_ram(GRID + 19, 6), b"\x04MODE ")
+        self.tap("MULTI")
+        self.assert_mode_open(0)
+        self.advance(250)  # stays open after MULTI release
+        self.assert_mode_open(0)
+        self.tap("MULTI")
+        self.assert_side_open(1)
+        self.turn_multi(1)
+        self.assert_side_open(2)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD02;")
+        self.assert_ram(BFO, b"\x0e")
+
+        # Launch MODE from MODS while in CW -> opens on cursor 1 (CW), F cancels.
+        self.cat("MD03;")
+        self.open_mods()
+        self.tap("MULTI")
+        self.assert_mode_open(1)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")
+        self.assert_wdt_healthy()
+
+    def test_bind_and_invoke_plain_fav_and_shift_multi_with_band_key(self):
+        # CAT FK v1 discovery & eligibility across all hotkey surfaces.
+        for dest in ("MODEKEYS,SSBA", "PAGES,P2A", "FAV,B", "MULTI,SHIFT"):
+            self.assert_cat(f"FK01Q,{dest},TOOL:MODE;", f"FK01Q,{dest},TOOL:MODE,Y;")
+
+        # 1. Plain A (softkey-pages): bind on-panel from MODS -> MODE, then invoke.
+        self.open_mods()
+        self.long_hold("A", hold_ms=1400)
+        self.assertEqual(self.panel_ram(GRID + 3, 16), b"MODS SSB A SAVED")
+        self.long_hold("F", hold_ms=1200)
+        self.assert_on_operating_screen()
+        self.assert_softkeys("MODE", "SFT", "DNF")
+
+        # Invoke plain A (including a long hold of A) -> opens MODE SELECT and stays open.
+        self.long_hold("A", hold_ms=1200)
+        self.assert_mode_open(0)
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")  # switched to CW
+
+        # Re-open from P2 [A] bound via CAT and cancel cleanly with F.
+        self.assert_cat("FK01W,PAGES,P2A,TOOL:MODE;", "FK01V,PAGES,P2A,TOOL:MODE;")
+        self.chord("F", "CLAR")  # switch to Page 2
+        self.assert_softkeys("MODE", "SCP", "MODS")
+        self.tap("A")
+        self.assert_mode_open(1)  # cursor matches CW
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")
+        self.chord("F", "CLAR")  # back to Page 1
+        self.cat("MD01;")  # back to LSB
+
+        # 2. Shift favorite F+B (menu-favorites): bind on-panel from MODS -> MODE.
+        self.open_mods()
+        self.chord("F", "B")
+        self.assert_on_operating_screen()
+        self.assert_cat("FK01R,FAV,B;", "FK01V,FAV,B,TOOL:MODE;")
+
+        # Normal chord release (B up then F up): opens MODE SELECT and stays open.
+        self.chord("F", "B")
+        self.assert_mode_open(0)
+        self.advance(250)
+        self.assert_mode_open(0)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Reversed chord release (F up FIRST, then B up): F release MUST NOT cancel!
+        self.chord_release_f_first("B")
+        self.assert_mode_open(0)
+        self.tap("MULTI")
+        self.assert_side_open(1)
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD02;")
+
+        # 3. Shift MULTI F+MULTI (shift-multi): bind on-panel from MODS -> MODE.
+        self.open_mods()
+        self.chord("F", "MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,TOOL:MODE;")
+
+        # F+turn MULTI must stay a safe no-op (no TX, no mode/freq change, no popup).
+        freq_before = self.cat("FA;")
+        self.sim.key_down("F")
+        self.advance(120)
+        self.turn_multi(2)
+        self.sim.key_up("F")
+        self.advance(160)
+        self.assert_on_operating_screen()
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.assertFalse(self.dsp().tx_active)
+        self.assert_cat("FA;", freq_before)
+        self.assert_cat("MD0;", "MD02;")
+
+        # F+push MULTI (normal release AND F-first release) opens MODE SELECT cleanly;
+        # BAND confirms cleanly even with band-key in UP-DN mode, and hold BAND still works!
+        self.cat("EX19051;")  # band-key UP-DN mode
+        self.assert_cat("EX1905;", "EX19051;")
+        self.chord_release_f_first("MULTI")
+        self.assert_mode_open(0)
+        self.turn_multi(1)  # highlight CW
+        self.tap("BAND")  # BAND accepts CW without stepping band
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")
+        self.assert_cat("FA;", "FA006999300;")  # CW pitch offset only, no band step
+
+        # Existing hold-[BAND] entry still works identically alongside hotkeys + band-key.
+        self.long_hold("BAND")
+        self.assert_mode_open(1)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
+    def test_hotkey_guards_tx_menu_and_already_open(self):
+        self.assert_cat(
+            "FK01W,MODEKEYS,SSBA,TOOL:MODE;", "FK01V,MODEKEYS,SSBA,TOOL:MODE;"
+        )
+        self.assert_cat("FK01W,FAV,B,TOOL:MODE;", "FK01V,FAV,B,TOOL:MODE;")
+        self.assert_cat("FK01W,MULTI,SHIFT,TOOL:MODE;", "FK01V,MULTI,SHIFT,TOOL:MODE;")
+
+        # Blocked during TX (PTT active): never opens MODE SELECT.
+        self.ptt(True)
+        self.tap("A")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.chord("F", "B")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.chord("F", "MULTI")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.ptt(False)
+        self.assert_on_operating_screen()
+
+        # Blocked inside numbered Menu: never opens MODE SELECT.
+        self.long_hold("F", hold_ms=2250)
+        self.assert_in_menu(editing=False)
+        self.tap("A")
+        self.assertEqual(self.ram(0xFF2031)[0] & 0x60, 0)
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Still works cleanly after TX and Menu exit!
+        self.tap("A")
+        self.assert_mode_open(0)
+        self.tap("F")
+        self.assert_on_operating_screen()
+        self.assert_wdt_healthy()
+
+
+class SelectHotkeyWithoutSoftkeyPagesTests(RadioTestCase):
+    """F+A/B/C and F+MULTI bind and invoke TOOL:MODE even without softkey-pages."""
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "display-bus",
+        "function-pages",
+        "menu-favorites",
+        "shift-multi",
+        "mode-select",
+    )
+
+    def test_fav_and_shift_multi_without_softkey_pages(self):
+        # Open MODS -> bind MODE to F+A and F+MULTI without softkey-pages installed.
+        self.tap("F")
+        for _ in range(10):
+            if self.ram(0xFF9050)[0] == 1:
+                break
+            self.tap("F")
+        self.assertEqual(self.ram(0xFF9050)[0], 1)
+        self.chord("F", "A")
+        self.assert_on_operating_screen()
+        self.assert_cat("FK01R,FAV,A;", "FK01V,FAV,A,TOOL:MODE;")
+
+        self.tap("F")
+        for _ in range(10):
+            if self.ram(0xFF9050)[0] == 1:
+                break
+            self.tap("F")
+        self.chord("F", "MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,TOOL:MODE;")
+
+        # Invoke F+A -> opens MODE SELECT, cancel with F.
+        self.chord("F", "A")
+        self.assertEqual(self.panel_ram(GRID, 14), b"\x00\x07\x00MODE SELECT")
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # Invoke F+MULTI -> opens MODE SELECT, pick CW.
+        self.chord("F", "MULTI")
+        self.assertEqual(self.panel_ram(GRID, 14), b"\x00\x07\x00MODE SELECT")
+        self.turn_multi(1)
+        self.tap("MULTI")
+        self.assert_on_operating_screen()
+        self.assert_cat("MD0;", "MD03;")
+        self.assert_wdt_healthy()
+
+
+class SelectSevenToolsPaginationTests(RadioTestCase):
+    """All 7 MODS tools installed: 2-page wide-box MODS grid + Page 2 MODE launch."""
+
+    patches = (
+        "key-bus",
+        "lifecycle-bus",
+        "scratch-bus",
+        "display-bus",
+        "menu-bus",
+        "tx-bus",
+        "swr-meter",
+        "swr-replay",
+        "function-pages",
+        "menu-favorites",
+        "softkey-pages",
+        "shift-multi",
+        "cw-decode",
+        "quick-tune",
+        "swr-plot",
+        "profiles",
+        "swr-sweep",
+        "dynamic-power",
+        "mode-select",
+    )
+
+    def test_two_page_mods_grid_and_page2_mode_launch(self):
+        # All 7 tools counted across base (0..5) and extended (6) slot tables.
+        self.assertEqual(self.ram(0xFF9052)[0], 7)
+
+        # Cycle F-LIST to MODS Page 1 (6 wide cells, heading "MODS1 CLAR:BIND ").
+        self.tap("F")
+        for _ in range(10):
+            if self.ram(0xFF9050)[0] == 1:
+                break
+            self.tap("F")
+        self.assertEqual(self.ram(0xFF9050)[0], 1)
+        self.assertEqual(self.panel_ram(GRID, 19), b"\x00\x02\x00MODS1 CLAR:BIND ")
+
+        # Tap F advances to MODS Page 2 (cursor 6, layout 5, "MODS2 CLAR:BIND ", "MODE ").
+        self.tap("F")
+        self.assertEqual(self.ram(0xFF9050)[0], 1)
+        self.assertEqual(self.ram(0xFF9051)[0], 6)
+        self.assertEqual(self.panel_ram(GRID, 19), b"\x00\x05\x00MODS2 CLAR:BIND ")
+        self.assertEqual(self.panel_ram(GRID + 19, 6), b"\x04MODE ")
+
+        # Tap F from Page 2 advances cleanly to FUNCTION-1 and resets MODS cursor to 0.
+        self.tap("F")
+        self.assertEqual(self.ram(0xFF9050)[0], 0)
+        self.assertEqual(self.ram(0xFF9051)[0], 0)
+        self.assertEqual(self.ram(0xFF8CF1)[0], 0)
+
+        # Re-enter MODS and step past tool 5 with MULTI -> seamlessly flips to Page 2!
+        for _ in range(10):
+            if self.ram(0xFF9050)[0] == 1:
+                break
+            self.tap("F")
+        self.turn_multi(-1)  # wrap backward from 0 -> 6 (Page 2 MODE!)
+        self.assertEqual(self.ram(0xFF9051)[0], 6)
+        self.assertEqual(self.panel_ram(GRID, 19), b"\x00\x05\x00MODS2 CLAR:BIND ")
+        self.assertEqual(self.panel_ram(GRID + 19, 6), b"\x04MODE ")
+
+        # Launch MODE from Page 2 -> opens MODE SELECT cleanly!
+        self.tap("MULTI")
+        self.assertEqual(self.ram(0xFF9050)[0], 0)
+        self.assertEqual(self.panel_ram(GRID, 14), b"\x00\x07\x00MODE SELECT")
+        self.tap("F")
+        self.assert_on_operating_screen()
+
+        # CAT FK01A enumerates all 8 actions (PAGE:MODS + 7 tools) cleanly on FAV!
+        self.assert_cat("FK01A,FAV,A,007;", "FK01A,FAV,A,007,TOOL:MODE,Y,008;")
+        self.assert_cat("FK01A,FAV,A,008;", "FK01A,FAV,A,008,END;")
+        self.assert_wdt_healthy()

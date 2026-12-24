@@ -19,8 +19,12 @@ PROFILE_PATH = ROOT / "data" / "stock-2022-12.toml"
 HOOK_SIZE = 4
 PTR_SIZE = 4
 LIFECYCLE_TABLE = range(0x48200, 0x48220)  # MAIN ABI 1, byte addresses
-MODS_TOOLS = range(0x49000, 0x49018, PTR_SIZE)
+MODS_TOOLS_BASE = tuple(range(0x49000, 0x49018, PTR_SIZE))
+MODS_TOOLS_EXT = tuple(range(0x49E80, 0x49E98, PTR_SIZE))
+MODS_TOOLS = (*MODS_TOOLS_BASE, *MODS_TOOLS_EXT)
 MODS_DESCRIPTORS = 0x49E00
+MODS_PAGE_DESCRIPTOR = 0x49E30
+MODS_DESCRIPTORS_EXT = 0x49E38
 MENU_BUS_SLOTS_START = 0x51000
 MENU_BUS_MAX_SLOTS = 96
 MENU_BUS_TABLE = range(
@@ -184,10 +188,12 @@ class Action:
     callback: str | None
 
     def descriptor(self, ptrs):
-        # Six tool descriptors follow the pointer table's slot order. The page
-        # has its own fixed row. A legacy registration leaves its row erased.
-        slot = len(MODS_TOOLS)
-        if self.type == "tool":
+        # Slots 0..5 use 0x49e00..0x49e2f, PAGE:MODS stays at 0x49e30..0x49e37,
+        # and extended slots 6..11 use 0x49e38..0x49e67. Legacy registrations
+        # leave their row erased.
+        if self.type == "page":
+            address = MODS_PAGE_DESCRIPTOR
+        else:
             matches = [
                 p.address
                 for p in ptrs
@@ -198,10 +204,14 @@ class Action:
             if len(matches) != 1:
                 raise ValueError(f"{self.id}: expected one matching MODS registration")
             slot = MODS_TOOLS.index(matches[0])
+            if slot < len(MODS_TOOLS_BASE):
+                address = MODS_DESCRIPTORS + 8 * slot
+            else:
+                address = MODS_DESCRIPTORS_EXT + 8 * (slot - len(MODS_TOOLS_BASE))
         data = bytes((self.code, self.assignable, len(self.label))) + self.label.encode(
             "ascii"
         ).ljust(5)
-        return Region(MODS_DESCRIPTORS + 8 * slot, data, True, b"\xff" * 8)
+        return Region(address, data, True, b"\xff" * 8)
 
 
 @dataclass(frozen=True)

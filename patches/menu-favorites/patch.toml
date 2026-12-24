@@ -1,6 +1,6 @@
 name = "FT-891 Customizable Menu & F-LIST Favorites ([F]+[A]/[B]/[C])"
-version = "1.14.0"
-note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03, plus Menu Bus 19-01..19-96 when menu-bus 0.2+ is installed), any assignable MODS page or tool (PAGE:MODS, TOOL:QTUNE, TOOL:SWEEP, TOOL:PROFL, TOOL:PLOT, TOOL:PWR, TOOL:CWDEC — including without softkey-pages installed), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803), a 4-byte Menu Bus FRAM sidecar (0x5bf0..0x5bf3), and 14 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — or any editable Menu 19-xx item in a live overlay (exported via FMB1 for softkey-pages). Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including MENU:1901..MENU:1996 and installed MODS actions across FAV, FKB1 hybrid PAGES/MODEKEYS, and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them."
+version = "1.15.0"
+note = "Adds 3 on-radio customizable shortcuts ([F]+[A], [F]+[B], [F]+[C]) that can each hold any numbered menu item (01-01..18-03, plus Menu Bus 19-01..19-96 when menu-bus 0.2+ is installed), any assignable MODS page or tool (PAGE:MODS, TOOL:QTUNE, TOOL:SWEEP, TOOL:PROFL, TOOL:PLOT, TOOL:PWR, TOOL:CWDEC, TOOL:MODE — including without softkey-pages installed), or a non-momentary F-LIST function (excluding MOX, TXW and manual ATAS directions), backed by 4 bytes of external FRAM (0x5800..0x5803), a 4-byte Menu Bus FRAM sidecar (0x5bf0..0x5bf3), and 14 bytes of MAIN scratch RAM. On RX, edit 04-01 KEYER TYPE, global 11-07 SSB BFO, any of the six HF and 50 MHz power settings (16-01 through 16-06) — directly or via band- and mode-aware TOOL:PWR — or any editable Menu 19-xx item in a live overlay (exported via FMB1 for softkey-pages). Turning MULTI saves each change to that specific setting. CAT FK v1 reads and replaces these shortcuts (including MENU:1901..MENU:1996 and installed MODS actions across FAV, FKB1 hybrid PAGES/MODEKEYS, and updated Shift MULTI) and, on unpaged global layouts only, the plain A/B/C functions on idle RX without invoking them."
 requires = ["key-bus", "display-bus"]
 
 [testing]
@@ -48,7 +48,7 @@ size = 1468
 address = 0x43800
 sources = ["menubus.s"]
 over = "erased"
-size = 1791
+size = 1864
 
 [[target.main.bytes]]
 address = 0x43fe4
@@ -254,7 +254,9 @@ fk_pages_menubus_marker = 0x46208
 fk_pages_menubus_binding = 0x4620c
 fp_count = 0xff9052
 fp_tools = 0x49000
+fp_tools_ext = 0x49e80
 fp_descriptors = 0x49e00
+fp_descriptors_ext = 0x49e38
 fp_marker = 0x4901c
 fp_action = 0x49020
 menu_bus_abi = 0x051180

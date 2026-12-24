@@ -1,0 +1,10 @@
+audience = "operator"
+section = "Added"
+summary = "Allow launching Mode & Sideband Select from `MODS -> MODE` (`TOOL:MODE`, code `0xa8`) or binding it to plain `A`/`B`/`C` (`softkey-pages`), `F+A/B/C` (`menu-favorites`), or `F+MULTI` (`shift-multi`, push on RX) when `function-pages` 1.2+ is installed, while keeping standalone hold-`[BAND]` working without `function-pages`. `function-pages` 1.2 expands MODS capacity to 12 tools across two wide-box pages (`MODS1`/`MODS2`)."
+mods = [
+  "mode-select",
+  "function-pages",
+  "softkey-pages",
+  "menu-favorites",
+]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/295"]

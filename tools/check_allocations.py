@@ -578,11 +578,17 @@ def validate_allocations(patch_specs, upstream=None):
                             f"to a {PTR_SIZE}-byte slot of patch:{provider}"
                         )
                     if provider != slug and provider not in requires:
-                        raise ValueError(
-                            f"{key}: {label} erased ptr [{start:#x}, {end:#x}) "
-                            f"falls inside reserved slots of patch:{provider}, "
-                            f"which is not listed in requires"
-                        )
+                        # Optional MODS action integration: a standalone patch that
+                        # declares [[actions]] may register into function-pages slots
+                        # without forcing a hard runtime dependency on function-pages.
+                        if not (
+                            provider == "function-pages" and specs_by_slug[slug].actions
+                        ):
+                            raise ValueError(
+                                f"{key}: {label} erased ptr [{start:#x}, {end:#x}) "
+                                f"falls inside reserved slots of patch:{provider}, "
+                                f"which is not listed in requires"
+                            )
             ptr_entries.append((start, end, label))
         if ptr_entries:
             check_no_overlaps(

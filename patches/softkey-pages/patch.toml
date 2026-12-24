@@ -1,5 +1,5 @@
 name = "FT-891 Hybrid Per-Mode & Two-Page Soft Keys ([F]+[CLAR])"
-version = "2.3.0"
+version = "2.4.0"
 note = "Combines per-mode Page 1 soft keys (SSB, CW, DATA/RTTY, FM/AM switching automatically with operating mode) with a universal Page 2 toggled via [F]+[CLAR] on the operating screen (15 plain soft-key slots total). All 15 slots support stock F-LIST functions, numbered Menu items including Menu 19-xx menu-bus rows when menu-bus (MBH1) is installed (double-tap in Menu browse), and eligible MODS shortcuts (hold on MODS grid). Persists in external FRAM 0x5ba0..0x5bef with non-destructive first-boot migration from softkey-pages 1.x (0x5807/0x5b80) or upstream modekeys (0x5600). Menu Favorites 1.13 adds CAT FK v1 discovery and configuration as MODEKEYS,FFF + PAGES,038 including MENU:19XX via FKB1. Requires patches/key-bus and conflicts with upstream ft891_modekeys."
 requires = ["key-bus"]
 conflicts = ["modekeys"]
@@ -106,7 +106,7 @@ size = 4
 address = 0x45000
 sources = ["fk-pages.s"]
 over = "erased"
-size = 963
+size = 976
 
 # FKA1: optional dynamic action discovery and writes on all 15 slots.
 [[target.main.ptr]]
@@ -128,7 +128,7 @@ expect = "ffffffff"
 address = 0x46c00
 sources = ["fk-actions.s"]
 over = "erased"
-size = 412
+size = 476
 
 # Main loop mode-change task call: immediate per-mode P1 switching on RX.
 [[target.main.hook]]
@@ -197,7 +197,9 @@ fk_stock_binding = 0x46004
 cat_cmd_buffer = 0xff81c8
 fp_count = 0xff9052
 fp_tools = 0x49000
+fp_tools_ext = 0x49e80
 fp_descriptors = 0x49e00
+fp_descriptors_ext = 0x49e38
 fp_marker = 0x4901c
 fp_action = 0x49020
 held_keys = 0xff2410

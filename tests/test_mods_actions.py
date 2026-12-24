@@ -5,7 +5,13 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from tools.patchbuild import MODS_DESCRIPTORS, Ptr, read_spec, validate_actions
+from tools.patchbuild import (
+    MODS_DESCRIPTORS,
+    MODS_DESCRIPTORS_EXT,
+    Ptr,
+    read_spec,
+    validate_actions,
+)
 from tools.verify_patches import verify_patch_structure
 
 PATCHES = Path(__file__).parents[1] / "patches"
@@ -28,6 +34,8 @@ class ModsActionsTests(unittest.TestCase):
         # 0xA6 (TOOL:ECO) retired in eco-dim 0.3.0; never recycle.
         self.assertNotIn("TOOL:ECO", codes)
         self.assertNotIn(0xA6, codes.values())
+        self.assertEqual(codes["TOOL:CWDEC"], 0xA7)
+        self.assertEqual(codes["TOOL:MODE"], 0xA8)
 
     def test_duplicate_id_or_code_across_providers(self):
         action = read_spec(PATCHES / "profiles/patch.toml").actions[0]
@@ -46,6 +54,10 @@ class ModsActionsTests(unittest.TestCase):
         self.assertEqual(row.address, MODS_DESCRIPTORS + 5 * 8)
         self.assertEqual(row.data, b"\xa1\x00\x03NEW  ")
         self.assertEqual(row.expect, b"\xff" * 8)
+        ext_row = moved.descriptor([Ptr(0x49E80, "_moved", "erased")])
+        self.assertEqual(ext_row.address, MODS_DESCRIPTORS_EXT)
+        ext_last = moved.descriptor([Ptr(0x49E94, "_moved", "erased")])
+        self.assertEqual(ext_last.address, MODS_DESCRIPTORS_EXT + 5 * 8)
         with self.assertRaisesRegex(ValueError, "matching MODS"):
             moved.descriptor(target.ptrs)
 

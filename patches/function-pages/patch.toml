@@ -1,6 +1,6 @@
 name = "FT-891 F-LIST Function Pages"
-version = "1.1.0"
-note = "Optional MAIN-only MODS grid at F-LIST wrap with selectable tool subpages. Hidden without subscribers. Supports plain A/B/C (Soft-key pages 1.1+ SKA1 / 2.0+ SKA2), on-panel F+A/B/C (Menu Favorites 1.14+ FBM1), and F+MULTI (Shift MULTI 0.8+ FKM2) binding for PAGE:MODS (via CLAR) and all assignable MODS tools, including direct child-picker and preview launch on SHORTCUT. Requires key-bus 1.1."
+version = "1.2.0"
+note = "Optional MAIN-only MODS grid at F-LIST wrap with up to 12 selectable tool slots (two 6-tool wide-box pages when more than six tools are installed). Hidden without subscribers. Supports plain A/B/C (Soft-key pages 1.1+ SKA1 / 2.0+ SKA2), on-panel F+A/B/C (Menu Favorites 1.14+ FBM1), and F+MULTI (Shift MULTI 0.8+ FKM2) binding for PAGE:MODS (via CLAR) and all assignable MODS tools, including direct child-picker and preview launch on SHORTCUT. Requires key-bus 1.1."
 requires = ["key-bus", "lifecycle-bus"]
 
 [[actions]]
@@ -27,7 +27,7 @@ note = "Grid state, remembered cursor, installed tool count and child timeout. N
 [[allocations.main_slots]]
 start = 0x49000
 end = 0x49018
-note = "Six optional MODS tools in display order."
+note = "MODS tool slots 0..5 in display order."
 
 [[allocations.main_ram]]
 start = 0xff8f90
@@ -36,8 +36,13 @@ note = "Pending MODS key, binding prompt/result, destination and notice timeout.
 
 [[allocations.main_slots]]
 start = 0x49e00
-end = 0x49e38
-note = "Six optional tool descriptors and the MODS page descriptor."
+end = 0x49e68
+note = "Tool descriptors 0..5 (0x49e00..0x49e30), PAGE:MODS descriptor (0x49e30..0x49e38), and extended tool descriptors 6..11 (0x49e38..0x49e68)."
+
+[[allocations.main_slots]]
+start = 0x49e80
+end = 0x49e98
+note = "Extended MODS tool slots 6..11 in display order."
 
 [target.main]
 release = "01-10"
@@ -52,7 +57,7 @@ expect = "ffffffff"
 address = 0x49020
 sources = ["entry.s"]
 over = "erased"
-size = 2176
+size = 2380
 
 [[target.main.hook]]
 address = 0x004ee4
@@ -85,7 +90,9 @@ fp_cursor = 0xff9051
 fp_count = 0xff9052
 fp_timer = 0xff9053
 fp_tools = 0x49000
+fp_tools_ext = 0x49e80
 fp_descriptors = 0x49e00
+fp_descriptors_ext = 0x49e38
 fp_press = 0xff8f90
 fp_feedback = 0xff8f91
 fp_slot = 0xff8f92

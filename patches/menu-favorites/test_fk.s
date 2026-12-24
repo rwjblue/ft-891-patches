@@ -998,9 +998,11 @@ test_fk:
 	.include "patches/softkey-pages/fk-actions.s"
 	.data
 	.align 4
-	.global fp_marker, fp_tools, fp_count, fp_descriptors, fp_action
+	.global fp_marker, fp_tools, fp_tools_ext, fp_count
+	.global fp_descriptors, fp_descriptors_ext, fp_action
 fp_marker: .ascii "FPA1"
 fp_tools: .long -1, 0x41000, 0x42000, 0x43000, -1, 0x44000
+fp_tools_ext: .long -1, -1, -1, -1, -1, -1
 fp_count: .byte 4
 fp_descriptors:
 	.space 8
@@ -1015,6 +1017,8 @@ fp_descriptors:
 	.ascii "NEW  "
 	.byte 0xa0, 1, 4
 	.ascii "MODS "
+fp_descriptors_ext:
+	.space 48
 fk_identities:
 	.byte 0xa0
 page_suffix: .asciz ",PAGE:MODS;"
@@ -1047,7 +1051,7 @@ fp_action:
 	cmp.b r0l, r3l
 	beq .Lresolved
 	add.l #8, er1
-	cmp.l #fp_descriptors+56, er1
+	cmp.l #fp_descriptors_ext+48, er1
 	blo .Lresolve
 	bra .Lbad_operation:16
 .Lresolved:

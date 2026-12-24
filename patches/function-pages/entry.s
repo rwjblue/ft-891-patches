@@ -93,15 +93,29 @@ _fp_action:
 ; ER3 points just past the selected pointer. Descriptors are twice as wide.
 descriptor:
 	mov.l er3, er1
+	cmp.l #fp_tools+4, er1
+	blo .Ldesc_ext
+	cmp.l #fp_tools+24, er1
+	bhi .Ldesc_ext
 	sub.l #fp_tools+4, er1
 	shll.l er1
 	add.l #fp_descriptors, er1
 	rts
+.Ldesc_ext:
+	sub.l #fp_tools_ext+4, er1
+	shll.l er1
+	add.l #fp_descriptors_ext, er1
+	rts
 
-; ER3 iterates immutable tool slots. Return the next callback in ER2 or 0.
+; ER3 iterates immutable tool slots (0..5 at fp_tools, 6..11 at fp_tools_ext).
+; Return the next callback in ER2 or 0.
 next_tool:
 	cmp.l #fp_tools+24, er3
-	bhs .Lend
+	bne .Lnt_check_ext
+	mov.l #fp_tools_ext, er3
+.Lnt_check_ext:
+	cmp.l #fp_tools_ext+24, er3
+	beq .Lend
 	mov.l @er3+, er2
 	cmp.l #0x40000, er2
 	blo next_tool
@@ -231,6 +245,22 @@ _fp_cycle:
 	stm.l er0-er3, @-er7
 	jsr @beep_key_click:24
 	ldm.l @er7+, er0-er3
+	; With 7..12 tools, tapping F on page 1 (cursor < 6) advances to page 2
+	; (cursor = 6); tapping F on page 2 resets cursor to 0 and leaves MODS.
+	mov.b @fp_count:24, r1l
+	cmp.b #7, r1l
+	blo .Lstock
+	mov.b @fp_cursor:24, r1l
+	cmp.b #6, r1l
+	bhs .Lleave_p2
+	mov.b #6, r1l
+	mov.b r1l, @fp_cursor:24
+	sub.w r1, r1
+	mov.w r1, @fp_press:24
+	rts
+.Lleave_p2:
+	sub.b r1l, r1l
+	mov.b r1l, @fp_cursor:24
 .Lstock:
 	mov.w r0, @-er7
 	bsr dismiss_view:16
@@ -533,9 +563,23 @@ _fp_frame:
 	stm.l er4-er6, @-er7
 	mov.l #grid, er5
 	mov.b @fp_cursor:24, r0l
-	mov.b r0l, @er5
-	sub.l er1, er1
 	mov.b @fp_count:24, r1l
+	sub.w r6, r6                 ; r6l = page (0 or 1), r6h = skip count (0 or 6)
+	cmp.b #7, r1l
+	blo .Lpage_ok
+	cmp.b #6, r0l
+	blo .Lpage1
+	mov.b #1, r6l
+	mov.b #6, r6h
+	add.b #-6, r0l
+	add.b #-6, r1l
+	bra .Lpage_ok
+.Lpage1:
+	mov.b #6, r1l
+.Lpage_ok:
+	mov.b r0l, @er5
+	extu.w r1
+	extu.l er1
 	mov.b @(layouts:32,er1), r0l
 	mov.b r0l, @(1,er5)
 	mov.l #heading, er1
@@ -580,6 +624,24 @@ _fp_frame:
 	dec.b r0l
 	bne .Ltitle
 	mov.b @fp_feedback:24, r0l
+	bne .Lcheck_dest
+	mov.b @fp_count:24, r0h
+	cmp.b #7, r0h
+	blo .Lcells:16
+	mov.b #'1', r0h
+	add.b r6l, r0h               ; '1' for page 1, '2' for page 2
+	bsr has_any_binder:16
+	beq .Lpage_hint_hdr
+	mov.b r0h, @grid+8:24        ; "MODS 1/2        " / "MODS 2/2        "
+	mov.b #'/', r0h
+	mov.b r0h, @grid+9:24
+	mov.b #'2', r0h
+	mov.b r0h, @grid+10:24
+	bra .Lcells:16
+.Lpage_hint_hdr:
+	mov.b r0h, @grid+7:24        ; "MODS1 CLAR:BIND " / "MODS2 CLAR:BIND "
+	bra .Lcells:16
+.Lcheck_dest:
 	cmp.b #2, r0l
 	blo .Lcells
 	mov.l @skp_marker:24, er2
@@ -628,8 +690,21 @@ _fp_frame:
 	dec.b r0l
 	bne .Lwipe
 	mov.l #fp_tools, er4
+.Lskip_page:
+	mov.b r6h, r6h
+	beq .Ldraw_page
+	mov.l er4, er3
+	bsr next_tool:16
+	beq .Ldrawn
+	mov.l er3, er4
+	dec.b r6h
+	bra .Lskip_page
+.Ldraw_page:
+	mov.b #6, r6h                ; at most six wide cells per MODS page
 	mov.b #3, r6l
 .Ldraw:
+	mov.b r6h, r6h
+	beq .Ldrawn
 	mov.l er4, er3
 	bsr next_tool:16
 	beq .Ldrawn
@@ -638,6 +713,7 @@ _fp_frame:
 	sub.b r0l, r0l           ; DRAW: ER1 points to one six-byte cell
 	jsr @er2
 	add.l #6, er5
+	dec.b r6h
 	dec.b r6l
 	bne .Ldraw
 	add.l #12, er5           ; second row starts at wire slot 5

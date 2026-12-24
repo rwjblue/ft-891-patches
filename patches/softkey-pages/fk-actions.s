@@ -91,13 +91,20 @@ lookup_action:
 	mov.b r0h, @er1+
 	mov.b #'0', r0h
 	mov.b r0h, @er1+
-	mov.b r0h, @er1+
-	mov.b @(-1:16,er5), r0h
+	mov.b @(-2:16,er5), r0h
+	mov.b @(-1:16,er5), r0l
+	inc.b r0l
+	cmp.b #'9', r0l
+	bls .Lcur_ok
+	mov.b #'0', r0l
 	inc.b r0h
+.Lcur_ok:
 	mov.b r0h, @er1+
+	mov.b r0l, @er1+
 	mov.b #';', r0h
 	mov.b r0h, @er1+
-	rts                            ; Z clear: send completed row
+	mov.b #1, r0l                  ; Z clear: send completed row
+	rts
 
 ; ER6 points to ",KIND:ID;". Return Y/N or zero (no trustworthy row).
 .Linstalled:
@@ -115,9 +122,19 @@ lookup_action:
 	bne .Ladvance
 	inc.b r4h
 	mov.l er3, er1
+	cmp.l #fp_tools+4, er1
+	blo .Ldesc_ext
+	cmp.l #fp_tools+24, er1
+	bhi .Ldesc_ext
 	sub.l #fp_tools+4, er1
 	shll.l er1
 	add.l #fp_descriptors, er1
+	bra .Ldesc_cmp
+.Ldesc_ext:
+	sub.l #fp_tools_ext+4, er1
+	shll.l er1
+	add.l #fp_descriptors_ext, er1
+.Ldesc_cmp:
 	mov.b @er1, r0l
 	cmp.b r4l, r0l
 	bne .Ladvance
@@ -126,7 +143,12 @@ lookup_action:
 	mov.l er1, er2
 .Ladvance:
 	cmp.l #fp_tools+24, er3
-	blo .Lslot
+	bne .Ladv_ext
+	mov.l #fp_tools_ext, er3
+	bra .Lslot
+.Ladv_ext:
+	cmp.l #fp_tools_ext+24, er3
+	bne .Lslot
 	mov.b @fp_count:24, r0l
 	beq .Lmissing:16
 	cmp.b r4h, r0l

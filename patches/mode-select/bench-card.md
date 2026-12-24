@@ -1,11 +1,13 @@
-# Mode & Sideband Select 1.0.0 — receive-only checks
+# Mode & Sideband Select 1.1.0 — receive-only checks
 
-## Radio test · 2026-12-23
+## Radio test · 2026-12-23 (`1.0.0`)
 
-Verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_pro; see
+Version `1.0.0` was verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_pro; see
 [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): Mode & Sideband Select,
 16-count dial sensitivity, Menu `11-07 SSB BFO` restore to `AUTO` on sideband
-pick, and retention across a power cycle without mode change.
+pick, and retention across a power cycle without mode change. Version `1.1.0`
+adds optional `MODS -> MODE` (`TOOL:MODE`, `0xa8`) hotkey binding (simulator
+tested; re-verify on hardware with the checks below).
 
 Keep transmit disabled during deeper checks. Record the build code,
 manifest, board versions, starting frequencies and modes for both VFOs,
@@ -40,4 +42,14 @@ Menu 11-07 and Menu 07-11. Restore the original settings after the checks.
   CW frequency. Direct LSB ↔ USB changes must not move the dial.
 - [ ] Check a non-SSB choice by click. Check stock SSB selection
   on memory and QMB recall. With stock BAND, try both knobs in BAND SELECT.
-  With Band Up/Down check tap, FAST+BAND and hold.
+  With Band Up/Down or Band Key check tap, FAST+BAND and hold.
+- [ ] With Function Pages 1.2+, open F-LIST → MODS (Page 2 if > 6 tools are
+  installed), highlight **MODE**, and click MULTI. Expect MODE SELECT open with
+  the current mode highlighted, MULTI/BAND accept (including SSB SIDEBAND), and
+  F cancel.
+- [ ] Bind **MODE** (`TOOL:MODE`) to a plain soft key (`A`/`B`/`C`), a Shift
+  favorite (`F + A/B/C`), and Shift MULTI (`F + MULTI`). Invoke each on RX
+  (testing both chord release orders on `F + A/B/C` and `F + MULTI`): expect
+  MODE SELECT to stay open after chord release, confirm cleanly, and cancel on
+  `F`. Verify `F + turn MULTI` is a safe no-op and hotkeys are ignored while in
+  Menu or TX.
