@@ -13,6 +13,7 @@ from tools.acceptance import (
     RadioTestCase,
     RecommendedDistStack,
     RecommendedLayeredStack,
+    lcd_region_diff_count,
 )
 from tools.patchbuild import ROOT
 
@@ -83,6 +84,55 @@ class RecommendedPackAcceptanceTests(RecommendedDistStack, RadioTestCase):
             self.assert_sub_line("MLT:HF SSB PWR", board="panel")
 
         self.assert_on_operating_screen()
+
+    def test_voltmeter_yields_to_dvs_play_box(self) -> None:
+        self.assert_on_operating_screen()
+        self.assertEqual(self.panel_ram(0xFF2962)[0] & 0x04, 0)
+        self.assert_lcd_diff_against_stock(region=(140, 0, 20, 8), min_diff_pixels=20)
+
+        # Start DVS voice playback (PB01;): voltmeter v1.1 must yield to the
+        # top-right PLAY status box across initial draw and subsequent flushes.
+        self.assertEqual(self.cat("PB01;", wait_ms=350), "")
+        self.assertNotEqual(self.panel_ram(0xFF2962)[0] & 0x04, 0)
+        patched_play_lcd = self.lcd()
+        self.advance(300)
+        patched_play_flushed_lcd = self.lcd()
+
+        # Stop playback (PB00;) and confirm NN.NV restores cleanly.
+        self.assertEqual(self.cat("PB00;", wait_ms=350), "")
+        self.assertEqual(self.panel_ram(0xFF2962)[0] & 0x04, 0)
+        self.assert_lcd_diff_against_stock(region=(140, 0, 20, 8), min_diff_pixels=20)
+        self.assert_wdt_healthy()
+
+        # Capture stock LCD under the exact same PB01; sequence and confirm zero
+        # pixel corruption inside the top-right PLAY box (cols 108..160, pages 0..1).
+        self.restore_baseline(self._session.boot_snapshot((), ())[0])
+        stock_idle_lcd = self.lcd()
+        self.assertEqual(self.cat("PB01;", wait_ms=350), "")
+        stock_play_lcd = self.lcd()
+        self.advance(300)
+        stock_play_flushed_lcd = self.lcd()
+
+        self.assertGreaterEqual(
+            lcd_region_diff_count(
+                stock_idle_lcd, stock_play_lcd, region=(108, 0, 52, 16)
+            ),
+            30,
+        )
+        self.assertEqual(
+            lcd_region_diff_count(
+                stock_play_lcd, patched_play_lcd, region=(108, 0, 52, 16)
+            ),
+            0,
+        )
+        self.assertEqual(
+            lcd_region_diff_count(
+                stock_play_flushed_lcd,
+                patched_play_flushed_lcd,
+                region=(108, 0, 52, 16),
+            ),
+            0,
+        )
 
     def test_profile_round_trip_with_shift_multi_and_band_filters(self):
         self.set_cat("MD02;", "PC037;", "KS025;")

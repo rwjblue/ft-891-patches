@@ -2,7 +2,7 @@
 # Single source of truth for upstream patch digests across ft-891-patches (RadioSim
 # acceptance, bench-kit, changelog validation) and ft-891-firmware-study (site/web/catalog.js).
 repo = "rwjblue/891flash"
-revision = "790c7db19453c19e5c42564c5a55b99ff286d1e6"
+revision = "0f8d9e4a343b409ec3a9cfda63a497c08204bba6"
 
 # Ordered list of upstream patches included in the Recommended Pack (stack order).
 recommended = [
@@ -14,8 +14,8 @@ recommended = [
 # Keys match catalog IDs in ft-891-firmware-study/site/web/catalog.js (without "ft891_" prefix).
 [patches.voltmeter]
 file = "ft891_voltmeter.patch.json"
-version = "1.0"
-sha256 = "a00d6ea01db681387289392b431cc6f679bbafa2241b7311e92fbb76ce388929"
+version = "1.1"
+sha256 = "f1cf5a955cac90edb9f58af9e2b4a444d790d56a7fdbe58548760082f61782d2"
 
 [patches.bandupdown]
 file = "ft891_bandupdown.patch.json"
