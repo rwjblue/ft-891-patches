@@ -135,6 +135,8 @@ FP_KEY_FLAGS_ADDR = 0xFF200F
 FP_POPUP_FLAGS_ADDR = 0xFF2031
 FP_TOOLS_TABLE_START = 0x049000
 FP_TOOLS_TABLE_END = 0x049018
+FP_TOOLS_EXT_START = 0x049E80
+FP_TOOLS_EXT_END = 0x049E98
 
 # Menu-bus optional MBH1 helper ABI (MAIN 01-10, 0x051184..0x05119b).
 MB_HELPER_ABI_ADDR = 0x051184
@@ -698,23 +700,31 @@ def default_contract_exceptions(
                 ),
             ]
         )
-        if main_image is not None and len(main_image) >= FP_TOOLS_TABLE_END:
-            for slot_off in range(FP_TOOLS_TABLE_START, FP_TOOLS_TABLE_END, PTR_SIZE):
-                ptr = int.from_bytes(main_image[slot_off : slot_off + PTR_SIZE], "big")
-                if 0x040000 <= ptr < 0x060000 and (ptr & 1) == 0:
-                    for phase in ("CANCEL", "TICK", "CLEANUP"):
-                        excs.append(
-                            ContractException(
-                                id=f"function-pages.dismiss_tool_0x{ptr:06x}_{phase.lower()}",
-                                actor="function-pages",
-                                entry_or_phase=phase,
-                                access_kind="jump",
-                                lo=ptr,
-                                hi=ptr + 2,
-                                rationale=f"function-pages _fp_event ({phase}) dismiss_view tail-jumps to an installed MODS tool handler with DISMISS.",
-                                test_ref="tests/test_acceptance_contracts.py::test_function_pages_lifecycle_client_exceptions_and_no_lease",
+        if main_image is not None:
+            for tbl_start, tbl_end in (
+                (FP_TOOLS_TABLE_START, FP_TOOLS_TABLE_END),
+                (FP_TOOLS_EXT_START, FP_TOOLS_EXT_END),
+            ):
+                if len(main_image) < tbl_end:
+                    continue
+                for slot_off in range(tbl_start, tbl_end, PTR_SIZE):
+                    ptr = int.from_bytes(
+                        main_image[slot_off : slot_off + PTR_SIZE], "big"
+                    )
+                    if 0x040000 <= ptr < 0x060000 and (ptr & 1) == 0:
+                        for phase in ("CANCEL", "TICK", "CLEANUP"):
+                            excs.append(
+                                ContractException(
+                                    id=f"function-pages.dismiss_tool_0x{ptr:06x}_{phase.lower()}",
+                                    actor="function-pages",
+                                    entry_or_phase=phase,
+                                    access_kind="jump",
+                                    lo=ptr,
+                                    hi=ptr + 2,
+                                    rationale=f"function-pages _fp_event ({phase}) dismiss_view tail-jumps to an installed MODS tool handler with DISMISS.",
+                                    test_ref="tests/test_acceptance_contracts.py::test_function_pages_lifecycle_client_exceptions_and_no_lease",
+                                )
                             )
-                        )
     if has_swr_plot:
         excs.append(
             ContractException(

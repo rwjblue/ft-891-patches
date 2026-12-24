@@ -1,11 +1,12 @@
 ; Sparse table, last slot, cancellation, failure with a legacy input bus.
 	.h8300sx
 	.data
-	.global fp_tools, fp_active, fp_count, fp_cursor, key_bus_api
+	.global fp_tools, fp_tools_ext, fp_active, fp_count, fp_cursor, key_bus_api
 	.global popup, key_flags, held_keys, radio_mode, cw_edit, panel_list
 	.global special_mode, wait_flags, tx_seq, stock_page, grid
 fp_tools: .long -1, tool, 0, 0x40001, 0x60000, tool
-	.global fp_descriptors, fp_press, fp_feedback, fp_slot, fp_notice
+fp_tools_ext: .long -1, -1, -1, -1, -1, -1
+	.global fp_descriptors, fp_descriptors_ext, fp_press, fp_feedback, fp_slot, fp_notice
 	.global skp_marker, skp_bind
 	.global fav_bind_marker, fav_bind_mods
 	.global fk_multi_marker, fk_multi_valid, fk_multi_bind
@@ -19,6 +20,8 @@ fp_descriptors:
 	.ascii "OTHER"
 	.byte 0xa0, 1, 4
 	.ascii "MODS "
+fp_descriptors_ext:
+	.space 48
 fp_press: .byte 0
 fp_feedback: .byte 0
 fp_slot: .byte 0
@@ -435,6 +438,75 @@ _main:
 	check popup, 0
 	check multi_bound_code, 0xa5
 	check confirms, 5
+
+	; Extended MODS slots (6..11) + 2-page wide-box pagination when fp_count == 7.
+	mov.l #tool, er0
+	mov.l er0, @fp_tools:24
+	mov.l er0, @fp_tools+4:24
+	mov.l er0, @fp_tools+8:24
+	mov.l er0, @fp_tools+12:24
+	mov.l er0, @fp_tools+16:24
+	mov.l er0, @fp_tools+20:24
+	mov.l er0, @fp_tools_ext:24
+	mov.b #0xa8, r0l
+	mov.b r0l, @fp_descriptors_ext:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_descriptors_ext+1:24
+	mov.b #4, r0l
+	mov.b r0l, @fp_descriptors_ext+2:24
+	mov.b #'M', r0l
+	mov.b r0l, @fp_descriptors_ext+3:24
+	mov.b #'O', r0l
+	mov.b r0l, @fp_descriptors_ext+4:24
+	mov.b #'D', r0l
+	mov.b r0l, @fp_descriptors_ext+5:24
+	mov.b #'E', r0l
+	mov.b r0l, @fp_descriptors_ext+6:24
+	mov.b #' ', r0l
+	mov.b r0l, @fp_descriptors_ext+7:24
+	sub.b r0l, r0l                ; INIT recounts 7 tools across both tables
+	jsr @_fp_event
+	check fp_count, 7
+	; FPA1 read-only lookup resolves extended slot 6 descriptor at fp_descriptors_ext+2.
+	mov.w #0x00a8, r0
+	jsr @_fp_action
+	cmp.l #fp_descriptors_ext+2, er1
+	bne .Lfail:16
+	; FPA1 SHORTCUT sets fp_cursor = 6 and invokes slot 6 with r0l = 8.
+	sub.w r0, r0
+	mov.w r0, @request:24
+	mov.b r0l, @picked:24
+	mov.w #0x01a8, r0
+	jsr @_fp_action
+	check fp_cursor, 6
+	check picked, 8
+	check fp_active, 0
+	; Page 1 frame (fp_cursor = 0, fp_count = 7) uses layout 2 + "MODS1 CLAR:BIND ".
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #1, r0l
+	mov.b r0l, @fp_active:24
+	sub.b r0l, r0l
+	mov.b r0l, @fp_cursor:24
+	jsr @_fp_frame
+	check grid, 0                 ; local cursor 0
+	check grid+1, 2               ; layout 2 (6 wide cells)
+	check grid+7, '1'             ; "MODS1 CLAR:BIND "
+	; Tap F on Page 1 advances to Page 2 (fp_cursor = 6) without leaving MODS.
+	sub.b r0l, r0l
+	jsr @_fp_cycle
+	check fp_active, 1
+	check fp_cursor, 6
+	; Page 2 frame (fp_cursor = 6, fp_count = 7) uses layout 5 + local cursor 0 + "MODS2".
+	jsr @_fp_frame
+	check grid, 0                 ; local cursor 0
+	check grid+1, 5               ; layout 5 (2 wide cells, 1 populated)
+	check grid+7, '2'             ; "MODS2 CLAR:BIND "
+	; Tap F on Page 2 resets fp_cursor = 0 and leaves MODS to stock FUNCTION-1.
+	sub.b r0l, r0l
+	jsr @_fp_cycle
+	check fp_active, 0
+	check fp_cursor, 0
 
 	cmp.l er6, er7
 	bne .Lfail:16

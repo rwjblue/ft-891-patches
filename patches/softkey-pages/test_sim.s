@@ -77,9 +77,11 @@ cat_cmd_buffer: .space 60
 faults: .space 1
 fk_case: .space 1
 	.global fp_marker, fp_action, held_keys, panel_link, scan_flags, quick_flags
-	.global fp_tools, fp_descriptors, fp_count
+	.global fp_tools, fp_tools_ext, fp_descriptors, fp_descriptors_ext, fp_count
 fp_tools: .space 24
+fp_tools_ext: .space 24
 fp_descriptors: .space 56
+fp_descriptors_ext: .space 48
 fp_count: .space 1
 	.align 4
 fp_marker: .space 4

@@ -958,6 +958,52 @@ symbol = "dsp_entry"
             with self.assertRaisesRegex(ValueError, "dsp_dat_budget.*stock DSP image"):
                 validate_allocations([solo_too_big], upstream=load_upstream())
 
+    def test_optional_function_pages_action_without_requires(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fp = self._make_patch(
+                root,
+                "function-pages",
+                0x49020,
+                32,
+                slots_range=(0x49E80, 0x49E98),
+            )
+            fp.write_text(
+                fp.read_text()
+                + """
+[[allocations.main_slots]]
+start = 0x49e00
+end = 0x49e68
+note = "descriptors"
+""",
+                encoding="utf-8",
+            )
+            # Optional MODS tool with [[actions]] does not need requires = ["function-pages"].
+            opt = self._make_patch(
+                root, "opt-tool", 0x43180, 32, ptrs=((0x49E80, "erased"),)
+            )
+            opt.write_text(
+                opt.read_text()
+                + """
+[[actions]]
+type = "tool"
+id = "OPT"
+label = "OPT"
+assignable = true
+code = 0xaf
+callback = "_e"
+""",
+                encoding="utf-8",
+            )
+            validate_allocations([fp, opt], upstream=load_upstream())
+
+            # Without [[actions]], an erased ptr in function-pages slots is still rejected.
+            rogue = self._make_patch(
+                root, "rogue-tool", 0x43200, 32, ptrs=((0x49E84, "erased"),)
+            )
+            with self.assertRaisesRegex(ValueError, "not listed in requires"):
+                validate_allocations([fp, rogue], upstream=load_upstream())
+
 
 if __name__ == "__main__":
     unittest.main()

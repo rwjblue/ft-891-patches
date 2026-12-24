@@ -11,6 +11,7 @@
 	.align 2
 	.global _select_open, _select_key, _select_turn, _select_dial
 	.global _select_tick, _select_frame, _effective_mode, _pitch_shift
+	.global _select_tool
 
 ; r0l is the requested ID. Fall through the original dispatch for every
 ; other mode, fixed BFO and non-VFO context. Preserve the rest of er0.
@@ -272,8 +273,76 @@ _select_frame:
 
 	RX_GUARD_DEFINE_WALKER ms_rx_guard_walk
 
+; Optional Function Pages tool callback (MODS slot 6, TOOL:MODE, code 0xa8).
+; DRAW writes [4, 'M', 'O', 'D', 'E', ' ']; SELECT closes MODS so RUN_RX opens
+; MODE SELECT on normal RX; SHORTCUT opens MODE SELECT directly from plain
+; A/B/C, F+A/B/C, or F+push MULTI. Preserves er4..er6 and sp.
+_select_tool:
+	cmp.b #0, r0l
+	bne .Ltool_sel
+	mov.l #tool_label, er2
+	mov.b #6, r0l
+.Ltool_draw:
+	mov.b @er2+, r0h
+	mov.b r0h, @er1+
+	dec.b r0l
+	bne .Ltool_draw
+	rts
+.Ltool_sel:
+	cmp.b #1, r0l
+	bne .Ltool_run
+	mov.w #0x5258, r0          ; CLOSE: leave MODS before opening MODE SELECT
+	rts
+.Ltool_run:
+	cmp.b #7, r0l              ; RUN_RX
+	beq .Ltool_open
+	cmp.b #8, r0l              ; SHORTCUT
+	bne .Ltool_ret
+.Ltool_open:
+	mov.l #ms_tool_guards, er2
+	bsr ms_rx_guard_walk:16
+	beq .Ltool_ret
+	mov.b @port2:24, r0l
+	and.b #0x90, r0l
+	cmp.b #0x90, r0l
+	bne .Ltool_ret
+	stm.l er4-er6, @-er7
+	btst #3, @popup:24
+	beq .Ltool_no_aux
+	jsr @panel_popup_aux_close:24
+.Ltool_no_aux:
+	mov.b @popup:24, r0l
+	and.b #0x3f, r0l
+	or.b #0x20, r0l
+	mov.b r0l, @popup:24
+	bsr _select_open:16
+	bset #2, @trigger:24
+	jsr @vfo_load_rx:24
+	jsr @get_operating_mode_id:24
+	and.b #0x0f, r0l
+	cmp.b #10, r0l
+	bls .Ltool_cur
+	sub.b r0l, r0l
+.Ltool_cur:
+	extu.w r0
+	extu.l er0
+	mov.b @(mode_cursor_map:32, er0), r0l
+	mov.b r0l, @mode_cursor:24
+	jsr @save_cursor:24
+	jsr @beep_long_hold_confirm:24
+	ldm.l @er7+, er4-er6
+.Ltool_ret:
+	sub.w r0, r0
+	rts
+
 	.section .rodata
 	.align 2
+ms_tool_guards:
+	RX_GUARD_ENTRY cw_edit, 0x80
+	RX_GUARD_ENTRY panel_list, 0x90
+	RX_GUARD_ENTRY special_mode, 0x82
+	RX_GUARD_ENTRY popup, 0xf0
+	RX_GUARD_ENTRY tuner_active, 0x02
 ms_rx_guards:
 	RX_GUARD_ENTRY radio_mode, 0x89
 	RX_GUARD_ENTRY tx_state, 0xff
@@ -283,6 +352,9 @@ ms_rx_guards:
 	RX_GUARD_ENTRY cat_control, 0x80
 	RX_GUARD_ENTRY phdr, 0x04
 	RX_GUARD_END
+tool_label:
+	.byte 4
+	.ascii "MODE "
 labels:
 	.ascii "SSB SIDEBAND    "
 	.byte 3

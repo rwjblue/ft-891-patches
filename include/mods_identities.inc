@@ -19,5 +19,7 @@
 	.asciz ",TOOL:ECO;"
 	.byte 0xa7
 	.asciz ",TOOL:CWDEC;"
+	.byte 0xa8
+	.asciz ",TOOL:MODE;"
 	.byte 0
 	.endm

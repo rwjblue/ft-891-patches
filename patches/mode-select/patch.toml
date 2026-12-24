@@ -1,7 +1,15 @@
 name = "FT-891 Mode & Sideband Select"
-version = "1.0.0"
-note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO."
+version = "1.1.0"
+note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO. Optionally registers MODS -> MODE (TOOL:MODE, code 0xa8) when Function Pages 1.2+ is installed so Mode Select can also be launched from MODS or bound to plain A/B/C, F+A/B/C, or F+MULTI without requiring Function Pages for standalone hold-BAND use."
 requires = ["key-bus"]
+
+[[actions]]
+type = "tool"
+id = "MODE"
+label = "MODE"
+assignable = true
+code = 0xa8
+callback = "_select_tool"
 
 [testing]
 status = "bench"
@@ -23,7 +31,7 @@ release = "01-10"
 address = 0x43180
 sources = ["entry.s"]
 over = "erased"
-size = 756
+size = 948
 
 # Replace the first compare/branch pair of get_effective_rx_mode_id.
 [[target.main.hook]]
@@ -93,6 +101,13 @@ address = 0x402c8
 symbol = "_select_turn"
 over = "erased"
 
+# Optional Function Pages 1.2+ MODS slot 6 (TOOL:MODE, code 0xa8).
+# Ignored when function-pages is not installed; hold-BAND works standalone.
+[[target.main.ptr]]
+address = 0x49e80
+symbol = "_select_tool"
+over = "erased"
+
 [target.main.symbols]
 phase = 0xff908f
 key_flags = 0xff200f
@@ -100,9 +115,13 @@ wait_flags = 0xff2011
 mox = 0xff2018
 spot = 0xff2019
 radio_mode = 0xff2023
+cw_edit = 0xff2024
+tuner_active = 0xff202b
 trigger = 0xff2030
 popup = 0xff2031
+panel_list = 0xff2032
 cat_control = 0xff2034
+special_mode = 0xff2045
 timer = 0xff23d4
 tx_state = 0xff23fc
 dial_prev = 0xff241e
@@ -116,18 +135,22 @@ bfo = 0xff8d6c
 phdr = 0xfffba4
 port2 = 0xffff41
 save_menu = 0x002576
+vfo_load_rx = 0x003a52
 refresh = 0x003b90
 plain_vfo = 0x003b9e
+panel_popup_aux_close = 0x004024
 save_cursor = 0x00277c
 open_timer = 0x0069c2
 short_timer = 0x0069ce
 stock_tick = 0x0069da
 close_band = 0x006a64
+mode_cursor_map = 0x006ade
 close_mode = 0x006aea
 prepare_mode = 0x006b7a
 apply_lsb = 0x006c5e
 apply_usb = 0x006c6c
 pitch_shift = 0x006e64
+get_operating_mode_id = 0x026952
 allows_bfo = 0x026996
 stock_usb_or_other = 0x0269da
 stock_lsb = 0x026a00
@@ -136,4 +159,5 @@ dial_done = 0x00b6c0
 step_band = 0x00b79e
 step_wrap = 0x00bf8c
 beep = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
 build_mode = 0x0250d8

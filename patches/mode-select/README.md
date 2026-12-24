@@ -1,7 +1,7 @@
 # Mode & Sideband Select (`mode-select`)
 
-**1.0.0 · MAIN 01-10 · Radio tested.** Requires [Key Bus](../key-bus/README.md)
-1.1 or newer. Works with stock PANEL and DSP. No favorite or key assignment needed.
+**1.1.0 · MAIN 01-10 · Simulator tested (`1.0.0` radio tested).** Requires [Key Bus](../key-bus/README.md)
+1.1 or newer. Works with stock PANEL and DSP. Hold **BAND** works standalone with no favorite, key assignment, or Function Pages dependency; when [Function Pages 1.2+](../function-pages/README.md) is installed, **MODE** (`TOOL:MODE`, code `0xa8`) also appears on **MODS** and can be bound to plain **A/B/C**, **F + A/B/C**, or **F + MULTI**.
 
 ## Pick a mode
 
@@ -41,6 +41,17 @@ sideband in the picker restores 11-07 to AUTO so your VFO choice takes effect.
 Memory and QMB recall keep the stock SSB path. Other modes keep their own
 settings.
 
+## Bind Mode Select to a hotkey (optional)
+
+When [Function Pages 1.2+](../function-pages/README.md) is installed alongside `mode-select`, **MODE** (`TOOL:MODE`, `0xa8`) appears automatically on the **MODS** grid (on Page 2 if more than six MODS tools are installed) without making Function Pages a hard requirement for standalone hold-**BAND** use:
+
+- **Launch from MODS:** tap **F** through F-LIST to **MODS**, highlight **MODE**, and click **MULTI**.
+- **Plain soft key (`A` / `B` / `C`):** with [Soft-key pages 2.4+](../softkey-pages/README.md), highlight **MODE** on **MODS** and hold **A**, **B**, or **C** (or assign `TOOL:MODE` via CAT `FK01W`).
+- **Shift favorite (`F + A/B/C`):** with [Menu Favorites 1.15+](../menu-favorites/README.md), highlight **MODE** on **MODS** and press **F + A/B/C** (works with or without Soft-key pages).
+- **Shift MULTI (`F + MULTI`):** with [Shift MULTI 0.8+](../shift-multi/README.md), highlight **MODE** on **MODS** and press **F + MULTI** (works with or without Soft-key pages). Turning **F + MULTI** stays a safe no-op; pushing **F + MULTI** on RX opens **MODE SELECT**.
+
+Releasing **F** and the second key in either order leaves **MODE SELECT** open. Hotkey launches enforce full RX/screen guards (blocked during TX, Menu, scope, or other open popups/lists).
+
 ## Pick a band
 
 When BAND SELECT is available, tap BAND, turn either knob, then click MULTI or
@@ -50,7 +61,10 @@ FAST+BAND still steps down instead of opening that picker.
 ## Implementation and verification
 
 Key Bus modal slot 5 handles MULTI and BAND down; turn slot 2 shares the stock
-direction flag. The stock popup timer no longer counts down. Four in-place edits
+direction flag. Optional Function Pages 1.2+ extended slot 6 (`0x49e80`,
+descriptor `0x49e38`, permanent code `0xa8` / `TOOL:MODE`) exposes `_select_tool`
+(`DRAW`, `SELECT` → `CLOSE`, `RUN_RX` and `SHORTCUT`) while remaining inert if
+Function Pages is not installed. The stock popup timer no longer counts down. Four in-place edits
 make a VFO dial step 16 counts and drop the leftover count after each step. Stock PANEL draws the grid. One byte at `0xff908f` holds the temporary
 picker state. Stock mode handlers update the VFO record, not a new FRAM slot.
 Only a confirmed selection with a fixed override saves Menu 11-07.
@@ -63,4 +77,4 @@ See [patch.toml](patch.toml) for addresses.
 
 Run `mise -E h8 run verify-all mode-select`, then the [dual-MCU tests](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware)
 with filters `mode-select recommended_pack`. Follow the [receive-only bench card](bench-card.md)
-for physical confirmation. Tracking: [#38](https://github.com/rwjblue/ft-891-patches/issues/38).
+for physical confirmation. Tracking: [#38](https://github.com/rwjblue/ft-891-patches/issues/38), [#295](https://github.com/rwjblue/ft-891-patches/issues/295).

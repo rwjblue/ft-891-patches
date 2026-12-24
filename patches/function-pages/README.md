@@ -26,7 +26,7 @@ Use Function Pages `1.1.0+` with any combination of [Soft-key pages](../softkey-
 1. In receive, if binding a plain key, choose the desired mode bank on **P1** (SSB, CW, DATA, FM) or **P2**
    with **F + CLAR**. Tap **F** through F-LIST until **MODS** appears. Stay on
    the grid, not a tool's own screen.
-2. **For a tool**, highlight **QTUNE**, **SWEEP**, **PROFL**, **PLOT**, **PWR**, or **CWDEC** with MULTI. Don't push
+2. **For a tool**, highlight **QTUNE**, **SWEEP**, **PROFL**, **PLOT**, **PWR**, **CWDEC**, or **MODE** with MULTI (when more than six tools are installed, tap **F** or keep turning **MULTI** past the sixth tool to flip between **MODS1** and **MODS2**). Don't push
    MULTI: that runs the tool. **For the grid itself**, tap **CLAR** on the
    grid and check for `BIND MODS: A B C` (with Soft-key pages) or `BIND MODS: F+KEY` (with Menu Favorites or Shift MULTI alone). Tap CLAR or F again to cancel.
    A short letter tap, MULTI push or turn also cancels the prompt.
@@ -43,7 +43,8 @@ Use Function Pages `1.1.0+` with any combination of [Soft-key pages](../softkey-
    selecting anything. **PWR** opens live RX power editing for the active TX
    band and mode without transmitting (and turns live on `F + turn MULTI`).
    **PROFL** opens the four-slot profile picker directly; **PLOT** opens the SWR
-   plot preview directly; **CWDEC** toggles CW send decode directly.
+   plot preview directly; **CWDEC** toggles CW send decode directly; **MODE**
+   opens [Mode & Sideband Select](../mode-select/README.md) directly on RX.
    On idle RX a fresh **QTUNE** press (plain `A`/`B`/`C`, `F + A/B/C`, or `F + push MULTI`) immediately requests
    [Quick Tune](../quick-tune/README.md). Tap **SWEEP** (`A`/`B`/`C`, `F + A/B/C`, or `F + push MULTI`) for [one automatic
    pass](../swr-sweep/README.md); release within one second (only `MULTI` in `MODS` repeats).
@@ -64,8 +65,12 @@ stays inert until replaced or the same action returns. Recheck your labels after
   Never append an index to the six-element stock cursor array.
 - At 0x022308 call the stock grid builder once and rewrite only its grid
   block before display comparison. Keep stock PANEL and the common payload.
-  Layouts 5, 10, 3 and 2 support up to 2, 3, 5 and 6 tools respectively.
-  Some layouts leave empty boxes. Empty boxes aren't selectable.
+  Layouts 5, 10, 3 and 2 support up to 2, 3, 5 and 6 wide five-character cells
+  per page. When 7–12 tools are installed, MODS paginates across two wide-box
+  pages (`MODS 1/2` / `MODS 2/2`, or `MODS1 CLAR:BIND` / `MODS2 CLAR:BIND` with
+  a binder installed): turning MULTI steps smoothly across all tools, and
+  tapping F advances Page 1 → Page 2 → FUNCTION-1. Some layouts leave empty
+  boxes; empty boxes aren't selectable.
 - [Key Bus 1.1](../key-bus/README.md) modal slot 4 and turn slot 0 keep
   stock actions and assignments out of the grid. Require its KBT1 marker at
   init. A press owns the gesture through release, even after dismissal.
@@ -76,9 +81,12 @@ stays inert until replaced or the same action returns. Recheck your labels after
 
 ## Experimental tool interface
 
-Six optional erased MAIN pointer slots starting at 0x49000, four bytes
-apart. Use a placed even callback in [0x40000, 0x60000) and declare a
-function-pages dependency. Holes are skipped in display and selection order.
+Twelve optional erased MAIN pointer slots in display order: base slots 0–5 at
+`0x49000`–`0x49017` and extended slots 6–11 at `0x49e80`–`0x49e97`, four bytes
+apart. Use a placed even callback in `[0x40000, 0x60000)` and declare a
+`function-pages` dependency (or, for standalone mods with another primary entry
+point like `mode-select`, declare `[[actions]]` for optional MODS registration).
+Holes are skipped in display and selection order.
 Use ER0–3 and flags for scratch; preserve ER4–6 and SP. Return normally.
 
 - R0L = 0: draw exactly one attribute byte (length 1–5) and five padded
@@ -97,7 +105,9 @@ Use ER0–3 and flags for scratch; preserve ER4–6 and SP. Return normally.
   and calls the same tool synchronously, before release. The tool must check
   its own RX and safety conditions. Older providers never send RUN_RX.
   Quick Tune occupies slot 1 (0x49004); Profiles uses slot 3 (0x4900c);
-  Dynamic TX Power (`TOOL:PWR`, code `0xa5`) occupies slot 5 (0x49014).
+  Dynamic TX Power (`TOOL:PWR`, code `0xa5`) occupies slot 5 (0x49014);
+  Mode & Sideband Select (`TOOL:MODE`, code `0xa8`) optionally occupies
+  extended slot 6 (`0x49e80`).
 - R0L = 8: SHORTCUT, on the initial press of a bound plain key (`A`/`B`/`C`) or
   Shift hotkey (`F + A/B/C`, `F + push MULTI`). Recheck the actual held matrix
   and all normal tool guards. Returning `0x5047` (`PG`) or `0x5056` (`PV`) opens
@@ -129,16 +139,17 @@ Each owner declares `[[actions]]` in `patch.toml`. The public fields
 `type`, `id`, `label` and `assignable` feed the [v1 configuration registry](https://github.com/rwjblue/ft-891-firmware-study/blob/d717bd47dcb6a9653d79e6df6863d2bed7d732c2/docs/configuration-presets.md#where-the-registry-comes-from).
 Use the selected manifests, not the example registry. All shipping actions
 (`PAGE:MODS` when the grid is nonempty, `TOOL:QTUNE`, `TOOL:SWEEP`, `TOOL:PROFL`,
-`TOOL:PLOT`, `TOOL:PWR`, and `TOOL:CWDEC`) declare `assignable = true` and are
-exposed over CAT FK v1 on `MODEKEYS`/`PAGES` (via Soft-key pages), `FAV` (via
-Menu Favorites 1.14+), and `MULTI,SHIFT` (via Shift MULTI 0.8+ with Menu
-Favorites 1.14+), with `TOOL:PWR` also natively available on `FAV` and
+`TOOL:PLOT`, `TOOL:PWR`, `TOOL:CWDEC`, and `TOOL:MODE`) declare `assignable = true` and are
+exposed over CAT FK v1 on `MODEKEYS`/`PAGES` (via Soft-key pages 2.4+), `FAV` (via
+Menu Favorites 1.15+), and `MULTI,SHIFT` (via Shift MULTI 0.8+ with Menu
+Favorites 1.15+), with `TOOL:PWR` also natively available on `FAV` and
 `MULTI,SHIFT` even without Function Pages installed. No new gesture or tool command.
 
 `code` is a permanent internal byte for the typed ID. Never recycle or
 renumber one when moving a registration, changing a label or dropping a
 provider. `callback` connects a tool to its erased pointer. The [builder](../../tools/patchbuild.py)
-emits eight bytes at `0x49E00 + 8 × slot` (page in row 6): code, policy
+emits eight bytes at `0x49E00 + 8 × slot` for slots 0–5 (page at `0x49E30`) and
+`0x49E38 + 8 × (slot - 6)` for extended slots 6–11: code, policy
 (only 1 opts in), label length and five padded characters. No descriptor
 means grid-only. Allocation checks reject duplicate IDs and codes; structure
 checks require a declaration for each shipping registration.
