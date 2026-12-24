@@ -15,7 +15,7 @@ commit-message-default: auto
 ## Shared helpers (`include/`)
 
 - Check top-level `include/` before writing RX/TX safety guards, toast or sub-line overlays, live Menu helpers, TX-bus probes, mode/power resolution, or SWR math.
-- When non-trivial assembly macros/tables or C99 host-model helpers are needed by two or more patches, hoist them into `include/<name>.inc` and `include/<name>.h` rather than copy-pasting. `tools/patchbuild.py`, `tools/simrun.py`, and `mise/tasks/test-c` pass `-I <repo_root>`, so `.include "include/<name>.inc"` and `#include "include/<name>.h"` work out of the box.
+- When non-trivial assembly macros/tables or C99 host-model helpers are needed by two or more patches, hoist them into `include/<name>.inc` and `include/<name>.h` rather than copy-pasting. `tools/patchbuild.py`, `tools/simrun.ts`, and `mise/tasks/test-c` pass `-I <repo_root>`, so `.include "include/<name>.inc"` and `#include "include/<name>.h"` work out of the box.
 - Keep patches independently installable at runtime: use source-level includes instead of adding runtime `requires` solely to share helper code.
 - Keep stock ROM/RAM addresses in each patch's `[target.*.symbols]` (never hardcode raw addresses with `.equ` in `include/`), and never place shared folders under `patches/` (`tools/verify_patches.py` treats every `patches/*` directory as a patch).
 

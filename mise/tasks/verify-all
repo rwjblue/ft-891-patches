@@ -2,6 +2,7 @@
 #MISE description="Run full H8SX patch verification: check + link/disassembly audit + CPU simulator tests"
 set -euo pipefail
 
+source mise/require-node-tools.sh
 bash mise/tasks/check
 python -m tools.verify_patches "$@"
-python -m tools.simrun "$@"
+node tools/simrun.ts "$@"

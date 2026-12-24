@@ -52,6 +52,7 @@ jobs:
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
           version: 2026.12.2
+      - run: mise run setup
       - name: Install H8SX binutils
         env:
           H8_BUILD_JOBS: "4"
