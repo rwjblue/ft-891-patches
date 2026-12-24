@@ -414,6 +414,16 @@ hex = "10"
       "utf8",
     );
     verifyPatchStructure(root, catalog);
+
+    // Reject having both test-acceptance.ts and test_acceptance.py simultaneously
+    writeFileSync(join(pdir, "test-acceptance.ts"), "export {};\n", "utf8");
+    assert.throws(
+      () => verifyPatchStructure(root, catalog),
+      /found both test-acceptance\.ts and test_acceptance\.py/,
+    );
+    // Allow test-acceptance.ts alone
+    unlinkSync(join(pdir, "test_acceptance.py"));
+    verifyPatchStructure(root, catalog);
   });
 });
 

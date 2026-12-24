@@ -34,7 +34,6 @@ REQUIRED_FILES = (
     "bench-card.md",
     "test_host.c",
     "test_sim.s",
-    "test_acceptance.py",
 )
 
 DSP_REQUIRED_FILES = (
@@ -184,8 +183,10 @@ def verify_patch_structure(
             except ValueError as exc:
                 errors.append(f"patches/{patch_dir.name}/patch.toml: {exc}")
 
+        require_acceptance_suite = True
         if spec is not None and set(spec.targets) == {"dsp"}:
             required = DSP_REQUIRED_FILES
+            require_acceptance_suite = False
         elif spec is not None and "dsp" in spec.targets:
             required = (*REQUIRED_FILES, "test-dsp.test.ts")
         else:
@@ -194,6 +195,18 @@ def verify_patch_structure(
         for req in required:
             if not (patch_dir / req).is_file():
                 errors.append(f"patches/{patch_dir.name}: missing required file {req}")
+
+        if require_acceptance_suite:
+            has_ts = (patch_dir / "test-acceptance.ts").is_file()
+            has_py = (patch_dir / "test_acceptance.py").is_file()
+            if has_ts and has_py:
+                errors.append(
+                    f"patches/{patch_dir.name}: found both test-acceptance.ts and test_acceptance.py; keep only one"
+                )
+            elif not has_ts and not has_py:
+                errors.append(
+                    f"patches/{patch_dir.name}: missing required acceptance suite (test-acceptance.ts or test_acceptance.py)"
+                )
 
         if spec is not None:
             main = spec.targets.get("main")

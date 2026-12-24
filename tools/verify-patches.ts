@@ -41,8 +41,9 @@ export const REQUIRED_FILES = [
   "bench-card.md",
   "test_host.c",
   "test_sim.s",
-  "test_acceptance.py",
 ] as const;
+
+export const ACCEPTANCE_SUITE_FILES = ["test-acceptance.ts", "test_acceptance.py"] as const;
 
 export const DSP_REQUIRED_FILES = [
   "patch.toml",
@@ -229,10 +230,12 @@ export function verifyPatchStructure(
     }
 
     let required: readonly string[];
+    let requireAcceptanceSuite = true;
     if (spec !== null) {
       const targetKeys = Object.keys(spec.targets);
       if (targetKeys.length === 1 && targetKeys[0] === "dsp") {
         required = DSP_REQUIRED_FILES;
+        requireAcceptanceSuite = false;
       } else if (Object.hasOwn(spec.targets, "dsp")) {
         required = [...REQUIRED_FILES, "test-dsp.test.ts"];
       } else {
@@ -246,6 +249,24 @@ export function verifyPatchStructure(
       const reqPath = join(patchDir, req);
       if (!existsSync(reqPath) || !statSync(reqPath).isFile()) {
         errors.push(`patches/${patchName}: missing required file ${req}`);
+      }
+    }
+
+    if (requireAcceptanceSuite) {
+      const hasTs =
+        existsSync(join(patchDir, "test-acceptance.ts")) &&
+        statSync(join(patchDir, "test-acceptance.ts")).isFile();
+      const hasPy =
+        existsSync(join(patchDir, "test_acceptance.py")) &&
+        statSync(join(patchDir, "test_acceptance.py")).isFile();
+      if (hasTs && hasPy) {
+        errors.push(
+          `patches/${patchName}: found both test-acceptance.ts and test_acceptance.py; keep only one`,
+        );
+      } else if (!hasTs && !hasPy) {
+        errors.push(
+          `patches/${patchName}: missing required acceptance suite (test-acceptance.ts or test_acceptance.py)`,
+        );
       }
     }
 

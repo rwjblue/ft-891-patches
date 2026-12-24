@@ -277,18 +277,19 @@ _${cIdent}_entry:
   );
 
   writeFileSync(
-    join(patchDir, "test_acceptance.py"),
-    `"""Dual-MCU boot smoke test. Add feature-specific behavior before use."""
+    join(patchDir, "test-acceptance.ts"),
+    `/** Dual-MCU boot smoke test. Add feature-specific behavior before use. */
 
-from tools.acceptance import RadioTestCase
+import { RadioTestCase } from "../../tools/acceptance.ts";
 
+export class PatchAcceptanceTests extends RadioTestCase {
+  static override readonly patches = ["${slug}"] as const;
 
-class PatchAcceptanceTests(RadioTestCase):
-    patches = ("${slug}",)
-
-    def test_boot(self) -> None:
-        self.assert_on_operating_screen()
-        self.assert_wdt_healthy()
+  test_boot(): void {
+    this.assertOnOperatingScreen();
+    this.assertWdtHealthy();
+  }
+}
 `,
     "utf8",
   );
