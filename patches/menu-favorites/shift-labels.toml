@@ -5,7 +5,7 @@
 #   - include/menu_abbr_table.h                  (C99 table for host tests)
 #   - patches/menu-favorites/menu-abbreviations.md (human-readable lookup guide)
 #
-# Invariants enforced by tools/gen_menu_labels.py and CI:
+# Invariants enforced by tools/gen-menu-labels.ts and CI:
 #   - Exactly 159 numbered menu entries in stock index order (01-01..18-03)
 #   - Every menu abbreviation is 3 printable ASCII chars and globally unique
 #   - Zero menu abbreviations collide with any stock F-LIST label or reserved label

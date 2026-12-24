@@ -125,7 +125,7 @@ options = [
 - **`tools/verify_patches.py`:** Cross-checks the linked 32-byte `MENU_BUS_DESC`
   (and compiled `ENUM` 10-byte label table) in `linked.elf` byte-for-byte against
   `[[menu_items]]`, preventing firmware/manual drift.
-- **`tools/gen_catalog.py`:** Regenerates the `### Menu bus items` table in
+- **`tools/gen-catalog.ts`:** Regenerates the `### Menu bus items` table in
   `patches/README.md`.
 - **`ft-891-firmware-study` projection:** Reads `patches/*/patch.toml` directly
   (mirroring `[[actions]]` → `data/configuration/mods-actions.json`) into

@@ -23,7 +23,8 @@ jobs:
       - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
         with:
           version: 2026.12.2
-          install_args: python
+          install_args: node
+      - run: mise run setup
       - run: mise run changelog --write
       - name: Push updated changelogs to main
         env:

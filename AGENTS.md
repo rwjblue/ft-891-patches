@@ -9,7 +9,7 @@ commit-message-default: auto
 ## Public-file and non-redistribution rules
 
 - Commit original C/assembly patch source, `patch.toml` specs, tests, bench cards, and docs only. Never commit Yaesu firmware (`.zip`, `.sfl`, `.dat`, `.bin`), manual PDFs or verbatim manual text, disassembly listings, Ghidra projects (`.gpr`/`.rep`), or decompiled C exports.
-- `tools/check_public_files.py` runs inside `mise run check` and rejects `private/`, `work/`, `build/`, any `decomp/` directory, `*.rep`, and binary/vendor extensions.
+- `tools/check-public-files.ts` runs inside `mise run check` and rejects `private/`, `work/`, `build/`, any `decomp/` directory, `*.rep`, and binary/vendor extensions.
 - Keep patches small and original (hook stock addresses and call stock routines by address rather than lifting/copying stock routines or tables from private decompilation).
 
 ## Shared helpers (`include/`)

@@ -38,7 +38,7 @@ a retained token, normally. Use the acquire and inspect calls, not a symbol
 alias for the payload. Match the manifest owner and bound at all call sites.
 Only providers declare `bus_abi`. The local allocation checker validates
 ABI 1, unique slots and IDs, dependencies, pointer placement, capacity and
-physical claims. Regenerate with `mise exec -- python -m tools.gen_catalog`
+physical claims. Regenerate with `mise exec -- node tools/gen-catalog.ts`
 and run `mise run check`. Local declarations are not a runtime permission
 system. Existing stack metadata still carries dependencies and physical
 claims; outside tooling doesn't enforce the logical contract.

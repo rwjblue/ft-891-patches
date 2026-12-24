@@ -2,4 +2,5 @@
 #MISE description="Generate menu-favorites Shift-preview asm/C/Markdown tables from shift-labels.toml"
 set -euo pipefail
 
-python -m tools.gen_menu_labels "$@"
+source mise/require-node-tools.sh
+exec node tools/gen-menu-labels.ts "$@"

@@ -196,7 +196,7 @@ Every one of the 159 numbered Menu items has a **globally unique 3-character mne
 ### FRAM encoding & label codegen
 
 - **FRAM (`0x5800`–`0x5803`, 4 B):** `0x5800` = magic `'F'` (`0x46`), `0x5801`–`0x5803` = slots A/B/C. Byte values `0x00`–`0x9E` select numbered Menu indices `0..158`; `0x9F` selects Menu Bus `19-xx` (sidecar `0x5BF0`–`0x5BF3`); `0xA0`–`0xBF` select permanent `MODS` codes (`0xA0` `PAGE:MODS`, `0xA1` `QTUNE`, `0xA2` `SWEEP`, `0xA3` `PROFL`, `0xA4` `PLOT`, `0xA5` `TOOL:PWR`, `0xA7` `CWDEC`); `0xC0`–`0xEA` select `F-LIST` function IDs `0..42`.
-- **Single-source-of-truth labels:** [`shift-labels.toml`](shift-labels.toml) defines all 159 menu mnemonics and 44 `F-LIST` labels; `mise run gen-menu-labels` (`tools/gen_menu_labels.py`) generates `include/menu_abbr_table.inc` (478 B `.rodata` shared with `softkey-pages`), `include/menu_abbr_table.h`, and [`menu-abbreviations.md`](menu-abbreviations.md), and CI verifies uniqueness and exact file sync.
+- **Single-source-of-truth labels:** [`shift-labels.toml`](shift-labels.toml) defines all 159 menu mnemonics and 44 `F-LIST` labels; `mise run gen-menu-labels` (`tools/gen-menu-labels.ts`) generates `include/menu_abbr_table.inc` (478 B `.rodata` shared with `softkey-pages`), `include/menu_abbr_table.h`, and [`menu-abbreviations.md`](menu-abbreviations.md), and CI verifies uniqueness and exact file sync.
 - **Preview hook:** Registers in `key-bus` `f_preview[0]` (`0x40280`), writing inverted stock 6-byte soft-key labels (`length | 0x80` + ASCII) into `op_softkey_0..2` (`payload + 100..117`) while `[F]` is held ≥ 250 ms.
 
 ### Live Menu dispatch
