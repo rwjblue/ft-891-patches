@@ -1,4 +1,8 @@
-"""Emit only linked simulator code for the browser SWEEP preview, never stock."""
+"""Emit only linked simulator code for the browser SWEEP preview, never stock.
+
+Compatibility module retained for unmigrated Python tests/acceptance/test_swr_session.py
+until Tier 3 ports to TypeScript (canonical implementation: tools/sweep-fixture.ts).
+"""
 
 import json
 import subprocess
