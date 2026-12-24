@@ -4,11 +4,26 @@ Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#ch
 
 ## 2026-12-23
 
+### Added
+
+- Add CTCSS/DCS RX LPF Select (PD2) Sync Fix (ctcss-lpf-sync) for MAIN 01-10 (40 B cave, 0 B RAM, 0 B FRAM) so Port D bit 2 (PD2) stays synchronized with ctcss_isr_flags bit 4 immediately on cold boot in FM TSQL/DCS and when scrolling MULTI across 127.3 <-> 131.8 Hz or DCS codes. Simulator tested only. [#283](https://github.com/rwjblue/ft-891-patches/issues/283)
+- Add Menu 19-14 (DUAL TX MTR) and CAT EX1914 to dual-tx-meter 1.1.0 so operators can pick AUTO smart pairing (default) or any fixed secondary TX meter (PO, ALC, SWR, COMP, ID) independently of F-LIST MTR (for example SWR + ALC), persisted in FRAM and bindable to A/B/C, F+A/B/C, and F+MULTI hotkeys. Now requires menu-bus on MAIN; PANEL is unchanged from 1.0.0. Simulator tested only for 1.1.0. [#293](https://github.com/rwjblue/ft-891-patches/issues/293)
+- Allow launching Mode & Sideband Select from `MODS -> MODE` (`TOOL:MODE`, code `0xa8`) or binding it to plain `A`/`B`/`C` (`softkey-pages`), `F+A/B/C` (`menu-favorites`), or `F+MULTI` (`shift-multi`, push on RX) when `function-pages` 1.2+ is installed, while keeping standalone hold-`[BAND]` working without `function-pages`. `function-pages` 1.2 expands MODS capacity to 12 tools across two wide-box pages (`MODS1`/`MODS2`). [#295](https://github.com/rwjblue/ft-891-patches/issues/295)
+- Add Spectrum Scope RX BPF & VCO Band Switch Fix (scope-band-switch) for MAIN 01-10 (8 B cave, 0 B RAM, 0 B FRAM) so scope sweeps crossing 1.7, 9.9, 13.9, 20.9, or 33.0 MHz latch updated RX BPF and 1st-LO VCO bits via rf_shift_reg_update and restore the operating VFO on completion. Simulator tested only. [#282](https://github.com/rwjblue/ft-891-patches/issues/282)
+
+### Changed
+
+- Compacted the DSP 02-05 caves for `cessb` (`2,688 → 1,632 B`), `cat-dvs-upload` (`1,376 → 1,088 B`), and `dsp-idle` (`352 → 288 B`) so all four DSP mods (`ft891_scope`, `dsp-idle`, `cat-dvs-upload`, and `cessb`) now install simultaneously under the 131,072 B 2-sector NOR ceiling (`131,020 B`, `52 B` headroom), removing the mutual exclusion between `cessb` and `cat-dvs-upload`.
+- Allow binding any F-LIST function, MODS page/tool (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`), or numbered Menu item (including all `19-xx` items) to plain `A`/`B`/`C`, `F+A/B/C` (Menu Favorites), and `F+MULTI` (Shift MULTI) — including without `softkey-pages` installed — excluding only momentary press-and-hold functions (`MOX`, `TXW`, `ATAS UP/DN`) on Shift chords. Non-rotary Shift MULTI bindings safely no-op on `F+turn` and invoke on `F+push MULTI`. [#290](https://github.com/rwjblue/ft-891-patches/issues/290)
+- Updated `profiles` (`1.1.0`, simulator tested) so display illumination dimmers (`02-02 KEY BACKLIT`, `02-03 LCD DIMMER`, `02-04 TX/BUSY LED`) save and switch per profile for Day/Night setups while `02-01 LCD CONTRAST`, oscillator calibration (`05-17`), and CAT port settings (`05-06`–`05-08`) remain station-global. [#294](https://github.com/rwjblue/ft-891-patches/issues/294)
+- Promoted `true-ipo`, `mode-select`, `profiles`, `s-meter-hold`, `voice-memory-repeat`, and `function-pages` to `1.0.0` (`Radio tested`) after community physical FT-891 verifications on 2026-12-23 (quantitative MDS/IMD RF bench measurements for `true-ipo` remain optional follow-up). [#25](https://github.com/rwjblue/ft-891-patches/issues/25) <https://github.com/rwjblue/ft-891-patches/blob/main/docs/bench-2026-12-23.md>
+
 ### Fixed
 
 - Menu Favorites now binds, previews (`19-XX`), live-edits on receive, and configures over CAT `FK` v1 any installed Menu `19-xx` mod setting (with `menu-bus` 0.2+). [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
-- Shift MULTI now binds, previews, live-adjusts, and configures over CAT `FK` v1 any editable Menu `19-xx` mod setting (with `menu-bus` 0.2+), while rejecting read-only `19-xx` rows. [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+- Shift MULTI now binds, previews, and configures over CAT `FK` v1 any installed Menu `19-xx` mod setting (with `menu-bus` 0.2+): editable items step live on `F + turn MULTI`, and read-only items open Menu browse on `F + push MULTI`. [#272](https://github.com/rwjblue/ft-891-patches/issues/272) [#290](https://github.com/rwjblue/ft-891-patches/issues/290)
 - Soft-key pages now binds Menu `19-xx` mod settings via double-tap or CAT `FK` v1 (`FKB1`), displays plain `19-XX` labels, recalls via `menu-favorites` live overlay or Menu browse fallback, and passes long-holds on `19-xx` rows through to `menu-favorites`. [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+- SWR Sweep v0.5.2 tolerates ±1 LSB 5 W ADC jitter across a 5-sample settled window to stop spurious `---` (`GAP`) dropouts, switches displayed tenths from ceiling to floor while keeping the conservative `>= 3.0` ceiling abort and `R == 0` gap guard, flushes both pending full-record VFO saves cleanly at start instead of latching on `SWEEP BUSY`, and centers the `[BACK]` button on refusal notice screens (simulator-tested; hardware re-test pending). [#287](https://github.com/rwjblue/ft-891-patches/issues/287) [#291](https://github.com/rwjblue/ft-891-patches/issues/291)
 
 ## 2026-12-22
 

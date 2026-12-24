@@ -7,10 +7,11 @@ Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#ch
 ### Added
 
 - Exported the optional MBH1 helper ABI (0x51184..0x5119b) from menu-bus so shortcut patches can look up, step, commit, and format Menu 19-xx items by stable slot index. [#272](https://github.com/rwjblue/ft-891-patches/issues/272)
+- Run PR-scoped --assert-contracts checks on modified patches (plus representative bus consumers) in Check CI, and promote all four acceptance shards to --assert-contracts when contract-harness files change. [#284](https://github.com/rwjblue/ft-891-patches/issues/284)
 
 ### Fixed
 
-- Transfer FRAM ownership across primary-actor tail-jumps and nested calls inside kb_handler_ext in acceptance_contracts.py so softkey-pages shortcuts routed through function-pages (_fp_action) into quick-tune attribute cold-cache FRAM reads to quick-tune instead of function-pages. [#271](https://github.com/rwjblue/ft-891-patches/issues/271)
+- Fix nightly dual-MCU contract verification in acceptance_contracts.py: transfer FRAM ownership across primary-actor tail-jumps inside kb_handler_ext without function-pages.dismiss_tool_* shadowing _fp_action -> quick-tune, allow read-only menu-bus MBH1 mb_api_get_desc (0x051190) lookups during kb_f_preview, and stop observer feeding after a contract failure so teardown steps do not emit cascading unmatched-return errors. [#271](https://github.com/rwjblue/ft-891-patches/issues/271) [#284](https://github.com/rwjblue/ft-891-patches/issues/284)
 
 ## 2026-12-21
 
