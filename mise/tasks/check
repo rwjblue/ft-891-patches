@@ -4,13 +4,6 @@ set -euo pipefail
 
 bash mise/tasks/test-node
 python -m unittest discover -s tests -v
-shopt -s nullglob
-dsp_tests=(patches/*/test_dsp.py)
-if [ "${#dsp_tests[@]}" -gt 0 ]; then
-  for t in "${dsp_tests[@]}"; do
-    PYTHONPATH=. python "$t" -v
-  done
-fi
 bash mise/tasks/test-c
 node tools/patch-changelog.ts > /dev/null
 node tools/gen-menu-labels.ts --check

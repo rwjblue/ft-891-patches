@@ -37,7 +37,7 @@ DSP_REQUIRED_FILES = (
     "patch.toml",
     "README.md",
     "bench-card.md",
-    "test_dsp.py",
+    "test-dsp.test.ts",
 )
 
 INSN_RE = re.compile(
@@ -183,7 +183,7 @@ def verify_patch_structure(
         if spec is not None and set(spec.targets) == {"dsp"}:
             required = DSP_REQUIRED_FILES
         elif spec is not None and "dsp" in spec.targets:
-            required = (*REQUIRED_FILES, "test_dsp.py")
+            required = (*REQUIRED_FILES, "test-dsp.test.ts")
         else:
             required = REQUIRED_FILES
 

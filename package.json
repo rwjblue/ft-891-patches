@@ -7,7 +7,7 @@
   },
   "scripts": {
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
-    "test:node": "node node_modules/typescript/bin/tsc --noEmit && node --test \"tests/**/*.test.ts\""
+    "test:node": "node node_modules/typescript/bin/tsc --noEmit && node --test \"tests/**/*.test.ts\" \"patches/**/*.test.ts\""
   },
   "devDependencies": {
     "@ltd/j-toml": "1.38.0",

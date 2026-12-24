@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported the TMS320C674x micro-assembler, DSP `.dat`/`dat-l2` composer, static CFG/hazard auditor, and DSP patch test suites (`tests/c674x.test.ts` and `patches/*/test-dsp.test.ts`) to modular native Node 24 TypeScript under `tools/c674x/` while keeping `tools/c674x.py` intact for remaining Python callers."
