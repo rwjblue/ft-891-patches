@@ -24,7 +24,7 @@ def with_tools_images(session, patches, slots, action=None):
     target = read_spec(root / "patch.toml").targets["main"]
     fixture = replace(
         target,
-        places=(Place(0x49800, ("probe.s",), (), "erased", None),),
+        places=(Place(0x49A00, ("probe.s",), (), "erased", None),),
         hooks=(),
         ptrs=tuple(Ptr(0x49000 + slot * 4, name, "erased") for slot, name in slots),
         symbols={"probe_selected": PROBE, "probe_calls": PROBE + 1},
@@ -530,10 +530,12 @@ class StackedAssignments(Assignments, RadioTestCase):
         favorites = self.fram(0x5800, 4)
         self.highlight_mod(b"QTUNE")
         self.bind_mod(1, "A", 0xA1)
-        self.turn_multi(1)  # PLOT
-        self.bind_mod(1, "A", None)
-        self.turn_multi(1)  # PROFL
-        self.bind_mod(1, "A", None)
+        self.turn_multi(1)  # PLOT (assignable -> binds and launches direct picker)
+        self.bind_mod(1, "A", 0xA4)
+        self.turn_multi(1)  # PROFL (assignable -> binds and launches direct picker)
+        self.bind_mod(1, "A", 0xA3)
+        self.turn_multi(-2)  # restore QTUNE on A
+        self.bind_mod(1, "A", 0xA1)
         self.prompt()
         self.bind_mod(1, "C", 0xA0)
         self.inert("F", 1200)
@@ -605,7 +607,7 @@ class StackedAssignments(Assignments, RadioTestCase):
         self.exchange(
             "FK01A,MODEKEYS,SSBA,000;", "FK01A,MODEKEYS,SSBA,000,PAGE:MODS,Y,001;"
         )
-        self.exchange("FK01W,PAGES,P2B,TOOL:PROFL;", "FK01E,VALUE;")
+        self.exchange("FK01W,PAGES,P2B,TOOL:CWDEC;", "FK01E,VALUE;")
         self.exchange("FK01W,PAGES,P2B,FUNC:13;", "FK01V,PAGES,P2B,FUNC:13;")
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.assertEqual(self.sim.fram_bytes(), before)
@@ -631,9 +633,10 @@ class StackedAssignments(Assignments, RadioTestCase):
             ("PAGE:MODS", "Y"),
             ("TOOL:QTUNE", "Y"),
             ("TOOL:SWEEP", "Y"),
-            ("TOOL:PROFL", "N"),
-            ("TOOL:PLOT", "N"),
+            ("TOOL:PROFL", "Y"),
+            ("TOOL:PLOT", "Y"),
         ]
+        fav_rows = [*rows, ("TOOL:PWR", "Y")]
         self.exchange("FK01C,01;", "FK01C,01,MODEKEYS,FFF,02;")
         self.exchange("FK01C,02;", "FK01C,02,PAGES,038,03;")
         self.exchange("FK01C,03;", "FK01C,03,MULTI,002,04;")
@@ -644,18 +647,25 @@ class StackedAssignments(Assignments, RadioTestCase):
         state = self.ram(STATE, 4)
         writes = self.sim.status().fram_write_count
         for destination in ("MULTI,SHIFT", "FAV,A"):
+            self.assert_actions(destination, fav_rows)
+            for action in (
+                "PAGE:MODS",
+                "TOOL:QTUNE",
+                "TOOL:SWEEP",
+                "TOOL:PROFL",
+                "TOOL:PLOT",
+            ):
+                self.exchange(
+                    f"FK01Q,{destination},{action};",
+                    f"FK01Q,{destination},{action},Y;",
+                )
             self.exchange(
-                f"FK01A,{destination},000;",
-                f"FK01A,{destination},000,TOOL:PWR,Y,001;",
+                f"FK01Q,{destination},TOOL:CWDEC;",
+                f"FK01Q,{destination},TOOL:CWDEC,N;",
             )
-            self.exchange(f"FK01A,{destination},001;", f"FK01A,{destination},001,END;")
-            self.exchange(
-                f"FK01Q,{destination},TOOL:QTUNE;", f"FK01Q,{destination},TOOL:QTUNE,N;"
-            )
-            self.exchange(f"FK01W,{destination},PAGE:MODS;", "FK01E,VALUE;")
+            self.exchange(f"FK01W,{destination},TOOL:CWDEC;", "FK01E,VALUE;")
         for value in (
-            "TOOL:PLOT",
-            "TOOL:PROFL",
+            "TOOL:CWDEC",
             "TOOL:MODS",
             "PAGE:QTUNE",
             "TOOL:QTUN",
@@ -724,6 +734,148 @@ class StackedAssignments(Assignments, RadioTestCase):
         self.assert_softkeys("MODS", "QTUNE", "SWEEP", board="panel")
         self.assert_wdt_healthy()
 
+    def test_profl_and_sweep_direct_shortcuts_across_all_hotkey_banks(self):
+        self.cat("FA014200000;MD02;")
+        # Bind PROFL to plain P1 [A], FAV [B], and Shift MULTI via CAT FK.
+        for dest in ("MODEKEYS,SSBA", "FAV,B", "MULTI,SHIFT"):
+            self.exchange(f"FK01W,{dest},TOOL:PROFL;", f"FK01V,{dest},TOOL:PROFL;")
+        # Plain [A] opens PROFILE child picker directly; hold [F] closes back to RX.
+        self.tap("A")
+        self.assertEqual(self.panel_ram(GRID + 3, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+        # FAV [F]+[B] opens PROFILE child picker directly.
+        with self.hold("F"):
+            self.assert_softkey(1, "PROFL", inverted=True, board="panel")
+            self.assert_sub_line("MLT:PROFL", board="panel")
+        self.chord("F", "B")
+        self.assertEqual(self.panel_ram(GRID + 3, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+        # Shift MULTI [F]+turn is a safe no-op; [F]+push opens PROFILE child picker directly.
+        with self.hold("F"):
+            self.turn_multi(1)
+        self.assert_on_operating_screen()
+        self.assertFalse(self.dsp().tx_active)
+        self.chord("F", "MULTI")
+        self.assertEqual(self.panel_ram(GRID + 3, 16), b"PROFILE 1: EMPTY")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+        # Bind SWEEP to FAV [C] and Shift MULTI: seed SWR cal so SWEEP runs live,
+        # verify [F]+turn no-ops, and verify [F]+[C] and [F]+push MULTI start a sweep!
+        self.exchange("FK01W,FAV,C,TOOL:SWEEP;", "FK01V,FAV,C,TOOL:SWEEP;")
+        self.exchange("FK01W,MULTI,SHIFT,TOOL:SWEEP;", "FK01V,MULTI,SHIFT,TOOL:SWEEP;")
+        fram = bytearray(self.sim.fram_bytes())
+        for offset in (0xDF, 0xE3, 0xE7):
+            fram[offset] = 128
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.cat("FA014200000;MD02;")
+        with self.hold("F"):
+            self.assert_softkey(2, "SWEEP", inverted=True, board="panel")
+            self.assert_sub_line("MLT:SWEEP", board="panel")
+            self.turn_multi(1)
+        self.assertFalse(self.dsp().tx_active)
+        self.chord("F", "C", pre_ms=80, key_ms=80, settle_ms=200)
+        self.wait_until(lambda: self.dsp().tx_active, timeout_ms=2500)
+        self.tap("MULTI")  # pause/stop sweep
+        self.long_hold("F")
+        self.watch_rx(300)
+        self.chord("F", "MULTI", pre_ms=80, key_ms=80, settle_ms=200)
+        self.wait_until(lambda: self.dsp().tx_active, timeout_ms=2500)
+        self.tap("MULTI")  # pause/stop sweep
+        self.long_hold("F")
+        self.watch_rx(300)
+        self.assert_wdt_healthy()
+
+
+class StandaloneShiftShortcutsWithoutSoftkeyPages(Assignments, RadioTestCase):
+    """Verify QTUNE and PAGE:MODS bind and invoke on FAV and Shift MULTI WITHOUT softkey-pages."""
+
+    patches = (
+        *BASE,
+        "tx-bus",
+        "display-bus",
+        "menu-bus",
+        "swr-meter",
+        "quick-tune",
+        "menu-favorites",
+        "shift-multi",
+    )
+
+    def test_qtune_and_page_mods_bind_preview_and_invoke_without_softkey_pages(self):
+        self.cat("FA014200000;MD02;")
+        # 1. On-panel MODS -> QTUNE + F+A binds to FAV A (0x5801 = 0xa1).
+        self.highlight_mod(b"QTUNE")
+        self.chord("F", "A", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(0x5800, bytes([ord("F"), 0xA1, 0xC5, 0xCA]))
+
+        # 2. CLAR -> BIND MODS: F+KEY + F+B binds PAGE:MODS to FAV B without softkey-pages.
+        self.highlight_mod(b"QTUNE")
+        self.tap("CLAR")
+        self.assertEqual(self.panel_ram(GRID + 3, 16), b"BIND MODS: F+KEY")
+        self.chord("F", "B", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(0x5800, bytes([ord("F"), 0xA1, 0xA0, 0xCA]))
+
+        # 3. MODS -> QTUNE + F+MULTI binds to Shift MULTI (0x5804 = ['S', 0xca, 0xa1]).
+        self.highlight_mod(b"QTUNE")
+        self.chord("F", "MULTI", pre_ms=150)
+        self.assert_on_operating_screen()
+        self.assert_fram(0x5804, bytes([ord("S"), 0xCA, 0xA1]))
+
+        # 4. [F]-hold previews inverted QTUNE, MODS, and MLT:QTUNE; [F]+turn MULTI never keys TX!
+        with self.hold("F"):
+            self.assert_softkey(0, "QTUNE", inverted=True, board="panel")
+            self.assert_softkey(1, "MODS", inverted=True, board="panel")
+            self.assert_sub_line("MLT:QTUNE", board="panel")
+            self.turn_multi(1)
+            self.assertFalse(self.dsp().tx_active)
+        self.assertFalse(self.dsp().tx_active)
+
+        # 5. [F]+[B] opens MODS grid directly.
+        self.chord("F", "B")
+        self.assert_ram(STATE, bytes([1, 0, 1]))
+        self.assertEqual(self.panel_ram(GRID + 3, 4), b"MODS")
+        self.long_hold("F")
+        self.assert_on_operating_screen()
+
+        # 6. [F]+[A] starts Quick Tune and survives chord release; next tap cancels.
+        self.chord("F", "A", pre_ms=80, key_ms=80, settle_ms=250)
+        self.assert_ram(0xFF9034, b"\x03")
+        self.assertTrue(self.dsp().tx_active)
+        self.advance(300)
+        self.assertTrue(self.dsp().tx_active)
+        self.tap("A")
+        self.watch_rx(300)
+        self.assert_ram(0xFF9034, b"\0")
+
+        # 7. [F]+push MULTI starts Quick Tune and survives chord release; next tap cancels.
+        self.chord("F", "MULTI", pre_ms=80, key_ms=80, settle_ms=250)
+        self.assert_ram(0xFF9034, b"\x03")
+        self.assertTrue(self.dsp().tx_active)
+        self.advance(300)
+        self.assertTrue(self.dsp().tx_active)
+        self.tap("F")
+        self.watch_rx(300)
+        self.assert_ram(0xFF9034, b"\0")
+
+        # 8. CAT FK v1 round-trip works for FAV and MULTI,SHIFT without softkey-pages.
+        expected_actions = [
+            ("PAGE:MODS", "Y"),
+            ("TOOL:QTUNE", "Y"),
+            ("TOOL:PWR", "Y"),
+        ]
+        for dest in ("FAV,A", "MULTI,SHIFT"):
+            self.assert_actions(dest, expected_actions)
+        self.exchange("FK01R,FAV,A;", "FK01V,FAV,A,TOOL:QTUNE;")
+        self.exchange("FK01R,FAV,B;", "FK01V,FAV,B,PAGE:MODS;")
+        self.exchange("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,TOOL:QTUNE;")
+        self.exchange("FK01W,MULTI,SHIFT,PAGE:MODS;", "FK01V,MULTI,SHIFT,PAGE:MODS;")
+        self.exchange("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,PAGE:MODS;")
+        self.assert_wdt_healthy()
+
 
 class DynamicCATTests(Assignments, RadioTestCase):
     patches = (*BASE, "display-bus", "menu-favorites", "softkey-pages")
@@ -783,7 +935,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
         main, panel = self._session.build_stack(
             (*self.patches, "tx-bus", "menu-bus", "swr-meter", "quick-tune", "profiles")
         )
-        installed = [("PAGE:MODS", "Y"), ("TOOL:PROFL", "N")]
+        installed = [("PAGE:MODS", "Y"), ("TOOL:PROFL", "Y")]
         for address, change, rows in (
             (0x46BFC, b"FKA2", []),
             (0x46BF8, b"\xff" * 4, []),
@@ -824,7 +976,7 @@ class DynamicCATTests(Assignments, RadioTestCase):
         self.exchange("FK02A,MODEKEYS,SSBB,-01;", "FK01E,VERSION;")
         self.assertEqual(self.sim.status().fram_write_count, writes)
         self.inert("F", 1200)
-        self.assert_no_quick([("PAGE:MODS", "Y"), ("TOOL:PROFL", "N")])
+        self.assert_no_quick([("PAGE:MODS", "Y"), ("TOOL:PROFL", "Y")])
         self.exchange("FK01R,MODEKEYS,SSBB;", "FK01V,MODEKEYS,SSBB,FUNC:09;")
         # Persist header first, then corrupt FRAM behind RAM's back.
         self.exchange(

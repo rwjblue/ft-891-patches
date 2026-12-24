@@ -574,17 +574,29 @@ def default_contract_exceptions(
             ]
         )
         if has_function_pages:
-            excs.append(
-                ContractException(
-                    id="menu-favorites.f_preview_fpa1_lookup",
-                    actor="menu-favorites",
-                    entry_or_phase="kb_f_preview",
-                    access_kind="call",
-                    lo=0x049020,
-                    hi=0x049022,
-                    rationale="menu-favorites _fav_f_preview calls function-pages FPA1 (0x049020) for read-only MODS action label lookup.",
-                    test_ref="tests/test_acceptance_contracts.py::test_keybus_preview_er2_bounds_and_restored_write_counterexample",
-                )
+            excs.extend(
+                [
+                    ContractException(
+                        id="menu-favorites.f_preview_fpa1_lookup",
+                        actor="menu-favorites",
+                        entry_or_phase="kb_f_preview",
+                        access_kind="call",
+                        lo=0x049020,
+                        hi=0x049022,
+                        rationale="menu-favorites _fav_f_preview calls function-pages FPA1 (0x049020) for read-only MODS action label lookup.",
+                        test_ref="tests/test_acceptance_contracts.py::test_keybus_preview_er2_bounds_and_restored_write_counterexample",
+                    ),
+                    ContractException(
+                        id="shift-multi.f_preview_fpa1_lookup",
+                        actor="shift-multi",
+                        entry_or_phase="kb_f_preview",
+                        access_kind="call",
+                        lo=0x049020,
+                        hi=0x049022,
+                        rationale="shift-multi _sm_f_preview calls function-pages FPA1 (0x049020) for read-only MODS action label lookup.",
+                        test_ref="tests/test_acceptance_contracts.py::test_keybus_preview_er2_bounds_and_restored_write_counterexample",
+                    ),
+                ]
             )
         has_mbh1 = has_menu_bus and (
             main_image is None

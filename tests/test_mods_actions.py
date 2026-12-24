@@ -57,7 +57,7 @@ class ModsActionsTests(unittest.TestCase):
             (root / "entry.s").touch()
             path = root / "patch.toml"
             for invalid in ("", "assignable = 1", 'assignable = "true"'):
-                path.write_text(original.replace("assignable = false", invalid))
+                path.write_text(original.replace("assignable = true", invalid))
                 with self.assertRaisesRegex(ValueError, "explicit boolean"):
                     read_spec(path)
             for invalid in ('id = "bad"', 'id = "012"', 'id = "A123456789012345678"'):

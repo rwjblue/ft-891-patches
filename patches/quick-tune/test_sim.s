@@ -303,8 +303,8 @@ _main:
 	cmp.l #0x20204869, er0
 	bne .Lfail8:16
 
-	; Only SHORTCUT accepts one letter. No held chord, MULTI, or
-	; bare release can start via the new TX Bus operation.
+	; SHORTCUT accepts plain A/B/C and Shift chords F+A/B/C/MULTI.
+	; Reject bare release, bare MULTI, and arbitrary multi-key chords.
 	.macro shortcut mask, expected
 	mov.l #\mask, er0
 	mov.l er0, @held_keys:24
@@ -314,13 +314,47 @@ _main:
 	cmp.b #\expected, r0l
 	bne .Lbad_select:16
 	.endm
-	; Configured shortcut uses the same settings and rejects chords.
+	; Configured shortcut uses the same settings and rejects invalid chords.
 	mov.w #0x0905, r0
 	mov.w r0, @qt_cfg+2:24
 	shortcut 0, 0
 	shortcut 0x01000000, 0
-	shortcut 0x06000000, 0
+	shortcut 0x0c000000, 0		; A+B rejected
+	shortcut 0x0e000000, 0		; F+A+B rejected
 	shortcut 0x04000001, 0
+	; F+A chord starts cleanly, survives monotonic release, aborts on re-press while held.
+	shortcut 0x06000000, 3
+	mov.l #0x02000000, er0
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	cmp.b #3, r0l
+	bne .Lbad_select:16
+	mov.l #0x06000000, er0		; re-press A while F still held -> cancel!
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	bne .Lbad_select:16
+	; F+MULTI chord starts cleanly, survives full monotonic release, aborts on second key.
+	shortcut 0x03000000, 3
+	mov.l #0x01000000, er0
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	cmp.b #3, r0l
+	bne .Lbad_select:16
+	sub.l er0, er0
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	cmp.b #3, r0l
+	bne .Lbad_select:16
+	mov.l #0x05000000, er0
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	bne .Lbad_select:16
+	; Plain C starts cleanly and aborts immediately when F is added.
 	shortcut 0x20000000, 3
 	mov.w @txb_ticks:24, r0
 	cmp.w #2000, r0

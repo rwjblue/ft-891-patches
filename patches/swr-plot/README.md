@@ -4,7 +4,9 @@
 from transmissions you make independently. It isn't an analyzer, an automatic
 scan or a check of where you may transmit. No hardware measurements yet.
 
-1. Choose a center frequency. Open **F → MODS → PLOT** and press MULTI.
+1. Choose a center frequency. Open **F → MODS → PLOT** and press MULTI — or
+   bind **PLOT** to plain `A`/`B`/`C`, `F + A/B/C`, or `F + push MULTI` with
+   Function Pages 1.1+ to open the plot preview directly.
    This starts a five-minute recording window. The empty plot shows the
    cursor frequency. The center is the RX display frequency rounded to the
    nearest 1 kHz. There are 41 slots, 5 kHz apart, from −100 to +100 kHz.

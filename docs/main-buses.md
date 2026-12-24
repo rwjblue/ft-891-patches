@@ -230,6 +230,22 @@ The [stop experiment](#swr-sweep-stop-experiment) still applies. This does
 not qualify an inhibit, physical disconnect, detector behavior, operating
 privileges, accessories or RF exposure. See the [bench card](../patches/swr-sweep/bench-card.md).
 
+## Hotkey-binding policy
+
+Every `F-LIST` item (including `PAGE:MODS` and all `MODS` tools) and every numbered Menu item (including all `19-xx` Menu Bus items) should be bindable to all hotkey surfaces — plain `A`/`B`/`C` (`softkey-pages`), Shift favorites `F+A`/`F+B`/`F+C` (`menu-favorites`), and Shift MULTI `F+MULTI` (`shift-multi`) — unless genuinely technically impossible. Do not exclude items for overly conservative UX or safety assumptions; TX/RX, mode, and busy guards run at invocation time in the owning tool or bus.
+
+Exhaustive technical limits:
+
+- **Momentary press-and-hold `F-LIST` functions** (`MOX` 18, `TXW` 19, `ATAS UP` 41, `ATAS DN` 42) require a paired key-release event, so they are excluded from Shift chords (`F+A/B/C` and `F+MULTI`) while remaining available on plain `A`/`B`/`C`.
+- **Non-rotary items on Shift MULTI** (`MODS` tools other than `TOOL:PWR`, `PAGE:MODS`, non-adjustable `F-LIST` functions, stock browse-only Menu `17-01`–`18-03`, and read-only Menu `19-xx`) cannot be stepped by turning the encoder: `F+turn MULTI` is a safe no-op (never keying TX), while `F+push MULTI` on normal RX invokes the bound action or opens Menu browse.
+- **Uninstalled providers** render `N/A` and stay inert until reinstalled or rebound.
+
+Implementation invariants across the buses:
+
+- `function-pages` (`FPA1` at `0x49020`) dispatches `SHORTCUT` (`r0l == 8`) via `jsr @er2` and opens child pickers (`0x5047` `PG`, e.g. `PROFL`) or previews (`0x5056` `PV`, e.g. `PLOT`) directly when returned, and enables `CLAR` (`BIND MODS`) whenever any of `SKA1`/`SKA2`, `FBM1`, or `FKM2` is present.
+- `menu-favorites` (`FBM1`) and `shift-multi` (`FKM2`) resolve `MODS` labels, preview text, recall, and CAT `FK` v1 dynamic actions directly against `FPA1` using the shared `include/mods_identities.inc` table so `MODS` shortcuts work even when `softkey-pages` is not installed.
+- `tx-bus` (`0.7+`) and `swr-sweep` (`0.6+`) accept Shift-chord starts (`F+A`, `F+B`, `F+C`, `F+MULTI`) alongside plain `A`/`B`/`C` and track a monotonically-narrowing held-key chord mask until release so releasing `F` and the second key in either order never aborts the request while any third key or re-press cancels immediately.
+
 ## Migration gates
 
 1. Compare soft-key hint 220→219, display window, assignment, second tap,

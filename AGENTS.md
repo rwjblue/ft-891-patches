@@ -38,6 +38,15 @@ bundle. Include the catalog ID in the operator note when the matching web
 update will ship. Keep simulator fixtures separate from installable patches.
 Verify the deployed bundle, guides and decoder before calling it published.
 
+## Hotkey-binding policy
+
+- Everything from `F-LIST` (including `MODS` pages and tools) and the numbered Menu (including all `19-xx` Menu Bus items) should be bindable to every hotkey surface — plain `A`/`B`/`C` (`softkey-pages`), `F+A`/`F+B`/`F+C` (`menu-favorites`), and `F+MULTI` (`shift-multi`) — unless genuinely technically impossible. Do not add overly conservative UX or safety exclusions at bind time; TX/RX and mode guards belong at invocation time in the owning tool or bus.
+- The only genuine technical exclusions are:
+  1. Momentary press-and-hold `F-LIST` functions (`MOX` 18, `TXW` 19, `ATAS UP` 41, `ATAS DN` 42) cannot run on Shift chords (`F+A/B/C`, `F+MULTI`) because Shift chords lack a paired key-release event; plain `A`/`B`/`C` supports all 43 stock `F-LIST` functions.
+  2. Non-rotary items (`MODS` tools other than `TOOL:PWR`, `PAGE:MODS`, non-adjustable `F-LIST`, stock browse-only Menu `17-01`–`18-03`, and read-only Menu `19-xx`) cannot be stepped by turning `MULTI` (`F+turn MULTI` must stay a safe no-op and never key TX); they remain bindable to `F+MULTI` and invoke via `F+push MULTI` on RX.
+  3. Uninstalled providers render `N/A` and stay inert until reinstalled or rebound.
+- New `MODS` tools should declare `assignable = true` and handle `SHORTCUT` (`r0l == 8`) by default unless genuinely technically impossible, and `menu-favorites` / `shift-multi` must support `MODS` shortcuts even when `softkey-pages` is not installed.
+
 ## Changelog
 
 - Follow [Contributing](CONTRIBUTING.md#changelog). Edit only `changelog/YYYY-MM-DD/descriptive-slug.toml`. Fold same-day fixes into one note per feature and audience, keeping relevant links. Both Markdown logs are generated.

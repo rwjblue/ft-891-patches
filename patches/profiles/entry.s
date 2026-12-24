@@ -375,6 +375,8 @@ _pr_tool:
 	beq	.Llabel
 	cmp.b	#1, r0l
 	beq	.Lopen
+	cmp.b	#8, r0l
+	beq	.Lopen
 	cmp.b	#2, r0l
 	beq	.Lpage
 	cmp.b	#3, r0l

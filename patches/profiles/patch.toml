@@ -1,13 +1,13 @@
 name = "FT-891 Operating Profiles / Mode Presets"
-version = "1.1.0"
-note = "Open MODS > PROFL to see all four profiles. Turn MULTI to select, tap to load or hold to save. Tap F to return to MODS. Saves display dimmers (02-02/02-03/02-04) per profile while keeping 02-01 LCD contrast, calibration, and CAT port settings global. Preserves version 2 profile slots. Requires function-pages 0.2 or later."
+version = "1.2.0"
+note = "Open MODS > PROFL (or bind PROFL directly to plain A/B/C, F+A/B/C, or F+MULTI) to see all four profiles. Turn MULTI to select, tap to load or hold to save. Tap F to return to MODS. Saves display dimmers (02-02/02-03/02-04) per profile while keeping 02-01 LCD contrast, calibration, and CAT port settings global. Preserves version 2 profile slots. Requires function-pages 1.1 or later for direct hotkey launch."
 requires = ["function-pages"]
 
 [[actions]]
 type = "tool"
 id = "PROFL"
 label = "PROFL"
-assignable = false
+assignable = true
 code = 0xa3
 callback = "_pr_tool"
 
@@ -58,7 +58,7 @@ release = "01-10"
 address = 0x41e00
 sources = ["entry.s"]
 over = "erased"
-size = 1584
+size = 1588
 
 # Function Pages tool slot 3 (PROFL)
 [[target.main.ptr]]

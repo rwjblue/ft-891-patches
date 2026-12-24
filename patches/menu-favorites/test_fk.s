@@ -64,6 +64,10 @@ key_bus_f_multi: .space 4
 	.global multi_allow_pwr
 multi_allow_pwr: .space 1
 multi_allow_mb: .space 1
+multi_allow_mods: .space 1
+sim_allow_fp_recall: .space 1
+fp_recall_calls: .space 1
+fp_last_recall_code: .space 1
 
 	.section .rodata
 fk_pairs:
@@ -173,7 +177,21 @@ fk_dynamic:
 	.asciz "FK01A,PAGES,P2C,999;", "FK01E,CURSOR;"
 	.asciz "FK01A,PAGES,P2C,-01;", "FK01E,FORMAT;"
 	.asciz "FK01A,PAGES,P2X,999;", "FK01E,SLOT;"
-	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,TOOL:PWR,Y,001;"
+	.asciz "FK01A,FAV,A,000;", "FK01A,FAV,A,000,PAGE:MODS,Y,001;"
+	.asciz "FK01A,FAV,A,001;", "FK01A,FAV,A,001,TOOL:QTUNE,Y,002;"
+	.asciz "FK01A,FAV,A,002;", "FK01A,FAV,A,002,TOOL:SWEEP,Y,003;"
+	.asciz "FK01A,FAV,A,003;", "FK01A,FAV,A,003,TOOL:PROFL,N,004;"
+	.asciz "FK01A,FAV,A,004;", "FK01A,FAV,A,004,TOOL:PWR,Y,005;"
+	.asciz "FK01A,FAV,A,005;", "FK01A,FAV,A,005,END;"
+	.asciz "FK01Q,FAV,A,PAGE:MODS;", "FK01Q,FAV,A,PAGE:MODS,Y;"
+	.asciz "FK01Q,FAV,A,TOOL:QTUNE;", "FK01Q,FAV,A,TOOL:QTUNE,Y;"
+	.asciz "FK01Q,FAV,A,TOOL:PROFL;", "FK01Q,FAV,A,TOOL:PROFL,N;"
+	.asciz "FK01W,FAV,A,TOOL:PROFL;", "FK01E,VALUE;"
+	.asciz "FK01W,FAV,A,TOOL:QTUNE;", "FK01V,FAV,A,TOOL:QTUNE;"
+	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,TOOL:QTUNE;"
+	.asciz "FK01W,FAV,A,PAGE:MODS;", "FK01V,FAV,A,PAGE:MODS;"
+	.asciz "FK01R,FAV,A;", "FK01V,FAV,A,PAGE:MODS;"
+	.asciz "FK01W,FAV,A,FUNC:10;", "FK01V,FAV,A,FUNC:10;"
 	.asciz "FK01Q,PAGES,P1A,PAGE:MODS;", "FK01Q,PAGES,P1A,PAGE:MODS,Y;"
 	.asciz "FK01Q,PAGES,P1B,TOOL:PROFL;", "FK01Q,PAGES,P1B,TOOL:PROFL,N;"
 	.asciz "FK01Q,PAGES,P1B,TOOL:QTUN;", "FK01Q,PAGES,P1B,TOOL:QTUN,N;"
@@ -250,6 +268,19 @@ fk_multi_pwr:
 	.asciz "FK01W,FAV,B,TOOL:PWR;", "FK01V,FAV,B,TOOL:PWR;"
 	.asciz "FK01R,FAV,B;", "FK01V,FAV,B,TOOL:PWR;"
 	.asciz "FK01W,FAV,B,MENU:1603;", "FK01V,FAV,B,MENU:1603;"
+	.byte 0
+fk_multi_mods:
+	.asciz "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,PAGE:MODS,Y,001;"
+	.asciz "FK01A,MULTI,SHIFT,001;", "FK01A,MULTI,SHIFT,001,TOOL:QTUNE,Y,002;"
+	.asciz "FK01A,MULTI,SHIFT,002;", "FK01A,MULTI,SHIFT,002,TOOL:SWEEP,Y,003;"
+	.asciz "FK01A,MULTI,SHIFT,003;", "FK01A,MULTI,SHIFT,003,TOOL:PROFL,N,004;"
+	.asciz "FK01A,MULTI,SHIFT,004;", "FK01A,MULTI,SHIFT,004,TOOL:PWR,Y,005;"
+	.asciz "FK01A,MULTI,SHIFT,005;", "FK01A,MULTI,SHIFT,005,END;"
+	.asciz "FK01Q,MULTI,SHIFT,TOOL:QTUNE;", "FK01Q,MULTI,SHIFT,TOOL:QTUNE,Y;"
+	.asciz "FK01Q,MULTI,SHIFT,TOOL:PROFL;", "FK01Q,MULTI,SHIFT,TOOL:PROFL,N;"
+	.asciz "FK01W,MULTI,SHIFT,TOOL:PROFL;", "FK01E,VALUE;"
+	.asciz "FK01W,MULTI,SHIFT,TOOL:QTUNE;", "FK01V,MULTI,SHIFT,TOOL:QTUNE;"
+	.asciz "FK01W,MULTI,SHIFT,PAGE:MODS;", "FK01V,MULTI,SHIFT,PAGE:MODS;"
 	.byte 0
 fk_plain_invalid:
 	.asciz "FK01R,KEYS,A;", "FK01E,SAVE;"
@@ -452,8 +483,16 @@ fk_multi_valid:
 	bra .Lvalid_dial
 .Lchk_pwr_dial:
 	cmp.b #0xa5, r0l
-	bne .Ldeny_dial
+	bne .Lchk_mods_dial
 	mov.b @multi_allow_pwr:24, r0l
+	bne .Lvalid_dial
+	bra .Ldeny_dial
+.Lchk_mods_dial:
+	cmp.b #0xa0, r0l
+	blo .Ldeny_dial
+	cmp.b #0xbf, r0l
+	bhi .Ldeny_dial
+	mov.b @multi_allow_mods:24, r0l
 	bne .Lvalid_dial
 .Ldeny_dial:
 	sub.b r0l, r0l
@@ -477,6 +516,12 @@ fk_multi_owner:
 	mov.b #0xa5, r0l
 	cmp.w #0xa521, r1
 	beq .Lreturn_dial
+	mov.b #0xa1, r0l
+	cmp.w #0xa121, r1
+	beq .Lreturn_dial
+	mov.b #0xa0, r0l
+	cmp.w #0xa021, r1
+	beq .Lreturn_dial
 	mov.b #0xfe, r0l
 	cmp.w #0xca21, r1
 	beq .Lreturn_dial
@@ -485,6 +530,8 @@ fk_multi_owner:
 	rts
 
 test_fk:
+	mov.l #0xffffffff, er0
+	mov.l er0, @fp_marker:24
 	mov.l #0x5e000000+mode_task, er0
 	mov.l er0, @mode_task_call:24
 	mov.b #0xff, r0l
@@ -601,6 +648,8 @@ test_fk:
 	bsr .Lcases:16
 	bne .Lfk_bad:16
 	.endm
+	mov.l #0x46504131, er0        ; "FPA1"
+	mov.l er0, @fp_marker:24
 	page_cases fk_paged           ; FKP1 without FKA1
 	mov.l #0x464b4131, er0
 	mov.l er0, @fk_actions_marker:24
@@ -614,6 +663,8 @@ test_fk:
 	page_cases fk_paged
 	bclr #0, @fp_count:24
 	page_cases fk_dynamic
+	mov.l #0xffffffff, er0
+	mov.l er0, @fp_marker:24
 	mov.b @bad_operation:24, r0l
 	bne .Lfk_bad:16
 	mov.l #0xffffffff, er0
@@ -809,6 +860,11 @@ test_fk:
 	run_cases fk_multi
 	bset #0, @multi_allow_pwr:24
 	run_cases fk_multi_pwr
+	mov.l #0x46504131, er0
+	mov.l er0, @fp_marker:24
+	bset #0, @multi_allow_mods:24
+	run_cases fk_multi_mods
+	bclr #0, @multi_allow_mods:24
 	bclr #0, @multi_allow_pwr:24
 	bclr #0, @key_bus_f_clar:24
 	run_cases fk_multi_only
@@ -942,6 +998,7 @@ test_fk:
 	.include "patches/softkey-pages/fk-actions.s"
 	.data
 	.align 4
+	.global fp_marker, fp_tools, fp_count, fp_descriptors, fp_action
 fp_marker: .ascii "FPA1"
 fp_tools: .long -1, 0x41000, 0x42000, 0x43000, -1, 0x44000
 fp_count: .byte 4
@@ -974,7 +1031,16 @@ sweep_suffix: .asciz ",TOOL:SWEEP;"
 	.align 2
 fp_action:
 	cmp.b #0, r0h
+	beq .Lfp_do_resolve:8
+	cmp.b #1, r0h
 	bne .Lbad_operation:16
+	mov.b @sim_allow_fp_recall:24, r3l
+	beq .Lbad_operation:16
+	mov.b r0l, @fp_last_recall_code:24
+	mov.b @fp_recall_calls:24, r3l
+	inc.b r3l
+	mov.b r3l, @fp_recall_calls:24
+.Lfp_do_resolve:
 	mov.l #fp_descriptors, er1
 .Lresolve:
 	mov.b @er1, r3l

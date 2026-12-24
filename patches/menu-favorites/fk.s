@@ -254,7 +254,7 @@ _fav_fk:
 	mov.b r2l, r1h
 .Lowner:
 	btst #7, r1l
-	bne .Lplain
+	bne .Lplain:16
 	btst #6, r1l
 	bne .Lpage
 	btst #5, r1l
@@ -264,7 +264,11 @@ _fav_fk:
 	mov.b r2h, r1l
 .Lmulti_call:
 	jsr @fk_multi_binding:24
-	bra .Ltagged_result
+	cmp.b #0xfe, r0l
+	beq .Lbusy:16
+	cmp.b #0xff, r0l
+	beq .Lsave_error:16
+	bra .Lreport_key:16
 .Lpage:
 	and.b #0x3f, r1l
 	mov.l er5, @-er7
@@ -399,9 +403,13 @@ _fav_fk:
 	inc.b r2l
 	bra .Llast_pair
 .Lcheck_pwr:
-	cmp.b #0xa5, r2l
-	bne .Lcheck_mb
-	mov.l #.Ltool_pwr, er0
+	cmp.b #0xa0, r2l
+	blo .Lcheck_mb
+	cmp.b #0xbf, r2l
+	bhi .Lcheck_mb
+	jsr @fav_fk_format_mods:24
+	mov.l er0, er0
+	beq .Luncertain:16
 	bra .Lappend:16
 .Lcheck_mb:
 	cmp.b #0xf0, r2l
@@ -592,7 +600,6 @@ fk_bg_guards:
 	.byte 3,7,2,11,20,7,13,12,6,11,9,4,2,7,18,23,1,3
 .Lmenu_name:    .asciz "MENU:"
 .Lfunc_name:    .asciz "FUNC:"
-.Ltool_pwr:     .asciz "TOOL:PWR;"
 .Lresource_row: .asciz ",FAV,007,01;"
 .Llist_end:     .asciz ",END;"
 .Lyes:          .asciz ",Y;"

@@ -1,11 +1,12 @@
 # Customizable Menu & F-LIST Favorites (`menu-favorites`)
 
-Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]` + `[B]`**, and **`[F]` + `[C]`** that can jump directly to **any numbered Menu item (`01-01`–`18-03`)** or trigger **non-momentary `F-LIST` functions** — without sacrificing your normal `[A]`/`[B]`/`[C]` soft keys or touching `[CLAR]`.
+Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]` + `[B]`**, and **`[F]` + `[C]`** that can jump directly to **any numbered Menu item (`01-01`–`18-03` and all installed `19-xx` Menu Bus items)**, trigger **any non-momentary `F-LIST` function**, or launch **any installed `MODS` page/tool** (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`) — without sacrificing your normal `[A]`/`[B]`/`[C]` soft keys, touching `[CLAR]`, or requiring `softkey-pages`.
 
 ![FT-891 160x48 LCD mockup showing normal RX screen vs holding [F] for at least 250 ms to reveal inverted KEY, PWR, BFO favorite labels on [A], [B], [C]](../../docs/mockups/menu-favorites.png)
 
 *(Mockup highlights the Shift-layer favorite boxes in red for clarity; they render as inverted monochrome black boxes on the actual 160×48 LCD.)*
 
+> **1.14 lifts the `MODS` tool restriction on `FAV` and `MULTI,SHIFT` ([#290](https://github.com/rwjblue/ft-891-patches/issues/290)): every installed `MODS` action (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`) now binds via on-panel `F + A/B/C` (`FBM1`) and CAT `FK` v1 (`A`/`Q`/`W`/`R`), previews on `[F]`-hold, and dispatches through `FPA1` — even when `softkey-pages` is not installed.** Simulator only.
 > **1.13 adds full Menu `19-xx` (`menu-bus` 0.2+ `MBH1`) support across front-panel long-hold binding (with error-beep fix when `MBH1` is absent), inverted `19-XX`/`N/A` Shift preview, live RX MULTI editing (exported via `FMB1` at `0x43FE4`/`0x43FE8` for `softkey-pages`), read-only Menu browse recall, and CAT `FK` v1 `MENU:1901`..`MENU:1996`, backed by a power-loss-atomic 4-byte FRAM sidecar (`0x5BF0..0x5BF3`) and 4-byte RAM cache (`0xFF9590..0xFF9593`).** Simulator only.
 > **1.11 shares TX-VFO resolution and 28-byte toast formatting via `include/dynamic_power.inc`, adds `FDP1` (`0x43FEC` / `0x43FF0`) auto-power live recall, and labels dynamic `TOOL:PWR` toasts `AUTO:HF SSB` / `AUTO:HF AM` / `AUTO:HF OTHER` / `AUTO:50M SSB` / `AUTO:50M AM` / `AUTO:50M OTHER` with a `W` suffix while keeping stock titles for direct `16-01`–`16-06` favorites.** Simulator only.
 > **1.10 adds native band- and mode-aware TX power (`TOOL:PWR`, code `0xa5`) across Shift favorites (`FAV`), on-panel `MODS -> PWR` binding (`FBM1`), and CAT `FK` v1 (`FAV` and `MULTI,SHIFT`), and renames numbered `16-01` preview from `PWR` to `HSP` so `PWR` belongs exclusively to dynamic TX power.** Simulator only.
@@ -34,6 +35,7 @@ Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]
    - **Power (`16-01` through `16-06`, or dynamic `TOOL:PWR`):** Release F. Check the name and watts, then turn MULTI immediately. No initial push. `TOOL:PWR` resolves the active TX VFO's band and mode (`16-01`–`16-06`) at recall time.
    - **Other numbered Menu items:** Plays the confirmation beep and jumps straight into the numbered Menu with that item highlighted at the top. Push **MULTI** to edit, rotate to change, push **MULTI** to save, and tap **`[F]`** to return to the operating screen.
    - **`F-LIST` function (`TNR`, `VOX`, `MON`, `SPL`, `NAR`, `WDH`, `MTR`, `SCP`, `SFT`, `DNR`, `NB`, `SPD`, `ZIN`, etc.):** Runs the function directly without disturbing your `[A]`/`[B]`/`[C]` soft keys. Toggle items act immediately; adjustable items pop up their live overlay and focus the **MULTI** knob.
+   - **`MODS` page or tool (`MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `CWDEC`, `PWR`):** Invokes the tool directly on RX via `FPA1` (or opens live dynamic TX power for `PWR`). **QTUNE and SWEEP can transmit immediately**; releasing `F` and the letter in either order keeps the request running cleanly, while pressing any other key cancels. If a bound `MODS` provider is later uninstalled, `[F]`-hold shows `N/A` and recalling plays an error beep.
 3. Want to peek without running anything? Just release **`[F]`** before 2.0 s and the screen quietly returns to normal.
 
 ### Editing on the RX screen
@@ -70,9 +72,11 @@ If external FRAM (`0x5800`) has not been initialized yet, the defaults below liv
 
 ### Rebinding any slot on the radio (no PC needed)
 
-- **Bind any numbered Menu item:** Long-hold **`[F]`** (2 s) to open the numbered Menu, scroll to any item (`01-01`–`18-03`) in browse mode (edit box off), and **hold `[A]`, `[B]`, or `[C]` for ~1 second** until the confirmation beep plays. A brief tap never changes a Shift favorite. With `softkey-pages` 0.3 it previews a plain-key assignment.
-- **Bind an `F-LIST` function:** Short-tap **`[F]`** to open **`F-LIST`**, highlight a supported function, and promptly press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`F-LIST` closes automatically). Inside `F-LIST`, `[F]` still has the stock 1.0 s long-hold threshold. Stock long-hold `[A]`/`[B]`/`[C]` inside `F-LIST` still assigns normal soft keys as usual.
-- **Bind dynamic TX power (`TOOL:PWR`):** With [Function Pages 0.7+](../function-pages/README.md) and [Dynamic TX Power](../dynamic-power/README.md), open **`MODS`**, highlight **`PWR`**, and press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`MODS` closes automatically). You can also assign `TOOL:PWR` to any `FAV` slot over CAT `FK` v1 even without `function-pages` or `dynamic-power` installed.
+**Hotkey-binding policy:** Everything from `F-LIST` (including `PAGE:MODS` and all installed `MODS` tools) and the numbered Menu (including all `19-xx` Menu Bus items) is bindable to `F + A/B/C` unless genuinely technically impossible. The only excluded items are momentary press-and-hold `F-LIST` functions (`MOX`, `TXW`, `ATAS UP`, `ATAS DN`), which require a paired key-release event that Shift chords do not provide.
+
+- **Bind any numbered Menu item (`01-01`–`18-03` or `19-xx`):** Long-hold **`[F]`** (2 s) to open the numbered Menu, scroll to any item in browse mode (edit box off), and **hold `[A]`, `[B]`, or `[C]` for ~1 second** until the confirmation beep plays. A brief tap never changes a Shift favorite. With `softkey-pages` 0.3+ a brief tap previews a plain-key assignment.
+- **Bind an `F-LIST` function:** Short-tap **`[F]`** to open **`F-LIST`**, highlight any non-momentary function, and promptly press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`F-LIST` closes automatically). Inside `F-LIST`, `[F]` still has the stock 1.0 s long-hold threshold. Stock long-hold `[A]`/`[B]`/`[C]` inside `F-LIST` still assigns normal soft keys as usual.
+- **Bind any `MODS` tool or `PAGE:MODS`:** With [Function Pages 1.1+](../function-pages/README.md) (no `softkey-pages` required), open **`MODS`**, highlight any tool (**`QTUNE`**, **`SWEEP`**, **`PROFL`**, **`PLOT`**, **`PWR`**, **`CWDEC`**) — or tap **`[CLAR]`** to bind **`MODS`** itself — and press **`[F]` + `[A]` / `[B]` / `[C]`** until the confirmation beep plays (`MODS` closes automatically). You can also assign `TOOL:PWR` to any `FAV` slot over CAT `FK` v1 even without `function-pages` or `dynamic-power` installed.
 - All three bindings persist in external SPI FRAM across power cycles.
 
 ### Changing a favorite over CAT
@@ -102,8 +106,8 @@ already set. Stop on any error, unexpected traffic or timeout. An uncertain
 write (including `FK01E,SAVE;`) is not a rollback. Reconnect, discover and
 read again instead of retrying.
 
-On that layout only `FAV` is available. `FK01A,FAV,B,000;` returns `FK01A,FAV,B,000,TOOL:PWR,Y,001;` and `001` returns `END`: `TOOL:PWR` is always available natively on `FAV`. Use `MENU:` with four digits, `FUNC:` with two (e.g. WIDTH is `FUNC:10`), or `TOOL:PWR`. `Q` returns `N` for unavailable actions,
-including functions 18, 19, 41 and 42. See the pinned [CAT protocol](https://github.com/rwjblue/ft-891-firmware-study/blob/0f6151ddead0fea2de11650362de6c0d0751f483/docs/configuration-protocol.md)
+On a standalone `menu-favorites` build without `function-pages`, `FK01A,FAV,B,000;` returns `FK01A,FAV,B,000,TOOL:PWR,Y,001;` and `001` returns `END`. When [Function Pages](../function-pages/README.md) (`FPA1`) is installed (with or without `softkey-pages`), `FK01A` on `FAV` (and `MULTI,SHIFT` with Shift MULTI 0.8+) enumerates all installed `MODS` actions (`PAGE:MODS`, `TOOL:QTUNE`, `TOOL:SWEEP`, `TOOL:PROFL`, `TOOL:PLOT`, `TOOL:PWR`, `TOOL:CWDEC`) in permanent code order. Use `MENU:` with four digits (`0101`–`1803` and installed `1901`–`1996`), `FUNC:` with two (e.g. WIDTH is `FUNC:10`), or any listed `PAGE:`/`TOOL:` action. `Q` returns `N` for unavailable actions,
+including momentary functions 18, 19, 41 and 42. See the pinned [CAT protocol](https://github.com/rwjblue/ft-891-firmware-study/blob/0f6151ddead0fea2de11650362de6c0d0751f483/docs/configuration-protocol.md)
 and [preset IDs](https://github.com/rwjblue/ft-891-firmware-study/blob/0f6151ddead0fea2de11650362de6c0d0751f483/docs/configuration-presets.md).
 
 ### Changing a plain key over CAT
@@ -191,7 +195,7 @@ Every one of the 159 numbered Menu items has a **globally unique 3-character mne
 
 ### FRAM encoding & label codegen
 
-- **FRAM (`0x5800`–`0x5803`, 4 B):** `0x5800` = magic `'F'` (`0x46`), `0x5801`–`0x5803` = slots A/B/C. Byte values `0x00`–`0x9E` select numbered Menu indices `0..158`; `0xA5` selects dynamic TX power (`TOOL:PWR`); `0xC0`–`0xEA` select `F-LIST` function IDs `0..42`.
+- **FRAM (`0x5800`–`0x5803`, 4 B):** `0x5800` = magic `'F'` (`0x46`), `0x5801`–`0x5803` = slots A/B/C. Byte values `0x00`–`0x9E` select numbered Menu indices `0..158`; `0x9F` selects Menu Bus `19-xx` (sidecar `0x5BF0`–`0x5BF3`); `0xA0`–`0xBF` select permanent `MODS` codes (`0xA0` `PAGE:MODS`, `0xA1` `QTUNE`, `0xA2` `SWEEP`, `0xA3` `PROFL`, `0xA4` `PLOT`, `0xA5` `TOOL:PWR`, `0xA7` `CWDEC`); `0xC0`–`0xEA` select `F-LIST` function IDs `0..42`.
 - **Single-source-of-truth labels:** [`shift-labels.toml`](shift-labels.toml) defines all 159 menu mnemonics and 44 `F-LIST` labels; `mise run gen-menu-labels` (`tools/gen_menu_labels.py`) generates `include/menu_abbr_table.inc` (478 B `.rodata` shared with `softkey-pages`), `include/menu_abbr_table.h`, and [`menu-abbreviations.md`](menu-abbreviations.md), and CI verifies uniqueness and exact file sync.
 - **Preview hook:** Registers in `key-bus` `f_preview[0]` (`0x40280`), writing inverted stock 6-byte soft-key labels (`length | 0x80` + ASCII) into `op_softkey_0..2` (`payload + 100..117`) while `[F]` is held ≥ 250 ms.
 
@@ -201,7 +205,7 @@ Every one of the 159 numbered Menu items has a **globally unique 3-character mne
 
 Optional MAIN interfaces:
 - **`FDP1` (`0x43FEC` / `0x43FF0`):** check `FDP1` at `0x43FEC` before calling `0x43FF0` with a resolved power Menu index (`0x84`–`0x89`) in `r0l` from a normal RX gesture. Opens live RX power editing with tag `0x51` so the center box displays `AUTO:...` + `W`. Used by Dynamic TX Power 0.2+.
-- **`FBM1` (`0x43FF4` / `0x43FF8`):** check `FBM1` at `0x43FF4` before calling `0x43FF8` (`r1l` = slot `0..2`, `r1h` = MODS tool code `0xa5`; returns `r0l = 1` on save, `0` on denial; preserves `er4`–`er6`). Used by Function Pages 0.7+ for on-panel `MODS -> F+A/B/C` binding.
+- **`FBM1` (`0x43FF4` / `0x43FF8`):** check `FBM1` at `0x43FF4` before calling `0x43FF8` (`r1l` = slot `0..2`, `r1h` = durable MODS code `0xa0`–`0xbf`; returns `r0l = 1` on save, `0` on denial; preserves `er4`–`er6`). Used by Function Pages 1.1+ for on-panel `MODS -> F+A/B/C` binding.
 - **`FPW1` (`0x43FFC` / `0x44000`):** check `FPW1` at `0x43FFC` before calling `0x44000` with a validated numbered index in `r0l` from a normal RX gesture. Clobbers `er0`–`er3`. The caller handles the key event and beep.
 
 ### FK dispatch and persistence

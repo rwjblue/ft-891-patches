@@ -30,7 +30,7 @@ _fp_action:
 	bra .Lfind
 .Lno_match:
 	adds #2, er7
-	bra .Lunknown
+	bra .Lunknown:16
 .Lmatch:
 	adds #4, er7
 	mov.b r0h, r3h
@@ -42,19 +42,37 @@ _fp_action:
 .Lfound:
 	mov.b @(1,er1), r3l
 	cmp.b #1, r3l
-	bne .Lunknown
+	bne .Lunknown:16
 	adds #2, er1
 	cmp.b #0, r0h
-	beq .Lreturn_action
+	beq .Lreturn_action:16
 	cmp.b #1, r0h
-	bne .Lunknown
+	bne .Lunknown:16
 	mov.b @fp_active:24, r3l
-	bne .Lunknown
+	bne .Lunknown:16
 	mov.l er2, er2
 	beq .Lopen
-	mov.b r3h, @fp_cursor:24    ; route SWEEP frames to the resolved tool
+	mov.b r3h, @fp_cursor:24    ; route child/SWEEP frames to the resolved tool
+	mov.l er1, @-er7
 	mov.w #8, r0                ; SHORTCUT, never SELECT or MULTI hold
-	jmp @er2
+	jsr @er2
+	mov.l @er7+, er1
+	cmp.w #CHILD, r0
+	beq .Lopen_child
+	cmp.w #PREVIEW, r0
+	beq .Lopen_preview
+	rts
+.Lopen_child:
+	mov.b #120, r0l
+	mov.b r0l, @fp_timer:24
+	mov.b #2, r0l
+	bra .Lset_active
+.Lopen_preview:
+	mov.b #VIEW, r0l
+.Lset_active:
+	bset #7, @popup:24
+	mov.b r0l, @fp_active:24
+	rts
 .Lopen:
 	mov.b @fp_cursor:24, r1l
 	mov.b @fp_count:24, r1h
@@ -257,10 +275,7 @@ _fp_key:
 	mov.b @fp_active:24, r1l
 	cmp.b #1, r1l
 	bne .Lordinary
-	mov.l @skp_marker:24, er2
-	cmp.l #0x534b4131, er2      ; SKA1
-	beq .Lbind_ok
-	cmp.l #0x534b4132, er2      ; SKA2
+	bsr has_any_binder:16
 	bne .Lordinary
 .Lbind_ok:
 	cmp.b #2, r0l
@@ -271,12 +286,14 @@ _fp_key:
 	mov.b @fp_feedback:24, r1l
 	cmp.b #1, r1l
 	bne .Lclear_notice
-	; Do not let a MULTI press cancelling BIND MODS select a live tool,
-	; nor let an F+chord bind a tool while inside BIND MODS.
+	; Inside BIND MODS: F+A/B/C or F+MULTI binds PAGE:MODS; F press stays
+	; armed, long F closes, and any other key cancels without running a tool.
 	cmp.b #1, r0l
 	bne cancel_bind:16
 	cmp.b #0, r0h
 	beq .Lhandled:16
+	cmp.b #3, r0h
+	beq mods_chord_or_disarm:16
 	cmp.b #2, r0h
 	bne cancel_bind:16
 .Lclear_notice:
@@ -454,6 +471,8 @@ cancel_bind:
 .Lletter:
 	cmp.b #2, r0h
 	bne cancel_bind
+	bsr has_skp:16
+	bne cancel_bind
 	bset #0, @key_flags:24
 	mov.w r0, @-er7
 	mov.b @fp_feedback:24, r1l
@@ -520,11 +539,18 @@ _fp_frame:
 	mov.b @(layouts:32,er1), r0l
 	mov.b r0l, @(1,er5)
 	mov.l #heading, er1
-	mov.l @skp_marker:24, er2
-	cmp.l #0x534b4131, er2
+	bsr has_skp:16
 	beq .Lhas_skp
-	cmp.l #0x534b4132, er2
+	bsr has_any_binder:16
 	bne .Lheading
+	mov.l #hint, er1
+	mov.b @fp_feedback:24, r0l
+	beq .Lheading
+	mov.l #prompt_shift, er1
+	cmp.b #1, r0l
+	beq .Lheading
+	mov.l #heading, er1
+	bra .Lheading
 .Lhas_skp:
 	mov.l #hint, er1
 	mov.b @fp_feedback:24, r0l
@@ -621,6 +647,24 @@ _fp_frame:
 .Lreturn:
 	rts
 
+has_skp:
+	mov.l @skp_marker:24, er2
+	cmp.l #0x534b4131, er2      ; SKA1
+	beq .Lhs_done
+	cmp.l #0x534b4132, er2      ; SKA2
+.Lhs_done:
+	rts
+
+has_any_binder:
+	bsr has_skp:8
+	beq .Lhs_done
+	mov.l @fav_bind_marker:24, er2
+	cmp.l #0x46424d31, er2      ; FBM1
+	beq .Lhs_done
+	mov.l @fk_multi_marker:24, er2
+	cmp.l #0x464b4d32, er2      ; FKM2
+	rts
+
 ; On-panel MODS root F+A/B/C -> FAV (via FBM1) and F+MULTI -> shift-multi
 ; (via FKM2 fk_multi_valid + fk_multi_bind). Placed after _fp_frame so
 ; existing hot paths keep their exact layout and alignment.
@@ -637,9 +681,16 @@ mods_chord_or_disarm:
 	bra .Ldrop:16
 
 mods_chord_bind:
+	mov.b @fp_feedback:24, r0l
+	cmp.b #1, r0l
+	beq .Lmcb_page
 	bsr selected_tool:16
 	beq .Lmcb_no
 	bsr descriptor:16
+	bra .Lmcb_desc
+.Lmcb_page:
+	mov.l #fp_descriptors+48, er1
+.Lmcb_desc:
 	mov.b @(1,er1), r0h
 	cmp.b #1, r0h
 	bne .Lmcb_no
@@ -696,6 +747,7 @@ layouts: .byte 5, 5, 5, 10, 3, 3, 2
 heading: .ascii "MODS            "
 hint:   .ascii "MODS  CLAR:BIND "
 prompt: .ascii "BIND MODS: A B C"
+prompt_shift: .ascii "BIND MODS: F+KEY"
 saved:  .ascii "MODS P1 A SAVED "
 denied: .ascii "MODS P1 A DENIED"
 saved2: .ascii "MODS SSB A SAVED"

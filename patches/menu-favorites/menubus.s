@@ -6,6 +6,7 @@
 	.h8300sx
 	.include "include/menu_bus.inc"
 	.include "include/menu_recall.inc"
+	.include "include/mods_identities.inc"
 	.section .text
 	.align 2
 
@@ -14,6 +15,8 @@
 	.global fav_save_slot_mb
 	.global fav_long_hold_mb
 	.global fav_preview_mb
+	.global fav_preview_mods
+	.global fav_recall_mods
 	.global fav_chord_recall_mb
 	.global _fav_recall_menubus
 	.global fav_live_turn_mb
@@ -21,6 +24,8 @@
 	.global fav_fk_parse_mb
 	.global fav_fk_read_mb
 	.global fav_fk_write_mb
+	.global fav_fk_actions
+	.global fav_fk_format_mods
 
 ; Check whether both MBB1 (0x51180) and MBH1 (0x51184) markers are present.
 ; Output: r0l = 1 (Z=0) if available, 0 (Z=1) otherwise. Preserves er1..er6.
@@ -433,3 +438,303 @@ fav_fk_write_mb:
 .Lfkwmb_busy:
 	mov.b	#0xfe, r0l
 	rts
+
+; ---------------------------------------------------------------------------
+; MODS (function-pages FPA1) preview, recall, and CAT FK v1 support for FAV
+; and MULTI,SHIFT. Works independently of softkey-pages.
+; ---------------------------------------------------------------------------
+
+; [F]-hold preview for MODS code (0xa0..0xbf, excluding native 0xa5).
+; Input: r0l = code, er2 = &op_softkey[slot]. Advances er2 by 6; preserves er3..er6.
+fav_preview_mods:
+	mov.l	er3, @-er7
+	mov.l	er4, @-er7
+	mov.l	er2, @-er7
+	mov.l	@fp_marker:24, er1
+	cmp.l	#0x46504131, er1	; FPA1
+	bne	.Lpmb_na:16
+	sub.b	r0h, r0h		; read-only label lookup
+	jsr	@fp_action:24
+	mov.l	er1, er1
+	beq	.Lpmb_na:16
+	mov.l	@er7+, er2
+	mov.b	@er1+, r0l
+	and.b	#0x07, r0l
+	or.b	#0x80, r0l		; inverted softkey box
+	mov.b	r0l, @er2+
+	mov.b	#5, r0h
+.Lpm_cp:
+	mov.b	@er1+, r0l
+	mov.b	r0l, @er2+
+	dec.b	r0h
+	bne	.Lpm_cp:8
+	mov.l	@er7+, er4
+	mov.l	@er7+, er3
+	rts
+
+; Recall MODS code (0xa0..0xbf) from _fav_f_chord via FPA1 (r0h = 1).
+; Input: r0l = code. Output: r0l = 1 (Z=0) if dispatched, 0 (Z=1) if unavailable.
+; Preserves er4..er6.
+fav_recall_mods:
+	mov.l	@fp_marker:24, er1
+	cmp.l	#0x46504131, er1	; FPA1
+	bne	.Lrm_fail:8
+	mov.w	r0, @-er7
+	mov.b	@panel_popup_screen_flags:24, r1l
+	btst	#3, r1l
+	beq	.Lrm_no_aux:8
+	jsr	@panel_popup_aux_close:24
+	sub.w	r1, r1
+	mov.w	r1, @panel_popup_aux_timer:24
+.Lrm_no_aux:
+	mov.w	@er7+, r0
+	mov.b	#1, r0h			; fresh operating press (SHORTCUT)
+	jsr	@fp_action:24
+	mov.l	er1, er1
+	beq	.Lrm_fail:8
+	mov.b	#1, r0l
+	rts
+.Lrm_fail:
+	sub.b	r0l, r0l
+	rts
+
+; Format MODS code (r2l = 0xa0..0xbf) for CAT FK01V reply.
+; Output: er0 = pointer to "PAGE:..." / "TOOL:..." (past leading ',') or 0 if unknown.
+fav_fk_format_mods:
+	mov.l	#fav_mods_identities, er0
+.Lffm_find:
+	mov.b	@er0+, r3l
+	beq	.Lffm_none:8
+	cmp.b	r2l, r3l
+	beq	.Lffm_found:8
+.Lffm_skip:
+	mov.b	@er0+, r3l
+	bne	.Lffm_skip:8
+	bra	.Lffm_find:8
+.Lffm_found:
+	adds	#1, er0			; skip leading ','
+	rts
+.Lffm_none:
+	sub.l	er0, er0
+	rts
+
+; Dynamic MODS actions (A / Q / W) on FAV (0..2) and MULTI,SHIFT (0x21).
+; Same ABI as fk_actions: r4l=op, r4h=slot, er5=req end, r2l=cursor/entry.
+; Returns Z clear with er1=reply end on completed A row; else Z set with er1=er5.
+fav_fk_actions:
+	cmp.b	#'R', r4l
+	beq	.Lffa_done:16
+	cmp.b	#'A', r4l
+	beq	.Lffa_walk:8
+	cmp.b	#0xff, r2l		; already parsed as eligible MENU/FUNC
+	bne	.Lffa_done:16
+.Lffa_walk:
+	mov.l	#fav_mods_identities, er6
+.Lffa_next:
+	mov.b	@er6+, r0l
+	beq	.Lffa_done:16
+	cmp.b	#'A', r4l
+	beq	.Lffa_eval:8
+	; Locate second comma in "FK01x,res,slot,KIND:ID" dynamically.
+	mov.l	#cat_cmd_buffer+6, er1
+.Lffa_c1:
+	mov.b	@er1+, r0l
+	cmp.b	#',', r0l
+	bne	.Lffa_c1:8
+.Lffa_c2:
+	mov.b	@er1+, r0l
+	cmp.b	#',', r0l
+	bne	.Lffa_c2:8
+	subs	#1, er1
+	mov.l	er6, er3
+.Lffa_cmp:
+	mov.b	@er3+, r0h
+	cmp.l	er5, er1
+	beq	.Lffa_end_cmp:8
+	mov.b	@er1+, r0l
+	cmp.b	r0h, r0l
+	bne	.Lffa_skip:8
+	bra	.Lffa_cmp:8
+.Lffa_end_cmp:
+	cmp.b	#';', r0h
+	bne	.Lffa_skip:8
+.Lffa_eval:
+	mov.w	r2, @-er7
+	mov.w	r4, @-er7
+	bsr	fav_fk_mods_status:16
+	mov.w	@er7+, r4
+	mov.w	@er7+, r2
+	cmp.b	#'A', r4l
+	beq	.Lffa_list:8
+	cmp.b	#'Y', r0l
+	bne	.Lffa_done:8
+	mov.b	@(-1:16, er6), r2l
+.Lffa_done:
+	mov.l	er5, er1
+	sub.b	r0l, r0l
+	rts
+.Lffa_list:
+	mov.b	r0l, r0l
+	beq	.Lffa_skip:8
+	mov.b	r2l, r2l
+	beq	.Lffa_row:8
+	dec.b	r2l
+.Lffa_skip:
+	mov.b	@er6+, r0h
+	bne	.Lffa_skip:8
+	bra	.Lffa_next:16
+.Lffa_row:
+	mov.l	er5, er1
+.Lffa_copy:
+	mov.b	@er6+, r0h
+	cmp.b	#';', r0h
+	beq	.Lffa_flag:8
+	mov.b	r0h, @er1+
+	bra	.Lffa_copy:8
+.Lffa_flag:
+	mov.b	#',', r0h
+	mov.b	r0h, @er1+
+	mov.b	r0l, @er1+
+	mov.b	r0h, @er1+
+	mov.b	#'0', r0h
+	mov.b	r0h, @er1+
+	mov.b	r0h, @er1+
+	mov.b	@(-1:16, er5), r0h
+	inc.b	r0h
+	mov.b	r0h, @er1+
+	mov.b	#';', r0h
+	mov.b	r0h, @er1+
+	mov.b	#1, r0l			; Z clear: send completed A row
+	rts
+
+; Evaluate MODS identity at er6 (",KIND:ID;", code at er6-1) for destination r4h.
+; Output: r0l = 'Y', 'N', or 0 (not installed / skip). Preserves er5, er6.
+fav_fk_mods_status:
+	mov.b	@(-1:16, er6), r1l	; durable code
+	cmp.b	#0xa5, r1l		; TOOL:PWR is always natively supported
+	bne	.Lfms_fpa1:8
+	btst	#5, r4h			; MULTI,SHIFT?
+	beq	.Lfms_yes:16
+	mov.b	#0xa5, r0l
+	jsr	@fk_multi_valid:24	; clobbers er0, er1
+	beq	.Lfms_none:16
+	bra	.Lfms_yes:16
+.Lfms_fpa1:
+	mov.l	@fp_marker:24, er0
+	cmp.l	#0x46504131, er0	; FPA1
+	bne	.Lfms_none:16
+	mov.b	r4h, r0h		; stash dest slot (for MULTI,SHIFT bit 5 check)
+	mov.w	r0, @-er7		; stack[0..1]: r0h = dest slot
+	mov.b	r1l, r4l		; target code
+	sub.b	r4h, r4h		; valid callback count
+	sub.l	er2, er2		; matched descriptor ptr
+	mov.l	#fp_tools, er3
+.Lfms_slot:
+	mov.l	@er3+, er1
+	cmp.l	#0x40000, er1
+	blo	.Lfms_adv:8
+	cmp.l	#0x60000, er1
+	bhs	.Lfms_adv:8
+	btst	#0, r1l
+	bne	.Lfms_adv:8
+	inc.b	r4h
+	mov.l	er3, er1
+	sub.l	#fp_tools+4, er1
+	shll.l	er1
+	add.l	#fp_descriptors, er1
+	mov.b	@er1, r0l
+	cmp.b	r4l, r0l
+	bne	.Lfms_adv:8
+	mov.l	er2, er2
+	bne	.Lfms_pop_none:16	; ambiguous duplicate
+	mov.l	er1, er2
+.Lfms_adv:
+	cmp.l	#fp_tools+24, er3
+	blo	.Lfms_slot:8
+	mov.b	@fp_count:24, r0l
+	beq	.Lfms_pop_none:16
+	cmp.b	r4h, r0l
+	bne	.Lfms_pop_none:16
+	mov.b	@(1:16, er6), r0h
+	mov.b	@fp_descriptors+48:24, r0l
+	cmp.b	r4l, r0l
+	bne	.Lfms_tool:8
+	mov.l	er2, er2
+	bne	.Lfms_pop_none:16
+	cmp.b	#'P', r0h
+	bne	.Lfms_pop_none:16
+	mov.l	#fp_descriptors+48, er2
+	bra	.Lfms_desc:8
+.Lfms_tool:
+	cmp.b	#'T', r0h
+	bne	.Lfms_pop_none:16
+	mov.l	er2, er2
+	beq	.Lfms_pop_none:16
+.Lfms_desc:
+	mov.b	@(1:16, er2), r4h
+	cmp.b	#1, r4h
+	bhi	.Lfms_pop_none:16
+	adds	#2, er2
+	mov.l	er2, er1
+	mov.b	@er1+, r0h
+	beq	.Lfms_pop_none:16
+	cmp.b	#5, r0h
+	bhi	.Lfms_pop_none:16
+	mov.b	#5, r3l
+.Lfms_lbl:
+	mov.b	@er1+, r0l
+	mov.b	r0h, r0h
+	beq	.Lfms_pad:8
+	dec.b	r0h
+	cmp.b	#'0', r0l
+	blo	.Lfms_pop_none:16
+	cmp.b	#'9', r0l
+	bls	.Lfms_lbl_ok:8
+	cmp.b	#'A', r0l
+	blo	.Lfms_pop_none:16
+	cmp.b	#'Z', r0l
+	bhi	.Lfms_pop_none:16
+	bra	.Lfms_lbl_ok:8
+.Lfms_pad:
+	cmp.b	#' ', r0l
+	bne	.Lfms_pop_none:16
+.Lfms_lbl_ok:
+	dec.b	r3l
+	bne	.Lfms_lbl:8
+	mov.w	@er7+, r3		; r3h = dest slot
+	cmp.b	#1, r4h
+	bne	.Lfms_no:8
+	mov.l	er2, @-er7
+	mov.w	r3, @-er7
+	mov.b	r4l, r0l
+	sub.b	r0h, r0h
+	jsr	@fp_action:24
+	mov.w	@er7+, r3
+	mov.l	@er7+, er2
+	cmp.l	er1, er2
+	bne	.Lfms_none:8
+	btst	#5, r3h			; MULTI,SHIFT? gate on fk_multi_valid(code)
+	beq	.Lfms_yes:8
+	mov.b	r4l, r0l
+	jsr	@fk_multi_valid:24
+	beq	.Lfms_none:8
+.Lfms_yes:
+	mov.b	#'Y', r0l
+	rts
+.Lfms_no:
+	btst	#5, r3h
+	beq	.Lfms_ret_no:8
+	mov.b	r4l, r0l
+	jsr	@fk_multi_valid:24
+	beq	.Lfms_none:8
+.Lfms_ret_no:
+	mov.b	#'N', r0l
+	rts
+.Lfms_pop_none:
+	adds	#2, er7
+.Lfms_none:
+	sub.b	r0l, r0l
+	rts
+
+	.section .rodata
+	MODS_IDENTITIES_TABLE fav_mods_identities

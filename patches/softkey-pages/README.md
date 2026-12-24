@@ -25,7 +25,7 @@ Combines **per-mode Page 1 soft keys** (separate `[A]`/`[B]`/`[C]` banks for **S
   - **Fresh stock radio:** Seeds per-mode Page 1 defaults (**SSB:** `WDH`/`SFT`/`DNF`, **CW:** `SPD`/`ZIN`/`APF`, **DATA/RTTY:** `ATT`/`MTR`/`SFT`, **FM/AM:** `RPT`/`T/D`/`TNE`) and universal Page 2 (`SPL`/`SCP`/`MODS`, falling back to `NAR` without Function Pages).
   - Nothing is written to the new FRAM block (`0x5BA0`–`0x5BEF`) until your first page flip, mode-bank swap, or binding change.
 - **Set or restore an F-LIST key:** Use the normal stock **`F-LIST`** gesture (short-tap `[F]`, highlight any function, long-hold `[A]`, `[B]`, or `[C]`) on whichever mode/page is active.
-- **Assign MODS or a tool (simulator only):** On [MODS](../function-pages/README.md#assign-mods-or-a-tool-to-a-plain-key), highlight **QTUNE** or **SWEEP** and hold a letter. To bind the page instead, tap **CLAR** first. Check the bank (`SSB`, `CW`, `DAT`, `FM`, or `P2`) and `SAVED` or `DENY` in the heading (requires Function Pages 0.6 for `SKA2` per-mode banners). A fresh press on RX can transmit immediately for QTUNE or start a single pass for SWEEP. MODS itself only opens the grid.
+- **Assign MODS or a tool (simulator only):** On [MODS](../function-pages/README.md#assign-mods-or-a-tool-to-any-hotkey), highlight any installed tool (**QTUNE**, **SWEEP**, **PROFL**, **PLOT**, **PWR**, or **CWDEC**) and hold a letter. To bind the page instead, tap **CLAR** first. Check the bank (`SSB`, `CW`, `DAT`, `FM`, or `P2`) and `SAVED` or `DENY` in the heading (requires Function Pages 1.1+ for direct picker/preview launch and `SKA2` per-mode banners). A fresh press on RX can transmit immediately for QTUNE or start a single pass for SWEEP, open the picker/preview for PROFL/PLOT, toggle CWDEC, open live RX power for PWR, or open the grid for MODS. Per the repo's [hotkey-binding policy](../../AGENTS.md#hotkey-binding-policy), plain `A`/`B`/`C` supports all 43 stock `F-LIST` functions (including momentary `MOX`/`TXW`/`ATAS`), all numbered Menu `01-01`–`18-03` and `19-xx` items, and every installed `MODS` action.
 - **Elsewhere:** Quick-tapping `[CLAR]` still toggles RIT/XIT on the operating screen, and pressing `[CLAR]` while editing a Menu item still resets it to default.
 
 ### Example: plain A for HF PWR, Shift A for KEYER TYPE
@@ -93,7 +93,7 @@ slot to see dynamic choices. For example, with Quick Tune and Profiles:
 | --- | --- |
 | `FK01A,PAGES,P2B,000;` | `FK01A,PAGES,P2B,000,PAGE:MODS,Y,001;` |
 | `FK01A,PAGES,P2B,001;` | `FK01A,PAGES,P2B,001,TOOL:QTUNE,Y,002;` |
-| `FK01A,PAGES,P2B,002;` | `FK01A,PAGES,P2B,002,TOOL:PROFL,N,003;` |
+| `FK01A,PAGES,P2B,002;` | `FK01A,PAGES,P2B,002,TOOL:PROFL,Y,003;` |
 | `FK01A,PAGES,P2B,003;` | `FK01A,PAGES,P2B,003,END;` |
 | `FK01Q,MODEKEYS,SSBA,PAGE:MODS;` | `FK01Q,MODEKEYS,SSBA,PAGE:MODS,Y;` |
 | **After confirmation:** `FK01W,MODEKEYS,SSBA,PAGE:MODS;` | `FK01V,MODEKEYS,SSBA,PAGE:MODS;` |
@@ -103,9 +103,12 @@ Start at `000` and follow each next cursor to `END`. Never infer the ID from
 its position or display label. **`Y` means assignable, not safe to run.**
 `PAGE:MODS` opens the grid only. A fresh press of an assigned `TOOL:QTUNE`
 can transmit immediately; `TOOL:SWEEP` can request a sweep. `TOOL:PROFL`,
-`TOOL:PLOT`, and `TOOL:CWDEC` appear with `N` when installed. Browsing and assigning don't open
+`TOOL:PLOT`, and `TOOL:CWDEC` also appear with `Y` when installed (launching
+their picker, preview, or toggle directly). Browsing and assigning don't open
 anything, run a tool or change the hidden function. The panel and CAT share
-one shortcut per letter and page. Shift favorites and Shift MULTI stay separate.
+one shortcut per letter and page. Shift favorites and Shift MULTI stay separate
+(and support the same `MODS` actions independently via Menu Favorites 1.14+ and
+Shift MULTI 0.8+, even without Soft-key pages).
 
 With older Favorites or page owners that offer only stock `PAGES` assignments,
 no compatible grid or no tools, `A` ends at `000`. `Q` returns `N` and `W`

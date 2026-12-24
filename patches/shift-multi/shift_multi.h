@@ -14,7 +14,10 @@
 #define SM_KEY_F 1u
 #define SM_MATRIX_F_ONLY 0x02000000u
 
-#define SM_MENU_MAX_EDITABLE 0x9au /* 01-01..16-23 (excludes 17-01 RESET & 18-xx RO) */
+#define SM_MENU_MAX_EDITABLE 0x9au /* 01-01..16-23 (rotary editable) */
+#define SM_MENU_MAX_INDEX 0x9eu    /* 01-01..18-03 (all 159 stock menu items) */
+#define SM_MODS_MIN 0xa0u          /* durable MODS action codes (0xa0..0xbf) */
+#define SM_MODS_MAX 0xbfu
 #define SM_TOOL_PWR_CODE DP_SHARED_ACTION_CODE /* TOOL:PWR (band- and mode-aware dynamic TX power) */
 #define SM_AUTO_TOAST_BASE 0xb0u   /* 0xb0..0xb5 = auto-resolved 16-01..16-06 */
 #define SM_AUTO_TOAST_MAX 0xb5u
@@ -114,6 +117,16 @@ typedef struct {
     unsigned int mb_step_calls;
     uint8_t last_mb_step_slot;
     unsigned int mb_toast_calls;
+    /* Non-rotary [F]+push MULTI recall observability */
+    bool fpa1_present;
+    bool mods_code_installed[32];
+    uint8_t mods_labels[32][6];
+    unsigned int mods_dispatch_calls;
+    uint8_t last_mods_dispatch_code;
+    unsigned int flist_press_calls;
+    uint8_t last_flist_press_id;
+    unsigned int beep_error_calls;
+    uint8_t menu_cursor_row;
 } ShiftMultiState;
 
 static inline bool sm_is_stock_adjustable(uint8_t func_id) {
@@ -127,11 +140,12 @@ static inline bool sm_is_stock_adjustable(uint8_t func_id) {
 }
 
 static inline bool sm_is_bindable_flist(uint8_t func_id) {
-    return (func_id <= SM_FLIST_MAX_ID) && sm_is_stock_adjustable(func_id);
+    return (func_id <= SM_FLIST_MAX_ID) &&
+           func_id != 18u && func_id != 19u && func_id != 41u && func_id != 42u;
 }
 
 static inline bool sm_entry_is_valid(uint8_t val) {
-    if (val <= SM_MENU_MAX_EDITABLE || val == SM_TOOL_PWR_CODE) {
+    if (val <= SM_MENU_MAX_INDEX || (val >= SM_MODS_MIN && val <= SM_MODS_MAX)) {
         return true;
     }
     if (val >= SM_FLIST_TAG_BASE) {
@@ -158,7 +172,7 @@ static inline void sm_ensure_loaded(ShiftMultiState *s) {
     } else if (s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS) {
         valid = s->ram_buf[2] < SM_MENUBUS_MAX_SLOTS;
     } else if (s->ram_buf[0] == SM_FRAM_MAGIC_LEGACY &&
-               s->ram_buf[2] != SM_TOOL_PWR_CODE) {
+               !(s->ram_buf[2] >= SM_MODS_MIN && s->ram_buf[2] <= SM_MODS_MAX)) {
         if (s->ram_buf[2] == 0x84u) {
             s->ram_buf[2] = SM_TOOL_PWR_CODE;
             valid = true;
@@ -200,7 +214,7 @@ static inline bool sm_in_menu_browse(const ShiftMultiState *s) {
         (s->radio_mode_flags & SM_RADIO_BROWSE_MASK) != SM_RADIO_BROWSE_VAL) {
         return false;
     }
-    if (s->menu_selected_index <= SM_MENU_MAX_EDITABLE) {
+    if (s->menu_selected_index <= SM_MENU_MAX_INDEX) {
         return true;
     }
     if (s->menu_selected_index >= 159u && s->mbh1_available) {
@@ -210,7 +224,7 @@ static inline bool sm_in_menu_browse(const ShiftMultiState *s) {
                 continue;
             }
             if (n == 0u) {
-                return !s->mb_slot_read_only[k];
+                return true;
             }
             n--;
         }
@@ -273,7 +287,7 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
         return false;
     }
     if (sm_in_menu_browse(s)) {
-        if (s->menu_selected_index <= SM_MENU_MAX_EDITABLE) {
+        if (s->menu_selected_index <= SM_MENU_MAX_INDEX) {
             sm_save_dial(s, s->menu_selected_index);
         } else {
             unsigned int n = (unsigned int)(s->menu_selected_index - 159u);
@@ -286,7 +300,7 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
                 }
                 n--;
             }
-            if (slot_k >= SM_MENUBUS_MAX_SLOTS || s->mb_slot_read_only[slot_k]) {
+            if (slot_k >= SM_MENUBUS_MAX_SLOTS) {
                 return false;
             }
             sm_save_dial_mb(s, slot_k);
@@ -304,6 +318,74 @@ static inline bool sm_f_chord(ShiftMultiState *s, uint8_t second_key) {
         s->key_event_flags = (uint8_t)(s->key_event_flags | SM_KEY_SUPPRESS_BIT);
         s->f_state = SM_PASS;
         s->beep_confirm_calls++;
+        return true;
+    }
+    /* Normal RX: [F] + push MULTI invokes non-rotary bindings. */
+    if ((s->wait_display_flags & 0x80u) != 0u ||
+        !sm_on_base_rx_screen(s) ||
+        (s->panel_popup_screen_flags & SM_POPUP_HIGH_MASK) != 0u ||
+        (s->tuner_active_flags & SM_TUNER_ACTIVE_BIT) != 0u) {
+        return false;
+    }
+    sm_ensure_loaded(s);
+    if (s->ram_buf[0] == SM_FRAM_MAGIC_MENUBUS) {
+        uint8_t k = s->ram_buf[2];
+        if (!s->mbh1_available || k >= SM_MENUBUS_MAX_SLOTS || !s->mb_slot_installed[k]) {
+            s->beep_error_calls++;
+            s->f_state = SM_PASS;
+            s->key_event_flags |= SM_KEY_SUPPRESS_BIT;
+            return true;
+        }
+        if (!s->mb_slot_read_only[k]) {
+            return false; /* rotary: use F + turn */
+        }
+        uint8_t live = 159u;
+        for (uint8_t j = 0u; j < k; ++j) {
+            if (s->mb_slot_installed[j]) live++;
+        }
+        s->menu_selected_index = live;
+        s->menu_cursor_row = 0u;
+        s->radio_mode_flags = (uint8_t)((s->radio_mode_flags & (uint8_t)~0x04u) | 0x08u);
+        s->beep_confirm_calls++;
+        s->f_state = SM_PASS;
+        s->key_event_flags |= SM_KEY_SUPPRESS_BIT;
+        return true;
+    }
+    uint8_t val = s->ram_buf[2];
+    if (val > SM_MENU_MAX_EDITABLE && val <= SM_MENU_MAX_INDEX) {
+        s->menu_selected_index = val;
+        s->menu_cursor_row = 0u;
+        s->radio_mode_flags = (uint8_t)((s->radio_mode_flags & (uint8_t)~0x04u) | 0x08u);
+        s->beep_confirm_calls++;
+        s->f_state = SM_PASS;
+        s->key_event_flags |= SM_KEY_SUPPRESS_BIT;
+        return true;
+    }
+    if (val >= SM_MODS_MIN && val <= SM_MODS_MAX && val != SM_TOOL_PWR_CODE) {
+        uint8_t idx = (uint8_t)(val - SM_MODS_MIN);
+        if (!s->fpa1_present || !s->mods_code_installed[idx]) {
+            s->beep_error_calls++;
+        } else {
+            s->mods_dispatch_calls++;
+            s->last_mods_dispatch_code = val;
+        }
+        s->f_state = SM_PASS;
+        s->key_event_flags |= SM_KEY_SUPPRESS_BIT;
+        return true;
+    }
+    if (val >= SM_FLIST_TAG_BASE && val <= (SM_FLIST_TAG_BASE + SM_FLIST_MAX_ID)) {
+        uint8_t fid = (uint8_t)(val - SM_FLIST_TAG_BASE);
+        if (sm_is_stock_adjustable(fid)) {
+            return false; /* rotary: use F + turn */
+        }
+        if (!sm_is_bindable_flist(fid)) {
+            s->beep_error_calls++;
+        } else {
+            s->flist_press_calls++;
+            s->last_flist_press_id = fid;
+        }
+        s->f_state = SM_PASS;
+        s->key_event_flags |= SM_KEY_SUPPRESS_BIT;
         return true;
     }
     return false;
@@ -351,6 +433,9 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
     }
     if (entry >= SM_FLIST_TAG_BASE) {
         uint8_t func_id = (uint8_t)(entry - SM_FLIST_TAG_BASE);
+        if (!sm_is_stock_adjustable(func_id)) {
+            return; /* non-rotary toggle: invoke via F + push MULTI, no-op on turn */
+        }
         s->softkey_temp_func_id = func_id;
         s->cw_edit_and_list_flags =
             (uint8_t)(s->cw_edit_and_list_flags | SM_CW_TEMP_FUNC_BIT);
@@ -394,6 +479,9 @@ static inline void sm_dispatch_binding(ShiftMultiState *s, uint8_t entry) {
         return;
     }
 
+    if (entry > SM_MENU_MAX_EDITABLE) {
+        return; /* non-rotary Menu 17-18 or MODS tool: safe no-op on turn */
+    }
     /* Scrollable Menu item (0x00..0x9a) */
     menu_live_edit_and_save(
         &s->menu_selected_index,
@@ -504,7 +592,7 @@ static inline bool sm_toast_overlay_with_labels(
             return true;
         }
         if (s->toast_entry >= SM_FLIST_TAG_BASE &&
-            sm_is_bindable_flist((uint8_t)(s->toast_entry - SM_FLIST_TAG_BASE))) {
+            sm_is_stock_adjustable((uint8_t)(s->toast_entry - SM_FLIST_TAG_BASE))) {
             s->softkey_temp_func_id = (uint8_t)(s->toast_entry - SM_FLIST_TAG_BASE);
             s->stock_toast_calls++;
             s->last_stock_toast_temp_id = s->softkey_temp_func_id;
@@ -559,9 +647,20 @@ static inline void sm_f_preview(
     if (binding == SM_TOOL_PWR_CODE) {
         binding = sm_resolve_tx_pwr(s);
     }
-    if (binding <= SM_MENU_MAX_EDITABLE) {
+    if (binding <= SM_MENU_MAX_INDEX) {
         for (int i = 0; i < 11; i++) {
             payload[45 + i] = menu_labels[binding][15 + i];
+        }
+    } else if (binding >= SM_MODS_MIN && binding <= SM_MODS_MAX) {
+        uint8_t idx = (uint8_t)(binding - SM_MODS_MIN);
+        if (s->fpa1_present && s->mods_code_installed[idx]) {
+            for (int i = 0; i < 5; i++) {
+                payload[45 + i] = s->mods_labels[idx][1 + i];
+            }
+        } else {
+            payload[45] = 'N';
+            payload[46] = '/';
+            payload[47] = 'A';
         }
     } else if (binding >= SM_FLIST_TAG_BASE && binding <= (SM_FLIST_TAG_BASE + SM_FLIST_MAX_ID)) {
         uint8_t fid = (uint8_t)(binding - SM_FLIST_TAG_BASE);

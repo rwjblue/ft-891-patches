@@ -1,13 +1,13 @@
 name = "FT-891 Manual SWR Plot"
-version = "0.1.3"
-note = "Open MODS > PLOT to record indicated SWR for five minutes. Review 41 slots spaced 5 kHz apart. No automatic TX, retuning, antenna commands or saved settings. Requires MAIN and PANEL. Simulator tested only."
+version = "0.2.0"
+note = "Open MODS > PLOT (or bind PLOT directly to plain A/B/C, F+A/B/C, or F+MULTI) to record indicated SWR for five minutes. Review 41 slots spaced 5 kHz apart. No automatic TX, retuning, antenna commands or saved settings. Requires MAIN and PANEL. Simulator tested only."
 requires = ["key-bus", "function-pages", "lifecycle-bus", "scratch-bus", "swr-meter", "swr-replay"]
 
 [[actions]]
 type = "tool"
 id = "PLOT"
 label = "PLOT"
-assignable = false
+assignable = true
 code = 0xa4
 callback = "_plot_tool"
 
@@ -35,7 +35,7 @@ release = "01-10"
 address = 0x4b000
 sources = ["entry.s"]
 over = "erased"
-size = 782
+size = 786
 
 [[target.main.ptr]]
 address = 0x48214

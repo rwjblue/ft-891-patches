@@ -104,9 +104,17 @@ class FKTests(unittest.TestCase):
     def test_pages_permanent_read_ids_match_action_owners(self):
         # An unavailable action must retain its public identity. This table
         # decodes old records, not picker availability or assignment policy.
-        source = (FAVORITES.parent / "softkey-pages/fk-pages.s").read_text()
+        inc = (FAVORITES.parents[1] / "include/mods_identities.inc").read_text()
+        self.assertIn(
+            "MODS_IDENTITIES_TABLE fk_identities",
+            (FAVORITES.parent / "softkey-pages/fk-pages.s").read_text(),
+        )
+        self.assertIn(
+            "MODS_IDENTITIES_TABLE fav_mods_identities",
+            (FAVORITES / "menubus.s").read_text(),
+        )
         identities = re.findall(
-            r'\.byte (0x[0-9a-f]+)\s+\.asciz ",([A-Z]+:[A-Z0-9]+);"', source
+            r'\.byte (0x[0-9a-f]+)\s+\.asciz ",([A-Z]+:[A-Z0-9]+);"', inc
         )
         retired_identities = [(0xA6, "TOOL:ECO")]
         self.assertCountEqual(

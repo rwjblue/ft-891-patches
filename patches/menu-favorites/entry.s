@@ -59,13 +59,11 @@ key_to_slot:
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
 ;   Input:  r0l = slot byte
-;   Output: r0l = 1 if valid (0x00..0x9e, 0x9f Menu Bus tag, 0xa5 TOOL:PWR, or 0xc0..0xea), else 0.
+;   Output: r0l = 1 if valid (0x00..0x9e menu, 0x9f Menu Bus tag, 0xa0..0xbf MODS, or 0xc0..0xea F-LIST), else 0.
 ; ---------------------------------------------------------------------------
 entry_is_valid:
-	cmp.b	#0x9f, r0l
+	cmp.b	#0xbf, r0l
 	bls	.Leiv_ok:8
-	cmp.b	#0xa5, r0l		; TOOL:PWR (dynamic TX power)
-	beq	.Leiv_ok:8
 	cmp.b	#0xc0, r0l
 	blo	.Leiv_bad:8
 	cmp.b	#0xea, r0l
@@ -158,8 +156,10 @@ save_slot:
 _fav_bind_mods:
 	cmp.b	#2, r1l
 	bhi	.Lbm_deny:8
-	cmp.b	#0xa5, r1h		; only TOOL:PWR is valid on FAV
-	bne	.Lbm_deny:8
+	cmp.b	#0xa0, r1h		; any durable MODS code 0xa0..0xbf
+	blo	.Lbm_deny:8
+	cmp.b	#0xbf, r1h
+	bhi	.Lbm_deny:8
 	jsr	@save_slot:24
 	mov.b	#1, r0l
 	rts
@@ -261,10 +261,16 @@ fav_chord_body:
 	cmp.b	#0xc0, r0l
 	bhs	.Lfc_recall_flist:8
 	cmp.b	#0xa5, r0l
-	bne	.Lfc_chk_mb:8
+	bne	.Lfc_chk_mods:8
 	jsr	@_fav_resolve_tx_pwr:24
 	jsr	@_fav_recall_auto_pwr:24
 	bra	.Llh_finish:16		; share release suppression and confirmation
+.Lfc_chk_mods:
+	cmp.b	#0xa0, r0l
+	blo	.Lfc_chk_mb:8
+	jsr	@fav_recall_mods:24
+	beq	.Lfc_error:16
+	bra	.Lfc_consume:16		; MODS tool handles its own audio feedback
 .Lfc_chk_mb:
 	cmp.b	#0x9f, r0l
 	bne	.Lfc_recall_menu:8
@@ -402,6 +408,10 @@ _fav_f_preview:
 	beq	.Lfp_menubus:16
 	cmp.b	#0xa5, r0l
 	beq	.Lfp_pwr:16
+	cmp.b	#0xa0, r0l
+	blo	.Lfp_skip:16
+	cmp.b	#0xbf, r0l
+	bls	.Lfp_mods:16
 	cmp.b	#0xc0, r0l
 	blo	.Lfp_skip:16
 	cmp.b	#0xea, r0l
@@ -441,6 +451,10 @@ _fav_f_preview:
 	mov.w	#0x2020, r0
 	mov.w	r0, @er2
 	adds	#2, er2
+	bra	.Lfp_next:8
+
+.Lfp_mods:
+	jsr	@fav_preview_mods:24
 	bra	.Lfp_next:8
 
 .Lfp_menubus:

@@ -1,7 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.5.2 has been tested only in simulation.
+not a receive-only analyzer. Version 0.6.0 has been tested only in simulation.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
 not leave SWEEP unattended or use it on-air. Never adjust or touch an
 antenna during a sweep. See the [bench card](bench-card.md) for limits.
@@ -13,10 +13,11 @@ antenna during a sweep. See the [bench card](bench-card.md) for limits.
   (RPT). A two-second hold cancels. Each pass returns to the exact starting
   frequency. **RPT with RX means a rest, not a stop.** The next pass
   starts automatically and clears the old trace.
-- With [Soft-key pages](../function-pages/README.md#assign-mods-or-a-tool-to-a-plain-key),
-  hold a letter on SWEEP to bind it. After exiting, tap the letter on RX for
-  **one pass**. All keys must clear within about one second or the request
-  is cancelled. Only MULTI can repeat.
+- With [Function Pages 1.1+ hotkeys](../function-pages/README.md#assign-mods-or-a-tool-to-any-hotkey),
+  bind **SWEEP** to plain `A`/`B`/`C` (hold a letter on SWEEP), Shift favorite
+  `F + A/B/C`, or Shift MULTI `F + push MULTI`. After exiting, press the bound
+  hotkey on RX for **one pass** (releasing all keys within about one second;
+  `F + turn MULTI` is a safe no-op). Only `MULTI` inside `MODS` can repeat.
 - Click MULTI during a pass or its RX rest to stop and freeze the readings.
   Turn MULTI on the frozen graph (AUT for a complete pass, PAU for a
   partial pass) to inspect. Click for a new pass or hold and release for

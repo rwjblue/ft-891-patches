@@ -64,8 +64,12 @@ softkey_and_scope_flags:
 	.global soft_key_assignments
 soft_key_assignments:
 	.space 3
-	.global menu_selected_index
+	.global menu_selected_index, menu_cursor_row, active_function_id
 menu_selected_index:
+	.space 1
+menu_cursor_row:
+	.space 1
+active_function_id:
 	.space 1
 	.global synth_tx_pwr_band_group, synth_tx_mode_id
 synth_tx_pwr_band_group:
@@ -111,6 +115,16 @@ sm_ram_toast_entry:
 	.global sm_f_state
 sm_f_state: .space 1
 
+	.align 4
+	.global fp_marker
+fp_marker: .space 4
+fp_action_calls: .space 1
+fp_last_code: .space 1
+fp_last_op: .space 1
+error_calls: .space 1
+func_press_calls: .space 1
+func_rel_calls: .space 1
+last_func_id: .space 1
 	.align 4
 	.global menu_bus_abi, menu_bus_helper_abi
 menu_bus_abi: .space 4
@@ -249,12 +263,59 @@ function_grid_cursor_to_func_id:
 	mov.b	@sim_flist_cursor:24, r0l
 	rts
 
-	.global beep_long_hold_confirm
+	.global beep_long_hold_confirm, beep_error_tone
 beep_long_hold_confirm:
 	mov.b	@beep_confirm_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @beep_confirm_calls:24
 	rts
+beep_error_tone:
+	mov.b	@error_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @error_calls:24
+	rts
+
+	.global function_press_dispatch, function_short_release_dispatch
+function_press_dispatch:
+	mov.b	r0l, @last_func_id:24
+	mov.b	@func_press_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @func_press_calls:24
+	mov.l	#0xdead00fe, er4	; stock dispatch may clobber er4..er6
+	mov.l	#0xdead0005, er5
+	mov.l	#0xdead0006, er6
+	rts
+function_short_release_dispatch:
+	mov.b	r0l, @last_func_id:24
+	mov.b	@func_rel_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @func_rel_calls:24
+	mov.l	#0xdead00fd, er4
+	mov.l	#0xdead0015, er5
+	mov.l	#0xdead0016, er6
+	rts
+
+	.global fp_action
+fp_action:
+	mov.b	r0l, @fp_last_code:24
+	mov.b	r0h, @fp_last_op:24
+	mov.b	@fp_action_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @fp_action_calls:24
+	mov.b	@fp_last_code:24, r0l
+	cmp.b	#0xa1, r0l
+	beq	.Lfp_qtune:8
+	sub.l	er1, er1
+	rts
+.Lfp_qtune:
+	mov.l	#sim_qtune_lbl, er1
+	rts
+	.section .rodata
+sim_qtune_lbl:
+	.byte	5
+	.ascii	"QTUNE"
+	.text
+	.align 2
 
 	.global key_press_dispatch
 key_press_dispatch:
@@ -370,7 +431,29 @@ panel_build_toast_overlay:
 	rts
 
 	.global menu_item_format_value
-	.global mb_api_live_to_slot, mb_api_get_desc, mb_api_step_and_commit, mb_api_format_toast
+	.global mb_api_live_to_slot, mb_api_slot_to_live, mb_api_get_desc, mb_api_step_and_commit, mb_api_format_toast
+mb_api_slot_to_live:
+	cmp.b	#1, r0l
+	beq	.Lmb_s2l_1:8
+	cmp.b	#7, r0l
+	beq	.Lmb_s2l_7:8
+	cmp.b	#95, r0l
+	beq	.Lmb_s2l_95:8
+	bra	.Lmb_none:16
+.Lmb_s2l_1:
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#159, r1l
+	rts
+.Lmb_s2l_7:
+	mov.b	@sim_mb_slot7_installed:24, r0l
+	beq	.Lmb_none:16
+	mov.l	#sim_mb_desc_edit, er0
+	mov.b	#160, r1l
+	rts
+.Lmb_s2l_95:
+	mov.l	#sim_mb_desc_ro, er0
+	mov.b	#161, r1l
+	rts
 mb_api_live_to_slot:
 	cmp.b	#159, r0l
 	beq	.Lmb_l2s_1:8
@@ -394,6 +477,7 @@ mb_api_live_to_slot:
 	mov.b	#95, r1l
 	rts
 mb_api_get_desc:
+	mov.l	#0xdeadbeef, er2	; model caller-saved clobber
 	cmp.b	#1, r0l
 	beq	.Lmb_gd_edit:8
 	cmp.b	#7, r0l
@@ -487,6 +571,12 @@ reset_io:
 	mov.b	r0l, @menu_format_calls:24
 	mov.b	r0l, @sim_mb_step_calls:24
 	mov.b	r0l, @sim_mb_toast_calls:24
+	mov.b	r0l, @fp_action_calls:24
+	mov.b	r0l, @error_calls:24
+	mov.b	r0l, @func_press_calls:24
+	mov.b	r0l, @func_rel_calls:24
+	mov.b	r0l, @menu_cursor_row:24
+	mov.b	r0l, @active_function_id:24
 	sub.w	r0, r0
 	mov.w	r0, @softkey_focus_timer:24
 	mov.w	r0, @panel_meter_agc_popup_timer:24
@@ -855,24 +945,78 @@ _main:
 	cmp.b	#0x86, r0l
 	bne	.Lfail_8:16
 
-	; 17-01 RESET (0x9b) passes through untouched
+	; 17-01 RESET (0x9b) binds on F+push MULTI, no-ops on F+turn, opens Menu browse on F+push RX
 	mov.b	#0x9b, r0l
 	mov.b	r0l, @menu_selected_index:24
 	sub.b	r0l, r0l
 	jsr	@_sm_f_chord
-	cmp.b	#0, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_8:16
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0x9b, r0l
+	bne	.Lfail_8:16
+	jsr	@reset_io
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob
+	mov.b	@menu_edit_calls:24, r0l
+	bne	.Lfail_8:16
+	sub.b	r0l, r0l
+	jsr	@_sm_f_chord		; normal RX F+push MULTI -> Menu browse at 0x9b
+	cmp.b	#1, r0l
+	bne	.Lfail_8:16
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x08, r0l
+	bne	.Lfail_8:16
+	mov.b	@menu_selected_index:24, r0l
+	cmp.b	#0x9b, r0l
 	bne	.Lfail_8:16
 
-	; === Test 5: F-LIST adjustable SPD bind; non-adjustable SPL passes ===
+	; === Test 5: F-LIST momentary MOX passes; non-adjustable SPL binds & invokes; SPD binds ===
 	jsr	@reset_io
 	mov.b	#0x80, r0l
 	mov.b	r0l, @panel_popup_screen_flags:24
-	mov.b	#4, r0l			; SPL (non-adjustable)
+	mov.b	#18, r0l		; MOX (momentary -> passes through)
 	mov.b	r0l, @sim_flist_cursor:24
 	sub.b	r0l, r0l
 	jsr	@_sm_f_chord
 	cmp.b	#0, r0l
 	bne	.Lfail_9:16
+
+	mov.b	#4, r0l			; SPL (non-adjustable -> binds & runs on F+push RX)
+	mov.b	r0l, @sim_flist_cursor:24
+	sub.b	r0l, r0l
+	jsr	@_sm_f_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_9:16
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0xc4, r0l
+	bne	.Lfail_9:16
+	jsr	@reset_io
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob		; F+turn is safe no-op
+	mov.b	@stock_adjust_calls:24, r0l
+	bne	.Lfail_9:16
+	sub.b	r0l, r0l
+	jsr	@_sm_f_chord		; F+push on RX runs press+short-release for SPL (4)
+	cmp.b	#1, r0l
+	bne	.Lfail_9:16
+	mov.b	@func_press_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_9:16
+	mov.b	@func_rel_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_9:16
+	mov.b	@last_func_id:24, r0l
+	cmp.b	#4, r0l
+	bne	.Lfail_9:16
+	mov.b	#0x80, r0l
+	mov.b	r0l, @panel_popup_screen_flags:24
 
 	mov.b	#30, r0l		; SPD (adjustable)
 	mov.b	r0l, @sim_flist_cursor:24
@@ -933,13 +1077,49 @@ _main:
 	cmp.b	#'P', r0l
 	bne	.Lfail_10:16
 
-	; Verify fk_multi_bind: accepts 0xa5 (writes 'S'), rejects 0xa1 (0 writes)
+	; Verify fk_multi_bind: rejects 0xc0, accepts 0xa1 (QTUNE) & 0xa5 (PWR)
 	jsr	@reset_io
-	mov.w	#0xa100, r1
+	mov.w	#0xc000, r1
 	jsr	@fk_multi_bind
 	cmp.b	#0, r0l
 	bne	.Lfail_10:16
 	mov.b	@fram_write_calls:24, r0l
+	bne	.Lfail_10:16
+	mov.w	#0xa100, r1
+	jsr	@fk_multi_bind
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_fram+2:24, r0l
+	cmp.b	#0xa1, r0l
+	bne	.Lfail_10:16
+	; Preview "MLT:QTUNE", F+turn safe no-op, F+push RX calls fp_action(0xa1, 1)
+	mov.l	#0x46504131, er0
+	mov.l	er0, @fp_marker:24
+	mov.l	#sim_payload, er2
+	jsr	@_sm_f_preview
+	mov.b	@sim_payload+45:24, r0l
+	cmp.b	#'Q', r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_payload+49:24, r0l
+	cmp.b	#'E', r0l
+	bne	.Lfail_10:16
+	mov.b	#1, r0l
+	mov.b	r0l, @active_key_code:24
+	mov.l	#0x02000000, er0
+	mov.l	er0, @debounced_key_matrix:24
+	jsr	@_sm_multi_knob
+	mov.b	@fp_action_calls:24, r0l
+	cmp.b	#1, r0l			; only preview's lookup (op=0), turn did NOT call fp_action!
+	bne	.Lfail_10:16
+	sub.b	r0l, r0l
+	jsr	@_sm_f_chord		; F+push RX -> fp_action(0xa1, 1)
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@fp_action_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail_10:16
+	mov.b	@fp_last_op:24, r0l
+	cmp.b	#1, r0l
 	bne	.Lfail_10:16
 	mov.w	#0xa500, r1
 	jsr	@fk_multi_bind
@@ -1194,7 +1374,7 @@ test_fk_multi:
 	mov.l #0x11223344, er0
 	mov.l er0, @sm_ram_buf:24
 	mov.l er0, @stage_guard:24
-	mov.l #0x4dc3c4aa, er0        ; corrupt SHIFT (use default 0xa5)
+	mov.l #0x4dc3e9aa, er0        ; corrupt SHIFT (0xe9 ATAS UP -> use default 0xa5)
 	mov.l er0, @sim_fram:24
 	binding 0xff01, 0xa5
 	binding 0xa501, 0xa5
@@ -1248,7 +1428,7 @@ test_fk_multi:
 	cold
 	mov.l #0x11223344, er0
 	mov.l er0, @sm_ram_buf:24
-	mov.l #0x4dc3c4aa, er0
+	mov.l #0x4dc3e9aa, er0
 	mov.l er0, @sim_fram:24
 	binding 0xc901, 0xc9
 	binding 0xc901, 0xc9
@@ -1320,19 +1500,42 @@ test_fk_multi:
 	mov.b #1, r0l
 	mov.b r0l, @sim_mb_slot7_installed:24
 
-	; 1. READ_ONLY 19-96 (live 161): _sm_f_press does NOT defer, _sm_f_chord rejects.
+	; 1. READ_ONLY 19-96 (live 161, slot 95): defers, binds ['B', 0xca, 95], turn no-ops, F+push opens browse.
 	jsr @reset_io
 	mov.b #0x08, r0l
 	mov.b r0l, @radio_mode_flags:24
 	mov.b #161, r0l
 	mov.b r0l, @menu_selected_index:24
 	jsr @_sm_f_press
-	cmp.b #0, r0l
+	cmp.b #2, r0l
 	bne .Lfail_fk:16
 	sub.b r0l, r0l
 	jsr @_sm_f_chord
-	cmp.b #0, r0l
+	cmp.b #1, r0l
 	bne .Lfail_fk:16
+	mov.l @sim_fram:24, er0
+	cmp.l #0x42ca5faa, er0              ; 'B', preserved 0xca, slot_k=95
+	bne .Lfail_fk:16
+	jsr @reset_io
+	mov.b #1, r0l
+	mov.b r0l, @active_key_code:24
+	mov.l #0x02000000, er0
+	mov.l er0, @debounced_key_matrix:24
+	jsr @_sm_multi_knob                 ; RO 19-96 turn -> safe no-op
+	mov.b @sim_mb_step_calls:24, r0l
+	bne .Lfail_fk:16
+	sub.b r0l, r0l
+	jsr @_sm_f_chord                    ; RO 19-96 F+push RX -> opens Menu browse at 161
+	cmp.b #1, r0l
+	bne .Lfail_fk:16
+	mov.b @radio_mode_flags:24, r0l
+	cmp.b #0x08, r0l
+	bne .Lfail_fk:16
+	mov.b @menu_selected_index:24, r0l
+	cmp.b #161, r0l
+	bne .Lfail_fk:16
+	mov.b #0x08, r0l
+	mov.b r0l, @radio_mode_flags:24
 
 	; 2. Editable 19-08 (live 160, slot 7): _sm_f_press defers, _sm_f_chord writes ['B', 0xca, 7].
 	mov.b #160, r0l
@@ -1410,8 +1613,9 @@ test_fk_multi:
 	jsr @fk_multi_valid
 	cmp.b #1, r0l
 	bne .Lfail_fk:16
-	mov.w #0x5ff0, r0                   ; slot 95 (RO 19-96) -> denied
+	mov.w #0x5ff0, r0                   ; slot 95 (RO 19-96) -> valid!
 	jsr @fk_multi_valid
+	cmp.b #1, r0l
 	bne .Lfail_fk:16
 	mov.w #0x07f0, r0                   ; uninstalled slot 7 -> denied
 	jsr @fk_multi_valid

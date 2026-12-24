@@ -1417,6 +1417,8 @@ class LegacyPagesCATTests(LegacyPagesStack, OwnedLayout, RadioTestCase):
 class MultiLayout:
     """Exercise the same owner with each plain layout, including no plain API."""
 
+    multi_actions = (("TOOL:PWR", "Y"),)
+
     def test_fk_multi_walk_and_independent_writes(self):
         image = bytearray(self.sim.fram_bytes())
         writes = self.sim.status().fram_write_count
@@ -1439,10 +1441,16 @@ class MultiLayout:
             "W,MULTI,NORMAL,FUNC:10",
         ):
             self.assert_cat(f"FK01{request};", "FK01E,SLOT;")
+        for cursor, (action, flag) in enumerate(self.multi_actions):
+            self.assert_cat(
+                f"FK01A,MULTI,SHIFT,{cursor:03};",
+                f"FK01A,MULTI,SHIFT,{cursor:03},{action},{flag},{cursor + 1:03};",
+            )
+        end_cursor = len(self.multi_actions)
         self.assert_cat(
-            "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,TOOL:PWR,Y,001;"
+            f"FK01A,MULTI,SHIFT,{end_cursor:03};",
+            f"FK01A,MULTI,SHIFT,{end_cursor:03},END;",
         )
-        self.assert_cat("FK01A,MULTI,SHIFT,001;", "FK01A,MULTI,SHIFT,001,END;")
         self.assert_cat("FK01Q,MULTI,SHIFT,TOOL:PWR;", "FK01Q,MULTI,SHIFT,TOOL:PWR,Y;")
         self.assert_cat("FK01R,MULTI,SHIFT;", "FK01V,MULTI,SHIFT,TOOL:PWR;")
         self.assert_cat("FK01W,MULTI,SHIFT,TOOL:PWR;", "FK01V,MULTI,SHIFT,TOOL:PWR;")
@@ -1500,16 +1508,16 @@ class MultiCATTests(MultiLayout, RadioTestCase):
     layout = "KEYS,007"
 
     def test_fk_multi_panel_eligibility_and_no_invocation(self):
-        # The panel's adjustable controls, not all F-LIST IDs or FAV's exclusions.
-        adjustable = {2, 3, 8, 9, 10, 11, 12, 14, 15, 17, 30, 32, 33, 36, 37, 38, 39}
+        # All non-momentary F-LIST IDs, all stock Menu 01-01..18-03 items, and TOOL:PWR.
+        momentary = {18, 19, 41, 42}
         choices = [
-            (f"FUNC:{n:02}", 0xC0 + n if n in adjustable else None)
+            (f"FUNC:{n:02}", 0xC0 + n if n not in momentary else None)
             for n in STOCK["functions"].values()
         ]
         choices.extend(
             (
                 f"MENU:{section:02}{row:02}",
-                self.menu_index(f"{section:02}-{row:02}") if section <= 16 else None,
+                self.menu_index(f"{section:02}-{row:02}"),
             )
             for section, count in enumerate(STOCK["menu_counts"], 1)
             for row in range(1, count + 1)
@@ -1620,7 +1628,7 @@ class MultiCATTests(MultiLayout, RadioTestCase):
         self.assert_ram(0xFF9008, b"S\xca\xc3")
 
     def test_fk_multi_bad_magic_or_shift_defaults_without_seeding(self):
-        for invalid in (b"X\x03\xc3", b"M\x03\xff", b"M\x03\x9b", b"M\x03\xa5"):
+        for invalid in (b"X\x03\xc3", b"M\x03\xff", b"M\x03\xe9", b"M\x03\xa5"):
             self.sim.restore(self._boot_snapshot)
             image = bytearray(self.sim.fram_bytes())
             image[0x5804:0x5807] = invalid
@@ -1827,6 +1835,7 @@ class ModeKeysCATTests(ModeKeysStack, OwnedLayout, RadioTestCase):
 
 class MixedModeKeysCATTests(MultiLayout, ModeKeysStack, RadioTestCase):
     layout = "MODEKEYS,FFF"
+    multi_actions = (("PAGE:MODS", "Y"), ("TOOL:QTUNE", "Y"), ("TOOL:PWR", "Y"))
     patches = (
         *ModeKeysStack.patches,
         "shift-multi",

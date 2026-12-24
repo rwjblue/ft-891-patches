@@ -23,7 +23,7 @@ Do not install the synthetic test fixtures on a radio.
 
 ## 0.7 · panel assignments including Shift favorites & Shift MULTI (RadioSim only)
 
-Use [the operator steps](README.md#assign-mods-or-a-tool-to-a-plain-key).
+Use [the operator steps](README.md#assign-mods-or-a-tool-to-any-hotkey).
 Run `mise -E h8 run test-acceptance function-pages -k InertShortcut` first,
 then `mise -E h8 run test-acceptance dynamic-power function-pages softkey-pages menu-favorites shift-multi quick-tune swr-sweep`.
 

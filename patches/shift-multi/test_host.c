@@ -32,16 +32,23 @@ static void test_adjustable_bitmask_and_validity(void) {
     assert(sm_entry_is_valid(0x00u));
     assert(sm_entry_is_valid(0x84u));
     assert(sm_entry_is_valid(0x9au));
-    assert(!sm_entry_is_valid(0x9bu));
-    assert(!sm_entry_is_valid(0x9eu));
-    assert(!sm_entry_is_valid(0xa4u));
+    assert(sm_entry_is_valid(0x9bu)); /* 17-01 browse-only now bindable */
+    assert(sm_entry_is_valid(0x9eu)); /* 18-03 browse-only now bindable */
+    assert(!sm_entry_is_valid(0x9fu));
+    assert(sm_entry_is_valid(0xa0u)); /* PAGE:MODS */
+    assert(sm_entry_is_valid(0xa1u)); /* TOOL:QTUNE */
+    assert(sm_entry_is_valid(0xa4u)); /* TOOL:PLOT */
     assert(sm_entry_is_valid(SM_TOOL_PWR_CODE));
-    assert(!sm_entry_is_valid(0xa6u));
+    assert(sm_entry_is_valid(0xa7u)); /* TOOL:CWDEC */
 
-    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 10u)); /* WDH */
-    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 30u)); /* SPD */
-    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 0u)); /* TNR */
-    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 4u)); /* SPL */
+    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 10u)); /* WDH (rotary) */
+    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 30u)); /* SPD (rotary) */
+    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 0u));  /* TNR (toggle -> F+push) */
+    assert(sm_entry_is_valid(SM_FLIST_TAG_BASE + 4u));  /* SPL (toggle -> F+push) */
+    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 18u)); /* MOX (momentary) */
+    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 19u)); /* TXW (momentary) */
+    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 41u)); /* ATAS UP (momentary) */
+    assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 42u)); /* ATAS DN (momentary) */
     assert(!sm_entry_is_valid(SM_FLIST_TAG_BASE + 44u));
 }
 
@@ -132,8 +139,22 @@ static void test_shifted_menu_dial_and_toast(void) {
 static void test_on_radio_binding_menu_and_flist(void) {
     ShiftMultiState s = make_base_state();
     s.radio_mode_flags = SM_RADIO_BROWSE_VAL;
+    /* Browse-only 17-01 (0x9b) binds cleanly; F+turn is safe no-op; F+push opens browse. */
     s.menu_selected_index = 0x9bu;
-    assert(!sm_f_chord(&s, SM_KEY_MULTI));
+    assert(sm_f_press(&s));
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0x9bu && s.beep_confirm_calls == 1u);
+    s.radio_mode_flags = 0u;
+    s.menu_selected_index = 0x10u;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_event_flags = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.menu_edit_step_calls == 0u && s.softkey_focus_timer == 0u);
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.menu_selected_index == 0x9bu && (s.radio_mode_flags & SM_RADIO_BROWSE_VAL));
+
+    s.radio_mode_flags = SM_RADIO_BROWSE_VAL;
     s.menu_selected_index = 0x62u;
     assert(sm_f_press(&s));
     assert(sm_menu_exit(&s));
@@ -142,15 +163,23 @@ static void test_on_radio_binding_menu_and_flist(void) {
     assert(sm_f_press(&s));
     assert(sm_f_chord(&s, SM_KEY_MULTI));
     assert(!sm_menu_exit(&s));
-    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0x62u && s.beep_confirm_calls == 1u);
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0x62u && s.beep_confirm_calls == 3u);
     assert(s.key_event_flags & SM_KEY_SUPPRESS_BIT);
+    /* Momentary F-LIST (MOX=18) is rejected; non-adjustable toggle (SPL=4) binds and runs on F+push. */
     s.radio_mode_flags = 0u;
     s.panel_popup_screen_flags = SM_POPUP_FLIST_ONLY;
-    s.flist_cursor_func_id = 4u;
+    s.flist_cursor_func_id = 18u;
     assert(!sm_f_chord(&s, SM_KEY_MULTI));
+    s.flist_cursor_func_id = 4u;
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0xc4u && s.beep_confirm_calls == 4u);
+    assert(s.panel_popup_screen_flags == 0u);
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.flist_press_calls == 1u && s.last_flist_press_id == 4u);
+    s.panel_popup_screen_flags = SM_POPUP_FLIST_ONLY;
     s.flist_cursor_func_id = 30u;
     assert(sm_f_chord(&s, SM_KEY_MULTI));
-    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0xdeu && s.beep_confirm_calls == 2u);
+    assert(s.fram[0] == SM_FRAM_MAGIC && s.fram[2] == 0xdeu && s.beep_confirm_calls == 5u);
     assert(s.panel_popup_screen_flags == 0u);
 }
 
@@ -432,13 +461,39 @@ static void test_menubus_bind_turn_preview_and_ro_reject(void) {
     s.mb_slot_read_only[95] = true;
     memcpy(s.mb_slot_title[95], "PROBE RO       ", 15);
 
-    /* READ_ONLY 19-96 does not defer [F] and refuses [F]+MULTI bind */
+    /* READ_ONLY 19-96 defers [F], binds ['B', 0x77, 95], is no-op on turn, and opens browse on F+push */
     s.radio_mode_flags = SM_RADIO_BROWSE_VAL;
     s.menu_selected_index = 161u;
-    assert(!sm_f_press(&s));
-    assert(!sm_f_chord(&s, SM_KEY_MULTI));
+    assert(sm_f_press(&s));
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.fram[0] == SM_FRAM_MAGIC_MENUBUS && s.fram[1] == 0x77u && s.fram[2] == 95u);
+    s.radio_mode_flags = 0u;
+    s.menu_selected_index = 0u;
+    s.active_key_code = SM_KEY_F;
+    s.debounced_key_matrix = SM_MATRIX_F_ONLY;
+    s.key_event_flags = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.mb_step_calls == 0u && s.softkey_focus_timer == 0u);
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.menu_selected_index == 161u && (s.radio_mode_flags & SM_RADIO_BROWSE_VAL));
+
+    /* MODS tool QTUNE (0xa1): previews "MLT:QTUNE", safe no-op on turn, dispatches on F+push */
+    s.radio_mode_flags = 0u;
+    sm_save_dial(&s, 0xa1u);
+    s.fpa1_present = true;
+    s.mods_code_installed[1] = true;
+    s.mods_labels[1][0] = 5u;
+    memcpy(&s.mods_labels[1][1], "QTUNE", 5);
+    sm_f_preview(&s, payload, menu_labels, func_labels);
+    assert(memcmp(&payload[41], "MLT:QTUNE      ", 15) == 0);
+    s.key_event_flags = 0u;
+    sm_multi_knob_turn(&s);
+    assert(s.mods_dispatch_calls == 0u && s.softkey_focus_timer == 0u);
+    assert(sm_f_chord(&s, SM_KEY_MULTI));
+    assert(s.mods_dispatch_calls == 1u && s.last_mods_dispatch_code == 0xa1u);
 
     /* Editable 19-08 defers [F] and binds ['B', 0x77, 7] */
+    s.radio_mode_flags = SM_RADIO_BROWSE_VAL;
     s.menu_selected_index = 160u;
     assert(sm_f_press(&s));
     assert(sm_f_chord(&s, SM_KEY_MULTI));

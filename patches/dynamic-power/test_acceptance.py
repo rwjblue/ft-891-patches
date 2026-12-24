@@ -175,24 +175,32 @@ class DynamicPowerFullStackTests(RadioTestCase):
             self.assert_cat(f"FK01Q,{dest},TOOL:PWR;", f"FK01Q,{dest},TOOL:PWR,Y;")
             self.assert_cat(f"FK01W,{dest},TOOL:PWR;", f"FK01V,{dest},TOOL:PWR;")
             self.assert_cat(f"FK01R,{dest};", f"FK01V,{dest},TOOL:PWR;")
-        self.assert_cat("FK01A,FAV,A,000;", "FK01A,FAV,A,000,TOOL:PWR,Y,001;")
-        self.assert_cat("FK01A,FAV,A,001;", "FK01A,FAV,A,001,END;")
-        self.assert_cat("FK01A,FAV,A,002;", "FK01E,CURSOR;")
+        self.assert_cat("FK01A,FAV,A,000;", "FK01A,FAV,A,000,PAGE:MODS,Y,001;")
+        self.assert_cat("FK01A,FAV,A,001;", "FK01A,FAV,A,001,TOOL:PWR,Y,002;")
+        self.assert_cat("FK01A,FAV,A,002;", "FK01A,FAV,A,002,END;")
+        self.assert_cat("FK01A,FAV,A,003;", "FK01E,CURSOR;")
         self.assert_cat(
-            "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,TOOL:PWR,Y,001;"
+            "FK01A,MULTI,SHIFT,000;", "FK01A,MULTI,SHIFT,000,PAGE:MODS,Y,001;"
         )
-        self.assert_cat("FK01A,MULTI,SHIFT,001;", "FK01A,MULTI,SHIFT,001,END;")
-        self.assert_cat("FK01A,MULTI,SHIFT,002;", "FK01E,CURSOR;")
+        self.assert_cat(
+            "FK01A,MULTI,SHIFT,001;", "FK01A,MULTI,SHIFT,001,TOOL:PWR,Y,002;"
+        )
+        self.assert_cat("FK01A,MULTI,SHIFT,002;", "FK01A,MULTI,SHIFT,002,END;")
+        self.assert_cat("FK01A,MULTI,SHIFT,003;", "FK01E,CURSOR;")
 
-        # 6. BIND MODS prompt cancels cleanly on F+A without modifying FAV.
+        # 6. BIND MODS prompt cancels cleanly on MULTI and binds PAGE:MODS on F+A.
         self.highlight_mod(b"PWR  ")
         self.tap("CLAR")
         self.assertEqual(self.panel_ram(0xFF2A1C, 16), b"BIND MODS: A B C")
         fav_before = self.fram(FRAM_FAV_BASE, 4)
-        self.chord("F", "A", pre_ms=150)
+        self.tap("MULTI")
         self.assert_fram(FRAM_FAV_BASE, fav_before)
-        self.long_hold("F")
+        self.tap("CLAR")
+        self.chord("F", "A", pre_ms=150)
         self.assert_on_operating_screen()
+        self.assert_fram(
+            FRAM_FAV_BASE, bytes([ord("F"), 0xA0, fav_before[2], fav_before[3]])
+        )
         self.assert_wdt_healthy()
 
     def test_plain_key_tool_pwr_multi_detent_across_buckets_and_split(self):
@@ -451,7 +459,7 @@ class DynamicPowerFullStackTests(RadioTestCase):
 
 
 class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
-    """In multi-tool MODS, [F]+[A] and [F]+MULTI stay inert on non-eligible tools."""
+    """In multi-tool MODS, [F]+[A] and [F]+MULTI bind every assignable tool cleanly without leaking to stock F-LIST."""
 
     patches = (
         "key-bus",
@@ -470,9 +478,9 @@ class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
         "dynamic-power",
     )
 
-    def test_non_eligible_mods_tools_ignore_fav_and_shift_multi_chords(self):
+    def test_all_mods_tools_bind_to_fav_and_shift_multi_without_leaking_flist(self):
         # Position the hidden stock F-LIST cursor on MON (fid 3, eligible for both FAV
-        # and Shift MULTI) so any chord leak into stock F-LIST would overwrite FRAM.
+        # and Shift MULTI) so any chord leak into stock F-LIST would write 0xc3 instead of 0xaX.
         self.tap("F")
         self.assert_in_flist()
         self.turn_multi(3)
@@ -480,40 +488,20 @@ class DynamicPowerMultiToolCoexistenceTests(RadioTestCase):
         self.long_hold("F")
         self.assert_on_operating_screen()
 
-        fav_before = self.fram(FRAM_FAV_BASE, 4)
-        sm_before = self.fram(FRAM_SM_BASE, 3)
-
-        for label in (b"PROFL", b"QTUNE"):
+        for label, code in ((b"PROFL", 0xA3), (b"QTUNE", 0xA1), (b"PWR  ", 0xA5)):
             with self.subTest(tool=label):
                 self.highlight_mod(label)
                 self.chord("F", "A", pre_ms=150)
-                self.assert_fram(FRAM_FAV_BASE, fav_before)
-                self.assert_fram(FRAM_SM_BASE, sm_before)
+                self.assert_on_operating_screen()
+                self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), code, 0xC5, 0xCA]))
                 self.assertFalse(self.dsp().tx_active)
 
-                if self.in_flist():
-                    self.long_hold("F")
-                    self.assert_on_operating_screen()
                 self.highlight_mod(label)
                 self.chord("F", "MULTI", pre_ms=150)
-                self.assert_fram(FRAM_FAV_BASE, fav_before)
-                self.assert_fram(FRAM_SM_BASE, sm_before)
+                self.assert_on_operating_screen()
+                self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, code]))
                 self.assertFalse(self.dsp().tx_active)
 
-                if self.in_flist():
-                    self.long_hold("F")
-                    self.assert_on_operating_screen()
-
-        # Eligible MODS -> PWR still binds cleanly to both FAV [A] and Shift MULTI.
-        self.highlight_mod(b"PWR  ")
-        self.chord("F", "A", pre_ms=150)
-        self.assert_on_operating_screen()
-        self.assert_fram(FRAM_FAV_BASE, bytes([ord("F"), 0xA5, 0xC5, 0xCA]))
-
-        self.highlight_mod(b"PWR  ")
-        self.chord("F", "MULTI", pre_ms=150)
-        self.assert_on_operating_screen()
-        self.assert_fram(FRAM_SM_BASE, bytes([ord("S"), 0xCA, 0xA5]))
         self.assert_wdt_healthy()
 
 

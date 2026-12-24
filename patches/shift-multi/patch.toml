@@ -1,6 +1,6 @@
 name = "FT-891 Shift MULTI"
-version = "0.7.0"
-note = "Hold F and turn MULTI on the RX screen to adjust one programmable setting (default TOOL:PWR, band- and mode-aware TX power). Bind it with F + push MULTI on an adjustable F-LIST function, an editable Menu row (including editable Menu 19-xx menu-bus rows when menu-bus MBH1 is installed), or MODS -> PWR. Plain MULTI stays stock. Migrates legacy v0.4 default ('M' + 16-01) to TOOL:PWR non-destructively while keeping custom bindings intact. Menu Favorites 1.13 adds CAT TOOL:PWR and MENU:19XX configuration."
+version = "0.8.0"
+note = "Hold F and turn MULTI on the RX screen to adjust any rotary setting (default TOOL:PWR, editable Menu 01-01..16-23, editable Menu 19-xx, or adjustable F-LIST function), or press F + push MULTI to invoke any non-rotary binding (assignable MODS page/tools like QTUNE/SWEEP/PROFL/PLOT/CWDEC/MODS, non-momentary F-LIST toggles, browse-only Menu 17-01..18-03, or read-only Menu 19-xx — works with or without softkey-pages). Bind with F + push MULTI on any Menu row, non-momentary F-LIST function, or MODS item (CLAR + F + MULTI for PAGE:MODS). Plain MULTI stays stock. Menu Favorites 1.14 adds CAT FK v1 MODS and MENU:19XX configuration."
 aliases = ["idle-multi"]
 requires = ["key-bus"]
 
@@ -30,13 +30,13 @@ release = "01-10"
 address = 0x41200
 sources = ["entry.s"]
 over = "erased"
-size = 1712
+size = 1760
 
 [[target.main.place]]
 address = 0x54200
 sources = ["menubus.s"]
 over = "erased"
-size = 1035
+size = 1123
 
 [[target.main.place]]
 address = 0x4ef00
@@ -62,9 +62,9 @@ expect = "ffffffff"
 
 [[target.main.place]]
 address = 0x46a00
-sources = ["fk-multi.s"]
+sources = ["fk-multi.s", "mods.s"]
 over = "erased"
-size = 12
+size = 448
 
 # F + push MULTI
 [[target.main.ptr]]
@@ -150,6 +150,14 @@ sm_f_state = 0xff9017
 menu_bus_abi = 0x051180
 menu_bus_helper_abi = 0x051184
 mb_api_live_to_slot = 0x051188
+mb_api_slot_to_live = 0x05118c
 mb_api_get_desc = 0x051190
 mb_api_step_and_commit = 0x051194
 mb_api_format_toast = 0x051198
+fp_marker = 0x4901c
+fp_action = 0x49020
+beep_error_tone = 0x01e86c
+menu_cursor_row = 0xff8cd7
+active_function_id = 0xff241c
+function_press_dispatch = 0x00570c
+function_short_release_dispatch = 0x0057be

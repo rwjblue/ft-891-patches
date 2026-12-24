@@ -10,6 +10,7 @@
 	.align 2
 
 	.global entry_is_valid, ensure_loaded, save_dial
+	.global is_stock_adjustable, is_bindable_flist, on_base_rx_screen, close_aux_popup
 	.global _sm_f_press, _sm_menu_exit
 	.global _sm_f_chord
 	.global _sm_multi_knob
@@ -63,12 +64,19 @@ is_stock_adjustable:
 ; ---------------------------------------------------------------------------
 ; Internal helper: is_bindable_flist
 ;   Input:  r0l = F-LIST func_id
-;   Output: r0l = 1 if <= 42 and adjustable, else 0.
+;   Output: r0l = 1 if <= 42 and non-momentary (not MOX 18, TXW 19, ATAS 41/42), else 0.
 ; ---------------------------------------------------------------------------
 is_bindable_flist:
 	cmp.b	#0x2a, r0l
 	bhi	.Libf_no:8
-	jmp	@is_stock_adjustable:24
+	cmp.b	#18, r0l
+	beq	.Libf_no:8
+	cmp.b	#19, r0l
+	beq	.Libf_no:8
+	cmp.b	#41, r0l
+	bhs	.Libf_no:8
+	mov.b	#1, r0l
+	rts
 .Libf_no:
 	sub.b	r0l, r0l
 	rts
@@ -76,17 +84,17 @@ is_bindable_flist:
 ; ---------------------------------------------------------------------------
 ; Internal helper: entry_is_valid
 ;   Input:  r0l = encoded dial entry byte
-;   Output: r0l = 1 if editable menu (0x00..0x9a), 0xa5 TOOL:PWR, or adjustable F-LIST, else 0.
+;   Output: r0l = 1 if menu (0x00..0x9e), MODS (0xa0..0xbf), or non-momentary F-LIST, else 0.
 ; ---------------------------------------------------------------------------
 entry_is_valid:
-	cmp.b	#0x9a, r0l
+	cmp.b	#0x9e, r0l
 	bls	.Leiv_ok:8
-	cmp.b	#0xa5, r0l		; TOOL:PWR (dynamic TX power)
-	beq	.Leiv_ok:8
-	cmp.b	#0xc0, r0l
+	cmp.b	#0xa0, r0l
 	blo	.Leiv_bad:8
+	cmp.b	#0xbf, r0l		; durable MODS codes (including 0xa5 TOOL:PWR)
+	bls	.Leiv_ok:8
 	add.b	#0x40, r0l		; val - 0xc0
-	jmp	@is_bindable_flist:24
+	bra	is_bindable_flist:8
 .Leiv_bad:
 	sub.b	r0l, r0l
 	rts
@@ -150,7 +158,7 @@ in_menu_browse:
 	cmp.b	#0x08, r0l
 	bne	.Limb_no:8
 	mov.b	@menu_selected_index:24, r0l
-	cmp.b	#0x9a, r0l
+	cmp.b	#0x9e, r0l
 	bhi	.Limb_mb:8
 	mov.b	#1, r0l
 	rts
@@ -273,7 +281,7 @@ _sm_f_chord:
 	beq	.Lbind_try_flist:16
 
 	mov.b	@menu_selected_index:24, r1h
-	cmp.b	#0x9a, r1h
+	cmp.b	#0x9e, r1h
 	bhi	.Lbind_mb:8
 	jsr	@save_dial:24
 	bra	.Lbind_finish:16
@@ -285,7 +293,7 @@ _sm_f_chord:
 .Lbind_try_flist:
 	jsr	@bindable_flist_cursor:24
 	cmp.b	#0xff, r0l
-	beq	.Lkb_pass:16
+	beq	.Lrecall_rx:8
 
 	or.b	#0xc0, r0l		; tag F-LIST entry
 	mov.b	r0l, r1h
@@ -300,6 +308,8 @@ _sm_f_chord:
 	jsr	@beep_long_hold_confirm:24
 	mov.b	#1, r0l
 	rts
+.Lrecall_rx:
+	jmp	@sm_chord_recall_rx:24
 
 .Lkb_pass:
 	sub.b	r0l, r0l
@@ -345,8 +355,19 @@ dispatch_binding:
 	add.b	#0x2c, r0h		; auto toast tag 0xb0..0xb5 (0x84 + 0x2c)
 	bra	.Ldb_menu_tagged:16
 .Ldb_kind:
+	cmp.b	#0x9a, r1h
+	bls	.Ldb_menu:16
 	cmp.b	#0xc0, r1h
-	blo	.Ldb_menu:16
+	blo	.Ldb_mb_noop:16		; non-rotary Menu 17-18 or MODS action: safe no-op on turn
+
+	; Only rotary-adjustable F-LIST functions step on turn; toggles use F+push MULTI.
+	mov.b	r1h, r0l
+	add.b	#0x40, r0l
+	mov.w	r1, @-er7
+	bsr	is_stock_adjustable:16
+	mov.w	@er7+, r1
+	mov.b	r0l, r0l
+	beq	.Ldb_mb_noop:16
 
 	; The stock adjuster and FRAM helpers may clobber er4..er6.
 	mov.w	r1, @-er7
@@ -597,7 +618,7 @@ _sm_toast_overlay:
 	blo	.Lto_stock:16
 	add.b	#0x40, r0l		; func_id = entry - 0xc0
 	mov.b	r0l, r2l		; preserve func_id across check
-	jsr	@is_bindable_flist:24
+	jsr	@is_stock_adjustable:24
 	cmp.b	#0, r0l
 	beq	.Lto_stock:16
 
@@ -686,8 +707,12 @@ _sm_f_preview:
 	bsr	resolve_tx_pwr:16
 	bra	.Lfp_menu:16
 .Lfp_kind:
-	cmp.b	#0x9a, r0l
+	cmp.b	#0x9e, r0l
 	bls	.Lfp_menu:16
+	cmp.b	#0xa0, r0l
+	blo	.Lfp_done:16
+	cmp.b	#0xbf, r0l
+	bls	.Lfp_mods:8
 	cmp.b	#0xc0, r0l
 	blo	.Lfp_done:16
 	cmp.b	#0xea, r0l
@@ -706,6 +731,8 @@ _sm_f_preview:
 	dec.b	r1l
 	bne	.Lfp_copy_fl:16
 	rts
+.Lfp_mods:
+	jmp	@sm_preview_mods:24
 
 .Lfp_menu:
 	; Menu Shift MULTI: copy 11 chars of item title from menu_labels[idx] + 15

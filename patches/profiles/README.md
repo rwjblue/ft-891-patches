@@ -1,7 +1,8 @@
 # Operating Profiles / Mode Presets (`profiles`)
 
-Use **F → MODS → PROFL** to switch between four user-recorded setups without
-changing a dozen menus. Profiles requires [Function Pages](../function-pages/README.md).
+Use **F → MODS → PROFL** (or bind **PROFL** to plain `A`/`B`/`C`, `F + A/B/C`,
+or `F + push MULTI` with Function Pages 1.1+) to switch between four user-recorded
+setups without changing a dozen menus. Profiles requires [Function Pages](../function-pages/README.md).
 There is no separate F-LIST page to skip and no **F + QMB** shortcut.
 
 ![RadioSim LCD showing the four stock cells with CW highlighted and PROFILE 2: SAVED above them](../../docs/mockups/profiles.png)

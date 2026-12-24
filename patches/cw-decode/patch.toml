@@ -1,5 +1,5 @@
 name = "FT-891 CW Send Decoder"
-version = "0.1.0"
+version = "0.2.0"
 note = "Display the last 15 characters of live CW sending, including sidetone-only practice with stock break-in OFF. Menu 19-10 defaults to OFF; no receive decoding and no PANEL or DSP changes. Simulator tested only."
 requires = ["menu-bus", "display-bus", "function-pages", "lifecycle-bus"]
 
@@ -26,7 +26,7 @@ options = [
 type = "tool"
 id = "CWDEC"
 label = "CWDEC"
-assignable = false
+assignable = true
 code = 0xa7
 callback = "_cw_tool"
 
@@ -51,7 +51,7 @@ release = "01-10"
 address = 0x52800
 sources = ["entry.s"]
 over = "erased"
-size = 1208
+size = 1212
 
 # Final CW scheduler call: observe the completed keyer decision after stock.
 [[target.main.hook]]

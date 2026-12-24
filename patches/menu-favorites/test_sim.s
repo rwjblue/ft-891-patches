@@ -957,7 +957,7 @@ _main:
 	bne	.Lfail_15:16
 
 	; === Test 7: Corrupt FRAM gap byte forces re-seed on cold boot ===
-	mov.l	#0x460ca462, er0
+	mov.l	#0x460ceb62, er0
 	mov.l	er0, @sim_fram:24
 	sub.w	r0, r0
 	mov.w	r0, @fav_ram_magic:24
@@ -1001,9 +1001,9 @@ _main:
 	cmp.b	#0x57, r0l		; 'W' (WDH)
 	bne	.Lfail_17:16
 
-	; === Test 8: FBM1 bind TOOL:PWR (0xa5), preview "PWR", dynamic TX-VFO recall ===
+	; === Test 8: FBM1 bind MODS (0xa1 QTUNE & 0xa5 TOOL:PWR), preview, and recall ===
 	jsr	@reset_state
-	mov.w	#0xa101, r1		; QTUNE -> denied
+	mov.w	#0xc001, r1		; non-MODS code -> denied
 	jsr	@_fav_bind_mods
 	cmp.b	#0, r0l
 	bne	.Lfail_17:16
@@ -1013,6 +1013,64 @@ _main:
 	bne	.Lfail_17:16
 	mov.b	@fram_write_calls:24, r0l
 	bne	.Lfail_17:16
+	; Bind slot 0 (A) = 0xa1 (QTUNE)
+	mov.w	#0xa100, r1
+	jsr	@_fav_bind_mods
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_fram+1:24, r0l
+	cmp.b	#0xa1, r0l
+	bne	.Lfail_17:16
+	; With FPA1 active, preview shows inverted "NEW" (stub label for 0xa1) and [F]+[A] recalls via FPA1
+	mov.l	#0x46504131, er0	; "FPA1"
+	mov.l	er0, @fp_marker:24
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.b	@sim_payload+100:24, r0l
+	cmp.b	#0x83, r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+101:24, r0l
+	cmp.b	#'N', r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+102:24, r0l
+	cmp.b	#'E', r0l
+	bne	.Lfail_17:16
+	mov.b	@sim_payload+103:24, r0l
+	cmp.b	#'W', r0l
+	bne	.Lfail_17:16
+	mov.b	#1, r0l
+	mov.b	r0l, @sim_allow_fp_recall:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @fp_recall_calls:24
+	mov.b	#2, r0l			; [F]+[A]
+	checked_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.b	@fp_recall_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.b	@fp_last_recall_code:24, r0l
+	cmp.b	#0xa1, r0l
+	bne	.Lfail_17:16
+	; Without FPA1, preview shows inverted "N/A" and [F]+[A] error-beeps
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @fp_marker:24
+	mov.l	#sim_payload, er2
+	jsr	@_fav_f_preview
+	mov.l	@sim_payload+100:24, er0
+	cmp.l	#0x834e2f41, er0
+	bne	.Lfail_17:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @error_calls:24
+	mov.b	#2, r0l
+	checked_chord
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	mov.b	@error_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_17:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @sim_allow_fp_recall:24
 	mov.w	#0xa501, r1		; slot 1 (B) = TOOL:PWR (0xa5)
 	jsr	@_fav_bind_mods
 	cmp.b	#1, r0l

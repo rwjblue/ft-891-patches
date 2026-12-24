@@ -216,6 +216,58 @@ _main:
 	jsr @tx_call:24
 	cmp.w #-1, r0              ; expiry beats stability
 	bne .Lbad
+
+	; F+A chord start (0x0106) latches opening mask 0x06, survives monotonic
+	; release (F+A -> F -> 0), and cancels if a released key is pressed again
+	; or a third key is pressed.
+	jsr @_txb_seq_poll:24
+	mov.l #0x06000000, er0     ; F + A held
+	mov.l er0, @held_keys:24
+	mov.w #0x050a, r1          ; 5 W, 10 s
+	mov.w #0x0106, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad
+	jsr @_txb_seq_poll:24      ; both F and A still held: stays active!
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad
+	mov.l #0x02000000, er0     ; A released, F still held -> narrows mask to 0x02
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad
+	mov.l #0x06000000, er0     ; re-pressing A while F held cancels immediately!
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad
+
+	; F+MULTI chord start (0x0106) also works and clears mask once released.
+	mov.l #0x03000000, er0     ; F + MULTI held
+	mov.l er0, @held_keys:24
+	mov.w #0x050a, r1
+	mov.w #0x0106, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad
+	jsr @_txb_seq_poll:24
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad
+	sub.l er0, er0             ; both released
+	mov.l er0, @held_keys:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_stable:24, r0l
+	bne .Lbad
+	mov.w #0x0102, r0
+	jsr @tx_call:24
 	sub.l er0, er0
 	rts
 .Lbad:
