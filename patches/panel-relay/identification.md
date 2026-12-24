@@ -18,7 +18,7 @@ adds the historical nine-mod pair; `FT891_RELAY_FULL=1` adds the complete
 transfers. No vendor updater execution or real boot ROM.
 
 [The test](test_acceptance.py) boots MAIN with a silent peer. From the
-seven-second checkpoint, [the wire model](wire.c) observes both UARTs and
+seven-second checkpoint, [the wire model](wire.rs) observes both UARTs and
 counts visits to the expected MAIN loop (`0x26330` or `0x4800a`) at the
 expected stack depth. Only the simulator sees those PCs. No bytes at boot
 or during another 100 ms idle. Each synthetic client gets its own start:
