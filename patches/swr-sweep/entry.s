@@ -20,6 +20,8 @@
 	.equ STOP, 9
 	.equ REST, 10
 	.equ NEXT, 11
+	.equ BLANK, 12
+	.equ STEP_SETTLE, 13
 	.equ FREQ, 74               ; frequency within the 90-byte stock VFO record
 	.equ POINTS, 41
 	.equ PASS_TICKS, 1000
@@ -86,7 +88,10 @@ _scan_tool:
 	inc.b r0l                    ; RPT
 	mov.b @phase:24, r0h
 	cmp.b #REST, r0h
-	blo .Ltag
+	beq .Lrest_tag
+	cmp.b #NEXT, r0h
+	bne .Ltag
+.Lrest_tag:
 	inc.b r0l                    ; between passes, show completed LOW
 .Ltag:
 	mov.b r0l, @(-61,er2)
@@ -470,7 +475,7 @@ _scan_turn:
 	mov.b @phase:24, r0l
 	cmp.b #SETTLE, r0l
 	blo .Lunsafe:16
-	cmp.b #NEXT, r0l
+	cmp.b #STEP_SETTLE, r0l
 	bhi .Lunsafe:16
 	mov.b @retries:24, r0l
 	cmp.b #2, r0l
@@ -554,6 +559,10 @@ _scan_event:
 	beq .Lkeying:16
 	cmp.b #SAMPLE, r0l
 	beq .Lsample:16
+	cmp.b #BLANK, r0l
+	beq .Lblank_step:16
+	cmp.b #STEP_SETTLE, r0l
+	beq .Lstep_settle:16
 	bsr .Lrx:16
 	beq .Labort:16
 	; Retry clears for retransmission. Wait for ACK, not just that bit.
@@ -646,26 +655,34 @@ _scan_event:
 	mov.w #PASS_TICKS, r0
 	mov.w r0, @(58,er4)
 .Lpoint:
-	; Revalidate the plan on each RX move, including after lease renewal.
+	bsr .Lnext_freq:16
+	beq .Labort:16
+	mov.b #SETTLE, r1l
+	bra .Ltune
+.Lnext_freq:
+	; Revalidate the plan before each VFO step (RX or blanked relay-held).
 	mov.l @(48,er4), er0
 	bsr _scan_plan:16
 	cmp.w #0, r0
-	beq .Labort:16
+	beq .Lnf_bad
 	mov.w @(44,er4), r2
 	cmp.w r2, r0
-	bne .Labort:16
+	bne .Lnf_bad
 	mov.w @(42,er4), r2
 	cmp.w r2, r1
-	bne .Labort:16
+	bne .Lnf_bad
 	mov.b @(41,er4), r1l
 	cmp.b #POINTS, r1l
-	bhs .Labort:16
+	bhs .Lnf_bad
 	mulxu.b r1h, r1
 	add.w r1, r0
 	mov.w #1000, r1
 	mulxu.w r1, er0
-	mov.b #SETTLE, r1l
-	bra .Ltune
+	mov.l er0, er0              ; Z clear (non-zero Hz)
+	rts
+.Lnf_bad:
+	sub.l er0, er0
+	rts
 .Lrestore:
 	mov.l @(48,er4), er0
 	mov.b #RESTORE, r1l
@@ -680,7 +697,9 @@ _scan_event:
 	mov.b #3, r0l
 	bra .Ltimer:16
 .Lstart:
-	mov.w #0x0201, r0
+	btst #0, @io_porti:24
+	beq .Labort:16
+	mov.w #0x0208, r0           ; start relay-held pass (dual watchdogs)
 	jsr @tx_call:24
 	mov.w #0x0200, r0
 	jsr @tx_call:24
@@ -699,6 +718,8 @@ _scan_event:
 	beq .Labort:16
 	bra .Ldone:16
 .Lfirst_tick:
+	btst #0, @io_porti:24
+	beq .Labort:16
 	bsr .Lread_reflected:16
 	beq .Labort:16
 	mov.b #SAMPLE, r0l
@@ -713,6 +734,8 @@ _scan_event:
 	beq .Labort:16
 	bsr .Lgate:16
 	beq .Labort:16
+	btst #0, @io_porti:24
+	beq .Labort:16
 	bsr .Lread_reflected:16
 	beq .Labort:16
 	bsr .Lcount:16
@@ -723,22 +746,7 @@ _scan_event:
 	bne .Labort:16
 	mov.b @ticks:24, r0l
 	bne .Ldone:16
-	mov.w #0x0202, r0
-	jsr @tx_call:24
-	mov.b #DRAIN, r0l
-	mov.b r0l, @phase:24
-	mov.b #50, r0l
-	bra .Ltimer:16
-.Ldrain:
-	; Once our request is gone a new carrier bit belongs to DATA PTT.
-	btst #1, @spot:24
-	bne .Labort:16
-	bsr .Lrx:16
-	bne .Lcomplete
-	bsr .Lcount:16
-	beq .Labort:16
-	bra .Ldone:16
-.Lcomplete:
+	; Commit the completed point before blanking or tearing down to RX.
 	sub.l er0, er0
 	mov.b @(41,er4), r0l
 	cmp.b #POINTS, r0l
@@ -763,6 +771,122 @@ _scan_event:
 .Lgap:
 	inc.b r0l
 	mov.b r0l, @(41,er4)
+	cmp.b #POINTS, r0l
+	beq .Lend_pass
+	; Snapshot RF hardware segment indices while still on this point, then
+	; blank RF gate (io_phdr bit 2 -> 0) while holding TX/RX relay closed.
+	mov.b @lpf_band:24, r0l
+	mov.b r0l, @(46,er4)
+	mov.b @vco_band:24, r0l
+	mov.b r0l, @(47,er4)
+	mov.b @power_group:24, r0l
+	mov.b r0l, @(62,er4)
+	mov.b @cal_band:24, r0l
+	mov.b r0l, @(63,er4)
+	mov.w #0x0209, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Labort:16
+	mov.b #BLANK, r0l
+	mov.b r0l, @phase:24
+	mov.b #4, r0l              ; wait for confirmed RF-gate-low before stepping
+	bra .Ltimer:16
+.Lend_pass:
+	mov.w #0x0202, r0
+	jsr @tx_call:24
+	mov.b #DRAIN, r0l
+	mov.b r0l, @phase:24
+	mov.b #50, r0l
+	bra .Ltimer:16
+.Lblank_step:
+	bsr .Lowned:16
+	beq .Labort:16
+	bsr .Lrelay_held:16
+	beq .Labort:16
+	btst #2, @phdr:24
+	beq .Lblank_ready
+	bsr .Lcount:16
+	beq .Labort:16
+	bra .Ldone:16
+.Lblank_ready:
+	mov.b @retries:24, r0l
+	cmp.b #1, r0l
+	blo .Labort:16
+	mov.b @link_flags:24, r0l
+	and.b #0x58, r0l
+	bne .Ldone:16
+	bsr .Lnext_freq:16
+	beq .Labort:16
+	mov.b #STEP_SETTLE, r1l
+	mov.b r1l, @phase:24
+	mov.l er0, @(52,er4)
+	bsr .Lvfo_record:16
+	mov.l er0, @(FREQ,er2)
+	jsr @mark_dirty:24
+	mov.b #2, r0l              ; 20 ms blanked synth + PLL settle
+	bra .Ltimer:16
+.Lstep_settle:
+	mov.w #0x0200, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Labort:16
+	bsr .Lrelay_held:16
+	beq .Labort:16
+	btst #2, @phdr:24          ; RF gate must remain low across VFO step
+	bne .Labort:16
+	mov.b @retries:24, r0l
+	cmp.b #1, r0l
+	blo .Labort:16
+	mov.b @link_flags:24, r0l
+	and.b #0x58, r0l
+	bne .Ldone:16
+	bsr .Lcount:16
+	bne .Ldone:16
+	mov.b @synth:24, r0l
+	and.b #0xa0, r0l
+	bne .Labort:16
+	mov.l @(52,er4), er1
+	mov.l @tx_hz:24, er0
+	cmp.l er1, er0
+	bne .Labort:16
+	; Confirm TX LPF, VCO, PA band group, and cal band stayed invariant.
+	; Any segment change triggers full RX teardown instead of unblanking.
+	mov.b @lpf_band:24, r0l
+	mov.b @(46,er4), r1l
+	cmp.b r1l, r0l
+	bne .Lend_pass:16
+	mov.b @vco_band:24, r0l
+	mov.b @(47,er4), r1l
+	cmp.b r1l, r0l
+	bne .Lend_pass:16
+	mov.b @power_group:24, r0l
+	mov.b @(62,er4), r1l
+	cmp.b r1l, r0l
+	bne .Lend_pass:16
+	mov.b @cal_band:24, r0l
+	mov.b @(63,er4), r1l
+	cmp.b r1l, r0l
+	bne .Lend_pass:16
+	btst #0, @io_porti:24
+	beq .Labort:16
+	mov.w #0x020a, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Labort:16
+	mov.b #KEYING, r0l
+	mov.b r0l, @phase:24
+	mov.b #12, r0l
+	bra .Ltimer:16
+.Ldrain:
+	; Once our request is gone a new carrier bit belongs to DATA PTT.
+	btst #1, @spot:24
+	bne .Labort:16
+	bsr .Lrx:16
+	bne .Ldrained
+	bsr .Lcount:16
+	beq .Labort:16
+	bra .Ldone:16
+.Ldrained:
 	mov.b #QUIET, r0l
 	mov.b r0l, @phase:24
 	mov.b #3, r0l              ; additional RX buffer before changing VFO
@@ -785,11 +909,18 @@ _scan_event:
 	bne .Lunsafe:16
 	mov.b #1, r0l
 	rts
-.Lgate:
+.Lrelay_held:
 	mov.b @seq:24, r0l
 	cmp.b #3, r0l
 	bne .Lunsafe:16
 	btst #7, @wait_flags:24
+	beq .Lunsafe:16
+	btst #1, @phdr:24
+	beq .Lunsafe:16
+	mov.b #1, r0l
+	rts
+.Lgate:
+	bsr .Lrelay_held
 	beq .Lunsafe:16
 	btst #2, @phdr:24
 	rts
@@ -1114,7 +1245,7 @@ _scan_frame:
 	blo .Llive
 	cmp.b #REST, r0l
 	blo .Lstock
-	cmp.b #NEXT, r0l
+	cmp.b #STEP_SETTLE, r0l
 	bhi .Lstock
 .Llive:
 	mov.b @fp_active:24, r0l
@@ -1267,7 +1398,7 @@ sweep_common_guards:
 sweep_rx_guards:
 	RX_GUARD_ENTRY txb_active, 0xff
 	RX_GUARD_ENTRY seq, 0xff
-	RX_GUARD_ENTRY phdr, 0x04
+	RX_GUARD_ENTRY phdr, 0x06
 	RX_GUARD_ENTRY wait_flags, 0x80
 	RX_GUARD_ENTRY temp, 0x01
 	RX_GUARD_ENTRY spot, 0x02

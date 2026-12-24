@@ -8,7 +8,14 @@ class TxBusAlone(RadioTestCase):
 
     def test_stock_ptt_without_client(self):
         def exercise():
-            self.cat("FA014200000;MD02;PC050;")
+            for _ in range(5):
+                self.cat("MD02;", wait_ms=150)
+                self.cat("FA014200000;", wait_ms=150)
+                self.cat("PC050;", wait_ms=150)
+                if self.cat("FA;MD0;PC;") == "FA014200000;MD02;PC050;":
+                    break
+            else:
+                self.fail("Could not establish FA014200000;MD02;PC050;")
             for active in (False, True, False):
                 self.ptt(active, settle_ms=400)
                 self.assert_ram(0xFF9034, b"\0")

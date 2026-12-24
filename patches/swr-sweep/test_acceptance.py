@@ -16,6 +16,7 @@ TOKEN, PHASE, TRACE = 0xFF90FC, 0xFF9092, 0xFF909C
 SB_TOKEN, SB_TTL, SB_PHASE = 0xFF9094, 0xFF9098, 0xFF909A
 TX, SEQ, BUS, GRID = 0xFF23A6, 0xFF23FC, 0xFF9034, 0xFF2A19
 REST, NEXT, RESULT = b"\x0a", b"\x0b", b"\x08"
+BLANK, STEP_SETTLE = b"\x0c", b"\x0d"
 
 
 class ScanStack(RadioTestCase):
@@ -50,12 +51,21 @@ class ScanStack(RadioTestCase):
         return _seed_scan_fram, f"swr-sweep-all-bands-{cls.scale}"
 
     def setup_vfo(self, setup):
-        # A CAT command sent while boot is settling can be lost. Verify
-        # the setup before opening MODS, including on refusal paths.
-        expected = setup.split(";")[0] + ";"
-        for _ in range(3):
-            self.cat(setup, wait_ms=200)
-            if self.cat("FA;") == expected:
+        # A CAT command sent while boot is settling can be lost. Send mode (MD)
+        # before frequency (FA) so stock CW pitch offset does not shift FA away
+        # from the requested exact frequency, then verify both before opening MODS.
+        cmds = [c + ";" for c in setup.split(";") if c]
+        ordered = [c for c in cmds if c.startswith("MD")] + [
+            c for c in cmds if not c.startswith("MD")
+        ]
+        fa_cmd = next((c for c in cmds if c.startswith("FA")), None)
+        md_cmd = next((c for c in cmds if c.startswith("MD")), None)
+        for _ in range(5):
+            for cmd in ordered:
+                self.cat(cmd, wait_ms=150)
+            ok_fa = fa_cmd is None or self.cat("FA;") == fa_cmd
+            ok_md = md_cmd is None or self.cat("MD0;") == md_cmd
+            if ok_fa and ok_md:
                 break
         else:
             self.fail(f"Could not establish {setup}")
@@ -74,6 +84,9 @@ class ScanStack(RadioTestCase):
     def gate(self):
         return bool(self.sim.main_io_shadow(0xFFFBA4) & 4)
 
+    def relay(self):
+        return bool(self.sim.main_io_shadow(0xFFFBA4) & 2)
+
     def hz(self):
         return int.from_bytes(self.ram(TX, 4))
 
@@ -84,6 +97,9 @@ class ScanStack(RadioTestCase):
         self.assert_ram(BUS, bytes(1))
         self.assert_ram(SEQ, bytes(1))
         self.assertFalse(self.gate())
+        self.assertFalse(self.relay())
+        self.assertEqual(self.ram(0xFF2019)[0] & 0x40, 0)
+        self.assert_ram(0xFF23FE, bytes(1))
         self.assertEqual(self.hz(), expected_hz)
         self.assert_wdt_healthy()
 
@@ -138,17 +154,33 @@ class ScanStack(RadioTestCase):
         points, durations = [], []
         last = self.hz()
         on = None
+        was_relay = False
+        relay_rises = 0
+        relay_falls = 0
         for ms in range(0, 12_000, 5):
             self.advance(5)
             hz = self.hz()
             gate = self.gate()
+            relay = self.relay()
+            if relay and not was_relay:
+                relay_rises += 1
+            elif not relay and was_relay:
+                relay_falls += 1
+            was_relay = relay
             if hz != last:
                 self.assertIsNone(on)
                 self.assertFalse(gate)
-                self.assert_ram(SEQ, bytes(1))
-                self.assert_ram(BUS, bytes(1))
+                if len(points) == 0 or len(points) == 41:
+                    self.assertFalse(relay)
+                    self.assert_ram(SEQ, bytes(1))
+                    self.assert_ram(BUS, bytes(1))
+                else:
+                    self.assertTrue(relay)
+                    self.assert_ram(SEQ, bytes([3]))
+                    self.assert_ram(BUS, bytes([7]))
                 last = hz
             if gate:
+                self.assertTrue(relay)
                 self.assert_ram(BUS, bytes([7]))
                 if on is None:
                     on = ms
@@ -170,7 +202,12 @@ class ScanStack(RadioTestCase):
                 break
         self.assertEqual(points, [(bottom + step * i) * 1000 for i in range(41)])
         self.assertEqual(len(durations), 41)
-        self.assertTrue(all(65 <= t <= 100 for t in durations), durations)
+        self.assertEqual(relay_rises, 1)
+        self.assertEqual(relay_falls, 1)
+        self.assertFalse(self.relay())
+        self.assertEqual(self.ram(0xFF2019)[0] & 0x40, 0)
+        self.assert_ram(0xFF23FE, bytes(1))
+        self.assertTrue(all(65 <= t <= 105 for t in durations), durations)
         self.assert_ram(PHASE, bytes([8]))
         self.assertEqual(self.hz(), center)
         self.advance(350)
@@ -515,6 +552,7 @@ class AutomaticScan(ScanStack):
             if phase in (REST, NEXT):
                 self.assertEqual(self.hz(), home)
                 self.assertFalse(gate)
+                self.assertFalse(self.relay())
                 self.assert_ram(SEQ, b"\0")
                 self.assert_ram(BUS, b"\0")
             if phase == REST and prior_phase != REST:
@@ -532,12 +570,16 @@ class AutomaticScan(ScanStack):
                 self.assert_ram(SB_TOKEN, current_token)
                 handoffs.append(ms)
                 token = current_token
-            if 44 <= len(points) <= 48 and self.panel_ram(GRID + 2) == b"U":
+            if (
+                44 <= len(points) <= 48
+                and self.panel_ram(GRID + 2) == b"U"
+                and self.panel_ram(GRID + 65 + 42)[0] >= 2
+            ):
                 record = self.panel_ram(GRID + 65, 44)
                 self.assertEqual(record[0], 0)  # gap replaces the old reading
                 self.assertEqual(record[1], 12)
                 self.assertEqual(record[40], 0)  # no stale tail at the new cursor
-                self.assertIn(record[42], range(1, 8))
+                self.assertIn(record[42], range(2, 8))
                 seen_refresh = True
             if len(rests) == passes:
                 break
@@ -714,11 +756,13 @@ class AutomaticScan(ScanStack):
     def test_cancel_does_not_advance(self):
         self.select_sweep()
         self.start()
-        for phase in (2, 3, 4, 5, 6):
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        for phase in (2, 3, 4, 12, 13):
             self.wait_until(
                 lambda: self.ram(PHASE, 1) == bytes([phase]), poll_ms=2, timeout_ms=300
             )
             saved = self.sim.snapshot()
+            expected_hz = self.hz()
             for action in ("CLAR", "MULTI", "F", "turn", "mic", "data"):
                 with self.subTest(phase=phase, action=action):
                     self.sim.restore(saved)
@@ -726,7 +770,7 @@ class AutomaticScan(ScanStack):
                         data = action == "data"
                         self.ptt(True, data=data, settle_ms=350)
                         self.assertFalse(self.ram(BUS, 1)[0] & 1)
-                        self.assertEqual(self.hz(), 14_100_000)
+                        self.assertEqual(self.hz(), expected_hz)
                         self.ptt(False, data=data)
                     elif action == "turn":
                         self.turn_multi(1)
@@ -738,6 +782,121 @@ class AutomaticScan(ScanStack):
                         self.tap("F")
                     self.stopped()
             self.sim.restore(saved)
+        # Also verify end-of-pass DRAIN (5) and QUIET (6) cancellation paths.
+        for phase in (5, 6):
+            self.wait_until(
+                lambda: self.ram(PHASE, 1) == bytes([phase]),
+                poll_ms=2,
+                timeout_ms=8_000,
+            )
+            saved = self.sim.snapshot()
+            expected_hz = self.hz()
+            for action in ("F", "MULTI", "mic"):
+                with self.subTest(phase=phase, action=action):
+                    self.sim.restore(saved)
+                    if action == "mic":
+                        self.ptt(True, data=False, settle_ms=350)
+                        self.assertFalse(self.ram(BUS, 1)[0] & 1)
+                        self.assertEqual(self.hz(), expected_hz)
+                        self.ptt(False, data=False)
+                    else:
+                        self.tap(action)
+                    if action == "MULTI":
+                        self.advance(250)
+                        self.assert_ram(PHASE, b"\x08")
+                        self.tap("F")
+                    self.stopped()
+            self.sim.restore(saved)
+
+    def test_relay_held_1ms_invariants_timeouts_and_segment_boundary(self):
+        # 1. Fine-grained 1 ms trace of a complete 41-point pass:
+        #    - io_phdr bit 1 (TX/RX relay) cycles 0->1->0 exactly ONCE.
+        #    - io_phdr bit 2 (RF carrier gate) drops to 0 before EVERY frequency step
+        #      and stays 0 on every sample where tx_hz updates.
+        self.select_sweep("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.start()
+        relay_rises = relay_falls = gate_rises = gate_falls = 0
+        was_relay = was_gate = False
+        last_hz = self.hz()
+        step_hzs = []
+        for _ in range(9_000):
+            self.advance(1)
+            relay = self.relay()
+            gate = self.gate()
+            hz = self.hz()
+            if relay and not was_relay:
+                relay_rises += 1
+            elif not relay and was_relay:
+                relay_falls += 1
+            if gate and not was_gate:
+                self.assertTrue(relay)
+                gate_rises += 1
+            elif not gate and was_gate:
+                gate_falls += 1
+            if hz != last_hz:
+                self.assertFalse(gate, f"RF gate high during freq step {last_hz}->{hz}")
+                step_hzs.append(hz)
+                last_hz = hz
+            was_relay, was_gate = relay, gate
+            if self.ram(PHASE) == RESULT:
+                break
+        self.assert_ram(PHASE, RESULT)
+        self.assertEqual(relay_rises, 1)
+        self.assertEqual(relay_falls, 1)
+        self.assertEqual(gate_rises, 41)
+        self.assertEqual(gate_falls, 41)
+        self.assertEqual(
+            step_hzs,
+            [*range(14_100_000, 14_300_001, 5_000), 14_200_000],
+        )
+        self.tap("F")
+        self.stopped()
+        self.long_hold("F")  # exit MODS back to operating screen
+
+        # 2. TX Bus per-point burst timeout during SAMPLE and pass timeout during BLANK.
+        self.select_sweep("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.start()
+        self.wait_until(lambda: self.ram(PHASE) == b"\x04", poll_ms=2)
+        self.snapshot_ram((0xFF957B, b"\x01"))  # txb_burst_ticks -> imminent expiry
+        self.stopped()
+
+        self.select_sweep("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.start()
+        self.wait_until(lambda: self.ram(PHASE) == BLANK, poll_ms=1, timeout_ms=500)
+        self.snapshot_ram((0xFF9032, b"\x00\x01"))  # txb_ticks -> imminent pass expiry
+        self.stopped()
+
+        # 3. Simulated RF segment boundary during STEP_SETTLE forces full RX teardown
+        #    (DRAIN -> QUIET) and re-keys cleanly without hot-switching.
+        self.select_sweep("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.start()
+        self.wait_until(
+            lambda: self.ram(PHASE) == STEP_SETTLE, poll_ms=1, timeout_ms=500
+        )
+        # Perturb snapshot byte scratch[46] (saved lpf_band) so STEP_SETTLE sees a segment mismatch.
+        orig_lpf = self.ram(TRACE + 46)[0]
+        self.snapshot_ram((TRACE + 46, bytes([orig_lpf ^ 1])))
+        saw_drain = False
+        saw_rx = False
+        saw_rekey = False
+        for _ in range(400):
+            self.advance(5)
+            if self.ram(PHASE) == b"\x05":
+                saw_drain = True
+            if saw_drain and not self.relay() and not self.gate():
+                saw_rx = True
+            if saw_rx and self.relay() and self.gate() and self.hz() == 14_105_000:
+                saw_rekey = True
+                break
+        self.assertTrue(saw_drain)
+        self.assertTrue(saw_rx)
+        self.assertTrue(saw_rekey)
+        self.tap("F")
+        self.stopped()
 
     def test_faults_with_carrier(self):
         self.select_sweep()

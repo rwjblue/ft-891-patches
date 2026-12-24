@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Hold the TX/RX relay closed across each in-band SWR Sweep pass while blanking the RF carrier gate between every frequency step, cutting relay cycling from 41 to 1 per pass (simulator-tested only; requires hardware RF-envelope, spur, and thermal verification)."
+mods = ["swr-sweep", "tx-bus"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/292"]

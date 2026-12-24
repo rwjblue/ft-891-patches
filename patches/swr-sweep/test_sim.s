@@ -69,6 +69,8 @@ rx_hz: .space 4
 tx_hz: .space 4
 	.global seq
 seq: .space 1
+	.global io_porti
+io_porti: .space 1
 	.global phdr
 phdr: .space 1
 	.global wait_flags
@@ -95,8 +97,11 @@ quick: .space 1
 forward: .space 1
 	.global reflected
 reflected: .space 1
-	.global power_group
+	.global vco_band, lpf_band, power_group, cal_band
+vco_band: .space 1
+lpf_band: .space 1
 power_group: .space 1
+cal_band: .space 1
 	.global scale_low, scale_mid, scale_high
 scale_low: .space 1
 scale_mid: .space 1
@@ -106,6 +111,8 @@ record: .space 64
 provider_token: .space 4
 provider_phase: .space 1
 tx_owned: .space 1
+tx_blanked: .space 1
+tx_last_op: .space 2
 loaded_vfo: .space 1
 saved_a: .space 1
 saved_b: .space 1
@@ -230,8 +237,15 @@ build_frame:
 mark_dirty:
 	rts
 tx_call:
+	mov.w r0, @tx_last_op:24
 	cmp.w #0x0201, r0
 	beq .Ltx_start
+	cmp.w #0x0208, r0
+	beq .Ltx_start
+	cmp.w #0x0209, r0
+	beq .Ltx_blank
+	cmp.w #0x020a, r0
+	beq .Ltx_unblank
 	cmp.w #0x0202, r0
 	beq .Ltx_stop
 	cmp.w #0x0200, r0
@@ -243,10 +257,28 @@ tx_call:
 .Ltx_start:
 	mov.b #1, r0l
 	mov.b r0l, @tx_owned:24
+	sub.b r0h, r0h
+	mov.b r0h, @tx_blanked:24
+	rts
+.Ltx_blank:
+	mov.b @tx_owned:24, r0l
+	beq .Ltx_none
+	mov.b #1, r0l
+	mov.b r0l, @tx_blanked:24
+	rts
+.Ltx_unblank:
+	mov.b @tx_owned:24, r0l
+	beq .Ltx_none
+	mov.b @tx_blanked:24, r0l
+	beq .Ltx_none
+	sub.b r0l, r0l
+	mov.b r0l, @tx_blanked:24
+	mov.b #1, r0l
 	rts
 .Ltx_stop:
 	sub.b r0l, r0l
 	mov.b r0l, @tx_owned:24
+	mov.b r0l, @tx_blanked:24
 .Ltx_none:
 	sub.b r0l, r0l
 	rts
@@ -312,6 +344,14 @@ _main:
 	mov.b r0l, @scale_mid:24
 	mov.b #2, r0l
 	mov.b r0l, @power_group:24
+	mov.b #0xfd, r0l
+	mov.b r0l, @io_porti:24
+	mov.b #4, r0l
+	mov.b r0l, @lpf_band:24
+	mov.b #2, r0l
+	mov.b r0l, @vco_band:24
+	mov.b #4, r0l
+	mov.b r0l, @cal_band:24
 	mov.l #14200370, er0
 	mov.l er0, @vfo:24
 	mov.l er0, @rx_hz:24
@@ -623,6 +663,118 @@ _main:
 	bne .Lbad:16
 	btst #0, @abort_scan:24
 	beq .Lbad:16
+
+	; Raw PLL unlock (io_porti bit 0 == 0) during SAMPLE aborts immediately.
+	sub.b r0l, r0l
+	mov.b r0l, @abort_scan:24
+	bsr .Lenter_sample:16
+	mov.b #0xfc, r0l
+	mov.b r0l, @io_porti:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #9, r0l               ; STOP
+	bne .Lbad:16
+	mov.b #0xfd, r0l
+	mov.b r0l, @io_porti:24
+
+	; Option C relay-held blanked step: BLANK -> confirm gate=0 -> VFO step ->
+	; STEP_SETTLE -> segment invariant & PLL lock -> unblank (0x020a) -> KEYING.
+	sub.b r0l, r0l
+	mov.b r0l, @abort_scan:24
+	mov.b #1, r0l
+	mov.b r0l, @record+41:24    ; progress = 1 (next point = 14,105,000 Hz)
+	mov.l #14100000, er0
+	mov.l er0, @vfo:24
+	mov.l er0, @tx_hz:24
+	mov.l er0, @record+52:24
+	mov.w #500, r0
+	mov.w r0, @record+58:24
+	mov.b #1, r0l
+	mov.b r0l, @tx_owned:24
+	mov.b r0l, @tx_blanked:24
+	mov.b #3, r0l
+	mov.b r0l, @seq:24
+	mov.b #0x80, r0l
+	mov.b r0l, @wait_flags:24
+	mov.b #0x06, r0l            ; gate STILL high: BLANK must NOT step VFO!
+	mov.b r0l, @phdr:24
+	mov.b #4, r0l
+	mov.b r0l, @record+46:24    ; lpf_band snapshot
+	mov.b #2, r0l
+	mov.b r0l, @record+47:24    ; vco_band snapshot
+	mov.b #2, r0l
+	mov.b r0l, @record+62:24    ; power_group snapshot
+	mov.b #4, r0l
+	mov.b r0l, @record+63:24    ; cal_band snapshot
+	mov.b #12, r0l              ; BLANK
+	mov.b r0l, @phase:24
+	mov.b #4, r0l
+	mov.b r0l, @ticks:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #12, r0l              ; still waiting in BLANK while gate is high
+	bne .Lbad:16
+	mov.l @vfo:24, er0
+	cmp.l #14100000, er0        ; VFO unchanged while gate high
+	bne .Lbad:16
+	; Now RF gate drops while relay bit 1 stays high (phdr = 0x02).
+	mov.b #0x02, r0l
+	mov.b r0l, @phdr:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #13, r0l              ; STEP_SETTLE
+	bne .Lbad:16
+	mov.l @vfo:24, er0
+	cmp.l #14105000, er0        ; stepped to point 1 while RF gate low
+	bne .Lbad:16
+	mov.l er0, @tx_hz:24        ; model vfo_frequency_synth_task updating tx_hz
+	bsr .Lsample_tick:16        ; tick 2 -> 1
+	mov.b @phase:24, r0l
+	cmp.b #13, r0l
+	bne .Lbad:16
+	bsr .Lsample_tick:16        ; tick 1 -> 0 -> unblank (0x020a) -> KEYING
+	mov.b @phase:24, r0l
+	cmp.b #3, r0l               ; KEYING
+	bne .Lbad:16
+	mov.w @tx_last_op:24, r0
+	cmp.w #0x020a, r0
+	bne .Lbad:16
+
+	; Segment boundary change during STEP_SETTLE must tear down to DRAIN (0x0202)
+	; rather than unblanking across an LPF/VCO boundary.
+	mov.b #13, r0l              ; STEP_SETTLE
+	mov.b r0l, @phase:24
+	mov.b #1, r0l
+	mov.b r0l, @ticks:24
+	mov.b r0l, @tx_blanked:24
+	mov.b #5, r0l               ; changed lpf_band (was 4)
+	mov.b r0l, @lpf_band:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #5, r0l               ; DRAIN (full RX teardown, NOT KEYING!)
+	bne .Lbad:16
+	mov.w @tx_last_op:24, r0
+	cmp.w #0x0202, r0
+	bne .Lbad:16
+	mov.b #4, r0l
+	mov.b r0l, @lpf_band:24
+
+	; Raw PLL unlock before unblanking in STEP_SETTLE aborts immediately.
+	mov.b #13, r0l              ; STEP_SETTLE
+	mov.b r0l, @phase:24
+	mov.b #1, r0l
+	mov.b r0l, @ticks:24
+	mov.b r0l, @tx_owned:24
+	mov.b r0l, @tx_blanked:24
+	mov.b #0xfc, r0l            ; PLL unlocked
+	mov.b r0l, @io_porti:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #9, r0l               ; STOP
+	bne .Lbad:16
+	mov.b #0xfd, r0l
+	mov.b r0l, @io_porti:24
+
 	cmp.l er6, er7
 	bne .Lbad
 	sub.l er0, er0
@@ -641,7 +793,7 @@ _main:
 	mov.b r0l, @seq:24
 	mov.b #0x80, r0l
 	mov.b r0l, @wait_flags:24
-	mov.b #0x04, r0l
+	mov.b #0x06, r0l            ; relay bit 1 + RF gate bit 2 both asserted
 	mov.b r0l, @phdr:24
 	mov.b #3, r0l               ; KEYING
 	mov.b r0l, @phase:24
@@ -674,15 +826,10 @@ _main:
 	dec.b r4l
 	bne .Lpt_loop
 	mov.b @phase:24, r0l
-	cmp.b #5, r0l               ; DRAIN
+	cmp.b #12, r0l              ; BLANK (mid-pass points blank RF, hold relay)
 	bne .Lbad:16
-	sub.b r0l, r0l
-	mov.b r0l, @seq:24
-	mov.b r0l, @wait_flags:24
-	mov.b r0l, @phdr:24
-	bsr .Lsample_tick:16
-	mov.b @phase:24, r0l
-	cmp.b #6, r0l               ; QUIET
+	mov.w @tx_last_op:24, r0
+	cmp.w #0x0209, r0
 	bne .Lbad:16
 	rts
 .Lcheck_busy_notice:

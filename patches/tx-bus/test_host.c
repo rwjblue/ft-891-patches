@@ -70,5 +70,77 @@ int main(void) {
     txb_cancel(&s, TXB_QUICK_TUNE);
     txb_on_seq_poll(&s);
     assert(!s.active);
+
+    /* Relay-held sweep pass (0x0208 / 0x0209 / 0x020a) with dual watchdogs and raw PLL lock. */
+    s.held_keys = 0;
+    s.atas_active_and_tx_flags = 0;
+    s.dial_motion_flags = 1;
+    s.io_porti = 0xfcu; /* bit 0 = 0 (PLL unlocked): start must refuse */
+    assert(txb_start_scan_hold(&s) == 0u && !s.active);
+    s.io_porti = 0xfdu; /* bit 0 = 1 (PLL locked) */
+    s.io_phdr = 0x02u;  /* relay still asserted: start must refuse */
+    assert(txb_start_scan_hold(&s) == 0u && !s.active);
+    s.io_phdr = 0x00u;
+    assert(txb_start_scan_hold(&s) == 1u);
+    assert(txb_status(&s, TXB_SCAN) == 3u);
+    assert(s.ticks == TXB_PASS_TIMEOUT && s.burst_ticks == TXB_POINT_TIMEOUT);
+    assert(s.scan_flags == TXB_SCAN_HOLD);
+
+    /* Blank holds relay while asserting cw_spot_flags bit 6 and blank timer. */
+    assert(txb_scan_blank(&s) == 1u);
+    assert((s.scan_flags & TXB_SCAN_BLANKED) != 0u);
+    assert(s.burst_ticks == TXB_BLANK_TIMEOUT);
+    assert((s.cw_spot_flags & 0x40u) != 0u && s.tx_carrier_blank_timer == 255u);
+    s.tx_rx_seq_state = 3u;
+    s.io_phdr = 0x02u; /* relay closed, RF gate blanked */
+    /* Transient PLL unlock while blanked does NOT abort, but unblank refuses until locked. */
+    s.io_porti = 0xfcu;
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_SCAN) == 3u && (s.cw_spot_flags & 0x42u) == 0x42u);
+    assert(txb_scan_unblank(&s) == 0u && txb_status(&s, TXB_SCAN) == 3u);
+    /* Once locked, unblank reloads per-point burst cap and clears blanking. */
+    s.io_porti = 0xfdu;
+    assert(txb_scan_unblank(&s) == 1u);
+    assert(s.burst_ticks == TXB_POINT_TIMEOUT);
+    assert((s.scan_flags & TXB_SCAN_BLANKED) == 0u);
+    assert((s.cw_spot_flags & 0x40u) == 0u && s.tx_carrier_blank_timer == 0u);
+    /* Raw PLL unlock while unblanked aborts immediately on seq poll. */
+    s.io_porti = 0xfcu;
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_SCAN) == 2u);
+    /* Power lock stays held until BOTH relay bit 1 and RF gate bit 2 clear. */
+    s.tx_rx_seq_state = 0u;
+    s.io_phdr = 0x02u;
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_SCAN) == 2u);
+    s.io_phdr = 0x00u;
+    txb_on_seq_poll(&s);
+    assert(!s.active);
+
+    /* Per-point RF burst timeout still stops at TXB_POINT_TIMEOUT even inside 750-tick pass. */
+    s.io_porti = 0xfdu;
+    assert(txb_start_scan_hold(&s) == 1u);
+    s.tx_rx_seq_state = 3u;
+    s.io_phdr = 0x06u;
+    for (unsigned i = 0; i < TXB_POINT_TIMEOUT; ++i) txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_SCAN) == 2u);
+    s.tx_rx_seq_state = 0u;
+    s.io_phdr = 0x00u;
+    txb_on_seq_poll(&s);
+    assert(!s.active);
+
+    /* Unblank out-of-band drops relay & clears blanking immediately. */
+    assert(txb_start_scan_hold(&s) == 1u);
+    assert(txb_scan_blank(&s) == 1u);
+    s.tx_rx_seq_state = 3u;
+    s.io_phdr = 0x02u;
+    s.tx_band_allowed = 0u;
+    assert(txb_scan_unblank(&s) == 0u);
+    assert(txb_status(&s, TXB_SCAN) == 2u);
+    assert((s.cw_spot_flags & 0x40u) == 0u && s.tx_carrier_blank_timer == 0u);
+    s.tx_rx_seq_state = 0u;
+    s.io_phdr = 0x00u;
+    txb_on_seq_poll(&s);
+    assert(!s.active);
     return 0;
 }

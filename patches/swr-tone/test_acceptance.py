@@ -5,6 +5,7 @@ from __future__ import annotations
 from tools.acceptance import UPSTREAM_RECOMMENDED, RadioTestCase
 
 MAIN_SIDETONE_ACTIVE_FLAGS = 0xFF2042
+MAIN_TICK_PREV_ISR_COUNT = 0xFF23C5
 MAIN_TICK_ELAPSED_DELTA = 0xFF23C6
 MAIN_TX_RX_SEQ_STATE = 0xFF23FC
 MAIN_AUDIO_DAC_CH8_CACHE = 0xFF2455
@@ -292,8 +293,11 @@ class SwrToneAcceptanceTests(_SwrToneBase):
             self.assertEqual(self.sim.status().sidetone_hz, 0)
 
         # 4. Stale tick (tick_elapsed_delta >= 150) -> immediate silence
+        # Rewind tick_prev_isr_count too so scheduler_update_ticks() still
+        # derives >= 150 regardless of where the snapshot paused in main_task_loop.
         self.sim.restore(playing)
-        self._set_main_ram(MAIN_TICK_ELAPSED_DELTA, bytes([150]))
+        prev_isr = (self._u8(MAIN_TICK_PREV_ISR_COUNT) - 150) & 0xFF
+        self._set_main_ram(MAIN_TICK_PREV_ISR_COUNT, bytes([prev_isr, 150]))
         self.advance(2)
         self.assertEqual(self.sim.status().sidetone_hz, 0)
 

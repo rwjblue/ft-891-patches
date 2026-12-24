@@ -1,12 +1,15 @@
-# TX Bus 0.6 · simulator only
+# TX Bus 0.8 · simulator only
 
 No independent hardware trial. The Quick Tune 1.0 evidence does not cover
 these hooks. Don't flash the provider by itself or overlay it on an old build.
 
-- Run `mise -E h8 run verify-all tx-bus quick-tune`. Check unknown owners,
-  busy rejection, cancellation, timeout and the power lock through teardown.
-  Check that only Quick Tune reads live ticks and recent stops, that power
-  cycling clears feedback, and that a Sweep request exposes none.
+- Run `mise -E h8 run verify-all tx-bus quick-tune swr-sweep`. Check unknown owners,
+  busy rejection, cancellation, timeout (including relay-held Sweep pass,
+  per-point RF burst, and blanked step caps plus raw `io_porti` bit 0 PLL-lock
+  abort) and the power lock through teardown (requiring both `io_phdr` bit 1
+  relay and bit 2 RF gate clear). Check that only Quick Tune reads live ticks
+  and recent stops, that power cycling clears feedback, and that a Sweep
+  request exposes none.
 - With [local fixtures](../../CONTRIBUTING.md), run
   `mise -E h8 run test-acceptance tx-bus quick-tune swr-sweep test_swr_stop test_recommended_pack`.
   Compare idle RX and stock PTT without a client, then exercise the

@@ -439,7 +439,13 @@ class QuickTuneAcceptanceTests(RadioTestCase):
 
     def test_out_of_band_and_menu_screen_reject_tx(self) -> None:
         # 1. Out-of-band (15.000 MHz WWV) must reject cleanly with zero TX
-        self.cat("FA015000000;MD02;", wait_ms=200)
+        for _ in range(5):
+            self.cat("MD02;", wait_ms=150)
+            self.cat("FA015000000;", wait_ms=150)
+            if self.cat("FA;MD0;") == "FA015000000;MD02;":
+                break
+        else:
+            self.fail("Could not establish FA015000000;MD02;")
         self.highlight_mod(b"QTUNE")
         self.press("MULTI", settle_ms=0)
         self._watch_rx(200)

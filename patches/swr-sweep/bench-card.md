@@ -1,11 +1,12 @@
 # SWR Sweep · verification
 
-**Version 0.5.2 has no hardware results.** Do not use it on-air. SWEEP
-changes frequency and requests TX automatically on release of MULTI.
-Repeat does not stop after three passes: the RX rests do not establish a
-safe duty cycle or guarantee cooling. Never leave a sweep unattended or
-adjust an antenna while active. Synthetic detector inputs are for
-simulator tests only.
+**Version 0.7.0 has no hardware results.** Do not use it on-air. SWEEP
+changes frequency and requests TX automatically on release of MULTI, holding
+the TX/RX relay closed across in-band points while blanking the RF carrier
+gate (`io_phdr` bit 2) during every frequency step. Repeat does not stop
+after three passes: the RX rests do not establish a safe duty cycle or
+guarantee cooling. Never leave a sweep unattended or adjust an antenna while
+active. Synthetic detector inputs are for simulator tests only.
 
 ## Reproducible simulator checks
 
@@ -15,8 +16,11 @@ With the [local prerequisites](../../CONTRIBUTING.md), run:
 - `mise -E h8 run test-acceptance swr-sweep tx-bus quick-tune test_swr_stop`
 
 Check all ten [supported bands](README.md#where-will-it-sweep), all five
-spacings, the 41 actual gate frequencies, LOW/CUR labels and exact VFO
-restoration. Compare 7.150 MHz on full and narrower regional tables.
+spacings, the 41 actual gate frequencies, single TX/RX relay cycle per pass
+(`io_phdr` bit 1 rises once and falls once while `io_phdr` bit 2 drops to 0
+before every frequency step), segment-boundary full-RX fallback, raw `io_porti`
+bit 0 PLL-unlock abort, dual TX Bus watchdogs (25-pulse per-point burst +
+750-pulse pass ceiling), LOW/CUR labels and exact VFO restoration. Compare 7.150 MHz on full and narrower regional tables.
 Include both edge shifts, a non-kHz start, a narrow repeat and a pause
 interrupted by PTT. Check that denied starts show the right reason with
 `[BACK]` centered in the 3-cell notice row and BACK never starts a pass,
@@ -48,13 +52,25 @@ timing from sampled simulator flags.
   external key or CAT controller. Confirm a clear, legal test setup first.
 - Establish RX controls, displays and ordinary behavior before any TX test.
   Qualify each band and regional profile separately. Start with one pass:
-  verify actual frequency at both ends and every step, peak power, dwell, RX
-  between points, stop response, return to the exact initial frequency and
-  absence of unexpected restart. Stop on any unexplained result. Do not
-  test repeat until single-pass behavior and thermal limits are verified.
-  During any separately authorized repeat test, supervise every pass and
-  verify actual cumulative TX duty and stock thermal behavior; neither is
-  qualified by the simulator.
+  verify actual frequency at both ends and every step, peak power, dwell,
+  RF-gate blanking between points, stop response, return to the exact initial
+  frequency and absence of unexpected restart. Stop on any unexplained result.
+  Specifically verify on physical test equipment before any on-air use:
+  - **Oscilloscope RF-envelope check:** measure PA RF decay time after
+    `io_phdr` bit 2 clears while `io_phdr` bit 1 remains held, confirming
+    clean CW-shaped key-off/key-on and negligible residual carrier/LO leak
+    while blanked across every step.
+  - **Spectrum-analyzer spur check:** verify no out-of-band spurs or phase
+    transients across all 41 steps, especially across 14-bit AD9834 rollovers
+    and 10 m / 6 m 1st-LO PLL divider `N` steps.
+  - **SWR accuracy & raw PLL-lock check:** verify 20 ms blanked settle + 30 ms
+    post-key-up settle matches an independent analyzer without gaps or ALC
+    hysteresis, and confirm `io_porti` bit 0 polarity/noise margin during DDS
+    writes.
+  - **PA thermal check:** measure PA heatsink temperature across single-pass
+    and supervised multi-pass `RPT` sweeps into a ~2.5:1 mismatched dummy load
+    (do not test repeat until single-pass behavior and thermal limits are
+    verified; RX rests do not establish a safe thermal duty cycle).
 - Compare known loads against an independent analyzer at the same reference
   plane and frequencies, and compare 5 W SWEEP readings against the stock CW
   SWR bar at both 5 W and normal operating power (diode-detector low-power

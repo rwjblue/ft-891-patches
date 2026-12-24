@@ -446,6 +446,80 @@ static void test_dual_vfo_flush_and_notice_layout(void) {
     for (unsigned i = 31u; i < 37u; ++i) assert(grid[i] == 0u);
 }
 
+/* Reference mirror of Option C blanked inter-point step decision. */
+enum step_action { STEP_WAIT, STEP_UNBLANK, STEP_BOUNDARY_RX, STEP_ABORT };
+
+struct step_guard_state {
+    uint8_t tx_owned;
+    uint8_t seq;
+    uint8_t wait_flags;
+    uint8_t phdr;       /* bit 1 = relay, bit 2 = RF gate */
+    uint8_t synth;      /* bits 7,5 = pending */
+    uint32_t expected_hz;
+    uint32_t tx_hz;
+    uint8_t snap_seg[4];
+    uint8_t cur_seg[4];
+    uint8_t io_porti;   /* bit 0 = 1 locked, 0 unlocked */
+    uint8_t ticks;
+};
+
+static enum step_action eval_step_settle(struct step_guard_state *s) {
+    if (s->tx_owned != 3u) return STEP_ABORT;
+    if (s->seq != 3u || !(s->wait_flags & 0x80u) || !(s->phdr & 0x02u)) return STEP_ABORT;
+    if (s->phdr & 0x04u) return STEP_ABORT; /* RF gate must stay blanked */
+    if (--s->ticks != 0u) return STEP_WAIT;
+    if (s->synth & 0xa0u) return STEP_ABORT;
+    if (s->tx_hz != s->expected_hz) return STEP_ABORT;
+    for (unsigned i = 0; i < 4u; ++i) {
+        if (s->cur_seg[i] != s->snap_seg[i]) return STEP_BOUNDARY_RX;
+    }
+    if ((s->io_porti & 0x01u) == 0u) return STEP_ABORT;
+    return STEP_UNBLANK;
+}
+
+static void test_option_c_step_settle_guards(void) {
+    struct step_guard_state base = {
+        .tx_owned = 3u,
+        .seq = 3u,
+        .wait_flags = 0x80u,
+        .phdr = 0x02u,
+        .synth = 0u,
+        .expected_hz = 14105000u,
+        .tx_hz = 14105000u,
+        .snap_seg = {4u, 2u, 2u, 4u},
+        .cur_seg = {4u, 2u, 2u, 4u},
+        .io_porti = 0xfdu,
+        .ticks = 2u,
+    };
+    struct step_guard_state s = base;
+    assert(eval_step_settle(&s) == STEP_WAIT);
+    assert(eval_step_settle(&s) == STEP_UNBLANK);
+
+    /* RF gate high during step/settle must abort immediately. */
+    s = base; s.phdr = 0x06u;
+    assert(eval_step_settle(&s) == STEP_ABORT);
+
+    /* Dropped relay during step/settle must abort immediately. */
+    s = base; s.phdr = 0x00u;
+    assert(eval_step_settle(&s) == STEP_ABORT);
+
+    /* Synth still pending or tx_hz mismatch must abort. */
+    s = base; s.ticks = 1u; s.synth = 0x20u;
+    assert(eval_step_settle(&s) == STEP_ABORT);
+    s = base; s.ticks = 1u; s.tx_hz = 14100000u;
+    assert(eval_step_settle(&s) == STEP_ABORT);
+
+    /* Any RF segment index change must trigger full RX teardown, not unblank. */
+    for (unsigned i = 0; i < 4u; ++i) {
+        s = base; s.ticks = 1u; s.cur_seg[i] ^= 1u;
+        assert(eval_step_settle(&s) == STEP_BOUNDARY_RX);
+    }
+
+    /* Raw PLL unlock before unblanking must abort. */
+    s = base; s.ticks = 1u; s.io_porti = 0xfcu;
+    assert(eval_step_settle(&s) == STEP_ABORT);
+}
+
 int main(void) {
     const struct band wide = {1800, 56000};
     assert(!plan(5358500, wide).step);
@@ -477,5 +551,6 @@ int main(void) {
     }
     test_settled_window_and_rounding();
     test_dual_vfo_flush_and_notice_layout();
+    test_option_c_step_settle_guards();
     return 0;
 }

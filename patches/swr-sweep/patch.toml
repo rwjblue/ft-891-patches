@@ -1,6 +1,6 @@
 name = "FT-891 SWR Sweep"
-version = "0.6.0"
-note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window. Pair with SWR Plot Display 0.4. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Bench only; not RF validated."
+version = "0.7.0"
+note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window using a relay-held, RF-gate-blanked step sweep (1 TX/RX relay cycle per in-band pass). Pair with SWR Plot Display 0.4. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Simulator only; requires hardware RF-envelope, spur, and thermal verification."
 requires = ["key-bus", "function-pages", "lifecycle-bus", "scratch-bus", "swr-meter", "swr-replay", "tx-bus"]
 
 [[actions]]
@@ -64,10 +64,10 @@ note = "Frozen slots 32..40, cursor and bottom frequency."
 release = "01-10"
 
 [[target.main.place]]
-address = 0x4c000
+address = 0x4be00
 sources = ["entry.s"]
 over = "erased"
-size = 3912
+size = 4372
 
 [[target.main.hook]]
 address = 0x021ffc
@@ -143,6 +143,7 @@ synth = 0xff2012
 rx_hz = 0xff23a2
 tx_hz = 0xff23a6
 seq = 0xff23fc
+io_porti = 0xfffba1
 phdr = 0xfffba4
 wait_flags = 0xff2011
 swr_flags = 0xff2013
@@ -157,7 +158,10 @@ quick = 0xff201c
 forward = 0xff243b
 reflected = 0xff243c
 tx_ranges = 0x026c8a
+vco_band = 0xff2388
+lpf_band = 0xff23ad
 power_group = 0xff23af
+cal_band = 0xff23b0
 scale_low = 0xff8c77
 scale_mid = 0xff8c7b
 scale_high = 0xff8c7f
