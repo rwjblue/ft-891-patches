@@ -205,7 +205,7 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 
 [[panel_cave]]
 start = 0x0C640
-end = 0x0C73E
+end = 0x0C74A
 patch = "FT-891 Live Supply-Voltage Mod"
 
 [[main_ram]]

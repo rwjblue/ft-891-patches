@@ -1,0 +1,8 @@
+audience = "operator"
+section = "Fixed"
+summary = "Updated upstream `voltmeter` (`1.1`, simulator tested) so the top-right `NN.NV` supply-voltage readout hides while the stock top-right status box (DVS `PLAY`/`REC`, `TOT`, `APO`) is active and restores automatically once it clears."
+mods = ["voltmeter"]
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/296",
+  "https://github.com/fventuri/891flash/pull/25",
+]
