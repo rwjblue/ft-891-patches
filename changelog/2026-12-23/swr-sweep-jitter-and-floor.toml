@@ -1,5 +1,5 @@
 audience = "operator"
 section = "Fixed"
-summary = "SWR Sweep v0.5.1 tolerates ±1 LSB 5 W ADC jitter across a 5-sample settled window (requiring at least 3 consecutive floor readings within a 1-tenth span) to stop spurious `---` (`GAP`) dropouts and switches displayed tenths from ceiling to floor to align more closely with the stock SWR meter, while keeping the conservative `>= 3.0` ceiling abort and `R == 0` gap guard (simulator-tested; hardware re-test pending)."
+summary = "SWR Sweep v0.5.2 tolerates ±1 LSB 5 W ADC jitter across a 5-sample settled window to stop spurious `---` (`GAP`) dropouts, switches displayed tenths from ceiling to floor while keeping the conservative `>= 3.0` ceiling abort and `R == 0` gap guard, flushes both pending full-record VFO saves cleanly at start instead of latching on `SWEEP BUSY`, and centers the `[BACK]` button on refusal notice screens (simulator-tested; hardware re-test pending)."
 mods = ["swr-sweep"]
-links = ["https://github.com/rwjblue/ft-891-patches/issues/287"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/287", "https://github.com/rwjblue/ft-891-patches/issues/291"]

@@ -28,6 +28,13 @@ class ScanStack(RadioTestCase):
         self.assert_ram(0xFF901F, bytes(1))
         self.assert_ram(0xFF905D, bytes(1))
 
+    def assert_centered_notice(self, reason):
+        self.assertEqual(self.panel_ram(GRID, 2), b"\x01\x0a")
+        self.assertEqual(self.panel_ram(GRID + 3, 16).rstrip(), reason)
+        self.assertEqual(self.panel_ram(GRID + 19, 6), bytes(6))
+        self.assertEqual(self.panel_ram(GRID + 25, 6), b"\x84BACK ")
+        self.assertEqual(self.panel_ram(GRID + 31, 6), bytes(6))
+
     @classmethod
     def stack_fram_setup(cls):
         def _seed_scan_fram(fram: bytearray) -> None:
@@ -320,14 +327,68 @@ class FrontPanelScan(ScanStack):
         self.stopped()
         self.assertEqual(self.ram(0xFF200D)[0] & 0xF0, 0x10)
 
-    def test_dual_full_record_save_is_not_consumed(self):
-        self.select_sweep()
-        self.snapshot_ram((0xFF200D, b"\xa0"))
-        fram = self.sim.fram_bytes()
-        self.tap("MULTI")
-        self.stopped()
-        self.assertEqual(self.ram(0xFF200D)[0] & 0xF0, 0xA0)
-        self.assertEqual(self.sim.fram_bytes(), fram)
+    def test_dual_full_record_save_flushes_both_vfos_and_sweeps(self):
+        # Issue #291: stock MAIN sets 0xff200d bit 7 (VFO-A) or bit 5 (VFO-B)
+        # without flushing on common front-panel operations and clears BOTH bits
+        # on a full flush. Verify SWEEP flushes both records safely (no lost
+        # saves, no SWEEP BUSY latch) for both active VFO-A and active VFO-B.
+        self.setup_vfo("FA014200000;MD02;")
+        self.cat("FB007150000;", wait_ms=300)
+        # Modify both RAM VFO records without flushing, then mark 0xf0 dirty.
+        self.snapshot_ram(
+            (0xFF20CA + 74, (14_215_000).to_bytes(4, "big")),
+            (0xFF23A2, (14_215_000).to_bytes(4, "big")),
+            (0xFF23A6, (14_215_000).to_bytes(4, "big")),
+            (0xFF2124 + 74, (7_165_000).to_bytes(4, "big")),
+            (0xFF200D, b"\xf0"),
+        )
+        self.highlight_mod(b"SWEEP")
+        self.start()
+        # Both full saves cleared, active A freq bit cleared, inactive B freq bit preserved.
+        self.assertEqual(self.ram(0xFF200D)[0] & 0xF0, 0x10)
+        self.assertEqual(self.ram(0xFF2012)[0] & 0x08, 0x00)
+        # Confirm both modified VFO records were persisted to FRAM!
+        fram_after = self.sim.fram_bytes()
+        self.assertIn((14_215_000).to_bytes(4, "big"), fram_after)
+        self.assertIn((7_165_000).to_bytes(4, "big"), fram_after)
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.wait_until(
+            lambda: self.ram(PHASE) == RESULT, poll_ms=10, timeout_ms=12_000
+        )
+        self.assertEqual(self.hz(), 14_215_000)
+        self.assert_ram(SB_PHASE, b"\x01")
+        self.tap("F")
+        self.stopped(14_215_000)
+
+        # Now repeat with VFO-B active (split bit 7 = 1) and 0xf0 dirty.
+        self.cat("FA014200000;FB007159000;", wait_ms=500)
+        fram = bytearray(self.sim.fram_bytes())
+        fram[0x153] |= 0x80
+        self.sim.load_fram(bytes(fram))
+        self.power_cycle()
+        self.assertEqual(self.ram(0xFF8CD3)[0] & 0x90, 0x80)
+        self.snapshot_ram(
+            (0xFF20CA + 74, (14_225_000).to_bytes(4, "big")),
+            (0xFF2124 + 74, (7_175_000).to_bytes(4, "big")),
+            (0xFF23A2, (7_175_000).to_bytes(4, "big")),
+            (0xFF23A6, (7_175_000).to_bytes(4, "big")),
+            (0xFF200D, b"\xf0"),
+        )
+        self.highlight_mod(b"SWEEP")
+        self.start()
+        self.assertEqual(self.ram(0xFF200D)[0] & 0xF0, 0x40)
+        self.assertEqual(self.ram(0xFF2012)[0] & 0x08, 0x08)
+        fram_after_b = self.sim.fram_bytes()
+        self.assertIn((14_225_000).to_bytes(4, "big"), fram_after_b)
+        self.assertIn((7_175_000).to_bytes(4, "big"), fram_after_b)
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.wait_until(
+            lambda: self.ram(PHASE) == RESULT, poll_ms=10, timeout_ms=12_000
+        )
+        self.assertEqual(self.hz(), 7_175_000)
+        self.assert_ram(SB_PHASE, b"\x01")
+        self.tap("F")
+        self.stopped(7_175_000)
 
     def test_new_dial_save_before_release_cancels(self):
         self.select_sweep()
@@ -723,7 +784,7 @@ class AutomaticScan(ScanStack):
         self.assert_released()
         self.assert_ram(BUS, bytes(1))
         self.assertFalse(self.gate())
-        self.assertEqual(self.panel_ram(GRID + 3, 16).rstrip(), reason)
+        self.assert_centered_notice(reason)
         self.tap("MULTI")  # BACK, never a fresh request
         self.assertEqual(self.panel_ram(GRID + 3, 4), b"MODS")
         self.assert_released()
@@ -741,6 +802,63 @@ class AutomaticScan(ScanStack):
 
     def test_refuse_split(self):
         self.denied("FA014200000;MD02;ST1;", b"USE SIMPLEX VFO")
+
+    def test_consecutive_sweeps_across_exit_restart_pause_and_abort(self):
+        # Back-to-back passes must release scratch cleanly and never latch SWEEP BUSY.
+        self.select_sweep("FA014200000;MD02;")
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+
+        # Pass 1: normal completion -> review -> exit via F -> re-run from MODS.
+        self.start()
+        self.wait_until(
+            lambda: self.ram(PHASE) == RESULT, poll_ms=10, timeout_ms=12_000
+        )
+        self.assert_ram(SB_PHASE, b"\x01")
+        self.assert_ram(TOKEN, bytes(4))
+        gen1 = int.from_bytes(self.ram(SB_TOKEN, 4))
+        self.assertEqual(gen1 & 0xFF, 5)
+        self.tap("F")
+        self.advance(200)
+        self.assertEqual(self.panel_ram(GRID + 3, 4), b"MODS")
+
+        # Pass 2: normal completion -> restart directly via MULTI from frozen review.
+        self.start()
+        self.wait_until(
+            lambda: self.ram(PHASE) == RESULT, poll_ms=10, timeout_ms=12_000
+        )
+        self.assert_ram(SB_PHASE, b"\x01")
+        gen2 = int.from_bytes(self.ram(SB_TOKEN, 4))
+        self.assertEqual(gen2, gen1 + 256)
+
+        # Pass 3: direct MULTI restart -> pause mid-pass -> exit via F.
+        self.start()
+        self.advance(600)
+        self.tap("MULTI")
+        self.advance(350)
+        self.assert_ram(PHASE, RESULT)
+        self.assert_ram(SB_PHASE, b"\x01")
+        gen3 = int.from_bytes(self.ram(SB_TOKEN, 4))
+        self.assertEqual(gen3, gen2 + 256)
+        self.tap("F")
+        self.advance(200)
+
+        # Pass 4: high-SWR abort -> re-enter MODS -> SWEEP -> Pass 5 succeeds.
+        self.set_meters(fwd_power=100, rev_power=60, settle_ms=0)
+        self.start()
+        self.stopped()
+        self.assert_ram(SB_PHASE, b"\x01")
+        gen4 = int.from_bytes(self.ram(SB_TOKEN, 4))
+        self.assertEqual(gen4, gen3 + 256)
+        self.set_meters(fwd_power=100, rev_power=20, settle_ms=0)
+        self.highlight_mod(b"SWEEP")
+        self.start()
+        self.wait_until(
+            lambda: self.ram(PHASE) == RESULT, poll_ms=10, timeout_ms=12_000
+        )
+        self.assert_ram(SB_PHASE, b"\x01")
+        self.assertEqual(int.from_bytes(self.ram(SB_TOKEN, 4)), gen4 + 256)
+        self.tap("F")
+        self.stopped()
 
     def test_adc_jitter_no_spurious_gaps_and_instability_still_gaps(self):
         # Reproduce real-hardware 5 W +/-1 LSB ADC jitter toggling adjacent
@@ -951,11 +1069,21 @@ class StackedScan(ScanStack):
         payload = self.ram(TRACE, 52)
         self.select_sweep()
         self.long_hold("MULTI")
+        self.advance(350)
         self.assert_released()
         self.assert_ram(BUS, bytes(1))
         self.assert_ram(0xFF9094, token)
         self.assert_ram(TRACE, payload)
         self.assertFalse(self.gate())
+        self.assert_centered_notice(b"SWEEP BUSY")
+        # Confirm the inverted [BACK] box renders in the horizontal center (x=57..101),
+        # not in the leftmost 4-cell slot.
+        lcd = self.lcd()
+        center_band = sum(lcd[2 * 160 + x].bit_count() for x in range(57, 102))
+        left_band = sum(lcd[2 * 160 + x].bit_count() for x in range(3, 48))
+        right_band = sum(lcd[2 * 160 + x].bit_count() for x in range(111, 156))
+        self.assertGreater(center_band, left_band * 2)
+        self.assertGreater(center_band, right_band * 2)
 
 
 class SweepShortcut(ScanStack):

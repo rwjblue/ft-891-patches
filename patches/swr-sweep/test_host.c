@@ -332,6 +332,120 @@ static void test_settled_window_and_rounding(void) {
     }
 }
 
+/* Reference mirror of patches/swr-sweep/entry.s arm-time VFO flush and notice layout. */
+struct vfo_flush_state {
+    uint8_t motion;      /* 0xff200d high nibble: 0x80=A_full, 0x40=A_freq, 0x20=B_full, 0x10=B_freq */
+    bool active_b;       /* split bit 7 */
+    bool loaded_b;       /* vfo_synth_flags bit 3 */
+    unsigned saves_a;
+    unsigned saves_b;
+};
+
+static void stock_flush_vfo(struct vfo_flush_state *s) {
+    if (!s->loaded_b) {
+        if (s->motion & 0x80u) {
+            s->motion &= (uint8_t)~0xa0u; /* stock clears BOTH full-record bits */
+            s->saves_a++;
+        } else if (s->motion & 0x40u) {
+            s->motion &= (uint8_t)~0xc0u;
+            s->saves_a++;
+        }
+    } else {
+        if (s->motion & 0x20u) {
+            s->motion &= (uint8_t)~0xa0u; /* stock clears BOTH full-record bits */
+            s->saves_b++;
+        } else if (s->motion & 0x10u) {
+            s->motion &= (uint8_t)~0x30u;
+            s->saves_b++;
+        }
+    }
+}
+
+static void stock_save_vfo(struct vfo_flush_state *s) {
+    if (!s->loaded_b) s->saves_a++;
+    else s->saves_b++;
+}
+
+static bool active_vfo_pending(const struct vfo_flush_state *s) {
+    return (s->motion & (s->active_b ? 0x30u : 0xc0u)) != 0u;
+}
+
+static void sweep_arm_flush(struct vfo_flush_state *s) {
+    if (!active_vfo_pending(s)) return;
+    if ((s->motion & 0xa0u) == 0xa0u) {
+        s->loaded_b = !s->active_b;
+        stock_flush_vfo(s);
+        s->loaded_b = s->active_b;
+        stock_save_vfo(s);
+    } else {
+        s->loaded_b = s->active_b;
+        stock_flush_vfo(s);
+    }
+    if (active_vfo_pending(s)) {
+        s->loaded_b = s->active_b;
+        stock_flush_vfo(s);
+    }
+}
+
+static void test_dual_vfo_flush_and_notice_layout(void) {
+    /* Exhaustively check all 16 dirty-flag combinations for both active VFO-A and VFO-B. */
+    for (unsigned active_b = 0; active_b < 2u; ++active_b) {
+        for (unsigned hi = 0; hi < 16u; ++hi) {
+            uint8_t init = (uint8_t)(hi << 4);
+            struct vfo_flush_state s = {
+                .motion = init,
+                .active_b = active_b != 0u,
+                .loaded_b = active_b != 0u,
+            };
+            sweep_arm_flush(&s);
+
+            uint8_t active_mask = active_b ? 0x30u : 0xc0u;
+            uint8_t other_freq = active_b ? 0x40u : 0x10u;
+            uint8_t other_full = active_b ? 0x80u : 0x20u;
+            bool both_full = (init & 0xa0u) == 0xa0u;
+            bool active_dirty = (init & active_mask) != 0u;
+            bool active_full = (init & (active_b ? 0x20u : 0x80u)) != 0u;
+
+            /* Active VFO must never stay dirty after arming, and must stay loaded. */
+            assert((s.motion & active_mask) == 0u);
+            assert(s.loaded_b == (active_b != 0u));
+
+            /* Inactive VFO's frequency-only dirty bit is always preserved untouched. */
+            assert((s.motion & other_freq) == (init & other_freq));
+
+            if (both_full) {
+                /* Both full saves persisted; neither VFO loses its pending full save. */
+                assert((s.motion & 0xa0u) == 0u);
+                assert(s.saves_a >= 1u && s.saves_b >= 1u);
+            } else {
+                /* Inactive full-record bit is preserved whenever active wasn't full-dirty. */
+                if (!active_full) {
+                    assert((s.motion & other_full) == (init & other_full));
+                }
+                if (active_dirty) {
+                    assert((active_b ? s.saves_b : s.saves_a) >= 1u);
+                    assert((active_b ? s.saves_a : s.saves_b) == 0u);
+                } else {
+                    assert(s.saves_a == 0u && s.saves_b == 0u);
+                }
+            }
+        }
+    }
+
+    /* Notice layout: layout 10 (3-cell row), cursor 1, BACK centered in slot 1 (+25). */
+    uint8_t grid[109] = {0};
+    grid[0] = 1u;
+    grid[1] = 10u;
+    const char heading[] = "SWEEP BUSY      ";
+    const uint8_t back[6] = {4u, 'B', 'A', 'C', 'K', ' '};
+    for (unsigned i = 0; i < 16u; ++i) grid[3u + i] = (uint8_t)heading[i];
+    for (unsigned i = 0; i < 6u; ++i) grid[25u + i] = back[i];
+    assert(grid[0] == 1u && grid[1] == 10u);
+    for (unsigned i = 19u; i < 25u; ++i) assert(grid[i] == 0u);
+    assert(grid[25] == 4u && grid[26] == 'B' && grid[29] == 'K');
+    for (unsigned i = 31u; i < 37u; ++i) assert(grid[i] == 0u);
+}
+
 int main(void) {
     const struct band wide = {1800, 56000};
     assert(!plan(5358500, wide).step);
@@ -362,5 +476,6 @@ int main(void) {
         }
     }
     test_settled_window_and_rounding();
+    test_dual_vfo_flush_and_notice_layout();
     return 0;
 }

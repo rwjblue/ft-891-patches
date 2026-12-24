@@ -106,6 +106,11 @@ record: .space 64
 provider_token: .space 4
 provider_phase: .space 1
 tx_owned: .space 1
+loaded_vfo: .space 1
+saved_a: .space 1
+saved_b: .space 1
+	.align 2
+notice_buf: .space 110
 	.text
 	.global build_frame, acquire, inspect, finish, confirm, swr_sample
 	.global tx_call, mark_dirty, beep_error, _main
@@ -154,12 +159,70 @@ tx_ranges:
 ranges:
 	.long 1800000,1819999, 7000000,7199999, 10100000,10149999
 	.long 14000000,14349999, 18000000,55999999
-	.global load_rx, flush_vfo
+	.global load_rx, load_a, load_b, flush_vfo, save_vfo
 load_rx:
+	btst #7, @split:24
+	bne load_b
+load_a:
+	sub.b r0l, r0l
+	mov.b r0l, @loaded_vfo:24
 	rts
+load_b:
+	mov.b #1, r0l
+	mov.b r0l, @loaded_vfo:24
+	rts
+save_vfo:
+	mov.b @loaded_vfo:24, r0l
+	bne .Lsave_b
+	mov.b @saved_a:24, r0l
+	inc.b r0l
+	mov.b r0l, @saved_a:24
+	bra .Lclobber_vfo
+.Lsave_b:
+	mov.b @saved_b:24, r0l
+	inc.b r0l
+	mov.b r0l, @saved_b:24
+	bra .Lclobber_vfo
 flush_vfo:
-	bclr #6, @motion:24
-	mov.l #0x000409ac, er4      ; model stock flush_vfo clobbering ER4-ER6
+	; Model stock vfo_flush_to_fram: full-record flush clears BOTH 0x80 and 0x20.
+	mov.b @loaded_vfo:24, r0l
+	bne .Lflush_b
+	btst #7, @motion:24
+	bne .Lflush_full_a
+	btst #6, @motion:24
+	beq .Lclobber_vfo
+	mov.b @motion:24, r0l
+	and.b #0x3f, r0l
+	mov.b r0l, @motion:24
+	bra .Lmark_a
+.Lflush_full_a:
+	mov.b @motion:24, r0l
+	and.b #0x5f, r0l
+	mov.b r0l, @motion:24
+.Lmark_a:
+	mov.b @saved_a:24, r0l
+	inc.b r0l
+	mov.b r0l, @saved_a:24
+	bra .Lclobber_vfo
+.Lflush_b:
+	btst #5, @motion:24
+	bne .Lflush_full_b
+	btst #4, @motion:24
+	beq .Lclobber_vfo
+	mov.b @motion:24, r0l
+	and.b #0xcf, r0l
+	mov.b r0l, @motion:24
+	bra .Lmark_b
+.Lflush_full_b:
+	mov.b @motion:24, r0l
+	and.b #0x5f, r0l
+	mov.b r0l, @motion:24
+.Lmark_b:
+	mov.b @saved_b:24, r0l
+	inc.b r0l
+	mov.b r0l, @saved_b:24
+.Lclobber_vfo:
+	mov.l #0x000409ac, er4      ; model stock flush_vfo/save_vfo clobbering ER4-ER6
 	mov.l #0xdead0005, er5
 	mov.l #0xdead0006, er6
 	rts
@@ -265,18 +328,21 @@ _main:
 	bset #6, @motion:24
 	mov.l #0x54015301, er0
 	mov.l er0, @tx_abi:24
-	; Busy workspace: both starts return synchronously with no lease.
+	; Busy workspace: both starts return synchronously with no lease and
+	; render layout 10 with centered BACK in slot 1 (grid + 25).
 	mov.b #2, r0l
 	mov.b r0l, @provider_phase:24
 	mov.l #4, er0
 	mov.l er0, @provider_token:24
 	mov.b #7, r0l
 	jsr @_scan_tool:24
+	bsr .Lcheck_busy_notice:16
 	bsr .Ldismiss_busy:16
 	mov.b #4, r0l
 	mov.b r0l, @held:24
 	mov.b #8, r0l
 	jsr @_scan_tool:24
+	bsr .Lcheck_busy_notice:16
 	bsr .Ldismiss_busy:16
 	mov.b @phase:24, r0l
 	bne .Lbad:16
@@ -284,6 +350,108 @@ _main:
 	bne .Lbad:16
 	mov.b r0l, @provider_phase:24
 	mov.l er0, @provider_token:24
+	; Dual full-record dirty flags (0xf0 on VFO-A, then 0xf0 on VFO-B) flush
+	; BOTH VFO records cleanly without SWEEP BUSY and preserve inactive freq bit.
+	mov.b #1, r0l
+	mov.b r0l, @held:24
+	mov.b #0xf0, r0l
+	mov.b r0l, @motion:24
+	sub.b r0l, r0l
+	mov.b r0l, @saved_a:24
+	mov.b r0l, @saved_b:24
+	mov.l #0x000402c0, er4
+	mov.l #0x00329300, er5
+	mov.l er6, @-er7
+	mov.l #0x00d80400, er6
+	mov.b #7, r0l
+	jsr @_scan_tool:24
+	cmp.l #0x000402c0, er4
+	bne .Lbad_pop:16
+	cmp.l #0x00329300, er5
+	bne .Lbad_pop:16
+	cmp.l #0x00d80400, er6
+	bne .Lbad_pop:16
+	mov.l @er7+, er6
+	mov.b @phase:24, r0l
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b @motion:24, r0l
+	cmp.b #0x10, r0l            ; inactive VFO-B freq bit preserved; A cleared
+	bne .Lbad:16
+	mov.b @saved_a:24, r0l
+	cmp.b #2, r0l               ; full save_vfo + freq flush_vfo
+	bne .Lbad:16
+	mov.b @saved_b:24, r0l
+	cmp.b #1, r0l               ; inactive VFO-B full record saved before A
+	bne .Lbad:16
+	mov.b @loaded_vfo:24, r0l
+	bne .Lbad:16                ; active VFO-A left loaded
+	; Cancel the armed pass cleanly via STOP -> Ldrop -> Ldiscard, then repeat on VFO-B.
+	mov.b #2, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b @phase:24, r0l
+	bne .Lbad:16
+	mov.b @provider_phase:24, r0l
+	bne .Lbad:16                ; lease returned cleanly to free
+	; Now exercise dual full-record dirty (0xf0) with VFO-B active (split bit 7 = 1).
+	mov.b #0x80, r0l
+	mov.b r0l, @split:24
+	mov.l #14200370, er0
+	mov.l er0, @vfo+90:24
+	mov.b #0xf0, r0l
+	mov.b r0l, @motion:24
+	sub.b r0l, r0l
+	mov.b r0l, @saved_a:24
+	mov.b r0l, @saved_b:24
+	mov.b #7, r0l
+	jsr @_scan_tool:24
+	mov.b @phase:24, r0l
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b @motion:24, r0l
+	cmp.b #0x40, r0l            ; inactive VFO-A freq bit preserved; B cleared
+	bne .Lbad:16
+	mov.b @saved_a:24, r0l
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b @saved_b:24, r0l
+	cmp.b #2, r0l
+	bne .Lbad:16
+	mov.b @loaded_vfo:24, r0l
+	cmp.b #1, r0l               ; active VFO-B left loaded
+	bne .Lbad:16
+	; Tear down VFO-B armed pass and restore VFO-A + fresh token state for remaining checks.
+	mov.b #2, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b #1, r0l
+	jsr @_scan_event:24
+	mov.b @phase:24, r0l
+	bne .Lbad:16
+	mov.b @provider_phase:24, r0l
+	bne .Lbad:16
+	sub.l er0, er0
+	mov.b r0l, @split:24
+	mov.b r0l, @motion:24
+	mov.l er0, @provider_token:24
+	bset #6, @motion:24
 	; Queued ATAS start (bit 7) blocks sweep; ATAS selected idle (bit 6) allows it.
 	mov.b #1, r0l
 	mov.b r0l, @held:24
@@ -516,6 +684,35 @@ _main:
 	mov.b @phase:24, r0l
 	cmp.b #6, r0l               ; QUIET
 	bne .Lbad:16
+	rts
+.Lcheck_busy_notice:
+	mov.b #2, r0l               ; DRAW_PAGE
+	mov.l #notice_buf, er1
+	jsr @_scan_tool:24
+	cmp.w #0, r0
+	bne .Lbad:16
+	mov.b @notice_buf:24, r0l
+	cmp.b #1, r0l               ; cursor 1 (centered cell)
+	bne .Lbad:16
+	mov.b @notice_buf+1:24, r0l
+	cmp.b #10, r0l              ; layout 10 (3-cell single row)
+	bne .Lbad:16
+	mov.l @notice_buf+3:24, er0
+	cmp.l #0x53574545, er0      ; "SWEE"
+	bne .Lbad:16
+	mov.b @notice_buf+19:24, r0l
+	bne .Lbad:16                ; slot 0 empty
+	mov.b @notice_buf+25:24, r0l
+	cmp.b #4, r0l               ; slot 1 len = 4
+	bne .Lbad:16
+	mov.l @notice_buf+26:24, er0
+	cmp.l #0x4241434b, er0      ; "BACK"
+	bne .Lbad:16
+	mov.b @notice_buf+30:24, r0l
+	cmp.b #0x20, r0l
+	bne .Lbad:16
+	mov.b @notice_buf+31:24, r0l
+	bne .Lbad:16                ; slot 2 empty
 	rts
 .Ldismiss_busy:
 	mov.b @fp_active:24, r0l
