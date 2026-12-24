@@ -236,7 +236,7 @@ class BenchKitTests(unittest.TestCase):
                     "quick-tune",
                 ),
                 ("key-bus", "menu-bus", "atas-tune"),
-                ("dual-tx-meter",),
+                ("menu-bus", "dual-tx-meter"),
             ],
         )
         self.assertEqual(

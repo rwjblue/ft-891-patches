@@ -141,5 +141,11 @@ class BadgeProbe(RadioTestCase):
 
 
 class StackedBadgeProbe(BadgeProbe):
-    patches = (*BadgeProbe.patches, "key-bus", "softkey-pages", "dual-tx-meter")
+    patches = (
+        *BadgeProbe.patches,
+        "key-bus",
+        "softkey-pages",
+        "menu-bus",
+        "dual-tx-meter",
+    )
     upstream_patches = UPSTREAM_RECOMMENDED

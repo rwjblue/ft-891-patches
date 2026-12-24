@@ -1,23 +1,47 @@
 name = "FT-891 Dual TX Meters (MAIN + PANEL)"
-version = "1.0.0"
-note = "Displays two live TX meters simultaneously on the operating screen (smart auto-pairing: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO) by carrying 2 bytes in unused 0x20 payload offsets 168..169 (MAIN 0xff253c..0xff253d -> PANEL 0xff2a03..0xff2a04) and drawing a compact 7-px framed bar with stock 19x7 badges on Page 4 (x=21..138) on TX only. Restores stock sub-VFO/Clarifier on RX. Uses 0 B RAM and 0 B FRAM; stacks cleanly with voltmeter, key-bus, menu-favorites, shift-multi, and softkey-pages."
+version = "1.1.0"
+note = "Displays two live TX meters simultaneously on the operating screen with Menu 19-14 DUAL TX MTR / CAT EX1914 (AUTO default smart auto-pairing: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO; or explicit PO, ALC, SWR, COMP, ID independent of F-LIST MTR) by carrying 2 bytes in unused 0x20 payload offsets 168..169 (MAIN 0xff253c..0xff253d -> PANEL 0xff2a03..0xff2a04) and drawing a compact 7-px framed bar with stock 19x7 badges on Page 4 (x=21..138) on TX only. Restores stock sub-VFO/Clarifier on RX. Requires menu-bus (MAIN only; PANEL stays wire-compatible with 1.0.0); uses 4 B MAIN RAM (0xff9594..0xff9597) and 2 B FRAM (0x5b7e..0x5b7f); stacks cleanly with voltmeter, key-bus, menu-favorites, shift-multi, and softkey-pages."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-14"
+descriptor = "dtm_menu_desc"
+title = "DUAL TX MTR"
+kind = "enum"
+default = 0
+summary = "Secondary TX meter shown on Page 4 while transmitting (AUTO pairs automatically with F-LIST MTR; explicit choices stay fixed)."
+options = [
+  { value = 0, label = "AUTO", description = "Smart auto-pairing based on primary TX meter: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO (default)." },
+  { value = 1, label = "PO", description = "Always show RF Power Output (PO) on Page 4 during transmit." },
+  { value = 2, label = "ALC", description = "Always show Automatic Level Control (ALC) on Page 4 during transmit." },
+  { value = 3, label = "SWR", description = "Always show Standing Wave Ratio (SWR) on Page 4 during transmit." },
+  { value = 4, label = "COMP", description = "Always show Speech Processor Compression (COMP) on Page 4 during transmit." },
+  { value = 5, label = "ID", description = "Always show PA Drain Current (ID) on Page 4 during transmit." },
+]
 
 [testing]
 status = "bench"
 tested_version = "1.0"
 
 [allocations]
-main_ram = []
-fram = []
+[[allocations.main_ram]]
+start = 0xff9594
+end = 0xff9598
+note = "4 B Dual TX Meter Menu 19-14 RAM cache (2 B cold-boot magic 0x4454 'DT' + 1 B setting 0..5 + 1 B pad)"
+
+[[allocations.fram]]
+start = 0x5b7e
+end = 0x5b80
+note = "2 B persisted Dual TX Meter Menu 19-14 setting (magic 0xAB + 0=AUTO, 1=PO, 2=ALC, 3=SWR, 4=COMP, 5=ID)"
 
 [target.main]
 release = "01-10"
 
 [[target.main.place]]
-address = 0x41100
+address = 0x54900
 sources = ["main_entry.s"]
 over = "erased"
-size = 148
+size = 488
 
 # Tail of panel_build_operating_payload: jsr panel_format_status_badge (0x024328)
 [[target.main.hook]]
@@ -25,15 +49,26 @@ address = 0x022f94
 insn = "jsr"
 symbol = "_dtm_main_hook"
 
+# menu-bus slot 13 (Menu 19-14 / CAT EX1914)
+[[target.main.ptr]]
+address = 0x51034
+symbol = "dtm_menu_desc"
+over = "erased"
+
 [target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
 panel_format_status_badge = 0x024328
+meter_calc_comp = 0x02b79a
 wait_display_flags = 0xff2011
 radio_mode_flags = 0xff2023
 tuner_active_flags = 0xff202b
 tx_meter_po_bar = 0xff2402
 tx_meter_alc = 0xff2447
 tx_meter_swr_bar = 0xff2448
+tx_meter_id = 0xff244a
 panel_meter_mode_byte = 0xff2c2e
+dtm_cfg = 0xff9594
 io_phdr = 0xfffba4
 
 [target.panel]

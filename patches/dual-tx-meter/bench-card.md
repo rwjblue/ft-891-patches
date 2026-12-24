@@ -1,6 +1,6 @@
 # Bench verification card — `dual-tx-meter`
 
-Use this checklist when testing `patches/dual-tx-meter` (MAIN `01-10` + PANEL `01-01`, standalone or stacked with `voltmeter` and `key-bus` patches) on a physical FT-891 connected to a **50 Ω dummy load**.
+Use this checklist when testing `patches/dual-tx-meter` (MAIN `01-10` + PANEL `01-01`, with required `menu-bus` on MAIN, standalone or stacked with `voltmeter` and `key-bus` patches) on a physical FT-891 connected to a **50 Ω dummy load**.
 
 ## MAIN only · 2026-12-12
 
@@ -10,29 +10,42 @@ Only the MAIN portions of this patch and `voltmeter` were installed. No PANEL or
 
 ## Paired radio check · 2026-12-12
 
-[Paired `0CC-000QC7`](../../docs/bench-2026-12-12.md#paired-main-and-panel) · exact files unknown. The operator reported working dual TX meters and a voltage display consistent with the supply. No paired readings, calibration, independent RF measurement or check of all meter combinations.
+[Paired `0CC-000QC7`](../../docs/bench-2026-12-12.md#paired-main-and-panel) · exact files unknown. The operator reported working dual TX meters (v1.0 auto-pairing) and a voltage display consistent with the supply. No paired readings, calibration, independent RF measurement or check of all meter combinations.
 
 ## Pre-flight
 
-- [ ] Built stackable `.patch.json` against your verified local `AH065_M_V0110.bin` and `AH065_P_V0101.bin`:
+- [ ] Built stackable `.patch.json` files against your verified local `AH065_M_V0110.bin` and `AH065_P_V0101.bin`:
+  - `mise -E h8 run build-patch patches/menu-bus/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_menu_bus.patch.json`
   - `mise -E h8 run build-patch patches/dual-tx-meter/patch.toml --image "$MAIN" --image "$PANEL" --stackable --out /tmp/ft891_dual_tx_meter.patch.json`
-- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_dual_tx_meter.patch.json` alongside `ft891_voltmeter.patch.json` (and any `key-bus` patches) with zero region overlaps.
-- [ ] Flashed both patched MAIN (`AH065_M_V0110`) and PANEL (`AH065_P_V0101`) images via `891flash` and confirmed clean power-on boot.
+- [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_menu_bus.patch.json` + `ft891_dual_tx_meter.patch.json` alongside `ft891_voltmeter.patch.json` (and any `key-bus` patches) with zero region overlaps.
+- [ ] Flashed both patched MAIN (`AH065_M_V0110`) and PANEL (`AH065_P_V0101`) images via `891flash` (if upgrading from v1.0.0, PANEL is unchanged and only MAIN needs updating) and confirmed clean power-on boot.
 - [ ] Connected radio to a 50 Ω dummy load at low power (e.g., 10 W CW / RTTY or SSB) before keying PTT.
 
-## Functional checks
+## Functional checks (`AUTO` default)
 
 - [ ] **RX baseline:** On the normal operating screen (RX), confirm Page 4 shows the normal stock sub-VFO frequency, Clarifier (`CLAR RX/TX`), or memory alpha tag with zero artifacts.
-- [ ] **`PO` + `SWR` pair:** Select `F-LIST` → `MTR` → **`PO`**, key TX into dummy load.
+- [ ] **Default Menu `19-14`:** Open Menu → scroll to **`19-14 MODS DUAL TX MTR`**; confirm it defaults to **`AUTO`** on a fresh flash (and CAT `EX1914;` returns `EX19140;`).
+- [ ] **`PO` + `SWR` pair (`AUTO`):** Select `F-LIST` → `MTR` → **`PO`**, key TX into dummy load.
   - Expected: Primary meter (Pages 2–3) shows `PO`; Page 4 immediately shows the inverted **`SWR`** badge (`x=21..39`) and framed 98-column bar (`x=41..138`) with the 1-column left SWR baseline indicator and quarter-scale ticks; releasing PTT immediately restores the sub-VFO line.
-- [ ] **`SWR` + `PO` pair:** Select `MTR` → **`SWR`**, key TX at 10 W then 50 W.
+- [ ] **`SWR` + `PO` pair (`AUTO`):** Select `MTR` → **`SWR`**, key TX at 10 W then 50 W.
   - Expected: Primary meter shows `SWR`; Page 4 shows **`PO`** bar scaling cleanly with transmit power.
-- [ ] **`ALC` + `PO` pair:** Select `MTR` → **`ALC`**, key SSB/DATA TX and adjust mic/audio drive.
+- [ ] **`ALC` + `PO` pair (`AUTO`):** Select `MTR` → **`ALC`**, key SSB/DATA TX and adjust mic/audio drive.
   - Expected: Primary meter shows `ALC`; Page 4 shows **`PO`**.
-- [ ] **`COMP` + `ALC` pair:** Select `MTR` → **`COMP`**, enable speech processor on SSB and transmit.
+- [ ] **`COMP` + `ALC` pair (`AUTO`):** Select `MTR` → **`COMP`**, enable speech processor on SSB and transmit.
   - Expected: Primary meter shows `COMP`; Page 4 shows **`ALC`**.
-- [ ] **`ID` + `PO` pair:** Select `MTR` → **`ID`**, key TX.
+- [ ] **`ID` + `PO` pair (`AUTO`):** Select `MTR` → **`ID`**, key TX.
   - Expected: Primary meter shows `ID`; Page 4 shows **`PO`**.
+
+## Functional checks (Menu `19-14` explicit secondary meters & persistence)
+
+- [ ] **`SWR` + `ALC` (external wattmeter setup):** Set `F-LIST` → `MTR` → **`SWR`** and Menu `19-14 DUAL TX MTR` → **`ALC`** (or CAT `EX19142;`). Key SSB/DATA TX.
+  - Expected: Primary meter shows `SWR`; Page 4 shows live **`ALC`** badge and bar.
+- [ ] **Explicit `COMP` & `ID`:** Set Menu `19-14` → **`COMP`** (`EX19144;`, with SSB `PROC` ON) and **`ID`** (`EX19145;`) while keeping primary `PO`. Key TX.
+  - Expected: Page 4 shows live **`COMP`** (deflecting with speech compression) and **`ID`** (deflecting with PA current) cleanly with stock badges.
+- [ ] **Same-as-primary check:** Set both `MTR` and Menu `19-14` to **`SWR`** (`EX19143;`), key TX and release.
+  - Expected: Both meters draw cleanly without artifacts and RX restores stock Page 4.
+- [ ] **Persistence & `[CLAR]` reset:** Power-cycle the radio and confirm Menu `19-14` retains its saved setting. Open Menu `19-14`, click `MULTI` to edit, press `[CLAR]`, and confirm it resets to **`AUTO`**; click `MULTI` to save.
+- [ ] **Hotkey binding (when stacked with `softkey-pages` / `menu-favorites` / `shift-multi`):** Bind Menu `19-14` to `[F]+MULTI`, hold `[F]` to confirm `MLT:DUAL TX MTR`, and turn `[F]+MULTI` on RX to step and save the secondary meter live.
 
 ## Non-regression & coexistence checks
 

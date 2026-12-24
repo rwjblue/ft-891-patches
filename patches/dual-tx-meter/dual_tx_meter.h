@@ -1,9 +1,10 @@
 /*
  * Host C99 reference model for patches/dual-tx-meter (MAIN 01-10 + PANEL 01-01).
  *
- * Mirrors main_entry.s (_dtm_main_hook) and panel_entry.s (_dtm_panel_hook)
- * bit-for-bit so offline host tests cover every pairing, TX gate, scaling,
- * SWR floor, and Page 4 framebuffer boundary condition.
+ * Mirrors main_entry.s (_dtm_main_hook, _dtm_menu_ops) and panel_entry.s
+ * (_dtm_panel_hook) bit-for-bit so offline host tests cover Menu 19-14
+ * persistence, AUTO and explicit secondary choices, TX/COMP/ID/ALC/SWR/PO
+ * gates, scaling, SWR floor, and Page 4 framebuffer boundaries.
  */
 
 #ifndef FT891_DUAL_TX_METER_H
@@ -12,12 +13,25 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "include/menu_bus.h"
+
 #define DTM_SCALE_PO   0u
 #define DTM_SCALE_ALC  1u
 #define DTM_SCALE_SWR  2u
 #define DTM_SCALE_COMP 3u
 #define DTM_SCALE_ID   4u
 #define DTM_SCALE_MAX  5u
+
+#define DTM_CFG_AUTO   0u
+#define DTM_CFG_PO     1u
+#define DTM_CFG_ALC    2u
+#define DTM_CFG_SWR    3u
+#define DTM_CFG_COMP   4u
+#define DTM_CFG_ID     5u
+#define DTM_CFG_COUNT  6u
+
+#define DTM_RAM_MAGIC  0x4454u /* 'DT' */
+#define DTM_FRAM_MAGIC 0xabu
 
 #define DTM_MODE_ACTIVE_BIT 0x80u
 
@@ -47,8 +61,18 @@ typedef struct {
     uint8_t tx_meter_po_bar;       /* 0xff2402 */
     uint8_t tx_meter_alc;          /* 0xff2447 */
     uint8_t tx_meter_swr_bar;      /* 0xff2448 */
+    uint8_t tx_meter_id;           /* 0xff244a */
+    uint8_t comp_bar_val;          /* return value of stock meter_calc_comp (0x02b79a) */
+
+    /* Menu 19-14 RAM cache (0xff9594..0xff9597) & FRAM (0x5b7e..0x5b7f) */
+    uint16_t ram_magic;
+    uint8_t ram_setting;
+    uint8_t fram[2];
 
     uint8_t status_badge_calls;
+    uint8_t comp_calc_calls;
+    uint8_t fram_reads;
+    uint8_t fram_writes;
     uint8_t payload_tail[10];      /* offsets 162..171; [0..5] status, [6..7] dual meter */
 } DualTxMainState;
 
@@ -63,6 +87,37 @@ typedef struct {
     uint8_t last_badge_idx;
 } DualTxPanelState;
 
+static inline void dtm_ensure_loaded(DualTxMainState *s) {
+    if (s->ram_magic == DTM_RAM_MAGIC) {
+        return;
+    }
+    s->fram_reads++;
+    uint8_t val = DTM_CFG_AUTO;
+    if (s->fram[0] == DTM_FRAM_MAGIC && s->fram[1] < DTM_CFG_COUNT) {
+        val = s->fram[1];
+    }
+    s->ram_setting = val;
+    s->ram_magic = DTM_RAM_MAGIC;
+}
+
+static inline void dtm_save_fram(DualTxMainState *s, uint8_t val) {
+    s->fram[0] = DTM_FRAM_MAGIC;
+    s->fram[1] = val;
+    s->fram_writes++;
+}
+
+static inline uint8_t dtm_menu_ops(DualTxMainState *s, uint8_t op, uint8_t val) {
+    dtm_ensure_loaded(s);
+    if (op == MB_OP_SET) {
+        if (val < DTM_CFG_COUNT) {
+            s->ram_setting = val;
+        }
+    } else if (op == MB_OP_COMMIT) {
+        dtm_save_fram(s, s->ram_setting);
+    }
+    return s->ram_setting;
+}
+
 static inline void dtm_main_hook(DualTxMainState *s) {
     uint8_t mode = 0u;
     uint8_t val = 0u;
@@ -72,34 +127,56 @@ static inline void dtm_main_hook(DualTxMainState *s) {
 
     if ((s->radio_mode_flags & DTM_RADIO_ALIGN_BIT) == 0u &&
         (s->wait_display_flags & DTM_WAIT_TX_BIT) != 0u) {
-        uint8_t primary = (uint8_t)(s->panel_meter_mode_byte & 0x07u);
-        uint8_t sec_scale = 0xffu;
-        uint8_t raw = 0u;
+        dtm_ensure_loaded(s);
 
-        switch (primary) {
-        case DTM_SCALE_PO:
-            sec_scale = DTM_SCALE_SWR;
-            raw = s->tx_meter_swr_bar;
-            break;
-        case DTM_SCALE_ALC:
-        case DTM_SCALE_SWR:
-        case DTM_SCALE_ID:
-            sec_scale = DTM_SCALE_PO;
-            raw = s->tx_meter_po_bar;
-            break;
-        case DTM_SCALE_COMP:
-            sec_scale = DTM_SCALE_ALC;
-            raw = s->tx_meter_alc;
-            break;
-        default:
-            break;
+        uint8_t cfg = s->ram_setting;
+        uint8_t sec_scale = 0xffu;
+
+        if (cfg != DTM_CFG_AUTO && cfg < DTM_CFG_COUNT) {
+            sec_scale = (uint8_t)(cfg - 1u);
+        } else {
+            uint8_t primary = (uint8_t)(s->panel_meter_mode_byte & 0x07u);
+            switch (primary) {
+            case DTM_SCALE_PO:
+                sec_scale = DTM_SCALE_SWR;
+                break;
+            case DTM_SCALE_ALC:
+            case DTM_SCALE_SWR:
+            case DTM_SCALE_ID:
+                sec_scale = DTM_SCALE_PO;
+                break;
+            case DTM_SCALE_COMP:
+                sec_scale = DTM_SCALE_ALC;
+                break;
+            default:
+                break;
+            }
         }
 
         if (sec_scale < DTM_SCALE_MAX) {
             mode = (uint8_t)(DTM_MODE_ACTIVE_BIT | sec_scale);
             if ((s->tuner_active_flags & DTM_TUNER_MUTE_BIT) == 0u &&
                 (s->io_phdr & DTM_IO_TX_KEY_BIT) != 0u) {
-                val = raw;
+                switch (sec_scale) {
+                case DTM_SCALE_PO:
+                    val = s->tx_meter_po_bar;
+                    break;
+                case DTM_SCALE_ALC:
+                    val = s->tx_meter_alc;
+                    break;
+                case DTM_SCALE_SWR:
+                    val = s->tx_meter_swr_bar;
+                    break;
+                case DTM_SCALE_COMP:
+                    s->comp_calc_calls++;
+                    val = s->comp_bar_val;
+                    break;
+                case DTM_SCALE_ID:
+                    val = s->tx_meter_id;
+                    break;
+                default:
+                    break;
+                }
             }
         }
     }

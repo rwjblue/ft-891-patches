@@ -128,7 +128,7 @@ BENCH_STAGES: tuple[BenchStage, ...] = (
     BenchStage(
         "stage-2c-dual-tx-meter",
         "Stage 2C — Dual TX meter",
-        ("dual-tx-meter",),
+        ("menu-bus", "dual-tx-meter"),
         panel_patches=("dual-tx-meter",),
     ),
     BenchStage(
