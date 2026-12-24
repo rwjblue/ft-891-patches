@@ -2,4 +2,5 @@
 #MISE description="Run the H8SX CPU simulator gate and per-patch test_sim.s suites"
 set -euo pipefail
 
-exec python -m tools.simrun "$@"
+source mise/require-node-tools.sh
+exec node tools/simrun.ts "$@"

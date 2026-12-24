@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported the H8SX CPU simulation runner and stock-free contract verifier (`tools/simrun.ts`, `tools/sim-contracts.ts`, and `tests/sim-contracts.test.ts`) to native Node 24 TypeScript, invoking `cargo build` directly for Rust `h8sx-elf-run` and wiring `mise/tasks/test-sim`, `mise/tasks/verify-all`, and the H8SX Build & Sim CI job to Node."
