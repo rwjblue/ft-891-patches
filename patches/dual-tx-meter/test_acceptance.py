@@ -161,23 +161,25 @@ class DualTxMeterAcceptanceTests(RadioTestCase):
                 self.assert_cat("EX1914;", f"EX1914{cfg_val};")
                 rx_lcd = self.lcd()
                 self.ptt(True, settle_ms=450)
-                self.assertTrue(self.sim.status().tx_led)
-                self.wait_until(
-                    lambda want=expected_sec: (
-                        self.dual_tx_meter().main_secondary_name == want
-                        and self.dual_tx_meter().panel_secondary_name == want
-                        and self.dual_tx_meter().panel_secondary_bar >= 1
-                    ),
-                    timeout_ms=1000,
-                    poll_ms=50,
-                    description=f"EX1914={cfg_val} PANEL secondary {expected_sec}",
-                )
-                # Primary stays SWR (scale 2) throughout.
-                self.assertEqual(self.dual_tx_meter().primary_mode_byte & 0x07, 2)
-                self.assert_lcd_changed(
-                    rx_lcd, region=PAGE4_METER_REGION, min_diff_pixels=20
-                )
-                self.ptt(False, settle_ms=450)
+                try:
+                    self.assertTrue(self.sim.status().tx_led)
+                    self.wait_until(
+                        lambda want=expected_sec: (
+                            self.dual_tx_meter().main_secondary_name == want
+                            and self.dual_tx_meter().panel_secondary_name == want
+                            and self.dual_tx_meter().panel_secondary_bar >= 1
+                        ),
+                        timeout_ms=1000,
+                        poll_ms=37,
+                        description=f"EX1914={cfg_val} PANEL secondary {expected_sec}",
+                    )
+                    # Primary stays SWR (scale 2) throughout.
+                    self.assertEqual(self.dual_tx_meter().primary_mode_byte & 0x07, 2)
+                    self.assert_lcd_changed(
+                        rx_lcd, region=PAGE4_METER_REGION, min_diff_pixels=20
+                    )
+                finally:
+                    self.ptt(False, settle_ms=450)
                 self.assert_dual_tx_meter("NONE", min_bar=0, max_bar=0)
                 self.assertEqual(
                     self.lcd()[4 * 160 + 20 : 4 * 160 + 140],

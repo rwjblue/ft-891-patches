@@ -7,7 +7,6 @@ import json
 import os
 import random
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -83,82 +82,25 @@ class Metrics(c.Structure):
     ]
 
 
-def driver(core, _tmp):
-    optional_headers = tuple(
-        src
-        for src in ("c674x.h", "c674x_aot.h", "ft891_dsp_board.h")
-        if (core / src).is_file()
-    )
-    optional_sources = tuple(
-        src
-        for src in ("c674x.c", "c674x_aot.c", "ft891_dsp_board.c")
-        if (core / src).is_file()
-    )
-    sources = (
-        *(
-            core / src
-            for src in (
-                "h8sx.h",
-                "fram.h",
-                "dsp_mock.h",
-                *optional_headers,
-                "ft891_board.h",
-                "ft891_api.h",
-            )
-        ),
-        *(
-            core / src
-            for src in (
-                "h8sx.c",
-                "fram.c",
-                "dsp_mock.c",
-                *optional_sources,
-                "ft891_board.c",
-                "ft891_api.c",
-            )
-        ),
-        core.parent / "tests" / "panel_bridge_timing.c",
-        HERE / "wire.c",
-    )
+def driver(study_dir, _tmp):
+    from ft891study.simbuild import build_core_rlib, compile_rust_probe
+
+    rlib = build_core_rlib(study_dir)
+    wire_rs = HERE / "wire.rs"
     h = hashlib.sha256()
-    for path in sources:
-        h.update(path.name.encode("ascii"))
-        h.update(b"\0")
-        h.update(path.read_bytes())
-    h.update(os.environ.get("CC", "cc").encode("ascii"))
+    h.update(wire_rs.read_bytes())
+    h.update(b"\0")
+    h.update(str(rlib).encode("utf-8"))
+    st = rlib.stat()
+    h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("ascii"))
+    h.update(os.environ.get("RUSTC", "rustc").encode("ascii"))
+    ext = ".dylib" if sys.platform == "darwin" else ".so"
     cache_dir = Path(tempfile.gettempdir()) / "ft891-sim-cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    library = cache_dir / f"panel-relay-{h.hexdigest()[:16]}.so"
+    library = cache_dir / f"panel-relay-{h.hexdigest()[:16]}{ext}"
     if not library.exists():
-        tmp_out = cache_dir / f"panel-relay-{h.hexdigest()[:16]}.{os.getpid()}.so"
-        cmd = [
-            os.environ.get("CC", "cc"),
-            "-std=c99",
-            "-O3",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-fPIC",
-            "-shared",
-            f"-I{core}",
-            f"-I{core.parent / 'tests'}",
-            *(
-                core / src
-                for src in (
-                    "h8sx.c",
-                    "fram.c",
-                    "dsp_mock.c",
-                    *optional_sources,
-                    "ft891_api.c",
-                )
-            ),
-            HERE / "wire.c",
-            "-o",
-            tmp_out,
-        ]
-        if sys.platform.startswith("linux") and "c674x_aot.c" in optional_sources:
-            cmd.append("-ldl")
-        subprocess.run(cmd, check=True)
+        tmp_out = cache_dir / f"panel-relay-{h.hexdigest()[:16]}.{os.getpid()}{ext}"
+        compile_rust_probe(wire_rs, tmp_out, crate_type="cdylib", repo_root=study_dir)
         tmp_out.replace(library)
     lib = c.CDLL(str(library))
     lib.bridge_boot.argtypes = [c.c_char_p, c.c_char_p, c.c_size_t]
@@ -216,7 +158,7 @@ class PanelRelay(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         cls.addClassCleanup(work.cleanup)
         tmp = Path(work.name)
-        cls.lib = driver(session.radiosim.SIM_CORE_DIR, tmp)
+        cls.lib = driver(session.study_dir, tmp)
         cls.peer = bridge.silent_peer()
         cls.geometry = bridge.synthetic_map()
         cls.packet = staticmethod(bridge.packet)

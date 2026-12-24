@@ -56,6 +56,16 @@ _main:
 """
 
 
+def _has_elfsim_module(study_dir: Path) -> bool:
+    return (study_dir / "ft891study" / "elfsim.py").is_file()
+
+
+def _has_legacy_c_elfsim(study_dir: Path) -> bool:
+    return (study_dir / "sim" / "core" / "h8sx.c").is_file() and (
+        study_dir / "sim" / "tools" / "h8sx_elf_run.c"
+    ).is_file()
+
+
 def find_study_dir(explicit: Path | None = None) -> Path | None:
     candidates: list[Path] = []
     if explicit is not None:
@@ -67,14 +77,19 @@ def find_study_dir(explicit: Path | None = None) -> Path | None:
         Path.home() / "src" / "github" / "rwjblue" / "ft-891-firmware-study"
     )
     for cand in candidates:
-        core_dir = cand / "sim" / "core"
-        runner_src = cand / "sim" / "tools" / "h8sx_elf_run.c"
-        if (core_dir / "h8sx.c").is_file() and runner_src.is_file():
+        if _has_elfsim_module(cand) or _has_legacy_c_elfsim(cand):
             return cand.resolve()
     return None
 
 
 def build_mit_elf_sim(study_dir: Path) -> Path:
+    if _has_elfsim_module(study_dir):
+        resolved_str = str(study_dir.resolve())
+        if resolved_str not in sys.path:
+            sys.path.insert(0, resolved_str)
+        import ft891study.elfsim as elfsim_mod
+
+        return Path(elfsim_mod.build_elf_sim()).resolve()
     core_dir = study_dir / "sim" / "core"
     runner_src = study_dir / "sim" / "tools" / "h8sx_elf_run.c"
     inputs = [core_dir / "h8sx.h", core_dir / "h8sx.c", runner_src]

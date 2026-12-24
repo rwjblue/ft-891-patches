@@ -76,8 +76,13 @@ jobs:
             --output "$RUNNER_TEMP/ft891-stock.zip"
 
       - name: Clone companion repos (ft-891-firmware-study & 891flash) into RUNNER_TEMP
+        id: companion
         run: |
           git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
+          if [ -f "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" ]; then
+            sim_rev=$(python -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["rev"])' "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml")
+            echo "sim_rev=$sim_rev" >> "$GITHUB_OUTPUT"
+          fi
           revision=$(python -I -c 'import tomllib; print(tomllib.load(open("data/891flash.toml", "rb"))["revision"])')
           if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Expected a full 891flash revision in data/891flash.toml."
@@ -89,6 +94,22 @@ jobs:
           git -C "$flash" checkout --detach FETCH_HEAD
           git -C "$flash" rev-parse HEAD
           python -m tools.acceptance --verify-flash-pin --flash-dir "$flash"
+
+      - name: Cache Rust ft891-sim Cargo artifacts
+        if: steps.companion.outputs.sim_rev != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ runner.temp }}/ft891-sim-target
+          key: ft891-sim-${{ runner.os }}-${{ steps.companion.outputs.sim_rev }}
+          restore-keys: |
+            ft891-sim-${{ runner.os }}-
+
+      - name: Prepare pinned Rust ft891-sim checkout
+        if: steps.companion.outputs.sim_rev != ''
+        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh"
 
       - name: Verify stock archive SHA-256 and run acceptance shard ${{ matrix.shard }} with --assert-contracts
         id: run-shard

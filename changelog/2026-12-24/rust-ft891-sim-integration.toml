@@ -1,0 +1,6 @@
+audience = "developer"
+section = "Changed"
+summary = "Switched `tools/simrun.py` to delegate `h8sx-elf-run` builds to `ft891study.elfsim`, replaced the inline C99 Phase 2 DSP probe in `tests/acceptance/test_dsp_idle_emu.py` with Rust `c674x-call` commands, ported `patches/panel-relay/wire.c` to Rust `wire.rs`, and added pinned `ft891-sim` provisioning and Cargo caching to CI workflows so `ft-891-patches` no longer depends on C99 sources under `sim/core/`."
+links = [
+  "https://github.com/rwjblue/ft891-sim",
+]
