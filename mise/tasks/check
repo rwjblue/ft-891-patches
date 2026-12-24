@@ -7,8 +7,8 @@ python -m unittest discover -s tests -v
 bash mise/tasks/test-c
 node tools/patch-changelog.ts > /dev/null
 node tools/gen-menu-labels.ts --check
-python -m tools.verify_patches --structure-only
-python -m tools.check_allocations
+node tools/verify-patches.ts --structure-only
+node tools/check-allocations.ts
 ruff check .
 ruff format --check .
 node tools/check-public-files.ts

@@ -2,4 +2,5 @@
 #MISE description="Build a staged, checksum-verified weekend bench flash kit outside Git/jj"
 set -euo pipefail
 
-exec python -m tools.bench_kit "$@"
+source mise/require-node-tools.sh
+exec node tools/bench-kit.ts "$@"

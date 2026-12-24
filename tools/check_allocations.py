@@ -1,4 +1,8 @@
-"""Verify patches/*/patch.toml never collide with fventuri/891flash or each other."""
+"""Verify patches/*/patch.toml never collide with fventuri/891flash or each other.
+
+Compatibility module retained for unmigrated Python acceptance/bench_kit/sweep_fixture
+callers until Tier 3 ports to TypeScript (canonical implementation: tools/check-allocations.ts).
+"""
 
 import sys
 import tomllib

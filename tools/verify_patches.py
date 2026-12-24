@@ -1,4 +1,8 @@
-"""Verify patch directory completeness, H8SX linking, and static disassembly safety."""
+"""Verify patch directory completeness, H8SX linking, and static disassembly safety.
+
+Compatibility module retained for unmigrated Python sim_contracts/test_mods_actions
+callers until Tier 2/3 ports to TypeScript (canonical implementation: tools/verify-patches.ts).
+"""
 
 import argparse
 import re

@@ -1,5 +1,8 @@
 """Build a checksum-verified staged bench-testing kit outside any Git/jj repo.
 
+Compatibility module retained for unmigrated Python acceptance tests until Tier 3
+ports to TypeScript (canonical implementation: tools/bench-kit.ts).
+
 Prepares decoded stock images, stackable `.patch.json` files (with real stock
 `expect` bytes), independent candidate `.bin` images, a `SHA256SUMS.txt` manifest,
 and a `BENCH_COMMANDS.md` cheat sheet for `891flash` / `ft891flash`.

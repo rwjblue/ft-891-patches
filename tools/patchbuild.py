@@ -1,4 +1,8 @@
-"""Compile declarative patch.toml specs into 891flash JSON; never writes to a radio."""
+"""Compile declarative patch.toml specs into 891flash JSON; never writes to a radio.
+
+Compatibility module retained for unmigrated Python simrun/acceptance callers
+until Tier 2/3 ports to TypeScript (canonical implementation: tools/patchbuild.ts).
+"""
 
 import argparse
 import hashlib

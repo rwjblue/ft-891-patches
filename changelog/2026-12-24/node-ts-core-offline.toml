@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported the core offline build, static verification, allocation check, patch scaffolding, bench-kit, and sweep-fixture pipeline (`tools/patchbuild.ts`, `tools/verify-patches.ts`, `tools/check-allocations.ts`, `tools/new-patch.ts`, `tools/bench-kit.ts`, `tools/sweep-fixture.ts`) and their offline unit tests to native Node 24 TypeScript, retired `tools/new_patch.py`, and wired `mise` tasks and CI to invoke the TypeScript tools while retaining the remaining Python modules for unmigrated `simrun`/`acceptance` callers."

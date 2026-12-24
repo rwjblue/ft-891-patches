@@ -4,5 +4,5 @@ set -euo pipefail
 
 source mise/require-node-tools.sh
 bash mise/tasks/check
-python -m tools.verify_patches "$@"
+node tools/verify-patches.ts "$@"
 node tools/simrun.ts "$@"
