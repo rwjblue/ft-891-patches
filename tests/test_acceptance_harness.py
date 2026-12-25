@@ -941,20 +941,20 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
 
         from tools.patchbuild import ROOT
 
-        mods = [
-            ROOT / "patches" / "band-filters" / "test_acceptance.py",
-            ROOT / "patches" / "menu-favorites" / "test_acceptance.py",
-            ROOT / "tests" / "acceptance" / "test_recommended_pack.py",
-        ]
-        ordered = _order_modules_for_parallel(mods)
-        self.assertEqual(
-            ordered,
-            [
-                ROOT / "tests" / "acceptance" / "test_recommended_pack.py",
-                ROOT / "patches" / "menu-favorites" / "test_acceptance.py",
-                ROOT / "patches" / "band-filters" / "test_acceptance.py",
-            ],
-        )
+        with tempfile.TemporaryDirectory(prefix="ft891-order-mods-") as tmp:
+            small_mod = Path(tmp) / "small_test_acceptance.py"
+            small_mod.write_text("def test_one(): pass\n", encoding="utf-8")
+            large_mod = Path(tmp) / "large_test_acceptance.py"
+            large_mod.write_text(
+                "\n".join(f"def test_{i}(): pass" for i in range(5)) + "\n",
+                encoding="utf-8",
+            )
+            integration_mod = (
+                ROOT / "tests" / "acceptance" / "test_synthetic_integration.py"
+            )
+            mods = [small_mod, large_mod, integration_mod]
+            ordered = _order_modules_for_parallel(mods)
+            self.assertEqual(ordered, [integration_mod, large_mod, small_mod])
 
     def test_worker_preserves_setup_class_skip_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ft891-skip-worker-") as tmp:
