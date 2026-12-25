@@ -39,5 +39,5 @@ The patch places a pure-`.rodata` 160-byte slot table at `0x43000` ahead of the 
 ## Status
 
 - [Host](test_host.c) and [H8SX](test_sim.s) checks: run `mise -E h8 run verify-all build-version` from the repo root after [setup](../../CONTRIBUTING.md#optional-h8sx-cross-toolchain-and-cpu-simulator).
-- [Dual-MCU tests](test_acceptance.py) require [your own stock ZIP](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware).
+- [Dual-MCU tests](test-acceptance.ts) require [your own stock ZIP](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware).
 - On [one MAIN + PANEL build](../../docs/bench-2026-12-12.md#paired-main-and-panel), Menu 18-01 MAIN showed exactly `0CC-000QC7`, no suffix. This identifies a recipe, not the installed files. Power-on identity and CAT remain untested on hardware. See the [open bench checks](bench-card.md).
