@@ -49,7 +49,7 @@ for a future, separately authorized trial. Start with RadioSim:
 - [ ] **VFO dial spin abort:** Start QTUNE, then nudge the main **VFO dial** one detent. Confirm TX drops immediately.
 - [ ] **Any-key abort (no side effect):** Start QTUNE, then tap **`[F]`**. Confirm TX drops immediately and **`F-LIST` does NOT open**.
 - [ ] **Mic PTT abort:** Start QTUNE, then briefly press and release **Mic PTT**. Confirm Quick Tune disengages cleanly. Confirm power stays capped until RX, even if PTT holds TX.
-- [ ] **Out-of-band lockout (simulator only):** Confirm the error beep and no TX request in the [acceptance suite](test_acceptance.py). Do not attempt an out-of-band transmission on hardware.
+- [ ] **Out-of-band lockout (simulator only):** Confirm the error beep and no TX request in the [acceptance suite](test-acceptance.ts). Do not attempt an out-of-band transmission on hardware.
 - [ ] **Non-operating screen guard:** Open the **Menu** (long-hold `[F]`) or **`F-LIST`** and press `[F]` + `[A/B]`. Confirm the old shortcut cannot activate TX.
 
 ### 4. High-SWR abort (simulator or controlled load only)

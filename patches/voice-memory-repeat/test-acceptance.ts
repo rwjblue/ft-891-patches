@@ -1,0 +1,842 @@
+/**
+ * Real-firmware dual-MCU acceptance tests for patches/voice-memory-repeat.
+ *
+ * Verifies real-firmware F-LIST stock pass-through, Elecraft-style soft-key
+ * [A]/[B]/[C] short=one-shot vs long=repeat, DSP 0x47 wire commands, async
+ * 0xC7 normal EOF and empty-slot replies through stock MAIN 0x0203DE/0x02046C,
+ * full RX teardown before the 04-04 listen countdown, Badge Bus TX/countdown
+ * readout, 5-repeat auto-disarm, safety cancellation, and full-stack safety
+ * with softkey-pages P1/P2 and menu-favorites.
+ */
+
+import assert from "node:assert/strict";
+import {
+  RadioTestCase,
+  UPSTREAM_RECOMMENDED,
+  type AcceptanceSession,
+  type RadioSimLike,
+} from "../../tools/acceptance.ts";
+import type { DspCmd } from "../../tools/radiosim.ts";
+
+const VMR_RAM = 0xff9070;
+const VMR_STATE = VMR_RAM + 2;
+const VMR_CH = VMR_RAM + 3;
+const VMR_PENDING_PRESS = VMR_RAM + 4;
+const VMR_REPEATS_REM = VMR_RAM + 12;
+
+const VMR_STATE_IDLE = 0;
+const VMR_STATE_PLAYING = 2;
+const VMR_STATE_LISTEN = 4;
+
+const MOX_FLAGS = 0xff2018;
+const DVS_CH_STATE = 0xff2e9c;
+const TX_RX_SEQ = 0xff23fc;
+const PANEL_GRID = 0xff2a19;
+
+const BADGE_RP1 = Uint8Array.from([0xc0, 0x52, 0x50, 0x31]); // "\xc0RP1"
+const BADGE_RP2 = Uint8Array.from([0xc0, 0x52, 0x50, 0x32]); // "\xc0RP2"
+const BADGE_02S = Uint8Array.from([0xc0, 0x30, 0x32, 0x73]); // "\xc002s"
+const BADGE_01S = Uint8Array.from([0xc0, 0x30, 0x31, 0x73]); // "\xc001s"
+
+type RadioSimWithDspLog = RadioSimLike & {
+  dspLog(maxEntries?: number): DspCmd[];
+};
+
+function decodeAscii(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("ascii");
+}
+
+function stripSpaceNul(text: string): string {
+  return text.replace(/^[\x00 ]+|[\x00 ]+$/g, "");
+}
+
+function containsBytes(haystack: Uint8Array, needle: Uint8Array): boolean {
+  return Buffer.from(haystack.buffer, haystack.byteOffset, haystack.byteLength).includes(
+    Buffer.from(needle.buffer, needle.byteOffset, needle.byteLength),
+  );
+}
+
+/** Shared F-LIST navigation and DSP 0x47 inspection helpers. */
+class VoiceRepeatHelpers extends RadioTestCase {
+  protected u8(addr: number): number {
+    return this.ram(addr, 1)[0];
+  }
+
+  protected dvsCmdsSince(startCount: number): number[] {
+    const count = this.sim.dspSummary().cmdCount - startCount;
+    const log = (this.sim as RadioSimWithDspLog).dspLog();
+    assert.ok(count >= 0, `expected cmdCount delta >= 0, got ${count}`);
+    assert.ok(count <= log.length, "DSP command log overflowed");
+    return log
+      .slice(log.length - count)
+      .filter(c => c.op === 0x47)
+      .map(c => c.arg);
+  }
+
+  /** Open F-LIST, find the page containing label (e.g. "CH1"), highlight it. */
+  protected highlightFlistLabel(label: string): void {
+    this.assertOnOperatingScreen();
+    let foundSlot: number | null = null;
+    const seenPages: Array<readonly [string, string[]]> = [];
+    for (let page = 0; page < 8; page++) {
+      this.tap("F", { settleMs: 180 });
+      this.assertInFlist();
+      const grid = this.panelRam(PANEL_GRID, 80);
+      const cells: string[] = [];
+      let itemIdx = 0;
+      for (let s = 0; s < 10; s++) {
+        const cellLen = grid[19 + 6 * s] & 0x07;
+        const cell = stripSpaceNul(decodeAscii(grid.subarray(20 + 6 * s, 20 + 6 * s + cellLen)));
+        cells.push(cell);
+        if (cellLen === 0 || cell.length === 0) continue;
+        if (cell === label) {
+          foundSlot = itemIdx;
+          break;
+        }
+        itemIdx += 1;
+      }
+      seenPages.push([decodeAscii(grid.subarray(3, 11)).trim(), cells]);
+      if (foundSlot !== null) break;
+    }
+    assert.notEqual(
+      foundSlot,
+      null,
+      `F-LIST item ${JSON.stringify(label)} not found in pages ${JSON.stringify(seenPages)}`,
+    );
+    for (let i = 0; i < 12; i++) {
+      const cur = this.panelRam(PANEL_GRID, 1)[0];
+      if (cur === foundSlot) return;
+      this.turnMulti(1, { stepMs: 60, settleMs: 220 });
+    }
+    assert.fail(`could not move F-LIST cursor to slot ${foundSlot} (${JSON.stringify(label)})`);
+  }
+
+  /** Toggle F-LIST PB on if not already enabled (0xFF207A bit 1). */
+  protected enablePb(): void {
+    if ((this.u8(0xff207a) & 0x02) === 0) {
+      this.highlightFlistLabel("PB");
+      this.tap("MULTI", { holdMs: 100, settleMs: 200 });
+      if (this.inFlist()) {
+        this.tap("CLAR", { settleMs: 200 });
+      }
+      this.assertOnOperatingScreen();
+    }
+    assert.ok((this.u8(0xff207a) & 0x02) !== 0, "F-LIST PB did not enable");
+  }
+
+  protected setupUsbSimplex(intervalS = 5, options: { pbOn?: boolean } = {}): void {
+    const pbOn = options.pbOn ?? true;
+    const intervalStr = String(intervalS).padStart(3, "0");
+    this.cat("FA014200000;", { waitMs: 100 });
+    this.cat("MD02;", { waitMs: 100 });
+    this.cat("ST0;", { waitMs: 100 });
+    this.cat("EX05111;", { waitMs: 150 });
+    this.cat(`EX0404${intervalStr};`, { waitMs: 150 });
+    this.assertCat("EX0404;", `EX0404${intervalStr};`);
+    if (pbOn) this.enablePb();
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+  }
+
+  /** Assign CH1..CH5 to soft key A/B/C via standard F-LIST long-hold. */
+  protected assignChToSoftkey(chLabel = "CH1", key: "A" | "B" | "C" = "A"): void {
+    this.highlightFlistLabel(chLabel);
+    this.longHold(key, { holdMs: 1150, settleMs: 250 });
+    this.assertOnOperatingScreen();
+    const slot = { A: 0, B: 1, C: 2 }[key];
+    this.assertSoftkey(slot, chLabel);
+  }
+
+  /** Long-hold soft key A/B/C (already assigned to CH1..CH5) until PLAYING. */
+  protected armSoftkeyRepeat(key: "A" | "B" | "C" = "A", expectedCh = 0): number[] {
+    const before = this.sim.dspSummary().cmdCount;
+    this.longHold(key, { holdMs: 1150, settleMs: 300 });
+    this.assertOnOperatingScreen();
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_PLAYING, {
+      timeoutMs: 600,
+      pollMs: 20,
+      description: `voice-memory-repeat on ${key} entered PLAYING`,
+    });
+    this.waitUntil(() => this.u8(TX_RX_SEQ) === 3 && (this.u8(MOX_FLAGS) & 0x10) !== 0, {
+      timeoutMs: 600,
+      pollMs: 20,
+      description: "DVS TX keyed",
+    });
+    assert.equal(this.u8(VMR_CH), expectedCh);
+    return this.dvsCmdsSince(before);
+  }
+}
+
+export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
+  static override readonly patches = [
+    "key-bus",
+    "lifecycle-bus",
+    "display-bus",
+    "badge-bus",
+    "voice-memory-repeat",
+  ] as const;
+
+  test_boot_and_restart_stay_idle_zero_rf(): void {
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.dsp().txActive, false);
+    this.powerCycle();
+    this.advance(400);
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.dsp().txActive, false);
+    this.assertWdtHealthy();
+  }
+
+  test_flist_multi_stays_stock_short_and_long(): void {
+    this.setupUsbSimplex(5);
+    this.highlightFlistLabel("CH1");
+    const before = this.sim.dspSummary().cmdCount;
+    this.tap("MULTI", { holdMs: 120, settleMs: 300 });
+    // Patch must remain IDLE and stock one-shot playback must run (0x47 0x2064).
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(VMR_PENDING_PRESS), 0);
+    const cmds = this.dvsCmdsSince(before);
+    assert.ok(cmds.includes(0x2064), `expected stock DVS CH1 play 0x2064, got ${JSON.stringify(cmds)}`);
+    // Stop stock one-shot, then confirm long-hold MULTI in F-LIST stays stock (never arms repeat).
+    this.tap("MULTI", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    if (!this.inFlist()) {
+      this.highlightFlistLabel("CH1");
+    }
+    const beforeLh = this.sim.dspSummary().cmdCount;
+    this.longHold("MULTI", { holdMs: 1150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(beforeLh).includes(0x2064));
+    this.assertWdtHealthy();
+  }
+
+  test_long_hold_refused_when_interval_off_or_pb_off_or_wrong_mode_or_split(): void {
+    // 0. F-LIST PB OFF (local speaker monitor only, no TX)
+    this.setupUsbSimplex(5, { pbOn: false });
+    assert.equal(this.u8(0xff207a) & 0x02, 0);
+    this.assignChToSoftkey("CH1", "A");
+    let before = this.sim.dspSummary().cmdCount;
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(before), []);
+
+    // 1. Interval OFF (04-04 = 0)
+    this.setupUsbSimplex(0);
+    before = this.sim.dspSummary().cmdCount;
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(before), []);
+
+    // 2. CW mode (not USB/LSB -> passes straight through to stock CW memory)
+    this.cat("FA014060000;", { waitMs: 100 });
+    this.cat("MD03;", { waitMs: 100 });
+    this.cat("ST0;", { waitMs: 100 });
+    this.cat("EX0404005;", { waitMs: 150 });
+    this.assertCat("MD0;", "MD03;");
+    before = this.sim.dspSummary().cmdCount;
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(before), []);
+
+    // 3. Split active on USB
+    this.cat("FA014200000;", { waitMs: 100 });
+    this.cat("FB014205000;", { waitMs: 100 });
+    this.cat("MD02;", { waitMs: 100 });
+    this.cat("ST1;", { waitMs: 100 });
+    this.cat("EX0404005;", { waitMs: 150 });
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("ST;", "ST1;");
+    before = this.sim.dspSummary().cmdCount;
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(before), []);
+    this.assertWdtHealthy();
+  }
+
+  test_long_hold_arms_tx_shows_badge_and_multi_cancels(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    const cmds = this.armSoftkeyRepeat("A", 0);
+    assert.ok(cmds.includes(0x2064), `expected DVS CH1 start 0x2064, got ${JSON.stringify(cmds)}`);
+    assert.equal(this.u8(DVS_CH_STATE), 6);
+
+    // Badge Bus should publish RP1 / TX on the operating frame.
+    this.advance(250);
+    const op = this.operatingPayload({ board: "panel" });
+    assert.ok(containsBytes(op.subarray(56, 100), BADGE_RP1));
+
+    // Any front-panel key (MULTI tap) cancels immediately and sends DVS stop 0x0000.
+    const beforeStop = this.sim.dspSummary().cmdCount;
+    this.tap("MULTI", { settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    const stopCmds = this.dvsCmdsSince(beforeStop);
+    assert.ok(stopCmds.includes(0x0000), `expected DVS stop 0x0000, got ${JSON.stringify(stopCmds)}`);
+    // Badge disappears once idle
+    this.advance(250);
+    assert.equal(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      false,
+    );
+    this.assertWdtHealthy();
+  }
+
+  test_softkey_a_short_oneshot_long_repeat_and_tap_cancel(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+
+    // 1. Short tap A -> stock one-shot (0x47 0x2064, repeat stays IDLE)
+    const before = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(before).includes(0x2064));
+
+    // 2. Second tap A while stock one-shot is playing passes through to stop it immediately
+    const beforeStop = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(beforeStop).includes(0x0000));
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 3. Long hold A (~1 s) on operating screen -> arms repeat on CH1 with 5 repeats cap
+    const cmds = this.armSoftkeyRepeat("A", 0);
+    assert.equal(this.u8(VMR_REPEATS_REM), 5);
+    assert.ok(cmds.includes(0x2064));
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+    );
+
+    // 4. Tap A again while repeating -> cancels cleanly without re-triggering one-shot
+    const beforeCancel = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    const cancelCmds = this.dvsCmdsSince(beforeCancel);
+    assert.ok(cancelCmds.includes(0x0000));
+    assert.equal(cancelCmds.includes(0x2064), false);
+    this.assertWdtHealthy();
+  }
+
+  test_cancel_on_multi_turn_vfo_turn_cat_and_mic_ptt(): void {
+    // 1. MULTI turn cancels
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.armSoftkeyRepeat("A", 0);
+    this.turnMulti(1, { stepMs: 60, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 2. VFO dial turn cancels immediately during TX
+    this.armSoftkeyRepeat("A", 0);
+    this.turnVfo(1, { stepMs: 60, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 3. CAT MOX (MX1;) takes over cleanly during PLAYING; MX0; returns to RX.
+    this.armSoftkeyRepeat("A", 0);
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+    );
+    assert.equal(this.cat("MX1;", { waitMs: 250 }), "");
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+    assert.equal(this.u8(TX_RX_SEQ), 3);
+    this.advance(250);
+    assert.equal(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      false,
+    );
+    assert.equal(this.cat("MX0;", { waitMs: 250 }), "");
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.dsp().txActive, false);
+
+    // 4. Mic PTT takes over cleanly (patch disarms & clears DVS bit 4 while Mic PTT keeps TX)
+    this.armSoftkeyRepeat("A", 0);
+    this.ptt(true, { settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+    assert.equal(this.u8(TX_RX_SEQ), 3);
+    this.ptt(false, { settleMs: 250 });
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    this.assertWdtHealthy();
+  }
+
+  test_cancel_on_cat_commands_during_playing_and_listen(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(2000);
+    const armedReady = this.sim.snapshot();
+
+    // 1. During PLAYING: CAT commands accepted by stock firmware during DVS TX
+    //    (EX0404000; disables beacon interval, PB00; stops DVS, MX1; takes over MOX TX).
+    //    Stock CAT rejects/ignores FA/MD/ST/TX1 while DVS TX is already active.
+    const playingCases: readonly (readonly [string, string, string | null, boolean])[] = [
+      ["EX0404", "EX0404000;", null, true],
+      ["PB00", "PB00;", null, true],
+      ["MX1", "MX1;", "MX0;", true],
+    ];
+    for (const [label, cmd, releaseCmd, expectStop0000] of playingCases) {
+      this.sim.restore(armedReady);
+      this.armSoftkeyRepeat("A", 0);
+      this.advance(250);
+      assert.ok(
+        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+        `[PLAYING ${label}] expected RP1 badge`,
+      );
+      const before = this.sim.dspSummary().cmdCount;
+      const reply = this.cat(cmd, { waitMs: 250 });
+      assert.equal(reply, "", `${cmd} failed during PLAYING: ${JSON.stringify(reply)}`);
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[PLAYING ${label}]`);
+      assert.equal(this.u8(MOX_FLAGS) & 0x10, 0, `[PLAYING ${label}]`);
+      if (expectStop0000) {
+        assert.ok(this.dvsCmdsSince(before).includes(0x0000), `[PLAYING ${label}] expected 0x0000`);
+      }
+      this.advance(250);
+      assert.equal(
+        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+        false,
+        `[PLAYING ${label}] badge not cleared`,
+      );
+      if (releaseCmd !== null) {
+        assert.equal(this.u8(TX_RX_SEQ), 3, `[PLAYING ${label}]`);
+        assert.equal(this.cat(releaseCmd, { waitMs: 250 }), "", `[PLAYING ${label}]`);
+      }
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[PLAYING ${label}]`);
+      assert.equal(this.dsp().txActive, false, `[PLAYING ${label}]`);
+    }
+
+    // 2. During LISTEN (RX gap): every CAT TX / freq / mode / split / interval command
+    //    cancels immediately, clears the badge, leaves zero stuck TX, and never re-triggers.
+    this.sim.restore(armedReady);
+    this.sim.setDvsPlayback(600);
+    this.armSoftkeyRepeat("A", 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "entered LISTEN for CAT cancel matrix",
+    });
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+    );
+    const listeningSnap = this.sim.snapshot();
+
+    const listenCases: readonly (readonly [string, string, string | null])[] = [
+      ["TX1", "TX1;", "TX0;"],
+      ["MX1", "MX1;", "MX0;"],
+      ["FA", "FA014210000;", null],
+      ["MD", "MD03;", null],
+      ["ST", "ST1;", null],
+      ["EX0404", "EX0404000;", null],
+    ];
+    for (const [label, cmd, releaseCmd] of listenCases) {
+      this.sim.restore(listeningSnap);
+      const before = this.sim.dspSummary().cmdCount;
+      assert.equal(this.cat(cmd, { waitMs: 250 }), "", `[LISTEN ${label}]`);
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[LISTEN ${label}]`);
+      assert.equal(this.u8(MOX_FLAGS) & 0x10, 0, `[LISTEN ${label}]`);
+      this.advance(250);
+      assert.equal(
+        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+        false,
+        `[LISTEN ${label}] badge not cleared`,
+      );
+      if (releaseCmd !== null) {
+        assert.equal(this.u8(TX_RX_SEQ), 3, `[LISTEN ${label}]`);
+        assert.equal(this.cat(releaseCmd, { waitMs: 250 }), "", `[LISTEN ${label}]`);
+      }
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[LISTEN ${label}]`);
+      assert.equal(this.dsp().txActive, false, `[LISTEN ${label}]`);
+      this.advance(5500);
+      assert.deepEqual(this.dvsCmdsSince(before), [], `[LISTEN ${label}]`);
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[LISTEN ${label}]`);
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[LISTEN ${label}]`);
+    }
+    this.assertWdtHealthy();
+  }
+
+  test_e2e_multicycle_eof_listen_countdown_and_5_repeat_auto_disarm(): void {
+    this.setupUsbSimplex(2);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(600);
+
+    let cursor = this.sim.dspSummary().cmdCount;
+    this.armSoftkeyRepeat("A", 0);
+    assert.equal(this.u8(VMR_REPEATS_REM), 5);
+    let playCount = this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
+    cursor = this.sim.dspSummary().cmdCount;
+
+    // Play 1 (initial) + 5 repeats = 6 plays total.
+    for (const expectedRem of [5, 4, 3, 2, 1]) {
+      assert.equal(this.u8(VMR_REPEATS_REM), expectedRem);
+      // Wait for DSP 0xC7 normal EOF -> WAIT_RX -> LISTEN (RX restored).
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+        timeoutMs: 1500,
+        pollMs: 20,
+        description: `entered LISTEN after play (rem=${expectedRem})`,
+      });
+      assert.equal(this.u8(TX_RX_SEQ), 0);
+      assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+      if (expectedRem === 5) {
+        // Verify Badge Bus shows RP1 + countdown (02s or 01s) during listen gap.
+        this.advance(250);
+        const badges = this.operatingPayload({ board: "panel" }).subarray(56, 100);
+        assert.ok(containsBytes(badges, BADGE_RP1));
+        assert.ok(
+          containsBytes(badges, BADGE_02S) || containsBytes(badges, BADGE_01S),
+          `expected listen countdown badge, got ${Buffer.from(badges).toString("hex")}`,
+        );
+      }
+
+      // Wait for 2 s listen gap to expire and re-trigger next play.
+      this.waitUntil(
+        () => this.u8(VMR_STATE) === VMR_STATE_PLAYING && this.u8(VMR_REPEATS_REM) === expectedRem - 1,
+        {
+          timeoutMs: 3200,
+          pollMs: 20,
+          description: `re-triggered repeat (rem=${expectedRem - 1})`,
+        },
+      );
+      assert.equal(this.u8(TX_RX_SEQ), 3);
+      playCount += this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
+      cursor = this.sim.dspSummary().cmdCount;
+    }
+
+    // Final (6th) play finishes -> RX recovers -> auto-disarms cleanly to IDLE.
+    assert.equal(this.u8(VMR_REPEATS_REM), 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_IDLE, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "auto-disarmed to IDLE after 5th repeat",
+    });
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+    this.advance(250);
+    assert.equal(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      false,
+    );
+
+    // Confirm exactly 6 CH1 starts (1 initial + 5 repeats) and zero extra TX afterward.
+    const beforeQuiet = this.sim.dspSummary().cmdCount;
+    this.advance(3000);
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.deepEqual(this.dvsCmdsSince(beforeQuiet), []);
+    assert.equal(playCount, 6, `expected 6 plays, got ${playCount}`);
+    this.assertWdtHealthy();
+  }
+
+  test_e2e_cancel_during_listen_and_empty_slot_abort(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.assignChToSoftkey("CH2", "B");
+    // CH1 recorded (600 ms); CH2 empty (bit 1 -> DSP sends [0xC7, 0x41]).
+    this.sim.setDvsPlayback(600, 0x02);
+
+    // 1. Cancel cleanly during the 5 s LISTEN countdown by tapping A.
+    this.armSoftkeyRepeat("A", 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "CH1 entered LISTEN",
+    });
+    this.advance(250);
+    const badges = this.operatingPayload({ board: "panel" }).subarray(56, 100);
+    assert.ok(containsBytes(badges, BADGE_RP1));
+    const beforeCancel = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.deepEqual(this.dvsCmdsSince(beforeCancel), []);
+    assert.equal(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      false,
+    );
+    this.advance(5500);
+    assert.deepEqual(this.dvsCmdsSince(beforeCancel), []);
+
+    // 2. Empty slot CH2 on B -> DSP [0xC7, 0x41] aborts immediately with zero retry.
+    const beforeEmpty = this.sim.dspSummary().cmdCount;
+    this.longHold("B", { holdMs: 1150, settleMs: 400 });
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_IDLE && this.u8(TX_RX_SEQ) === 0, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "empty slot CH2 aborted to IDLE",
+    });
+    this.advance(5500);
+    const emptyCmds = this.dvsCmdsSince(beforeEmpty).filter(c => c === 0x2164);
+    assert.equal(
+      emptyCmds.length,
+      1,
+      `empty slot must not retry, got ${JSON.stringify(emptyCmds)}`,
+    );
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    this.assertWdtHealthy();
+  }
+}
+
+/** Exercise voice-memory-repeat's TX-Bus guard alongside tx-bus + quick-tune. */
+export class VoiceMemoryRepeatTxBusAcceptance extends VoiceRepeatHelpers {
+  static override readonly patches = [
+    "key-bus",
+    "lifecycle-bus",
+    "display-bus",
+    "badge-bus",
+    "function-pages",
+    "menu-favorites",
+    "softkey-pages",
+    "tx-bus",
+    "menu-bus",
+    "swr-meter",
+    "quick-tune",
+    "voice-memory-repeat",
+  ] as const;
+
+  test_tx_bus_idle_works_active_quick_tune_blocks_and_cancels_listen(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.assertCat("FK01W,MODEKEYS,SSBB,TOOL:QTUNE;", "FK01V,MODEKEYS,SSBB,TOOL:QTUNE;");
+    this.advance(200);
+    this.assertSoftkey(1, "QTUNE");
+
+    // 1. With tx-bus + quick-tune installed and idle, voice-memory-repeat arms & cancels cleanly.
+    const cmds = this.armSoftkeyRepeat("A", 0);
+    assert.ok(cmds.includes(0x2064));
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 2. While quick-tune owns TX Bus, long-holding [A] is refused (zero DVS commands).
+    this.tap("B", { settleMs: 300 });
+    assert.equal(this.dsp().txActive, true);
+    assert.equal(this.u8(TX_RX_SEQ), 3);
+    const beforeBlocked = this.sim.dspSummary().cmdCount;
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(beforeBlocked), []);
+    // Quick Tune aborted on key press or can be stopped cleanly to return to idle RX.
+    if (this.dsp().txActive) {
+      this.tap("CLAR", { settleMs: 300 });
+    }
+    assert.equal(this.dsp().txActive, false);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 3. During LISTEN, starting quick-tune cancels voice-memory-repeat immediately.
+    this.sim.setDvsPlayback(600);
+    this.armSoftkeyRepeat("A", 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "entered LISTEN before quick-tune",
+    });
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+    );
+    const beforeQt = this.sim.dspSummary().cmdCount;
+    this.tap("B", { settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    this.advance(250);
+    assert.equal(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      false,
+    );
+    if (this.dsp().txActive) {
+      this.tap("CLAR", { settleMs: 300 });
+    }
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.dsp().txActive, false);
+    // Advancing past the 5 s listen interval emits zero DVS starts.
+    this.advance(5500);
+    assert.deepEqual(this.dvsCmdsSince(beforeQt), []);
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    this.assertWdtHealthy();
+  }
+}
+
+/**
+ * Isolate voice-memory-repeat's TX-Bus guard (tx_call 0x0100 & 0x0200).
+ *
+ * Builds the real tx-bus + voice-memory-repeat stack (without quick-tune's
+ * modal key handler) and restores the stock jsr at 0x02e670 so real tx_abi
+ * (0x42500) and tx_call (0x42504) run unmodified while txb_active can be
+ * held busy with zero stock TX/spot flags and zero front-panel key events.
+ */
+export class VoiceMemoryRepeatTxBusGuardTests extends VoiceRepeatHelpers {
+  static override readonly patches = [
+    "key-bus",
+    "lifecycle-bus",
+    "display-bus",
+    "badge-bus",
+    "tx-bus",
+    "voice-memory-repeat",
+  ] as const;
+
+  static override stackImages(session: AcceptanceSession): readonly [Uint8Array, Uint8Array] {
+    const [main, panel] = session.buildStack(VoiceMemoryRepeatTxBusGuardTests.patches);
+    assert.deepEqual(main.subarray(0x42500, 0x42504), new Uint8Array([0x54, 0x01, 0x53, 0x01]));
+    assert.equal(main[0x02e670], 0x5e);
+    const image = Uint8Array.from(main);
+    image.set([0x5e, 0x02, 0xf0, 0xa6], 0x02e670);
+    return [image, panel];
+  }
+
+  #setTxBusActive(activeByte: number): void {
+    const data = new Uint8Array([0x51, 0x54, 0x00, 0x00, activeByte, 0x00]); // "QT\0\0" + activeByte + 0
+    this.pokeMainRam(0xff9030, data);
+    this.assertRam(0xff9030, data);
+  }
+
+  test_tx_bus_guard_blocks_arming_and_cancels_listen_for_both_owners(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(600);
+    const ready = this.sim.snapshot();
+
+    // Owner 1 (Quick Tune: txb_active = 0x02 -> tx_call(0x0100) == 2)
+    // Owner 2 (SWR Sweep:  txb_active = 0x06 -> tx_call(0x0200) == 2)
+    const owners: readonly (readonly [string, number])[] = [
+      ["quick-tune", 0x02],
+      ["swr-sweep", 0x06],
+    ];
+    for (const [owner, activeByte] of owners) {
+      // Phase: arm-refused
+      this.sim.restore(ready);
+      this.#setTxBusActive(activeByte);
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[arm-refused ${owner}]`);
+      assert.equal(this.u8(0xff2019) & 0x06, 0, `[arm-refused ${owner}]`);
+      let before = this.sim.dspSummary().cmdCount;
+      this.longHold("A", { holdMs: 1150, settleMs: 250 });
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[arm-refused ${owner}]`);
+      assert.deepEqual(this.dvsCmdsSince(before), [], `[arm-refused ${owner}]`);
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[arm-refused ${owner}]`);
+
+      // Phase: listen-cancelled
+      this.sim.restore(ready);
+      this.#setTxBusActive(0x00);
+      this.armSoftkeyRepeat("A", 0);
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+        timeoutMs: 1500,
+        pollMs: 20,
+        description: `entered LISTEN before ${owner} TX-Bus claim`,
+      });
+      this.advance(250);
+      assert.ok(
+        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+        `[listen-cancelled ${owner}]`,
+      );
+      before = this.sim.dspSummary().cmdCount;
+
+      // Assert TX-Bus ownership with zero front-panel keys and zero TX/spot flags.
+      this.#setTxBusActive(activeByte);
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[listen-cancelled ${owner}]`);
+      assert.equal(this.u8(0xff2019) & 0x06, 0, `[listen-cancelled ${owner}]`);
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_IDLE, {
+        timeoutMs: 200,
+        pollMs: 10,
+        description: `LISTEN cancelled by ${owner} TX-Bus guard`,
+      });
+      this.advance(250);
+      assert.equal(
+        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+        false,
+        `[listen-cancelled ${owner}]`,
+      );
+      this.advance(5500);
+      assert.deepEqual(this.dvsCmdsSince(before), [], `[listen-cancelled ${owner}]`);
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[listen-cancelled ${owner}]`);
+      assert.equal(this.u8(TX_RX_SEQ), 0, `[listen-cancelled ${owner}]`);
+    }
+    this.assertWdtHealthy();
+  }
+}
+
+export class StackedVoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
+  static override readonly patches = [
+    "key-bus",
+    "lifecycle-bus",
+    "display-bus",
+    "badge-bus",
+    "function-pages",
+    "menu-favorites",
+    "softkey-pages",
+    "shift-multi",
+    "tx-bus",
+    "quick-tune",
+    "swr-meter",
+    "menu-bus",
+    "swr-hold",
+    "s-meter-hold",
+    "cat-atas-tune",
+    "voice-memory-repeat",
+  ] as const;
+  static override readonly upstreamPatches = UPSTREAM_RECOMMENDED;
+
+  test_stacked_p1_p2_and_shift_favorite_behaviors(): void {
+    this.setupUsbSimplex(5);
+
+    // 1. Page 1 (P1): assign CH1 to A via stock F-LIST long-hold, and bind B to
+    //    a Menu override (16-03 HF PWR) via softkey-pages CAT FK so we test mixed
+    //    stock-CH + Menu-override cancellation during TX (softkey-pages modal_key[3]
+    //    consumes B during TX before voice-memory-repeat modal_key[6]).
+    this.assignChToSoftkey("CH1", "A");
+    this.assertCat("FK01W,MODEKEYS,SSBB,MENU:1603;", "FK01V,MODEKEYS,SSBB,MENU:1603;");
+    this.advance(200);
+    this.assertSoftkey(1, "HFP");
+
+    const cmdsP1 = this.armSoftkeyRepeat("A", 0);
+    assert.ok(cmdsP1.includes(0x2064));
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+    );
+    const beforeBCancel = this.sim.dspSummary().cmdCount;
+    this.tap("B", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.ok(this.dvsCmdsSince(beforeBCancel).includes(0x0000));
+
+    // Re-arm A and verify tapping A cancels cleanly too.
+    this.armSoftkeyRepeat("A", 0);
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 2. Flip to Page 2 (P2) via [F] + [CLAR], assign CH2 to B, verify short=once, long=repeat.
+    this.chord("F", "CLAR", { settleMs: 300 });
+    this.assertOnOperatingScreen();
+    this.assignChToSoftkey("CH2", "B");
+
+    const beforeP2Short = this.sim.dspSummary().cmdCount;
+    this.tap("B", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(beforeP2Short).includes(0x2164));
+    this.tap("B", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    const cmdsP2 = this.armSoftkeyRepeat("B", 1);
+    assert.ok(cmdsP2.includes(0x2164));
+    assert.equal(this.u8(VMR_REPEATS_REM), 5);
+    this.advance(250);
+    assert.ok(
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP2),
+    );
+    this.tap("B", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // 3. Shift favorite ([F] + [A] via menu-favorites) bound to CH1 plays one-shot only.
+    this.highlightFlistLabel("CH1");
+    this.chord("F", "A", { settleMs: 300 });
+    this.assertOnOperatingScreen();
+    const beforeShift = this.sim.dspSummary().cmdCount;
+    this.chord("F", "A", { settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(beforeShift).includes(0x2064));
+    this.assertWdtHealthy();
+  }
+}
