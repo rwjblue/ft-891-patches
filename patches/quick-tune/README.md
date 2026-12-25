@@ -81,7 +81,7 @@ matched, or how much power is coming out.
 ## What the patch checks
 
 - **Band check:** Calls stock `tx_band_check_update()` before keying. The simulated out-of-band case rejects the request. This is not a check of your operating privileges.
-- **Settings:** The [acceptance tests](test_acceptance.py) check that tuning preserves FRAM, operating mode, power and meter selection. Stock F-LIST navigation can save the last real page before you select QTUNE. In SPLIT the band check uses the TX VFO and restores the RX working record.
+- **Settings:** The [acceptance tests](test-acceptance.ts) check that tuning preserves FRAM, operating mode, power and meter selection. Stock F-LIST navigation can save the last real page before you select QTUNE. In SPLIT the band check uses the TX VFO and restores the RX working record.
 - **Power during teardown:** An abort cancels only the tune request. Another TX source can keep the radio keyed. The patch keeps requesting the power cap until the sequencer is idle, RF gate is low and TX indication has cleared.
 - **Coax bias:** The patch does not command the ATAS motor DAC. That does not establish the voltage at the connector. Verify it independently before connecting other equipment.
 

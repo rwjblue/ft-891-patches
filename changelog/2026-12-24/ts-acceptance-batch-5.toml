@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported dual-MCU acceptance test suites for `voice-memory-repeat`, `quick-tune`, `smart-quick-dial`, `vfo-dial-steps`, and `dual-tx-meter` from Python (`test_acceptance.py`) to native Node 24 TypeScript (`test-acceptance.ts`) on top of the TypeScript acceptance harness."

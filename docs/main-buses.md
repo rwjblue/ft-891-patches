@@ -87,7 +87,7 @@ Neither contains a transmitting SWEEP patch.
   This exceeds the proposed 100 ms point limit even if a future subscriber
   could stop instantly on CANCEL. The same test runs with all twelve
   requested companions and the shared providers.
-- **Competing source:** the [Quick Tune overlap test](../patches/quick-tune/test_acceptance.py)
+- **Competing source:** the [Quick Tune overlap test](../patches/quick-tune/test-acceptance.ts)
   separately shows why even withdrawing a carrier request is insufficient:
   held mic PTT or CW can keep the gate high. Don't restore or advance the
   frequency on a cancel notification, a cleared request or a lease expiry.
