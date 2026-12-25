@@ -2898,7 +2898,11 @@ export class ReportedMainTestCase extends RadioTestCase {
     "softkey-pages",
     "data-wide-default",
   ];
-  static override upstreamPatches: readonly string[] = ["ft891_voltmeter", "ft891_bandupdown"];
+  static override upstreamPatches: readonly string[] = [
+    "ft891_voltmeter",
+    "ft891_keyhook_chain",
+    "ft891_bandupdown",
+  ];
   static override stockPanel = true;
 }
 

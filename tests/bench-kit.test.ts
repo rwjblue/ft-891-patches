@@ -358,6 +358,7 @@ test("formatBenchCommands covers stages, safety rules, and revert", () => {
 
   assert.deepEqual(BENCH_STAGES[BENCH_STAGES.length - 1].upstreamPatches, [
     "ft891_voltmeter",
+    "ft891_keyhook_chain",
     "ft891_bandupdown",
   ]);
   assert.deepEqual(

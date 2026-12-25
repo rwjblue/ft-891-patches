@@ -2,11 +2,12 @@
 # Single source of truth for upstream patch digests across ft-891-patches (RadioSim
 # acceptance, bench-kit, changelog validation) and ft-891-firmware-study (site/web/catalog.js).
 repo = "rwjblue/891flash"
-revision = "0f8d9e4a343b409ec3a9cfda63a497c08204bba6"
+revision = "46e21b6ca06e83b1aa4d4e8ce61d06b3344e7c89"
 
 # Ordered list of upstream patches included in the Recommended Pack (stack order).
 recommended = [
   "voltmeter",
+  "keyhook-chain",
   "bandupdown",
 ]
 
@@ -17,10 +18,15 @@ file = "ft891_voltmeter.patch.json"
 version = "1.1"
 sha256 = "f1cf5a955cac90edb9f58af9e2b4a444d790d56a7fdbe58548760082f61782d2"
 
+[patches.keyhook-chain]
+file = "ft891_keyhook_chain.patch.json"
+version = "1.1"
+sha256 = "4ca56ddc25b1af2ff9227fb5f87c3376acc55be413125c43cbff2b5ed8b1c7dc"
+
 [patches.bandupdown]
 file = "ft891_bandupdown.patch.json"
-version = "1.1"
-sha256 = "6bb37a85a868e4bf6236e324de492b3e61719b1eb5426984f628e36ba7198aec"
+version = "2.0"
+sha256 = "27df82fce36411c4294b8b670d37de61711b3720253ea7b65f01357aaecfd0ca"
 
 [patches.quickdial_fine]
 file = "ft891_quickdial_fine.patch.json"
@@ -46,3 +52,8 @@ sha256 = "5e6d9d05387e912052522401e7650a08fc1a7ab97d21f1b409bc7a21c2739038"
 file = "ft891_scope.patch.json"
 version = "1.2"
 sha256 = "e7e349ca2c31bcf911fa98c873068c64407b298a3e7d7ac35f7329d4005289d3"
+
+[patches.eq]
+file = "ft891_eq.patch.json"
+version = "1.0"
+sha256 = "abe96740006c7585748b6a921df58f5547d3a3dbc3884f12324479fbb0aa5bc3"

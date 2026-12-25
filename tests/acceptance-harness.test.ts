@@ -741,13 +741,15 @@ test("watchdog budget, SFL S3 + checksum corruption, and fail-closed flash pin s
   corrupted[corrupted.length - 25] ^= 0x01;
   assert.throws(() => decodeSfl(corrupted), /checksum|invalid/);
 
-  // Real data/891flash.toml pin contains all 7 community patches
+  // Real data/891flash.toml pin contains all 9 community patches
   assert.equal(FLASH_PIN.repo, "rwjblue/891flash");
   assert.deepEqual(
     Object.keys(UPSTREAM_PATCHES).sort(),
     [
       "bandupdown",
+      "eq",
       "ifshift_preserve",
+      "keyhook-chain",
       "modekeys",
       "quickdial_fine",
       "scope",
@@ -755,7 +757,11 @@ test("watchdog budget, SFL S3 + checksum corruption, and fail-closed flash pin s
       "waitdefer",
     ],
   );
-  assert.deepEqual(UPSTREAM_RECOMMENDED, ["ft891_voltmeter", "ft891_bandupdown"]);
+  assert.deepEqual(UPSTREAM_RECOMMENDED, [
+    "ft891_voltmeter",
+    "ft891_keyhook_chain",
+    "ft891_bandupdown",
+  ]);
   for (const [id, entry] of Object.entries(UPSTREAM_PATCHES)) {
     assert.equal(UPSTREAM_PATCHES_BY_FILE[entry.file].id, id);
   }
