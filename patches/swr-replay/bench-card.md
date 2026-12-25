@@ -14,11 +14,11 @@ From the checkout root, run `mise -E h8 run verify-all swr-replay`.
   empty frames, edge cursors, register/stack balance and buffer guards.
 - With the [local simulator prerequisites](../../CONTRIBUTING.md), run
   `mise -E h8 run test-acceptance --zip "$ZIP" swr-replay`. The
-  [dual-MCU tests](test_acceptance.py) compare MAIN and PANEL images,
+  [dual-MCU tests](test-acceptance.ts) compare MAIN and PANEL images,
   boot, F-LIST navigation and restart against stock. At each checkpoint
   they check the LCD, FRAM contents and write count, TX LED and DSP TX state.
   This checks stock fallback when no tagged grid is present.
-- Run [swr-sweep](../swr-sweep/test_acceptance.py) separately
+- Run [swr-sweep](../swr-sweep/test-acceptance.ts) separately
   to check the AUT label, graph, cursor and return to MODS after an
   [automatic simulation](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
   Never combine that subscriber with the synthetic replay session.

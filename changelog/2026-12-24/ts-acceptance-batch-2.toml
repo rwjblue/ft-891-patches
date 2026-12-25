@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Migrated Acceptance Batch 2 (`swr-sweep`, `swr-tone`, `swr-plot`, `swr-hold`, `swr-replay`, `data-wide-default`, `scratch-bus`, and `band-filters`) from Python `test_acceptance.py` to native TypeScript `test-acceptance.ts` suites on the `ft891-sim-napi` harness."
