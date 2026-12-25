@@ -1,15 +1,11 @@
 /** Real-firmware dual-MCU acceptance tests for patches/cat-atas-tune. */
 
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import type { Readable } from "node:stream";
-import {
-  RadioTestCase,
-  SkipTestError,
-  type RadioSimLike,
-} from "../../tools/acceptance.ts";
+import { RadioTestCase, SkipTestError } from "../../tools/acceptance.ts";
+import { CatPty, POSIX_ONLY } from "../../tools/cat-pty.ts";
 
 const ATAS_FLAGS = 0xff2054; // bit 7 queued start, bit 5 busy
 const ATAS_SEQ = 0xff8b7f;
@@ -621,9 +617,7 @@ export class CatAtasTuneWithFavoritesTests extends AtasHelpers {
   }
 }
 
-// --- Local POSIX PTY bridge for optional live Hamlib rigctl tests ---
-
-const POSIX_ONLY = process.platform !== "win32";
+// --- Optional live Hamlib rigctl tests over tools/cat-pty.ts ---
 
 function findExecutable(name: string): string | null {
   const envPath = process.env.PATH ?? "";
@@ -641,179 +635,6 @@ function findExecutable(name: string): string | null {
 }
 
 const RIGCTL = findExecutable("rigctl");
-const PYTHON = findExecutable("python3") ?? findExecutable("python");
-
-const PTY_BRIDGE_PY = [
-  "import os, select, termios, tty",
-  "master, slave = os.openpty()",
-  "tty.setraw(slave)",
-  "attrs = termios.tcgetattr(slave)",
-  "attrs[3] &= ~termios.ECHO",
-  "termios.tcsetattr(slave, termios.TCSANOW, attrs)",
-  "os.write(3, (os.ttyname(slave) + '\\n').encode('utf-8'))",
-  "os.close(3)",
-  "try:",
-  "    while True:",
-  "        r, _, _ = select.select([master, 0], [], [])",
-  "        if master in r:",
-  "            try:",
-  "                chunk = os.read(master, 512)",
-  "            except OSError:",
-  "                chunk = b''",
-  "            if chunk:",
-  "                os.write(1, chunk)",
-  "        if 0 in r:",
-  "            chunk = os.read(0, 512)",
-  "            if not chunk:",
-  "                break",
-  "            os.write(master, chunk)",
-  "finally:",
-  "    for fd in (master, slave):",
-  "        try:",
-  "            os.close(fd)",
-  "        except OSError:",
-  "            pass",
-].join("\n");
-
-class CatPty {
-  readonly sim: RadioSimLike;
-  readonly path: string;
-  readonly #bridge: ChildProcess;
-  readonly #stepMs: number;
-  readonly #speed: number;
-  readonly #sentChunks: Buffer[] = [];
-  readonly #receivedChunks: Buffer[] = [];
-  #pending: Buffer = Buffer.alloc(0);
-  #timer: ReturnType<typeof setTimeout> | null = null;
-  #stopped = false;
-  #error: unknown = null;
-
-  private constructor(
-    sim: RadioSimLike,
-    path: string,
-    bridge: ChildProcess,
-    stepMs: number,
-    speed: number,
-  ) {
-    this.sim = sim;
-    this.path = path;
-    this.#bridge = bridge;
-    this.#stepMs = stepMs;
-    this.#speed = speed;
-
-    bridge.stdout!.on("data", (chunk: Buffer) => {
-      this.#pending = this.#pending.length === 0 ? chunk : Buffer.concat([this.#pending, chunk]);
-    });
-
-    const startWallMs = performance.now();
-    let simMs = 0;
-    const tick = (): void => {
-      if (this.#stopped) return;
-      try {
-        if (this.#pending.length > 0) {
-          const taken = this.sim.catWrite(this.#pending);
-          if (taken > 0) {
-            this.#sentChunks.push(Buffer.from(this.#pending.subarray(0, taken)));
-            this.#pending = this.#pending.subarray(taken);
-          }
-        }
-        this.sim.stepMs(this.#stepMs);
-        simMs += this.#stepMs;
-        const out = this.sim.catRead(512);
-        if (out.length > 0) {
-          const buf = Buffer.from(out);
-          this.#receivedChunks.push(buf);
-          if (!this.#bridge.stdin!.destroyed) {
-            this.#bridge.stdin!.write(buf);
-          }
-        }
-        const lagMs = simMs / this.#speed - (performance.now() - startWallMs);
-        this.#timer = setTimeout(tick, Math.max(0, Math.round(lagMs)));
-      } catch (err) {
-        this.#error = err;
-        this.#stopped = true;
-      }
-    };
-    this.#timer = setTimeout(tick, 0);
-  }
-
-  static async open(
-    sim: RadioSimLike,
-    options: { stepMs?: number; speed?: number } = {},
-  ): Promise<CatPty> {
-    const stepMs = options.stepMs ?? 5;
-    const speed = options.speed ?? 1.0;
-    if (stepMs <= 0) throw new RangeError("stepMs must be > 0");
-    if (speed <= 0) throw new RangeError("speed must be > 0");
-    if (!PYTHON) throw new Error("python3/python required for CatPty POSIX bridge");
-
-    const bridge = spawn(PYTHON, ["-u", "-c", PTY_BRIDGE_PY], {
-      stdio: ["pipe", "pipe", "pipe", "pipe"],
-    });
-    const pathStream = bridge.stdio[3] as Readable;
-    const ttyPath = await new Promise<string>((resolve, reject) => {
-      let buf = "";
-      let errBuf = "";
-      bridge.stderr!.on("data", (d: Buffer) => {
-        errBuf += d.toString("utf8");
-      });
-      pathStream.on("data", (d: Buffer) => {
-        buf += d.toString("utf8");
-        const nl = buf.indexOf("\n");
-        if (nl >= 0) {
-          resolve(buf.slice(0, nl).trim());
-        }
-      });
-      bridge.once("error", reject);
-      bridge.once("exit", code => {
-        if (!buf.includes("\n")) {
-          reject(new Error(`CAT PTY bridge exited early (${code}): ${errBuf}`));
-        }
-      });
-    });
-    return new CatPty(sim, ttyPath, bridge, stepMs, speed);
-  }
-
-  get sent(): Buffer {
-    return Buffer.concat(this.#sentChunks);
-  }
-
-  get received(): Buffer {
-    return Buffer.concat(this.#receivedChunks);
-  }
-
-  readMainRamBytes(addr: number, length: number): Uint8Array {
-    return this.sim.readMainRamBytes(addr, length);
-  }
-
-  async close(): Promise<void> {
-    this.#stopped = true;
-    if (this.#timer !== null) {
-      clearTimeout(this.#timer);
-      this.#timer = null;
-    }
-    const exitPromise = new Promise<void>(resolve => {
-      if (this.#bridge.exitCode !== null || this.#bridge.signalCode !== null) {
-        resolve();
-        return;
-      }
-      const killTimer = setTimeout(() => {
-        this.#bridge.kill("SIGKILL");
-      }, 5000);
-      this.#bridge.once("exit", () => {
-        clearTimeout(killTimer);
-        resolve();
-      });
-    });
-    if (!this.#bridge.stdin!.destroyed) {
-      this.#bridge.stdin!.end();
-    }
-    await exitPromise;
-    if (this.#error !== null) {
-      throw new Error("CAT PTY bridge failed", { cause: this.#error });
-    }
-  }
-}
 
 interface RigctlResult {
   readonly returncode: number;
@@ -870,7 +691,7 @@ export class HamlibStockTests extends AtasHelpers {
   static override readonly patches = [] as const;
 
   static override setUpClass(): void {
-    if (!RIGCTL || !POSIX_ONLY || !PYTHON) {
+    if (!RIGCTL || !POSIX_ONLY) {
       throw new SkipTestError("Hamlib rigctl not installed");
     }
     super.setUpClass();
@@ -897,7 +718,7 @@ export class HamlibCatAtasTuneTests extends AtasHelpers {
   static override readonly patches = ["cat-atas-tune"] as const;
 
   static override setUpClass(): void {
-    if (!RIGCTL || !POSIX_ONLY || !PYTHON) {
+    if (!RIGCTL || !POSIX_ONLY) {
       throw new SkipTestError("Hamlib rigctl not installed");
     }
     super.setUpClass();

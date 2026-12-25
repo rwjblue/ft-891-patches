@@ -33,7 +33,7 @@ From the checkout root, run `mise -E h8 run verify-all swr-replay`.
   normal replay sample the TX request bits, sequencer, both VFOs, offset
   and active frequency every simulated millisecond through dismissal.
 
-- `mise -E h8 exec -- python -m tools.sweep_fixture` emits the linked
+- `mise -E h8 exec -- node tools/sweep-fixture.ts` emits the linked
   simulator module for the study site. It needs no stock image and emits
   no patch JSON. Only the synthetic MAIN session is in the fixture. Check
   that the site supplies Key Bus, Lifecycle Bus, Scratch Bus and Function

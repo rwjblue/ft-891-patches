@@ -147,7 +147,7 @@ Favorites 1.15+), with `TOOL:PWR` also natively available on `FAV` and
 
 `code` is a permanent internal byte for the typed ID. Never recycle or
 renumber one when moving a registration, changing a label or dropping a
-provider. `callback` connects a tool to its erased pointer. The [builder](../../tools/patchbuild.py)
+provider. `callback` connects a tool to its erased pointer. The [builder](../../tools/patchbuild.ts)
 emits eight bytes at `0x49E00 + 8 × slot` for slots 0–5 (page at `0x49E30`) and
 `0x49E38 + 8 × (slot - 6)` for extended slots 6–11: code, policy
 (only 1 opts in), label length and five padded characters. No descriptor

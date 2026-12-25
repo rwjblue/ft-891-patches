@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Run Node & Python unit tests, host C tests, allocation checks, ruff, and public-file checks"
+#MISE description="Run Node tests, host C tests, allocation checks, and public-file checks"
 set -euo pipefail
 
 bash mise/tasks/test-node
-python -m unittest discover -s tests -v
 bash mise/tasks/test-c
 node tools/patch-changelog.ts > /dev/null
 node tools/gen-menu-labels.ts --check
 node tools/verify-patches.ts --structure-only
 node tools/check-allocations.ts
-ruff check .
-ruff format --check .
 node tools/check-public-files.ts

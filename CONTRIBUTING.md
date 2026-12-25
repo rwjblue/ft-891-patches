@@ -15,7 +15,7 @@ mise run setup
 mise run check
 ```
 
-`mise run check` runs Node TypeScript checks and unit tests (`mise run test-node`), Python unit tests, all `patches/*/test_host.c` host C unit tests (`mise run test-c`), patch structure and catalog checks (`tools/verify_patches.py --structure-only`), cave/RAM/FRAM/hook collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), Ruff lint/format checks, and `tools/check-public-files.ts` completely offline with no Yaesu firmware or radio required.
+`mise run check` runs Node TypeScript checks and unit tests (`mise run test-node`), all `patches/*/test_host.c` host C unit tests (`mise run test-c`), patch structure and catalog checks (`tools/verify-patches.ts --structure-only`), cave/RAM/FRAM/hook collision checks against [`data/upstream-allocations.toml`](data/upstream-allocations.toml), and `tools/check-public-files.ts` completely offline with no Yaesu firmware or radio required.
 
 To start a new patch with automatically chosen non-overlapping cave/RAM/FRAM addresses and working host + simulator test templates:
 
@@ -61,7 +61,7 @@ mise -E h8 run build-patch patches/dual-tx-meter/patch.toml \
 
 ## Dual-MCU acceptance tests (running locally requires your own stock firmware)
 
-Every patch needs a `test_acceptance.py` suite. Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test_acceptance.py` and `tests/acceptance/test_*.py`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.py`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `long_hold`, `turn_multi`, `ptt`, `cat`, `power_cycle`, `wait_until`, plus `assert_softkeys`, `assert_sub_line`, `assert_toast`, `assert_in_menu`, `assert_dual_tx_meter`, `assert_fram`, `assert_lcd_changed`):
+Every patch needs a `test-acceptance.ts` suite. Once a patch passes `verify-all`, you can run full-firmware behavioral acceptance tests (`patches/<name>/test-acceptance.ts` and `tests/acceptance/test-*.ts`) on `ft-891-firmware-study`'s dual-MCU simulator (`RadioSim`) using `tools/acceptance.ts`'s `RadioTestCase` harness (`tap`, `hold`, `chord`, `longHold`, `turnMulti`, `ptt`, `cat`, `powerCycle`, `waitUntil`, plus `assertSoftkeys`, `assertSubLine`, `assertToast`, `assertInMenu`, `assertDualTxMeter`, `assertFram`, `assertLcdChanged`):
 
 ```sh
 mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
@@ -69,9 +69,9 @@ mise -E h8 run test-acceptance --zip /path/to/FT-891_Firmware_Update_2022_12.zip
 FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run test-acceptance softkey-pages
 ```
 
-For the Recommended Pack and community-patch tests, [set up the pinned `rwjblue/891flash` checkout](README.md#include-the-community-patches) first. To repin, update `revision` and the `[patches.*]` `version` and `sha256` values in [data/891flash.toml](data/891flash.toml), recheck the upstream allocation ledger, verify the pin with `python -m tools.acceptance --verify-flash-pin --flash-dir ...`, and run both full acceptance and `bench-kit` against that revision. The tools accept a checkout or its `patches/` directory. An explicit `--flash-dir` takes precedence over `FT891_FLASH_DIR`; neither falls back to another source on failure.
+For the Recommended Pack and community-patch tests, [set up the pinned `rwjblue/891flash` checkout](README.md#include-the-community-patches) first. To repin, update `revision` and the `[patches.*]` `version` and `sha256` values in [data/891flash.toml](data/891flash.toml), recheck the upstream allocation ledger, verify the pin with `mise exec -- node tools/acceptance.ts --verify-flash-pin --flash-dir ...`, and run both full acceptance and `bench-kit` against that revision. The tools accept a checkout or its `patches/` directory. An explicit `--flash-dir` takes precedence over `FT891_FLASH_DIR`; neither falls back to another source on failure.
 
-Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs, and multi-suite runs execute across CPU cores in parallel by default (`--jobs auto` / `-j 1` to serialize). Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/test_acceptance_harness.py` instead).
+Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs, and multi-suite runs execute across CPU cores in parallel by default (`--jobs auto` / `-j 1` to serialize). Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/acceptance-harness.test.ts` instead).
 
 CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci-acceptance-scope.ts). If the `FT891_STOCK_TOKEN` Actions secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
 
@@ -101,7 +101,7 @@ patches/
     feature.h
     test_host.c     # Fast host C unit tests for pure logic
     test_sim.s      # H8SX CPU simulator harness (study’s h8sx_elf_run)
-    test_acceptance.py  # Required dual-MCU acceptance tests (RadioTestCase)
+    test-acceptance.ts  # Required dual-MCU acceptance tests (RadioTestCase)
     bench-card.md   # Step-by-step on-radio verification checklist
 ```
 

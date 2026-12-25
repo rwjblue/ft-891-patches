@@ -18,26 +18,26 @@ Stock FT-891 firmware only records DVS voice memories (`CH1`–`CH5`, up to 20 s
 - **Clean CAT prefix (`DS01`):** Claims the unused stock rejected CAT stub `DS` (`cat_handler_table[25]` @ `0x019418`) without hooking `cat_command_poll`, keeping it completely disjoint from `ft891_scope`. Non-`DS01` commands (`DS;`, `DS00;`) fall through unchanged to the stock error stub (`?;`).
 - **Standard-CAT wire format:** Streams 4-bit IMA-ADPCM audio in uppercase hex (`0-9A-F`) within the stock 51-byte CAT parameter limit (zero changes to `vector_rxi4` or stock CAT RX handling), with per-packet sequence numbers, XOR checksums, idempotent retransmit, and `dsp_tx_queue_count` backpressure.
 
-## Host CLI (`dvs_upload.py`)
+## Host CLI (`dvs-upload.ts`)
 
-`patches/cat-dvs-upload/dvs_upload.py` uses Python's standard library for WAV loading/resampling/normalization, IMA-ADPCM coding, and `DS01` framing (`pyserial` is imported lazily only when opening a hardware serial port):
+`patches/cat-dvs-upload/dvs-upload.ts` uses Node 24 built-ins (zero external dependencies) for WAV loading/resampling/normalization, IMA-ADPCM coding, `DS01` framing, and POSIX serial CAT I/O:
 
 ```sh
 # 1. Verify MAIN + DSP 02-05 cat-dvs-upload patches are installed and ready
-python3 patches/cat-dvs-upload/dvs_upload.py --port /dev/cu.SLAB_USBtoUART probe
+node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART probe
 
 # 2. Back up an existing channel before overwriting
-python3 patches/cat-dvs-upload/dvs_upload.py --port /dev/cu.SLAB_USBtoUART download --channel 1 backup_ch1.wav
+node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART download --channel 1 backup_ch1.wav
 
 # 3. Upload a WAV clip (any PCM sample rate / mono or stereo; auto-resampled to 12 kHz mono)
 #    Default mode is Processed (matches hand-mic TX Speech Processor + EQ + Passband):
-python3 patches/cat-dvs-upload/dvs_upload.py --port /dev/cu.SLAB_USBtoUART upload --channel 1 cq_pota.wav --verify
+node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART upload --channel 1 cq_pota.wav --verify
 
 #    Or Raw mode (bit-exact bypass for pre-mastered clips):
-python3 patches/cat-dvs-upload/dvs_upload.py --port /dev/cu.SLAB_USBtoUART upload --channel 1 cq_pota.wav --mode raw --verify
+node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART upload --channel 1 cq_pota.wav --mode raw --verify
 
 # 4. Erase a channel
-python3 patches/cat-dvs-upload/dvs_upload.py --port /dev/cu.SLAB_USBtoUART erase --channel 1
+node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART erase --channel 1
 ```
 
 ## Protocol summary (`DS01`)

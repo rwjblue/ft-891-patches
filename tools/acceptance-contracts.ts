@@ -661,7 +661,7 @@ export function defaultContractExceptions(
         lo: 0x00379c,
         hi: 0x00379e,
         rationale: "Restore the two-byte direction once via stock fram_read_block.",
-        testRef: "patches/cw-decode/test_acceptance.py::SendDecode.test_menu_and_restart",
+        testRef: "patches/cw-decode/test-acceptance.ts::SendDecode.test_menu_and_restart",
       }),
     );
   }
@@ -1104,7 +1104,7 @@ export function defaultContractExceptions(
         hi: 0x042506,
         rationale:
           "voice-memory-repeat _vmr_lifecycle queries TX Bus status via tx_call (0x042504) during TICK.",
-        testRef: "patches/voice-memory-repeat/test_acceptance.py",
+        testRef: "patches/voice-memory-repeat/test-acceptance.ts",
       }),
     );
   }

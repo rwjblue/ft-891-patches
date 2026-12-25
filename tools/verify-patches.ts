@@ -43,7 +43,7 @@ export const REQUIRED_FILES = [
   "test_sim.s",
 ] as const;
 
-export const ACCEPTANCE_SUITE_FILES = ["test-acceptance.ts", "test_acceptance.py"] as const;
+export const ACCEPTANCE_SUITE_FILES = ["test-acceptance.ts"] as const;
 
 export const DSP_REQUIRED_FILES = [
   "patch.toml",
@@ -259,14 +259,13 @@ export function verifyPatchStructure(
       const hasPy =
         existsSync(join(patchDir, "test_acceptance.py")) &&
         statSync(join(patchDir, "test_acceptance.py")).isFile();
-      if (hasTs && hasPy) {
+      if (hasPy) {
         errors.push(
-          `patches/${patchName}: found both test-acceptance.ts and test_acceptance.py; keep only one`,
+          `patches/${patchName}: legacy test_acceptance.py is not allowed; port to test-acceptance.ts`,
         );
-      } else if (!hasTs && !hasPy) {
-        errors.push(
-          `patches/${patchName}: missing required acceptance suite (test-acceptance.ts or test_acceptance.py)`,
-        );
+      }
+      if (!hasTs) {
+        errors.push(`patches/${patchName}: missing required file test-acceptance.ts`);
       }
     }
 

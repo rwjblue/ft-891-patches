@@ -1,5 +1,5 @@
 ; Counted stock dispatch and reply stub. Exercise the real handler, not a
-; second parser. tests/test_fk.py checks these pairs against the pinned v1 data.
+; second parser. tests/fk.test.ts checks these pairs against the pinned v1 data.
 	.section .bss
 	.align 4
 	.global cat_cmd_buffer, cat_cmd_param_len, debounced_key_matrix

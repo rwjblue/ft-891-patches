@@ -83,10 +83,10 @@ jobs:
           git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
           npm --prefix "$RUNNER_TEMP/ft-891-firmware-study" ci --ignore-scripts --no-audit --no-fund
           if [ -f "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" ]; then
-            sim_rev=$(python -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["rev"])' "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml")
+            sim_rev=$(node tools/ci-helpers.ts toml-get "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" rev)
             echo "sim_rev=$sim_rev" >> "$GITHUB_OUTPUT"
           fi
-          revision=$(python -I -c 'import tomllib; print(tomllib.load(open("data/891flash.toml", "rb"))["revision"])')
+          revision=$(node tools/ci-helpers.ts toml-get data/891flash.toml revision)
           if ! [[ "$revision" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Expected a full 891flash revision in data/891flash.toml."
             exit 1
@@ -119,17 +119,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          python - <<'PY'
-          import hashlib, os, tomllib
-          from pathlib import Path
-          profile = tomllib.loads(Path("data/stock-2022-12.toml").read_text("utf-8"))
-          zip_path = Path(os.environ["RUNNER_TEMP"]) / "ft891-stock.zip"
-          got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-          want = profile["archive"]["sha256"]
-          if got != want:
-              raise SystemExit(f"stock archive SHA-256 mismatch: got {got}, expected {want}")
-          print(f"Verified stock archive SHA-256 ({got[:12]}...)")
-          PY
+          node tools/ci-helpers.ts verify-stock-sha256 data/stock-2022-12.toml "$RUNNER_TEMP/ft891-stock.zip"
 
           report_dir="$RUNNER_TEMP/shard-report"
           mkdir -p "$report_dir"
@@ -149,26 +139,12 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
 
-          SHARD_RC="$rc" PATCHES_SHA="$patches_sha" STUDY_SHA="$study_sha" FLASH_SHA="$flash_sha" \
-            python - <<'PY'
-          import json, os
-          from pathlib import Path
-          out = Path(os.environ["RUNNER_TEMP"]) / "shard-report" / "meta.json"
-          out.write_text(
-              json.dumps(
-                  {
-                      "shard": os.environ["SHARD"],
-                      "exit_code": int(os.environ["SHARD_RC"]),
-                      "patches_sha": os.environ["PATCHES_SHA"],
-                      "study_sha": os.environ["STUDY_SHA"],
-                      "flash_sha": os.environ["FLASH_SHA"],
-                  },
-                  indent=2,
-              )
-              + "\n",
-              encoding="utf-8",
-          )
-          PY
+          node tools/ci-helpers.ts write-shard-meta "$report_dir/meta.json" \
+            --shard "$SHARD" \
+            --exit-code "$rc" \
+            --patches-sha "$patches_sha" \
+            --study-sha "$study_sha" \
+            --flash-sha "$flash_sha"
           exit "$rc"
 
       - name: Upload shard report artifact

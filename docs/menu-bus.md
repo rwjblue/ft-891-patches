@@ -119,10 +119,10 @@ options = [
 
 ## 4. Verification & Study Projection
 
-- **`tools/check_allocations.py`:** Enforces globally unique `menu` numbers,
+- **`tools/check-allocations.ts`:** Enforces globally unique `menu` numbers,
   `"menu-bus"` in `requires`, and 1:1 parity between `[[menu_items]]` and erased
   `[[target.main.ptr]]` entries in `0x51000..0x51180`.
-- **`tools/verify_patches.py`:** Cross-checks the linked 32-byte `MENU_BUS_DESC`
+- **`tools/verify-patches.ts`:** Cross-checks the linked 32-byte `MENU_BUS_DESC`
   (and compiled `ENUM` 10-byte label table) in `linked.elf` byte-for-byte against
   `[[menu_items]]`, preventing firmware/manual drift.
 - **`tools/gen-catalog.ts`:** Regenerates the `### Menu bus items` table in

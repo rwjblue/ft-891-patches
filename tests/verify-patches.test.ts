@@ -352,7 +352,7 @@ test("structure check enforces SemVer and testing table", () => {
   withTempDir(root => {
     const pdir = join(root, "demo-mod");
     mkdirSync(pdir);
-    for (const req of ["README.md", "bench-card.md", "test_host.c", "test_sim.s", "test_acceptance.py"]) {
+    for (const req of ["README.md", "bench-card.md", "test_host.c", "test_sim.s", "test-acceptance.ts"]) {
       writeFileSync(join(pdir, req), "placeholder\n", "utf8");
     }
     writeFileSync(join(pdir, "entry.s"), ".h8300sx\n.text\n_e:\n\trts\n");
@@ -415,14 +415,19 @@ hex = "10"
     );
     verifyPatchStructure(root, catalog);
 
-    // Reject having both test-acceptance.ts and test_acceptance.py simultaneously
-    writeFileSync(join(pdir, "test-acceptance.ts"), "export {};\n", "utf8");
+    // Reject legacy Python test_acceptance.py (alone or alongside test-acceptance.ts)
+    writeFileSync(join(pdir, "test_acceptance.py"), "# legacy\n", "utf8");
     assert.throws(
       () => verifyPatchStructure(root, catalog),
-      /found both test-acceptance\.ts and test_acceptance\.py/,
+      /legacy test_acceptance\.py is not allowed/,
     );
-    // Allow test-acceptance.ts alone
+    unlinkSync(join(pdir, "test-acceptance.ts"));
+    assert.throws(
+      () => verifyPatchStructure(root, catalog),
+      /missing required file test-acceptance\.ts/,
+    );
     unlinkSync(join(pdir, "test_acceptance.py"));
+    writeFileSync(join(pdir, "test-acceptance.ts"), "export {};\n", "utf8");
     verifyPatchStructure(root, catalog);
   });
 });
@@ -432,7 +437,7 @@ test("structure check rejects sticky radio_mode RX guards", () => {
     const root = join(tmp, "patches");
     const pdir = join(root, "demo");
     mkdirSync(pdir, { recursive: true });
-    for (const fname of ["README.md", "bench-card.md", "test_host.c", "test_sim.s", "test_acceptance.py"]) {
+    for (const fname of ["README.md", "bench-card.md", "test_host.c", "test_sim.s", "test-acceptance.ts"]) {
       writeFileSync(join(pdir, fname), "ok\n", "utf8");
     }
     const catalog = join(root, "README.md");

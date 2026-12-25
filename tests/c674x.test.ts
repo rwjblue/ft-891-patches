@@ -1,12 +1,12 @@
 /** Offline unit tests for tools/c674x/ and [target.dsp] build/audit support. */
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, test, type TestContext } from "node:test";
+import { verifyDspPatchComposition } from "../tools/acceptance.ts";
 import {
   DSP_DVS_NOR_WRITERS,
   DSP_TWO_SECTOR_CEILING,
@@ -30,6 +30,7 @@ import {
   serializeDspDat,
   type DspPatchDocumentInput,
 } from "../tools/c674x/index.ts";
+import { patchDocument, readSpec, toDspTargetSpec } from "../tools/patchbuild.ts";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
 
@@ -1190,58 +1191,186 @@ size = 32
     assert.throws(() => auditDspTarget(spec.dsp, root), /FP4|latency|ADDSP/);
   });
 
-  test("real DSP patches link and audit identically between TypeScript and Python", () => {
+  test("real DSP patches link and pass static audit deterministically", () => {
     const slugs = ["cat-dvs-upload", "cessb", "dsp-idle"];
-    const pyScript = `
-import json
-from pathlib import Path
-from tools import c674x, patchbuild as pb
-
-out = {}
-for slug in ${JSON.stringify(slugs)}:
-    spec = pb.read_spec(Path("patches") / slug / "patch.toml")
-    dsp = spec.targets["dsp"]
-    regions, objs, syms = c674x.link_dsp_target(dsp, spec.root)
-    audited = c674x.audit_dsp_target(
-        dsp,
-        spec.root,
-        patch_name=slug,
-        conflicts_with_scope="scope" in spec.conflicts,
-    )
-    out[slug] = {
-        "audited": audited,
-        "symbols": syms,
-        "regions": [{"address": r.address, "hex": r.data.hex(), "erased": r.erased} for r in regions],
-    }
-print(json.dumps(out))
-`;
-    const pyOut = JSON.parse(
-      execFileSync("python", ["-c", pyScript], { cwd: REPO_ROOT, encoding: "utf8" }),
-    ) as Record<
-      string,
-      {
-        audited: number;
-        symbols: Record<string, number>;
-        regions: Array<{ address: number; hex: string; erased: boolean }>;
-      }
-    >;
-
     for (const slug of slugs) {
       const spec = readDspPatchSpec(join(REPO_ROOT, "patches", slug, "patch.toml"));
-      const { regions, placedSymbols } = linkDspTarget(spec.dsp, spec.root);
+      const first = linkDspTarget(spec.dsp, spec.root);
+      const second = linkDspTarget(spec.dsp, spec.root);
       const audited = auditDspTarget(spec.dsp, spec.root, {
         patchName: slug,
         conflictsWithScope: spec.conflicts.includes("scope"),
       });
-      const expected = pyOut[slug];
-      assert.equal(audited, expected.audited, `${slug}: audited count mismatch`);
-      assert.deepEqual(placedSymbols, expected.symbols, `${slug}: placed symbols mismatch`);
+      assert.ok(audited > 0, `${slug}: expected audited instruction count > 0`);
+      assert.ok(first.regions.length > 0, `${slug}: expected non-empty linked regions`);
+      assert.ok(
+        Object.keys(first.placedSymbols).length > 0,
+        `${slug}: expected non-empty placed symbols`,
+      );
+      assert.deepEqual(first.placedSymbols, second.placedSymbols, `${slug}: non-deterministic symbols`);
       assert.deepEqual(
-        regions.map(r => ({ address: r.address, hex: bytesToHex(r.data), erased: r.erased })),
-        expected.regions,
-        `${slug}: linked regions mismatch`,
+        first.regions.map(r => ({ address: r.address, hex: bytesToHex(r.data), erased: r.erased })),
+        second.regions.map(r => ({ address: r.address, hex: bytesToHex(r.data), erased: r.erased })),
+        `${slug}: non-deterministic regions`,
       );
     }
+  });
+
+  test("verifyDspPatchComposition supports mixed MAIN+DSP specs and conflicts=['scope']", t => {
+    const root = makeTempDir(t);
+    const stockDat = serializeDspDat(0x11802000, [
+      [0x11802000, new Uint8Array(32)],
+      [0x11815160, new Uint8Array(32)],
+    ]);
+    const stockSha = createHash("sha256").update(stockDat).digest("hex");
+    const profile = {
+      component: [
+        {
+          board: "MAIN",
+          version: "01-10",
+          name: "AH065_M_V0110.SFL",
+          bytes: 16,
+          sha256: "0".repeat(64),
+          decoded_bytes: 0x60000,
+          decoded_sha256: "0".repeat(64),
+        },
+        {
+          board: "DSP",
+          version: "02-05",
+          name: "AH065_V0205.dat",
+          bytes: stockDat.length,
+          sha256: stockSha,
+          image_base: 0x11800000,
+          decoded_bytes: 0x40000,
+        },
+      ],
+    };
+    const pdir = join(root, "patches", "mixed-dsp");
+    mkdirSync(pdir, { recursive: true });
+    writeFileSync(join(pdir, "dsp_entry.s"), "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n", "utf8");
+    const tomlPath = join(pdir, "patch.toml");
+    writeFileSync(
+      tomlPath,
+      `name = "Mixed MAIN+DSP"
+version = "0.1.0"
+note = "Unit test mixed target."
+
+[target.main]
+release = "01-10"
+[[target.main.bytes]]
+address = 0x1000
+hex = "01"
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+
+[[target.dsp.hook]]
+address = 0x11815170
+insn = "b"
+symbol = "dsp_entry"
+`,
+      "utf8",
+    );
+    const summary = verifyDspPatchComposition("mixed-dsp", stockDat, { rootDir: root, profile });
+    assert.equal(summary.patch, "mixed-dsp");
+    assert.equal(summary.solo_sections, 3);
+    assert.equal(summary.conflicts_with_scope, false);
+
+    const scopePatch = join(root, "ft891_scope.patch.json");
+    writeFileSync(
+      scopePatch,
+      JSON.stringify({
+        name: "ft891_scope",
+        targets: {
+          dsp: {
+            format: "dat-l2",
+            regions: [{ offset: "0x11815170", data: "ffffffff" }],
+            sections: [],
+          },
+        },
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      tomlPath,
+      readFileSync(tomlPath, "utf8").replace(
+        'note = "Unit test mixed target."',
+        'note = "Unit test mixed target."\nconflicts = ["scope"]',
+      ),
+      "utf8",
+    );
+    const soloOnly = verifyDspPatchComposition("mixed-dsp", stockDat, {
+      rootDir: root,
+      profile,
+      scopePatchPath: scopePatch,
+    });
+    assert.equal(soloOnly.conflicts_with_scope, true);
+    assert.equal("stacked_l2_sha256" in soloOnly, false);
+  });
+
+  test("patchDocument preserves stock parallel bit on DSP hooks", t => {
+    const root = join(makeTempDir(t), "parallel-hook");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "dsp_entry.s"), "dsp_entry:\n  BNOP.S2 B3, 5\n  .align 32\n", "utf8");
+    const specPath = join(root, "patch.toml");
+    writeFileSync(
+      specPath,
+      `name = "Parallel Hook DSP"
+version = "0.1.0"
+note = "Parallel hook test."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183e000
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 32
+
+[[target.dsp.hook]]
+address = 0x1180eb24
+insn = "callp"
+symbol = "dsp_entry"
+`,
+      "utf8",
+    );
+    const block = new Uint8Array(32);
+    block.set(packU32Le(0x00000001), 4);
+    const stockDat = serializeDspDat(0x11802000, [
+      [0x11802000, new Uint8Array(32)],
+      [0x1180eb20, block],
+    ]);
+    const profile = {
+      component: [
+        {
+          board: "DSP",
+          version: "02-05",
+          name: "AH065_V0205.dat",
+          bytes: stockDat.length,
+          sha256: createHash("sha256").update(stockDat).digest("hex"),
+          image_base: 0x11800000,
+          decoded_bytes: 0x40000,
+        },
+      ],
+    };
+    const specAuto = readSpec(specPath, { profile });
+    const { regions } = linkDspTarget(toDspTargetSpec(specAuto.targets.dsp), root);
+    const doc = patchDocument(specAuto, { dsp: regions }, { dsp: stockDat }, { stackable: true });
+    const hookHex = doc.targets.dsp.regions[0].hex;
+    assert.equal(hexToBytes(hookHex)[0] & 1, 1);
   });
 });
 

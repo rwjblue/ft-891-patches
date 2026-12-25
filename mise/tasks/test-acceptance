@@ -3,4 +3,4 @@
 set -euo pipefail
 
 source mise/require-node-tools.sh
-exec node tools/acceptance.ts --include-python "$@"
+exec node tools/acceptance.ts "$@"

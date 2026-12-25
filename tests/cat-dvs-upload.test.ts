@@ -1,7 +1,7 @@
-/** Offline unit tests for patches/cat-dvs-upload (codec, WAV, DS01 protocol, static audit, Python parity). */
+/** Offline unit tests for patches/cat-dvs-upload (codec, WAV, DS01 protocol, static audit). */
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -355,10 +355,10 @@ describe("IMA-ADPCM and WAV helpers", () => {
     );
   });
 
-  test("TypeScript codec, resampler, WAV loader, and framing match Python dvs_upload.py bit-for-bit", () => {
-    const td = mkdtempSync(join(tmpdir(), "dvs-upload-parity-"));
+  test("codec, resampler, 48 kHz stereo WAV loader, and DS01 framing are deterministic", () => {
+    const td = mkdtempSync(join(tmpdir(), "dvs-upload-golden-"));
     try {
-      const wavPath = join(td, "parity_48k_stereo.wav");
+      const wavPath = join(td, "golden_48k_stereo.wav");
       const frames = Buffer.allocUnsafe(2400 * 4);
       for (let i = 0; i < 2400; i++) {
         const l = Math.round(18000 * Math.sin((2.0 * Math.PI * 550.0 * i) / 48000.0));
@@ -372,76 +372,45 @@ describe("IMA-ADPCM and WAV helpers", () => {
         -32768, -12345, -2, -1, 0, 1, 2, 12345, 32767, 16000, -16000, 4200, -4200, 500, -500, 17,
         -17,
       ]; // non-multiple of 4 length (17)
+      const adpcm = encodeImaAdpcm(sampleVec);
+      assert.equal(adpcm.length, 10); // padded to 20 samples = 10 bytes
+      const decoded = decodeImaAdpcm(adpcm);
+      assert.equal(decoded.length, 20);
+      assert.deepEqual(decodeImaAdpcm(encodeImaAdpcm(sampleVec)), decoded);
+
+      const sentinel = applyStockDvsSentinel(sampleVec);
+      assert.equal(sentinel.length, sampleVec.length);
+      assert.equal(sentinel.includes(-1), false); // -1 replaced with -2 sentinel
+
+      const chunkBytes = Uint8Array.from([0x12, 0x34, 0xab, 0xcd, 0x00, 0xff]);
+      const cmd = formatDs01WriteCmd(0x5a, chunkBytes);
+      assert.match(cmd, /^DS01W5A1234ABCD00FF[0-9A-F]{2};$/);
+
       const resampleIn = Array.from({ length: 220 }, (_, i) =>
         Math.sin((2.0 * Math.PI * 750.0 * i) / 44100.0),
       );
-      const chunkBytes = Uint8Array.from([0x12, 0x34, 0xab, 0xcd, 0x00, 0xff]);
+      const resampled = resampleBandlimited(resampleIn, 44100, 12000);
+      assert.equal(resampled.length, 60);
+      assert.ok(resampled.every(v => Number.isFinite(v) && Math.abs(v) <= 1.2));
 
-      const pyScript = `
-import importlib.util, json, sys
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("dvs_py", sys.argv[1])
-mod = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = mod
-spec.loader.exec_module(mod)
-payload = json.loads(sys.stdin.read())
-adpcm = mod.encode_ima_adpcm(payload["samples"])
-dec = mod.decode_ima_adpcm(adpcm)
-sent = mod.apply_stock_dvs_sentinel(payload["samples"])
-rs = mod.resample_bandlimited(payload["resample_in"], 44100, 12000)
-wav_samples = mod.load_wav_12k_mono(Path(payload["wav_path"]), target_peak_db=-3.0)
-cmd = mod.format_ds01_write_cmd(0x5A, bytes(payload["chunk"]))
-print(json.dumps({
-    "adpcm": list(adpcm),
-    "decoded": dec,
-    "sentinel": sent,
-    "resampled": rs,
-    "wav_samples": wav_samples,
-    "cmd": cmd,
-}))
-`;
-      const pyPath = join(ROOT, "patches", "cat-dvs-upload", "dvs_upload.py");
-      const rawOut = execFileSync("python3", ["-c", pyScript, pyPath], {
-        input: JSON.stringify({
-          samples: sampleVec,
-          resample_in: resampleIn,
-          wav_path: wavPath,
-          chunk: Array.from(chunkBytes),
-        }),
-        encoding: "utf8",
-      });
-      const py = JSON.parse(rawOut) as {
-        adpcm: number[];
-        decoded: number[];
-        sentinel: number[];
-        resampled: number[];
-        wav_samples: number[];
-        cmd: string;
-      };
-
-      const tsAdpcm = encodeImaAdpcm(sampleVec);
-      assert.deepEqual(Array.from(tsAdpcm), py.adpcm);
-      assert.deepEqual(decodeImaAdpcm(tsAdpcm), py.decoded);
-      assert.deepEqual(applyStockDvsSentinel(sampleVec), py.sentinel);
-      assert.equal(formatDs01WriteCmd(0x5a, chunkBytes), py.cmd);
-
-      const tsResampled = resampleBandlimited(resampleIn, 44100, 12000);
-      assert.equal(tsResampled.length, py.resampled.length);
-      for (let i = 0; i < tsResampled.length; i++) {
-        assert.ok(
-          Math.abs(tsResampled[i] - py.resampled[i]) < 1e-12,
-          `resample parity mismatch at ${i}: ts=${tsResampled[i]} py=${py.resampled[i]}`,
-        );
-      }
-
-      const tsWav = loadWav12kMono(wavPath, { targetPeakDb: -3.0 });
-      assert.deepEqual(tsWav, py.wav_samples);
+      const wav = loadWav12kMono(wavPath, { targetPeakDb: -3.0 });
+      assert.equal(wav.length, 600); // 2400 / 48000 * 12000
+      const peak = Math.max(...wav.map(s => Math.abs(s)));
+      assert.ok(peak > 14000 && peak <= 16000, `unexpected un-clipped stereo-mix peak=${peak}`);
+      // Peak-limiting attenuates when peak exceeds targetPeakDb
+      const limited = loadWav12kMono(wavPath, { targetPeakDb: -12.0 });
+      const limitedPeak = Math.max(...limited.map(s => Math.abs(s)));
+      const expectedLimited = Math.round(32767 * 10 ** (-12.0 / 20.0));
+      assert.ok(
+        Math.abs(limitedPeak - expectedLimited) <= 2,
+        `limitedPeak=${limitedPeak} expected~${expectedLimited}`,
+      );
     } finally {
       rmSync(td, { recursive: true, force: true });
     }
   });
 
-  test("WAVE_FORMAT_EXTENSIBLE PCM WAV matches Python loader and rejects non-PCM subtypes", () => {
+  test("WAVE_FORMAT_EXTENSIBLE PCM WAV loads cleanly and rejects non-PCM subtypes", () => {
     const td = mkdtempSync(join(tmpdir(), "dvs-upload-ext-wav-"));
     try {
       const writeExtensibleWav = (filePath: string, subFormat: Uint8Array, samples: readonly number[]) => {
@@ -490,25 +459,6 @@ print(json.dumps({
       writeExtensibleWav(badPath, floatGuid, expectedSamples);
 
       const tsLoaded = loadWav12kMono(pcmPath, { targetPeakDb: null });
-      const pyPath = join(ROOT, "patches", "cat-dvs-upload", "dvs_upload.py");
-      const pyOut = execFileSync(
-        "python3",
-        [
-          "-c",
-          `import importlib.util, json, sys
-from pathlib import Path
-spec = importlib.util.spec_from_file_location("dvs_py", sys.argv[1])
-mod = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = mod
-spec.loader.exec_module(mod)
-print(json.dumps(mod.load_wav_12k_mono(Path(sys.argv[2]), target_peak_db=None)))`,
-          pyPath,
-          pcmPath,
-        ],
-        { encoding: "utf8" },
-      );
-      const pyLoaded = JSON.parse(pyOut) as number[];
-      assert.deepEqual(tsLoaded, pyLoaded);
       assert.deepEqual(tsLoaded, expectedSamples);
 
       assert.throws(() => loadWav12kMono(badPath), /unsupported WAVE_FORMAT_EXTENSIBLE subformat/);
