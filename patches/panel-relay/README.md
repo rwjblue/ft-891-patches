@@ -143,7 +143,7 @@ Body: `13f34efba6dc084b6b441ca01e0666b63662700f66990f7f5ea3716f92c86af6`.
 ## Evidence and limits
 
 The host C test checks arithmetic only. The flat H8SX test runs `entry.s`
-with stub services. The [acceptance suite](test_acceptance.py) runs built
+with stub services. The [acceptance suite](test-acceptance.ts) runs built
 MAIN instructions with stock PANEL for boot/LCD/CAT, then a silent synthetic
 peer for bridge entry. The [wire fixture](wire.rs) reuses the study's SCI
 registers and boot checkpoint. One RDR, TDR and shifter per direction;

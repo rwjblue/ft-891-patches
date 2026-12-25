@@ -1,4 +1,4 @@
-/* Arithmetic contract only. test_sim.s and test_acceptance.py run entry.s. */
+/* Arithmetic contract only. test_sim.s and test-acceptance.ts run entry.s. */
 #include <assert.h>
 #include <stdint.h>
 
