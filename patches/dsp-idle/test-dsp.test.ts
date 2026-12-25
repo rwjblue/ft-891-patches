@@ -26,7 +26,7 @@ import {
 const PATCH_DIR = import.meta.dirname;
 const SPEC_PATH = join(PATCH_DIR, "patch.toml");
 
-const CAVE_BASE = 0x1183e000;
+const CAVE_BASE = 0x11836700;
 const CAVE_SIZE = 288;
 
 function syntheticStockDat(): Uint8Array {
@@ -47,7 +47,7 @@ describe("patches/dsp-idle DSP target", () => {
   const obj = assembledObjs[0];
 
   test("spec metadata, allocations, and hardware guard", () => {
-    assert.equal(spec.version, "0.2.1");
+    assert.equal(spec.version, "0.2.2");
     assert.deepEqual(new Set(spec.targetNames), new Set(["dsp"]));
     assert.equal(dsp.release, "02-05");
     assert.equal(dsp.imageFormat, "dat-l2");
@@ -99,24 +99,24 @@ describe("patches/dsp-idle DSP target", () => {
       [...regions.slice(1), ...dsp.edits].map(r => [r.address, readU32Le(r.data, 0)]),
     );
     const expectedInPlace = new Map<number, number>([
-      [0x1180928c, readU32Le(assembleC674x("CALLP.S2 0x1183e0b4, B3 ||", 0x1180928c).data)],
-      [0x11809294, readU32Le(assembleC674x("CALLP.S2 0x1183e084, B3 ||", 0x11809294).data)],
+      [0x1180928c, readU32Le(assembleC674x("CALLP.S2 0x118367b4, B3 ||", 0x1180928c).data)],
+      [0x11809294, readU32Le(assembleC674x("CALLP.S2 0x11836784, B3 ||", 0x11809294).data)],
       [0x11812ed0, readU32Le(assembleC674x("CALLP.S2 0x1180e08c, B3", 0x11812ed0).data)],
       [0x11812ed4, 0x00000000],
       [0x11812f00, readU32Le(assembleC674x("MVK.S1 51, A1 ||", 0x11812f00).data)],
       [0x11812f64, 0x00000000],
       [0x11812f68, readU32Le(assembleC674x("MVK.L2 7, B0", 0x11812f68).data)],
-      [0x11815170, readU32Le(assembleC674x("B.S1 0x1183E000", 0x11815170).data)],
+      [0x11815170, readU32Le(assembleC674x("B.S1 0x11836700", 0x11815170).data)],
     ]);
     assert.deepEqual(allInPlace, expectedInPlace);
-    assert.equal(allInPlace.get(0x1180928c), 0x1069c693);
+    assert.equal(allInPlace.get(0x1180928c), 0x105aa693);
     assert.equal(allInPlace.get(0x1180928c)! & 1, 1);
-    assert.equal(allInPlace.get(0x11809294), 0x1069c093);
+    assert.equal(allInPlace.get(0x11809294), 0x105aa093);
     assert.equal(allInPlace.get(0x11809294)! & 1, 1);
     assert.equal(allInPlace.get(0x11812ed0), 0x1ff63992);
     assert.equal(allInPlace.get(0x11812f00), 0x008019a9);
     assert.equal(allInPlace.get(0x11812f68), 0x001ca35a);
-    assert.equal(allInPlace.get(0x11815170), 0x0051d410);
+    assert.equal(allInPlace.get(0x11815170), 0x0042b410);
   });
 
   test("zero EMIFA references and static audit passes", () => {
@@ -141,7 +141,7 @@ describe("patches/dsp-idle DSP target", () => {
       incompatible_versions: ["02-06", "02-08"],
     });
     assert.equal(dspDoc.sections?.length, 1);
-    assert.equal(dspDoc.sections?.[0].address, "0x1183e000");
+    assert.equal(dspDoc.sections?.[0].address, "0x11836700");
     assert.equal(dspDoc.regions?.length, 8);
     for (const row of dspDoc.regions ?? []) {
       assert.equal(row.expect, undefined);
@@ -195,7 +195,7 @@ describe("patches/dsp-idle DSP target", () => {
           base_size: stock.length,
           base_sha256: sha,
           format: "dat-l2",
-          sections: [{ address: "0x1183e0e0", hex: "00".repeat(32) }],
+          sections: [{ address: "0x118367e0", hex: "00".repeat(32) }],
           regions: [],
         },
       },

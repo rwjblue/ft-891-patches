@@ -12,16 +12,18 @@ experimental_panel_cave = [0x10000, 0x60000]
 # (last one ends at 0xFF8F2B) and up above relocated scope (0xFF9100..0xFF9548)
 # while preserving 4 KiB of main stack headroom below 0xFFC000.
 experimental_main_ram = [0xFF8F40, 0xFFB000]
-experimental_fram = [0x5800, 0x6000]
+experimental_fram = [0x5800, 0x7000]
 # DSP (TMS320C6746 L2 SRAM, 0x11800000..0x11840000; stock ends at 0x11835edd):
+# Reserve [0x11836000, 0x11838000) for ft-891-patches DSP caves so they stay
+# strictly disjoint from both ft891_scope and ft891_eq (which share 0x1183A000..0x11840000).
 dsp_l2_cave = [0x11836000, 0x11840000]
 experimental_dsp_l2_ram = [0x11838000, 0x1183A000]
-experimental_dsp_l2_cave = [0x1183D000, 0x1183F000]
+experimental_dsp_l2_cave = [0x11836000, 0x11838000]
 
 [[main_hooks]]
 start = 0xce82
 end = 0xce8a
-patch = "bandupdown"
+patch = "bandupdown / keyhook-chain"
 
 [[main_hooks]]
 start = 0x3202
@@ -118,6 +120,26 @@ start = 0x242de
 end = 0x242e6
 patch = "waitdefer"
 
+[[main_hooks]]
+start = 0x223b8
+end = 0x223bc
+patch = "eq"
+
+[[main_hooks]]
+start = 0x26294
+end = 0x26298
+patch = "eq"
+
+[[main_hooks]]
+start = 0x2c560
+end = 0x2c564
+patch = "eq"
+
+[[panel_hooks]]
+start = 0x43ec
+end = 0x43f0
+patch = "eq"
+
 [[panel_hooks]]
 start = 0x5a72
 end = 0x5a76
@@ -164,6 +186,11 @@ end = 0x2F340
 patch = "FT-891 WAIT Defer (FC-50 scanning)"
 
 [[main_cave]]
+start = 0x2F380
+end = 0x2F3D4
+patch = "FT-891 Front-Panel Key-Hook Chain (relocated v1.1)"
+
+[[main_cave]]
 start = 0x2F480
 end = 0x2F532
 patch = "FT-891 Band Up/Down"
@@ -179,6 +206,11 @@ end = 0x2F7B4
 patch = "FT-891 Per-Mode Soft Keys"
 
 [[main_cave]]
+start = 0x2F7F0
+end = 0x2F7F8
+patch = "FT-891 Front-Panel Key-Hook Chain (handler table)"
+
+[[main_cave]]
 start = 0x2F860
 end = 0x2F928
 patch = "FT-891 DSP-FFT Scope (ZS CAT)"
@@ -186,7 +218,7 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 [[main_cave]]
 start = 0x2FA00
 end = 0x2FA44
-patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
 
 [[main_cave]]
 start = 0x2FB00
@@ -200,13 +232,28 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 
 [[main_cave]]
 start = 0x2FE00
-end = 0x301A0
-patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+end = 0x303A6
+patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
+
+[[main_cave]]
+start = 0x30400
+end = 0x30A40
+patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
+
+[[main_cave]]
+start = 0x30B00
+end = 0x30B56
+patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
 
 [[panel_cave]]
 start = 0x0C640
 end = 0x0C74A
 patch = "FT-891 Live Supply-Voltage Mod"
+
+[[panel_cave]]
+start = 0x0C800
+end = 0x0CD8C
+patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
 
 [[main_ram]]
 start = 0xFF2EA0
@@ -270,6 +317,11 @@ end = 0xFF8F03
 patch = "FT-891 Band Up/Down"
 
 [[main_ram]]
+start = 0xFF8F06
+end = 0xFF8F08
+patch = "FT-891 Front-Panel Key-Hook Chain"
+
+[[main_ram]]
 start = 0xFF8F08
 end = 0xFF8F09
 patch = "FT-891 Per-Mode Soft Keys"
@@ -299,15 +351,50 @@ start = 0x5602
 end = 0x560E
 patch = "FT-891 Per-Mode Soft Keys"
 
+[[fram]]
+start = 0x5700
+end = 0x57A2
+patch = "FT-891 RX Audio Equalizer (graphic presets)"
+
+[[fram]]
+start = 0x5C00
+end = 0x5EC0
+patch = "FT-891 RX Audio Equalizer (parametric presets)"
+
+[[dsp_hooks]]
+start = 0x11804580
+end = 0x11804584
+patch = "eq"
+
 [[dsp_hooks]]
 start = 0x1180EB24
 end = 0x1180EB28
 patch = "scope"
 
 [[dsp_l2_cave]]
+start = 0x1183C400
+end = 0x1183E3A0
+patch = "FT-891 RX Audio Equalizer (rec0 above scope FFT RAM)"
+
+[[dsp_l2_cave]]
+start = 0x1183E640
+end = 0x1183E6AC
+patch = "FT-891 RX Audio Equalizer (PCOEF/PSTATE)"
+
+[[dsp_l2_cave]]
+start = 0x1183E700
+end = 0x1183E704
+patch = "FT-891 RX Audio Equalizer (MODE)"
+
+[[dsp_l2_cave]]
+start = 0x1183E800
+end = 0x1183EE08
+patch = "FT-891 RX Audio Equalizer (PARAM/GAINTAB)"
+
+[[dsp_l2_cave]]
 start = 0x1183F000
 end = 0x1183FE88
-patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
 
 [[dsp_l2_cave]]
 start = 0x1183FF00
@@ -317,4 +404,9 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT virtual peek)"
 [[dsp_l2_ram]]
 start = 0x1183A000
 end = 0x1183C400
-patch = "FT-891 DSP-FFT Scope (ZS CAT)"
+patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
+
+[[dsp_l2_ram]]
+start = 0x1183E780
+end = 0x1183E800
+patch = "FT-891 RX Audio Equalizer (eqpar SIG_ADDR)"

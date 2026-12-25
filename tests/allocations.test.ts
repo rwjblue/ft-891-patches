@@ -314,7 +314,7 @@ test("experimental arenas and scratch symbols", () => {
     const spec = makePatch(tmp, "demo", 0x40000, 2);
     const base = readFileSync(spec, "utf8");
     for (const [bucket, lo, hi] of [
-      ["fram", 0x5800, 0x6000],
+      ["fram", 0x5800, 0x7000],
       ["main_ram", 0xff8f40, 0xffb000],
     ] as const) {
       for (const start of [lo - 1, hi - 1]) {
@@ -799,24 +799,30 @@ symbol = "dsp_entry"
   };
 
   withTempDir(root => {
-    const ok = makeDsp(root, "dsp-ok", 0x1183e000, 32, { ram: [0x11838000, 0x11838020] });
+    const ok = makeDsp(root, "dsp-ok", 0x11836000, 32, { ram: [0x11838000, 0x11838020] });
     const counts = validateAllocations([ok], loadUpstream());
     assert.ok(counts.dsp_l2_cave >= 3);
     assert.ok(counts.dsp_l2_ram >= 2);
 
-    const clashHook = makeDsp(root, "dsp-hook-clash", 0x1183e100, 32, { hookAddr: 0x1180eb24 });
+    const clashHook = makeDsp(root, "dsp-hook-clash", 0x11836100, 32, { hookAddr: 0x1180eb24 });
     assert.throws(() => validateAllocations([clashHook], loadUpstream()), /dsp_hooks: overlap.*scope/);
+
+    const clashEqHook = makeDsp(root, "dsp-eq-hook-clash", 0x11836140, 32, { hookAddr: 0x11804580 });
+    assert.throws(() => validateAllocations([clashEqHook], loadUpstream()), /dsp_hooks: overlap.*eq/);
 
     const clashCave = makeDsp(root, "dsp-cave-clash", 0x1183f000, 32);
     assert.throws(() => validateAllocations([clashCave], loadUpstream()), /dsp_l2_cave.*outside arena/);
 
-    const clashRam = makeDsp(root, "dsp-ram-clash", 0x1183e200, 32, {
+    const clashEqCave = makeDsp(root, "dsp-eq-cave-clash", 0x1183d000, 32);
+    assert.throws(() => validateAllocations([clashEqCave], loadUpstream()), /dsp_l2_cave.*outside arena/);
+
+    const clashRam = makeDsp(root, "dsp-ram-clash", 0x11836200, 32, {
       ram: [0x1183a000, 0x1183a040],
     });
     assert.throws(() => validateAllocations([clashRam], loadUpstream()), /dsp_l2_ram: overlap/);
 
-    const bigA = makeDsp(root, "dsp-big-a", 0x1183d000, 1600, { hookAddr: 0x11815170 });
-    const bigB = makeDsp(root, "dsp-big-b", 0x1183d800, 1600, { hookAddr: 0x11815180 });
+    const bigA = makeDsp(root, "dsp-big-a", 0x11836000, 1600, { hookAddr: 0x11815170 });
+    const bigB = makeDsp(root, "dsp-big-b", 0x11836800, 1600, { hookAddr: 0x11815180 });
     validateAllocations([bigA], loadUpstream());
     assert.throws(
       () => validateAllocations([bigA, bigB], loadUpstream()),
@@ -839,7 +845,7 @@ symbol = "dsp_entry"
     );
     validateAllocations([bigA, bigB], loadUpstream());
 
-    const soloOk = makeDsp(root, "dsp-solo-ok", 0x1183d000, 3204, { hookAddr: 0x11815190 });
+    const soloOk = makeDsp(root, "dsp-solo-ok", 0x11836000, 3204, { hookAddr: 0x11815190 });
     writeFileSync(
       soloOk,
       readFileSync(soloOk, "utf8").replace(
@@ -849,7 +855,7 @@ symbol = "dsp_entry"
     );
     validateAllocations([soloOk], loadUpstream());
 
-    const soloTooBig = makeDsp(root, "dsp-solo-big", 0x1183d000, 6812, { hookAddr: 0x118151a0 });
+    const soloTooBig = makeDsp(root, "dsp-solo-big", 0x11836000, 6812, { hookAddr: 0x118151a0 });
     writeFileSync(
       soloTooBig,
       readFileSync(soloTooBig, "utf8").replace(

@@ -1,6 +1,6 @@
 ; FT-891 DSP Idle Sleep, 250 Hz SPI1 Throttle & DNR/DNF Gating cave
 ; (DSP 02-05 / CS4270 only).
-; Placed at L2 SRAM 0x1183E000..0x1183E11F (288 B = 72 words = 9 non-compact
+; Placed at L2 SRAM 0x11836700..0x1183681F (288 B = 72 words = 9 non-compact
 ; 32-byte fetch packets; 0 B L2 scratch RAM; 0 stack pushes/pops).
 ;
 ; ABI contract:

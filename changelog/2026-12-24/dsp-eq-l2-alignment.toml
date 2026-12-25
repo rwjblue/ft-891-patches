@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+summary = "Relocated the DSP 02-05 caves for `cessb` (`0x11836000`), `dsp-idle` (`0x11836700`), and `cat-dvs-upload` (`0x11836900`) into the free `[0x11836000, 0x11838000)` L2 window so all three stay L2-disjoint from both upstream `ft891_scope` and `ft891_eq` while preserving 4-way stacking under the 131,072 B 2-sector NOR ceiling."
+mods = ["cessb", "dsp-idle", "cat-dvs-upload"]

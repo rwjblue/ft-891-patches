@@ -1,6 +1,6 @@
 ; FT-891 DSP 02-05 (CS4270 only): USB CAT DVS Voice-Memory Upload & Readback
 ;
-; Clean-room TMS320C674x cave placed at 0x1183E200 (L2 RAM state at 0x11838000).
+; Clean-room TMS320C674x cave placed at 0x11836900 (L2 RAM state at 0x11838000).
 ; Zero EMIFA NOR writes, zero dsp_dvs_state writes, zero direct DVS writer calls:
 ; all flash erase, 16-word write-buffer programming, and flush execute solely
 ; through unmodified stock DSP routines via UART0 command 0x47.

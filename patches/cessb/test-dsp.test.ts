@@ -28,7 +28,7 @@ const PATCH_DIR = import.meta.dirname;
 const PATCHES_ROOT = dirname(PATCH_DIR);
 const SPEC_PATH = join(PATCH_DIR, "patch.toml");
 
-const CAVE_BASE = 0x1183d000;
+const CAVE_BASE = 0x11836000;
 const CAVE_SIZE = 1632;
 const RAM_BASE = 0x11839000;
 const RAM_END = 0x11839d00;
@@ -56,7 +56,7 @@ describe("patches/cessb DSP target", () => {
   const obj = assembledObjs[0];
 
   test("spec metadata, allocations, and hardware guard", () => {
-    assert.equal(spec.version, "0.2.1");
+    assert.equal(spec.version, "0.2.2");
     assert.deepEqual(spec.conflicts, []);
     assert.deepEqual(new Set(spec.targetNames), new Set(["main", "dsp"]));
     assert.deepEqual(spec.requires, ["menu-bus"]);
@@ -135,7 +135,7 @@ describe("patches/cessb DSP target", () => {
     assert.equal(dspDoc.format, "dat-l2");
     assert.equal(dspDoc.dsp_release, "02-05");
     assert.equal(dspDoc.sections?.length, 1);
-    assert.equal(dspDoc.sections?.[0].address, "0x1183d000");
+    assert.equal(dspDoc.sections?.[0].address, "0x11836000");
     assert.equal(dspDoc.regions?.length, 2);
     for (const row of dspDoc.regions ?? []) {
       assert.equal(row.expect, undefined);

@@ -104,7 +104,7 @@ export class MenuBusProbe extends RadioTestCase {
       name: "menu-bus:probe",
       codeRanges: [[0x52000, 0x521b8]],
       ramRanges: [[0xff8ffc, 0xff9000]],
-      framRanges: [[0x5cf0, 0x5cf4]],
+      framRanges: [[0x5f00, 0x5f04]],
     },
   ];
 
@@ -213,7 +213,7 @@ export class MenuBusProbe extends RadioTestCase {
     this.assertOnOperatingScreen();
     const fram = this.sim.framBytes();
     assert.ok(fram[0x0156] <= 0x9e);
-    assert.deepEqual(fram.subarray(0x5cf0, 0x5cf4), new Uint8Array([0x4d, 0x00, 0x02, 0x00]));
+    assert.deepEqual(fram.subarray(0x5f00, 0x5f04), new Uint8Array([0x4d, 0x00, 0x02, 0x00]));
 
     // Power cycle and confirm persisted HYBRID value via CAT EX1993;
     this.powerCycle();
