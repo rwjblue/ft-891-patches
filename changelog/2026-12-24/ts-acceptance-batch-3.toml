@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported dual-MCU acceptance suites for `softkey-pages`, `function-pages`, `menu-bus`, `badge-bus`, and `cessb` from Python (`test_acceptance.py`) to native Node 24 TypeScript (`test-acceptance.ts`)."
