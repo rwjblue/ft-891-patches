@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported 4 special-integration acceptance suites (`panel-relay`, `cw-decode`, `clar-xit`, `cat-dvs-upload`) from Python `test_acceptance.py` to native Node 24 TypeScript `test-acceptance.ts`, converting `patches/panel-relay/wire.rs` to a standalone Rust CLI RPC binary with zero Python/`ctypes` dependencies."
