@@ -2,6 +2,23 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-25
+
+### Changed
+
+- Updated upstream `891flash` patch pins (`rwjblue/891flash@46e21b6`): pinned relocated `keyhook-chain` (`1.1`, clear of `modekeys` `1.1`), upgraded `bandupdown` to `2.0` (on `keyhook-chain`, keeping `ft-891-patches` tools on `key-bus`), and pinned upstream 16-band RX audio equalizer `eq` (`1.0`, MAIN + PANEL + DSP `02-05` only; conflicts with `scope`). [891flash#26](https://github.com/fventuri/891flash/pull/26) [891flash#27](https://github.com/fventuri/891flash/pull/27)
+
+## 2026-12-24
+
+### Changed
+
+- Relocated the DSP 02-05 caves for `cessb` (`0x11836000`), `dsp-idle` (`0x11836700`), and `cat-dvs-upload` (`0x11836900`) into the free `[0x11836000, 0x11838000)` L2 window so all three stay L2-disjoint from both upstream `ft891_scope` and `ft891_eq` while preserving 4-way stacking under the 131,072 B 2-sector NOR ceiling.
+- Hold the TX/RX relay closed across each in-band SWR Sweep pass while blanking the RF carrier gate between every frequency step, cutting relay cycling from 41 to 1 per pass (simulator-tested only; requires hardware RF-envelope, spur, and thermal verification). [#292](https://github.com/rwjblue/ft-891-patches/issues/292)
+
+### Fixed
+
+- Updated upstream `voltmeter` (`1.1`, simulator tested) so the top-right `NN.NV` supply-voltage readout hides while the stock top-right status box (DVS `PLAY`/`REC`, `TOT`, `APO`) is active and restores automatically once it clears. [#296](https://github.com/rwjblue/ft-891-patches/issues/296) [891flash#25](https://github.com/fventuri/891flash/pull/25)
+
 ## 2026-12-23
 
 ### Added
