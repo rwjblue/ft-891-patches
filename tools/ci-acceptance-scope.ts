@@ -15,6 +15,10 @@ const FULL_CONTRACT_TRIGGER_PATHS = new Set<string>([
   "tools/acceptance.py",
   "tools/acceptance_contracts.py",
   "tools/sim_contracts.py",
+  "tools/acceptance.ts",
+  "tools/acceptance-contracts.ts",
+  "tools/radiosim.ts",
+  "tools/sim-contracts.ts",
 ]);
 
 const CONTRACT_BUS_PROVIDERS = new Set<string>([
@@ -39,13 +43,29 @@ const PATCH_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 const CONTRACT_BUS_HELPER_NAMES = new Set<string>([
   "DistributionPresetStack",
+  "DistributionPresetTestCase",
   "EmbeddedMainStack",
+  "EmbeddedMainTestCase",
   "RECOMMENDED_PATCHES",
   "RecommendedDistStack",
+  "RecommendedDistTestCase",
   "RecommendedLayeredStack",
+  "RecommendedLayeredTestCase",
   "RecommendedModeKeysStack",
+  "RecommendedModeKeysTestCase",
   "ReportedMainStack",
+  "ReportedMainTestCase",
   "bench_kit",
+]);
+
+const TS_RADIO_BASE_NAMES = new Set<string>([
+  "RadioTestCase",
+  "DistributionPresetTestCase",
+  "RecommendedDistTestCase",
+  "RecommendedModeKeysTestCase",
+  "RecommendedLayeredTestCase",
+  "ReportedMainTestCase",
+  "EmbeddedMainTestCase",
 ]);
 
 // Above this threshold, spread --assert-contracts across all 4 shards in parallel
@@ -335,11 +355,58 @@ function suiteReferencesContractBus(tokens: readonly PyToken[]): boolean {
   return false;
 }
 
+function tsSuiteHasRadioTestCase(src: string): boolean {
+  if (/\bdefineSuite\s*\(/.test(src)) return true;
+  const classBases = new Map<string, string>();
+  for (const m of src.matchAll(/\bclass\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+extends\s+([A-Za-z_$][A-Za-z0-9_$]*)/g)) {
+    classBases.set(m[1], m[2]);
+  }
+  const inheritsRadio = (name: string, seen: Set<string>): boolean => {
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const base = classBases.get(name);
+    if (!base) return false;
+    if (TS_RADIO_BASE_NAMES.has(base)) return true;
+    return inheritsRadio(base, seen);
+  };
+  for (const name of classBases.keys()) {
+    if (inheritsRadio(name, new Set())) return true;
+  }
+  return false;
+}
+
+function tsSuiteReferencesContractBus(src: string): boolean {
+  const withoutImports = src.replace(/^\s*import\b[\s\S]*?;\s*$/gm, "");
+  for (const provider of CONTRACT_BUS_PROVIDERS) {
+    if (withoutImports.includes(`"${provider}"`) || withoutImports.includes(`'${provider}'`)) {
+      return true;
+    }
+  }
+  for (const helper of CONTRACT_BUS_HELPER_NAMES) {
+    if (new RegExp(`\\b${helper}\\b`).test(withoutImports)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function patchExercisesContracts(
   slug: string,
   options: { patchesRoot: string; reqsByPatch: ReadonlyMap<string, readonly string[]> },
 ): boolean {
   if (!PATCH_SLUG_RE.test(slug)) return false;
+  const tsPath = join(options.patchesRoot, slug, "test-acceptance.ts");
+  if (existsSync(tsPath) && statSync(tsPath).isFile()) {
+    let src: string;
+    try {
+      src = readFileSync(tsPath, "utf8");
+    } catch {
+      return false;
+    }
+    if (!tsSuiteHasRadioTestCase(src)) return false;
+    if (requiresContractBus(slug, options.reqsByPatch)) return true;
+    return tsSuiteReferencesContractBus(src);
+  }
   const testPath = join(options.patchesRoot, slug, "test_acceptance.py");
   if (!existsSync(testPath) || !statSync(testPath).isFile()) return false;
   let src: string;

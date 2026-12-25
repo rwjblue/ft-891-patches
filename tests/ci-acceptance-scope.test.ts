@@ -50,6 +50,10 @@ test("ci contract scope targets changed patches, providers, and harness", () => 
     "tools/acceptance_contracts.py",
     "tools/sim_contracts.py",
     "tools/acceptance.py",
+    "tools/acceptance.ts",
+    "tools/acceptance-contracts.ts",
+    "tools/radiosim.ts",
+    "tools/sim-contracts.ts",
   ]) {
     const [full, filters, reason] = classifyContractScope([harness]);
     assert.equal(full, true, `expected full_contracts for ${harness}`);

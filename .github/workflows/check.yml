@@ -175,6 +175,8 @@ jobs:
           version: 2026.12.2
           cache_save: ${{ !inputs.reviewed_sha }}
 
+      - run: mise run setup
+
       - name: Install H8SX binutils
         env:
           H8_BUILD_JOBS: "4"
@@ -200,8 +202,15 @@ jobs:
       - name: Clone companion repos (ft-891-firmware-study & 891flash) into RUNNER_TEMP
         id: companion
         working-directory: ${{ inputs.reviewed_sha && 'reviewed' || '.' }}
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          MAIN_NODE_MODULES: ${{ github.workspace }}/node_modules
         run: |
+          if [ -n "$REVIEWED_SHA" ]; then
+            ln -sfn "$MAIN_NODE_MODULES" node_modules
+          fi
           git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
+          npm --prefix "$RUNNER_TEMP/ft-891-firmware-study" ci --ignore-scripts --no-audit --no-fund
           if [ -f "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" ]; then
             sim_rev=$(python -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["rev"])' "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml")
             echo "sim_rev=$sim_rev" >> "$GITHUB_OUTPUT"
@@ -216,7 +225,7 @@ jobs:
           git -C "$flash" fetch --depth 1 https://github.com/rwjblue/891flash.git "$revision"
           git -C "$flash" checkout --detach FETCH_HEAD
           git -C "$flash" rev-parse HEAD
-          python -m tools.acceptance --verify-flash-pin --flash-dir "$flash"
+          node tools/acceptance.ts --verify-flash-pin --flash-dir "$flash"
 
       - name: Cache Rust ft891-sim Cargo artifacts
         if: ${{ !inputs.reviewed_sha && steps.companion.outputs.sim_rev != '' }}
@@ -232,7 +241,7 @@ jobs:
 
       - name: Prepare pinned Rust ft891-sim checkout
         if: steps.companion.outputs.sim_rev != ''
-        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh"
+        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh" --napi
 
       - name: Verify stock archive SHA-256 and run dual-MCU acceptance shard ${{ matrix.shard }}
         env:
@@ -254,7 +263,7 @@ jobs:
           runner=(mise -E h8 run test-acceptance)
           if [ -n "$REVIEWED_SHA" ]; then
             test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_SHA"
-            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec python -m tools.acceptance "$@"' bash)
+            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec node tools/acceptance.ts --include-python "$@"' bash)
           fi
           extra_args=()
           if [ "$FULL_CONTRACTS" = "true" ]; then
@@ -281,7 +290,7 @@ jobs:
           runner=(mise -E h8 run test-acceptance)
           if [ -n "$REVIEWED_SHA" ]; then
             test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_SHA"
-            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec python -m tools.acceptance "$@"' bash)
+            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec node tools/acceptance.ts --include-python "$@"' bash)
           fi
           "${runner[@]}" \
             --jobs auto \
@@ -299,7 +308,7 @@ jobs:
           runner=(mise -E h8 run test-acceptance)
           if [ -n "$REVIEWED_SHA" ]; then
             test "$(git -C reviewed rev-parse HEAD)" = "$REVIEWED_SHA"
-            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec python -m tools.acceptance "$@"' bash)
+            runner=(mise -E h8 exec -- bash -c 'cd reviewed && exec node tools/acceptance.ts --include-python "$@"' bash)
           fi
           "${runner[@]}" \
             -j 1 \

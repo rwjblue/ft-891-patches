@@ -2951,6 +2951,37 @@ def _precompile_local_patches(
     return compiled
 
 
+def _write_python_summary_report(
+    *,
+    exit_code: int,
+    tests_run: int,
+    contracts_verified: int,
+    failures: int,
+    errors: int,
+    skipped: int,
+    chunks: int,
+    elapsed_s: float,
+    results: Sequence[dict[str, Any]],
+) -> None:
+    report_path = os.environ.get("FT891_ACCEPTANCE_PYTHON_REPORT_PATH", "").strip()
+    if not report_path:
+        return
+    payload = {
+        "exit_code": exit_code,
+        "tests_run": tests_run,
+        "contracts_verified": contracts_verified,
+        "failures": failures,
+        "errors": errors,
+        "skipped": skipped,
+        "chunks": chunks,
+        "elapsed_s": round(elapsed_s, 3),
+        "results": list(results),
+    }
+    target = Path(report_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def _run_work_items_parallel(
     items: Sequence[_WorkItem],
     *,
@@ -2965,17 +2996,40 @@ def _run_work_items_parallel(
     stock_dsp: bytes | None = None,
 ) -> int:
     if not items:
-        if assert_contracts:
+        allow_zero = os.environ.get("FT891_ACCEPTANCE_ALLOW_ZERO_CONTRACTS") == "1"
+        if assert_contracts and not allow_zero:
             print(
                 "test-acceptance: --assert-contracts matched 0 tests (unselected/skipped != passed)",
                 file=sys.stderr,
                 flush=True,
+            )
+            _write_python_summary_report(
+                exit_code=1,
+                tests_run=0,
+                contracts_verified=0,
+                failures=0,
+                errors=0,
+                skipped=0,
+                chunks=0,
+                elapsed_s=0.0,
+                results=[],
             )
             return 1
         print(
             "\nAcceptance summary (0 tests) across 0 chunks (0 workers) in 0.0s — OK",
             file=sys.stderr,
             flush=True,
+        )
+        _write_python_summary_report(
+            exit_code=0,
+            tests_run=0,
+            contracts_verified=0,
+            failures=0,
+            errors=0,
+            skipped=0,
+            chunks=0,
+            elapsed_s=0.0,
+            results=[],
         )
         return 0
     worker_count = min(jobs, len(items))
@@ -2988,6 +3042,7 @@ def _run_work_items_parallel(
     total_contracts_verified = 0
     chunks_executed = 0
     all_ok = True
+    report_results: list[dict[str, Any]] = []
     compiled_patches = _precompile_local_patches(gcc_image)
 
     with (
@@ -3023,6 +3078,18 @@ def _run_work_items_parallel(
             total_errors += res["errors"]
             total_skipped += res["skipped"]
             total_contracts_verified += res.get("contracts_verified", 0)
+            report_results.append(
+                {
+                    "module": res["module"],
+                    "tests_run": res["tests_run"],
+                    "ok": bool(res["ok"]),
+                    "failures": res["failures"],
+                    "errors": res["errors"],
+                    "skipped": res["skipped"],
+                    "contracts_verified": res.get("contracts_verified", 0),
+                    "elapsed_s": round(float(res["elapsed"]), 3),
+                }
+            )
             if not res["ok"]:
                 all_ok = False
             if not res["ok"]:
@@ -3045,7 +3112,8 @@ def _run_work_items_parallel(
                 print(res["output"].rstrip(), file=sys.stderr, flush=True)
 
     wall_s = time.monotonic() - t_all
-    if assert_contracts and total_contracts_verified == 0:
+    allow_zero = os.environ.get("FT891_ACCEPTANCE_ALLOW_ZERO_CONTRACTS") == "1"
+    if assert_contracts and total_contracts_verified == 0 and not allow_zero:
         all_ok = False
         print(
             "test-acceptance: --assert-contracts verified 0 tests (unselected/skipped != passed)",
@@ -3068,7 +3136,19 @@ def _run_work_items_parallel(
         file=sys.stderr,
         flush=True,
     )
-    return 0 if all_ok else 1
+    exit_code = 0 if all_ok else 1
+    _write_python_summary_report(
+        exit_code=exit_code,
+        tests_run=total_tests,
+        contracts_verified=total_contracts_verified,
+        failures=total_failures,
+        errors=total_errors,
+        skipped=total_skipped,
+        chunks=chunks_executed,
+        elapsed_s=wall_s,
+        results=report_results,
+    )
+    return exit_code
 
 
 def _order_modules_for_parallel(modules: Sequence[Path]) -> list[Path]:
@@ -3442,19 +3522,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     set_active_session(session)
     try:
+        t_single = time.monotonic()
         suite = unittest.TestSuite()
         for idx, item in enumerate(work_items):
             suite.addTests(_load_work_item_suite(item, idx=idx))
         runner = unittest.TextTestRunner(verbosity=verbosity)
         result = runner.run(suite)
-        if assert_contracts and session.contracts_verified_count == 0:
+        wall_s = time.monotonic() - t_single
+        allow_zero = os.environ.get("FT891_ACCEPTANCE_ALLOW_ZERO_CONTRACTS") == "1"
+        zero_contract_fail = (
+            bool(assert_contracts)
+            and session.contracts_verified_count == 0
+            and not allow_zero
+        )
+        if zero_contract_fail:
             print(
                 "test-acceptance: --assert-contracts verified 0 tests (unselected/skipped != passed)",
                 file=sys.stderr,
                 flush=True,
             )
-            return 1
-        return 0 if result.wasSuccessful() else 1
+        exit_code = 0 if (result.wasSuccessful() and not zero_contract_fail) else 1
+        _write_python_summary_report(
+            exit_code=exit_code,
+            tests_run=result.testsRun,
+            contracts_verified=session.contracts_verified_count,
+            failures=len(result.failures),
+            errors=len(result.errors),
+            skipped=len(result.skipped),
+            chunks=len(work_items),
+            elapsed_s=wall_s,
+            results=[
+                {
+                    "module": ", ".join(item.label for item in work_items),
+                    "tests_run": result.testsRun,
+                    "ok": result.wasSuccessful() and not zero_contract_fail,
+                    "failures": len(result.failures),
+                    "errors": len(result.errors),
+                    "skipped": len(result.skipped),
+                    "contracts_verified": session.contracts_verified_count,
+                    "elapsed_s": round(wall_s, 3),
+                }
+            ],
+        )
+        return exit_code
     finally:
         set_active_session(None)
         session.close()

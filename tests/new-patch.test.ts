@@ -66,10 +66,10 @@ test("scaffoldPatch produces valid structure and allocations", () => {
     verifyPatchStructure(patchesDir, catalog);
     validateAllocations(discoverPatchSpecPaths(patchesDir), upstream);
 
-    unlinkSync(join(patchesDir, "alpha-mod", "test_acceptance.py"));
+    unlinkSync(join(patchesDir, "alpha-mod", "test-acceptance.ts"));
     assert.throws(
       () => verifyPatchStructure(patchesDir, catalog),
-      /missing required file test_acceptance\.py/,
+      /missing required acceptance suite/,
     );
   });
 });

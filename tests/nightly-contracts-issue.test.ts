@@ -305,6 +305,19 @@ test("dry-run makes zero mutations and missing shards fail closed", t => {
   assert.equal(failedJobReports.at(-1)!.failures[0].rule, "shard.job_failed");
 });
 
+test("parseShardLog aggregates multiple Acceptance summary lines in dual-mode shards", () => {
+  const rep = parseShardLog({
+    shard: "1/4",
+    exitCode: 0,
+    logText:
+      "Acceptance summary (10 tests, contracts_verified=6) across 2 chunks (2 workers) in 12.0s — OK\n" +
+      "Acceptance summary (90 tests, contracts_verified=74) across 38 chunks (4 workers) in 880.0s — OK\n",
+  });
+  assert.equal(rep.passed, true);
+  assert.equal(rep.testsRun, 100);
+  assert.equal(rep.contractsVerified, 80);
+});
+
 test("nightly workflow invariants hold", () => {
   const wfPath = join(REPO_ROOT, ".github/workflows/nightly-contracts.yml");
   const text = readFileSync(wfPath, "utf8");

@@ -110,13 +110,9 @@ export function parseShardLog(params: {
 
   let testsRun = 0;
   let contractsVerified = 0;
-  let lastSummary: RegExpExecArray | null = null;
   for (const m of logText.matchAll(SUMMARY_RE)) {
-    lastSummary = m;
-  }
-  if (lastSummary !== null) {
-    testsRun = Number.parseInt(lastSummary[1], 10);
-    contractsVerified = Number.parseInt(lastSummary[2], 10);
+    testsRun += Number.parseInt(m[1], 10);
+    contractsVerified += Number.parseInt(m[2], 10);
   }
 
   const lines = splitLines(logText);

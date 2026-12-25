@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Built the native Node 24 TypeScript Dual-MCU Acceptance Harness (`tools/radiosim.ts`, `tools/acceptance.ts`, `tools/acceptance-contracts.ts`) powered by `ft891-sim-napi`, ported offline harness and contract unit tests (`tests/acceptance-harness.test.ts`, `tests/acceptance-contracts.test.ts`), wired dual-mode TypeScript + Python execution in `mise/tasks/test-acceptance` and CI, updated `verify-patches`/`new-patch` to support `test-acceptance.ts`, and migrated `patches/eco-dim` and `patches/idle-sleep` as pilot suites."
