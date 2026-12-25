@@ -276,10 +276,10 @@ cessb_poly_tap_loop:
     OR.L1     A8, A0, A1           ; &interp_i[idx]
     LDW.D1T1  *A1, A4              ; interp_i[idx] (ready at cycle 9)
     LDW.D1T1  *+A1[8], A5          ; interp_q[idx] (ready at cycle 10)
-    INTSP.L2  B4, B4               ; B4 ready! (INTSP ready at cycle 10)
+    INTSP.L2  B4, B4               ; B4 ready! (INTSP retires on .L2 at i+3, ready at i+4)
     ADD.L2    B5, B7, B5
-    ADD.L1    -1, A3, A3
-    ADD.L2    -1, B0, B0
+    ADD.L2    -1, B0, B0           ; i+2 on .L2 (clears INTSP.L2 write port at i+3)
+    ADD.L1    -1, A3, A3           ; i+3 on .L1 (disjoint from .L2 write port)
     MPYSP.M1X A4, B4, A6           ; A4 & B4 both ready!
     MPYSP.M1X A5, B4, A7           ; A5 & B4 both ready!
     NOP       3

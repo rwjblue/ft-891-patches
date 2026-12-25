@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Fixed a C6746 `.L2` functional-unit write-port collision in `cessb` `0.2.3` (`cessb_poly_tap_loop`) introduced by the Distribution 17 cave compaction that stalled TX audio and froze transmit when `PROC` and Menu `19-13` (`CESSB`) were enabled on physical hardware (`DSP 02-05` / `CS4270` only; simulator tested, hardware re-verification pending)."
+mods = ["cessb"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/328"]

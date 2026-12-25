@@ -43,7 +43,7 @@ describe("patches/cat-dvs-upload DSP target", () => {
   const obj = assembledObjs[0];
 
   test("spec metadata, allocations, and hardware guard", () => {
-    assert.equal(spec.version, "0.1.2");
+    assert.equal(spec.version, "0.1.3");
     assert.deepEqual(spec.conflicts, []);
     assert.deepEqual(new Set(spec.targetNames), new Set(["main", "dsp"]));
     assert.equal(dsp.release, "02-05");

@@ -4,7 +4,7 @@
 > The DSP half of this patch targets **only** FT-891 radios running stock **DSP `02-05`** (`Menu 18-02 DSP VERSION == 02-05`, Cirrus Logic **`CS4270`** audio codec).
 > It is **incompatible** with `V02-06` and rev-5 `V02-08` (`TLV320AIC3204`) hardware. Always confirm `Menu 18-02` displays `02-05` before building or flashing any DSP image.
 
-> **Status: Simulator-verified (`cpu`, v0.1.0).** Verified by offline H8SX + C674x assembly, static pipeline-hazard and EMIFA/NOR-write audits, IMA-ADPCM codec parity tests, solo + `ft891_scope` + `dsp-idle` `.dat` composition under the 128 KiB NOR ceiling, and full Tri-MCU `RadioSim` acceptance (CH1–CH5 erase, Raw bit-exact upload/readback/playback, Processed Speech Processor + TX EQ + Passband upload/readback/playback, TX-active and unpatched-DSP guards, zero SBL faults). Physical radio bench verification is pending — see [the bench checklist](bench-card.md) and [#241](https://github.com/rwjblue/ft-891-patches/issues/241).
+> **Status: Simulator-verified (`cpu`, v0.1.3).** Verified by offline H8SX + C674x assembly, static pipeline-hazard (load/FP4/write-port) and EMIFA/NOR-write audits, IMA-ADPCM codec parity tests, solo + `ft891_scope` + `dsp-idle` `.dat` composition under the 128 KiB NOR ceiling, and full Tri-MCU `RadioSim` acceptance (CH1–CH5 erase, Raw bit-exact upload/readback/playback, Processed Speech Processor + TX EQ + Passband upload/readback/playback, TX-active and unpatched-DSP guards, zero SBL faults). Physical radio bench verification is pending — see [the bench checklist](bench-card.md) and [#241](https://github.com/rwjblue/ft-891-patches/issues/241).
 
 ## What it does
 

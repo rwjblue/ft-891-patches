@@ -7,7 +7,7 @@
 > 3. **DO NOT PROCEED** if `Menu 18-02` displays **`02-06`**, **`02-08`** (rev-5 `TLV320AIC3204` codec), or anything other than `02-05`. Flashing a `02-05` DSP image onto `V02-06`/`V02-08` hardware will break DSP audio/codec operation.
 > 4. Verify your local stock `AH065_V0205.dat` SHA-256 matches `c5ca7361d8baa5891994c54baf94b1f879a7e504bc2a3f8f3e4181c7f7d53600` (124,260 bytes) and keep stock `AH065_M_V0110.SFL` + `AH065_V0205.dat` ready for rollback.
 
-Use this checklist when verifying `patches/cat-dvs-upload` v0.1.0 (`MAIN 01-10` + `DSP 02-05` / `CS4270` only) on a physical FT-891 connected to a **50 Ω dummy load** at **13.8 V**.
+Use this checklist when verifying `patches/cat-dvs-upload` v0.1.3 (`MAIN 01-10` + `DSP 02-05` / `CS4270` only) on a physical FT-891 connected to a **50 Ω dummy load** at **13.8 V**.
 
 ## Pre-flight & recovery readiness
 
