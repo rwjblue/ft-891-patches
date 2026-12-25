@@ -74,7 +74,7 @@ substitute a different branch.
 Holding BAND opened MODE SELECT on [one paired build, `0CC-000QC7`](docs/bench-2026-12-12.md#paired-main-and-panel).
 That behavior matches the Band Up/Down 1.1 fix for [#73](https://github.com/rwjblue/ft-891-patches/issues/73).
 The original manifest is missing, so this doesn't verify the pinned file.
-The [simulator regression suite](tests/acceptance/test_bandupdown.py) tests
+The [simulator regression suite](tests/acceptance/test-bandupdown.ts) tests
 the pin alone and with the earlier `0CC-000QW3` MAIN selection and stock PANEL.
 
 ## Before a bench trial
@@ -99,7 +99,7 @@ mise -E h8 run bench-kit --zip "$ZIP" --out-dir "$KIT"
 
 Read `BENCH_COMMANDS.md` and `SHA256SUMS.txt` in the kit. Each candidate
 starts from stock. [The stage definitions](tools/bench_kit.py) are the
-authority for exactly what went into it. The [mixed-pair acceptance test](tests/acceptance/test_bench_kit.py)
+authority for exactly what went into it. The [mixed-pair acceptance test](tests/acceptance/test-bench-kit.ts)
 boots combinations of complete images; it cannot simulate recovery from an
 interrupted write.
 

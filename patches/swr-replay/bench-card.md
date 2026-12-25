@@ -26,7 +26,7 @@ From the checkout root, run `mise -E h8 run verify-all swr-replay`.
   Check the progressing and completed PANEL record, LCD marker bytes,
   cursor motion, cancellation, dismissal and lease cleanup. Compare the
   scope span, frequencies and softkeys with stock, not the noise samples.
-- The [session tests](../../tests/acceptance/test_swr_session.py) include
+- The [session tests](../../tests/acceptance/test-swr-session.ts) include
   separate images with a short lease, missing PANEL acknowledgements,
   a simulated lifecycle fault and a one-frame warning toast. Interrupt a
   partial trace and check that it stays discarded after recovery. In a

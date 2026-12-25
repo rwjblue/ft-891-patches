@@ -70,7 +70,7 @@ a payload count or an every-pass check.
 
 [SWEEP](https://github.com/rwjblue/ft-891-patches/issues/101) can use
 Lifecycle for session cleanup, **not** as an independent carrier deadline.
-The [RadioSim tests](../tests/acceptance/test_swr_stop.py) observe MAIN
+The [RadioSim tests](../tests/acceptance/test-swr-stop.ts) observe MAIN
 01-10 and PANEL 01-01 with Quick Tune as the existing carrier owner (2.0 baseline, 2.1 via [TX Bus](../patches/tx-bus/README.md)).
 The baseline doesn't change the sequencer, watchdog firmware or power
 hooks. The separate interrupt experiment below injects a one-shot stop.
@@ -125,7 +125,7 @@ It isn't a proposed RF deadline.
 The one-shot tests also run with the twelve companions **and** ATAS Tune
 installed. In a separate control with only stock mic PTT requesting TX,
 the interrupt leaves the gate high. ATAS isn't driving the motor here.
-The [tests](../tests/acceptance/test_swr_stop.py) check the original vector,
+The [tests](../tests/acceptance/test-swr-stop.ts) check the original vector,
 watchdog progress, power lock and recovery. No normal patch takes this vector.
 
 **Decision:** share Quick Tune’s existing behavior, not a global unkey.

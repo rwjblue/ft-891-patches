@@ -1014,10 +1014,11 @@ class AcceptanceHarnessOfflineTests(unittest.TestCase):
         ]
         if cat_atas_items:
             self.assertTrue(all(len(i.method_names) == 1 for i in cat_atas_items))
-        bench_items = [
-            i for i in items if i.rel == "tests/acceptance/test_bench_kit.py"
-        ]
-        self.assertGreaterEqual(len(bench_items), 4)
+        if any(m.name == "test_bench_kit.py" for m in modules):
+            bench_items = [
+                i for i in items if i.rel == "tests/acceptance/test_bench_kit.py"
+            ]
+            self.assertGreaterEqual(len(bench_items), 4)
 
     def test_snapshot_cache_reuses_boots_across_sessions_and_isolates_fram_tags(
         self,
