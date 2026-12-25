@@ -1,7 +1,7 @@
 ; FT-891 Controlled-Envelope SSB (CESSB) Speech Processor (DSP 02-05 / CS4270 only).
 ;
 ; Compact single-table Q17 79-tap Kaiser(5.0) FIR + symmetric Q15 64-tap polyphase
-; implementation placed at L2 SRAM 0x1183D000 (32-byte aligned, non-compact).
+; implementation placed at L2 SRAM 0x11836000 (32-byte aligned, non-compact).
 ; Scratch L2 RAM: 0x11839000..0x11839CFF (3328 B):
 ;   0x11839000..0x11839BFF : 6 x 512 B (128-float) power-of-2 FIR delay rings
 ;   0x11839C00..0x11839C3F : 2 x 32 B (8-float) 1:8 polyphase interpolator rings

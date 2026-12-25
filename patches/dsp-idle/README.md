@@ -16,7 +16,7 @@ Stock FT-891 DSP `02-05` (`TMS320C6746` at `368.64 MHz`) busy-spins 100% in `dsp
    - Removes the unconditional `SPIDAT0 = 0` self-retrigger at `0x11812ed4` (clearing the parallel `p`-bit on `0x11812ed0`).
    - Adjusts the `LED1` phase-wrap counter at `0x11812f00` from `10000` to `51` so `LED1` keeps its exact ~208 ms blink period at 250 Hz.
    - Removes the 50%-duty-cycle averaging skip at `0x11812f64` and makes `MVK.L2 7, B0` at `0x11812f68` unconditional so `ILC = 7` always initializes the 8-pair `SPLOOP` averaging loop (preventing a 40-second AGC/S-meter freeze at 250 Hz).
-2. **Replaces the `dsp_main` busy-spin loop** (`0x11815170` `B.S1 dsp_idle_loop` -> `0x1183E000` cave):
+2. **Replaces the `dsp_main` busy-spin loop** (`0x11815170` `B.S1 dsp_idle_loop` -> `0x11836700` cave):
    - Always runs `dsp_uart0_cmd_task` (`0x1180eb20`).
    - When `dsp_audio_frame_ready` (`0x11825c9c`, set at 250 Hz by `INT5`) is nonzero, writes `0` to `SPIDAT0` (`0x01f0e038`) right before `CALLP dsp_main_process_task` (`0x11804a84`), so the `~20.8 µs` SPI1 conversion finishes while the CPU is already awake (zero extra `INT7` wakeups from `IDLE`, zero changes to hot 3 kHz `dsp_isr_int5`).
    - Skips `IDLE` whenever `dsp_uart0_rx_count` (`0x11833246`), `dsp_tx_active_flag` (`0x11825c86`), or `dsp_dvs_stage` (`0x11833310`, NOR flash voice-memory state machine) is nonzero.
@@ -33,7 +33,7 @@ Stock FT-891 DSP `02-05` (`TMS320C6746` at `368.64 MHz`) busy-spins 100% in `dsp
 - **Target:** DSP `02-05` (`CS4270` codec only). Zero MAIN or PANEL changes.
 - **Requires:** None (standalone).
 - **Conflicts:** None.
-- **Stacks cleanly with `ft891_scope`, `cat-dvs-upload`, and `cessb`:** Uses `0x1183E000..0x1183E11F` (288 B), completely disjoint from `ft891_scope`'s hook (`0x1180EB24`), FFT buffers (`0x1183A000..0x1183C3FF`), cave (`0x1183F000..0x1183FE87`), and virtual peek (`0x1183FF00..0x1183FFFF`), as well as `cat-dvs-upload` (`0x1183E200..0x1183E63F`) and `cessb` (`0x1183D000..0x1183D65F`). Full 4-way combined `.dat` size (`131,020 B`) stays safely under the `131,072 B` (`0x20000`, 2 × 64 KiB) NOR sector ceiling (`52 B` headroom).
+- **Stacks cleanly with `ft891_scope`, `ft891_eq`, `cat-dvs-upload`, and `cessb`:** Uses `0x11836700..0x1183681F` (288 B), completely disjoint from `ft891_scope`'s hook (`0x1180EB24`), FFT buffers (`0x1183A000..0x1183C3FF`), cave (`0x1183F000..0x1183FE87`), and virtual peek (`0x1183FF00..0x1183FFFF`), `ft891_eq` (`0x1183A000..0x1183FE60`), `cat-dvs-upload` (`0x11836900..0x11836D3F`), and `cessb` (`0x11836000..0x1183665F`). Full 4-way combined `.dat` size (`131,020 B`) stays safely under the `131,072 B` (`0x20000`, 2 × 64 KiB) NOR sector ceiling (`52 B` headroom).
 - **Excluded from universal `bench-kit` Stage 2D:** Opt-in only via `--include-dsp-0205` with explicit `Menu 18-02 == 02-05` verification.
 
 ## Resource footprint
@@ -42,7 +42,7 @@ Stock FT-891 DSP `02-05` (`TMS320C6746` at `368.64 MHz`) busy-spins 100% in `dsp
 | --- | --- | --- |
 | DSP `02-05` in-place edits | `0x11812ed0`, `0x11812ed4`, `0x11812f00`, `0x11812f64`, `0x11812f68` | 5 words in `dsp_isr_int7` (250 Hz `SPI1` throttle + continuous AGC/S-meter averaging + 208 ms `LED1` blink). |
 | DSP `02-05` hooks | `0x1180928c` (`CALLP.S2 dsp_auto_notch_gate, B3 \|\|`), `0x11809294` (`CALLP.S2 dsp_dnr_gate, B3 \|\|`), `0x11815170` (`B.S1 dsp_idle_loop`) | Preserves parallel `p`-bit in non-compact FP `0x11809280`; reuses stock `0x11815174` `NOP 5`. |
-| DSP L2 cave | `0x1183E000`–`0x1183E11F` (288 B) | 68 active instructions + 4 `NOP` padding words = 9 non-compact 32-byte fetch packets; zero EMIFA (`0x60000000`) references. |
+| DSP L2 cave | `0x11836700`–`0x1183681F` (288 B) | 68 active instructions + 4 `NOP` padding words = 9 non-compact 32-byte fetch packets; zero EMIFA (`0x60000000`) references. |
 | DSP L2 RAM / Stack | `0 B` L2 RAM, `0 B` stack | Uses only caller-saved `A0..A7`, `B0`, and `B3`. |
 | MAIN / PANEL | `0 B` | DSP-only patch (`"format": "dat-l2"`). |
 

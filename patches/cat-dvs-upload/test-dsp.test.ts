@@ -22,7 +22,7 @@ import {
 const PATCH_DIR = import.meta.dirname;
 const SPEC_PATH = join(PATCH_DIR, "patch.toml");
 
-const CAVE_BASE = 0x1183e200;
+const CAVE_BASE = 0x11836900;
 const CAVE_SIZE = 1088;
 
 function syntheticStockDat(): Uint8Array {
@@ -43,7 +43,7 @@ describe("patches/cat-dvs-upload DSP target", () => {
   const obj = assembledObjs[0];
 
   test("spec metadata, allocations, and hardware guard", () => {
-    assert.equal(spec.version, "0.1.1");
+    assert.equal(spec.version, "0.1.2");
     assert.deepEqual(spec.conflicts, []);
     assert.deepEqual(new Set(spec.targetNames), new Set(["main", "dsp"]));
     assert.equal(dsp.release, "02-05");

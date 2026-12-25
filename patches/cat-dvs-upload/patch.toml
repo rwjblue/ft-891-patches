@@ -1,5 +1,5 @@
 name = "FT-891 USB CAT DVS Voice-Memory Upload & Readback (DS01, DSP 02-05 / CS4270 only)"
-version = "0.1.1"
+version = "0.1.2"
 note = "Upload and read back DVS voice memories (CH1-CH5) digitally over the existing single-cable USB CAT port using the unused DS command prefix (DS01 protocol, 4-bit IMA-ADPCM over uppercase hex). Supports Processed mode (P, default: runs stock TX Speech Processor, 3-band TX Parametric EQ, and TX Passband filter identically to hand-mic recording) and Raw mode (R: bit-exact bypass for pre-mastered clips and verification), plus strictly clamped read-only flash readback ([0x60180000, 0x60400000)). All flash erases and writes execute exclusively through unmodified stock DSP DVS routines. Strictly DSP 02-05 (CS4270 codec hardware) only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios. Stacks simultaneously with ft891_scope, dsp-idle, and cessb under the 128 KiB 2-sector NOR ceiling. Simulator tested only."
 
 [testing]
@@ -20,8 +20,8 @@ end = 0x11838480
 note = "512-sample lock-free SPSC PCM ring (1024 B) + upload/ADPCM/readback control and scratch block (128 B)"
 
 [[allocations.dsp_l2_cave]]
-start = 0x1183e200
-end = 0x1183e640
+start = 0x11836900
+end = 0x11836d40
 note = "DS01 DSP UART0 0x78/0x79/0xF8/0xF9 + INT5 recording hook + IMA-ADPCM step table (1088 B)"
 
 [target.main]
@@ -74,7 +74,7 @@ incompatible_dsp_versions = ["02-06", "02-08"]
 allow_dvs_nor_reads = true
 
 [[target.dsp.place]]
-address = 0x1183e200
+address = 0x11836900
 size = 1088
 sources = ["dsp_entry.s"]
 over = "erased"

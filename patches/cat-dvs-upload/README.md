@@ -60,7 +60,7 @@ node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART erase --
 - **Conflicts:** None.
 - **Stacks cleanly with `ft891_scope`, `dsp-idle`, `cessb`, and `voice-memory-repeat`:**
   - MAIN hooks (`0x019418`, `0x01F022`, `0x0203DE`) are completely disjoint from `ft891_scope` (`0x0192DB`, `0x01EF57`, `0x02031E`), `cessb` (`0x01FBE2`), and `voice-memory-repeat` (`0x0203FE`).
-  - DSP hooks (`0x11804064`, `0x1180EBE0`, `0x1180EC70`), L2 RAM (`0x11838000..0x1183847F`), and L2 cave (`0x1183E200..0x1183E63F`) are completely disjoint from `ft891_scope` (`0x1180EB24`, `0x1183A000..0x1183C3FF`, `0x1183F000..0x1183FFFF`), `dsp-idle` (`0x1180928C`, `0x11809294`, `0x11812ED0..F68`, `0x11815170`, `0x1183E000..0x1183E11F`), and `cessb` (`0x1180A6CC`, `0x11815C70`, `0x11839000..0x11839CFF`, `0x1183D000..0x1183D65F`).
+  - DSP hooks (`0x11804064`, `0x1180EBE0`, `0x1180EC70`), L2 RAM (`0x11838000..0x1183847F`), and L2 cave (`0x11836900..0x11836D3F`) are completely disjoint from `ft891_scope` (`0x1180EB24`, `0x1183A000..0x1183C3FF`, `0x1183F000..0x1183FFFF`), `ft891_eq` (`0x1183A000..0x1183FE60`), `dsp-idle` (`0x1180928C`, `0x11809294`, `0x11812ED0..F68`, `0x11815170`, `0x11836700..0x1183681F`), and `cessb` (`0x1180A6CC`, `0x11815C70`, `0x11839000..0x11839CFF`, `0x11836000..0x1183665F`).
   - Full 4-way `ft891_scope` + `dsp-idle` + `cat-dvs-upload` + `cessb` DSP `.dat` is **131,020 B** (`52 B` headroom under the `131,072 B` 2-sector NOR ceiling).
 - **Safe if only MAIN is flashed:** Without the matching DSP `02-05` patch, `0xF8` returns `0x0000` (bit 15 = 0), so `DS01I` reports `ready=0` and `DS01E`/`DS01S`/`DS01R` refuse cleanly with `?;`.
 
@@ -72,7 +72,7 @@ node patches/cat-dvs-upload/dvs-upload.ts --port /dev/cu.SLAB_USBtoUART erase --
 | MAIN `01-10` hooks | `0x019418` (`ptr`), `0x01F022` (`jmp`), `0x0203DE` (`jmp`) | Unused `DS` CAT slot + 1-byte poll `0xF8`/`0xF9` TX/RX capture. |
 | MAIN RAM | `0xFF9600`–`0xFF9617` (`24 B`) | Volatile poll status, sequence state, and 16-byte readback staging buffer. |
 | DSP `02-05` hooks | `0x11804064`, `0x1180EBE0`, `0x1180EC70` (`CALLP \|\|`) | Preserves parallel `p`-bit at all 3 sites. |
-| DSP L2 cave | `0x1183E200`–`0x1183E63F` (`1,088 B`) | UART0 `0x78`/`0x79`/`0xF8`/`0xF9` + INT5 recording hook + IMA-ADPCM step table. |
+| DSP L2 cave | `0x11836900`–`0x11836D3F` (`1,088 B`) | UART0 `0x78`/`0x79`/`0xF8`/`0xF9` + INT5 recording hook + IMA-ADPCM step table. |
 | DSP L2 RAM | `0x11838000`–`0x1183847F` (`1,152 B`) | 512-sample lock-free SPSC PCM ring (`1,024 B`) + control/scratch block (`128 B`). |
 | PANEL / FRAM | `0 B` | Zero PANEL or FRAM usage. |
 

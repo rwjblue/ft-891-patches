@@ -1,6 +1,6 @@
 name = "FT-891 DSP Idle Sleep, SPI1 Throttle & DNR/DNF Gating (DSP 02-05 / CS4270 only)"
-version = "0.2.1"
-note = "Simulator-verified DSP power-reduction mod for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). Throttles SPI1/INT7 S-meter ADC polling from ~48 kHz to 250 Hz (with matching LED1 blink threshold and continuous AGC/S-meter averaging), gates dsp_dnr_update and dsp_auto_notch_run off when DNR/DNF are disabled (with click-free state resets on disable and an in-place [-0.9f, +0.9f] audio limiter matching stock DNF-OFF behavior), and puts the TMS320C6746 CPU into megamodule power-down IDLE (PDCCMD.MEGPD = 1) between idle main-loop passes while keeping UART0, active TX, and DVS/NOR flash awake. Uses 288 B DSP L2 cave (0x1183E000), 0 B L2 RAM, and 0 MAIN/PANEL changes; stacks simultaneously with ft891_scope, cat-dvs-upload, and cessb under the 128 KiB 2-sector NOR ceiling."
+version = "0.2.2"
+note = "Simulator-verified DSP power-reduction mod for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios). Throttles SPI1/INT7 S-meter ADC polling from ~48 kHz to 250 Hz (with matching LED1 blink threshold and continuous AGC/S-meter averaging), gates dsp_dnr_update and dsp_auto_notch_run off when DNR/DNF are disabled (with click-free state resets on disable and an in-place [-0.9f, +0.9f] audio limiter matching stock DNF-OFF behavior), and puts the TMS320C6746 CPU into megamodule power-down IDLE (PDCCMD.MEGPD = 1) between idle main-loop passes while keeping UART0, active TX, and DVS/NOR flash awake. Uses 288 B DSP L2 cave (0x11836700), 0 B L2 RAM, and 0 MAIN/PANEL changes; stacks simultaneously with ft891_scope, cat-dvs-upload, and cessb under the 128 KiB 2-sector NOR ceiling and stays L2-disjoint from ft891_eq."
 
 [testing]
 status = "cpu"
@@ -10,8 +10,8 @@ note = "Verified offline (C674x assembly, static hazard audit, AH065_V0205.dat s
 dsp_l2_ram = []
 
 [[allocations.dsp_l2_cave]]
-start = 0x1183e000
-end = 0x1183e120
+start = 0x11836700
+end = 0x11836820
 note = "dsp_idle_loop + dsp_dnr_gate + dsp_auto_notch_gate C674x cave (288 B, 9 non-compact fetch packets)"
 
 [target.dsp]
@@ -21,7 +21,7 @@ compatible_dsp_versions = ["02-05"]
 incompatible_dsp_versions = ["02-06", "02-08"]
 
 [[target.dsp.place]]
-address = 0x1183e000
+address = 0x11836700
 sources = ["dsp_entry.s"]
 over = "erased"
 size = 288
