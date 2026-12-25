@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported dual-MCU acceptance suites for `shift-multi`, `mode-select`, `profiles`, `band-badge`, `ctcss-lpf-sync`, and `band-key` from Python (`test_acceptance.py`) to native Node TypeScript (`test-acceptance.ts`), replacing the private ctypes dial call in `mode-select` with `sim.turnMainDial`."
