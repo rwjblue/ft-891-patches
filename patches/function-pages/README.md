@@ -164,7 +164,7 @@ timeout. No new stock hooks.
 
 The [CAT picker](../softkey-pages/fk-actions.s) joins the [permanent typed
 IDs](../softkey-pages/fk-pages.s) to the installed descriptors by code.
-[Offline tests](../../tests/test_fk.py) check that mapping against every
+[Offline tests](../../tests/fk.test.ts) check that mapping against every
 owner. Policy comes only from the selected build's generated rows. Walk in
 code order, skipping holes, unknown IDs, wrong kinds, malformed rows and
 ambiguous codes (even a malformed duplicate). Count valid callbacks the

@@ -7,6 +7,10 @@ backup or bit-exact SHA-256 verification.
 
 Standard library only for codec, WAV resampling, and protocol logic; optional
 `pyserial` is imported lazily only when opening a hardware serial device.
+
+Compatibility module retained for unmigrated `patches/cat-dvs-upload/test_acceptance.py`
+until Tier 3 ports it to TypeScript (canonical implementation:
+`patches/cat-dvs-upload/dvs-upload.ts`).
 """
 
 from __future__ import annotations
