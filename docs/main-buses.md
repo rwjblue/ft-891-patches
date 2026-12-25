@@ -221,7 +221,7 @@ calibration and detector inputs, not the answers or the next frequency.
   well as both VFOs, RX settings, power, accessory state and FRAM writes.
 
 Run `mise -E h8 run test-acceptance swr-sweep` with the
-[local prerequisites](../CONTRIBUTING.md). The [tests](../patches/swr-sweep/test_acceptance.py)
+[local prerequisites](../CONTRIBUTING.md). The [tests](../patches/swr-sweep/test-acceptance.ts)
 now exercise the actual patch manifests without substituting a test build.
 TX Bus 0.8 owns Owner 2 relay-held sweep operations (`0x0208` start pass,
 `0x0209` blank RF gate, `0x020a` unblank RF gate) alongside legacy `0x0201`
