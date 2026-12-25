@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported 7 per-patch dual-MCU acceptance suites (`cat-atas-tune`, `dynamic-power`, `us-60m-vfo`, `scope-auto-level`, `scope-band-switch`, `atas-tune`, `true-ipo`) from Python `test_acceptance.py` to native Node 24 TypeScript `test-acceptance.ts`."
