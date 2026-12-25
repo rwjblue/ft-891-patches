@@ -1,7 +1,6 @@
-/** Offline unit tests for tools/patchbuild.ts (plus TS-vs-Python parity checks). */
+/** Offline unit tests for tools/patchbuild.ts. */
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   linkSync,
@@ -978,22 +977,31 @@ parallel = true
   });
 });
 
-test("TypeScript buildPatch matches Python patchbuild.py byte-for-byte on offline specs", () => {
+test("buildPatch emits deterministic offline patch JSON for DSP and bytes-only specs", () => {
   withTempDir(tmp => {
     for (const slug of ["dsp-idle", "true-ipo"]) {
       const specPath = join(ROOT, "patches", slug, "patch.toml");
-      const tsOut = join(tmp, `ts-${slug}.json`);
-      const pyOut = join(tmp, `py-${slug}.json`);
-      buildPatch(specPath, tsOut);
-      execFileSync("python", ["-m", "tools.patchbuild", specPath, "--out", pyOut], {
-        cwd: ROOT,
-        stdio: "pipe",
-      });
-      assert.equal(
-        readFileSync(tsOut, "utf8"),
-        readFileSync(pyOut, "utf8"),
-        `JSON mismatch for ${slug}`,
-      );
+      const outA = join(tmp, `a-${slug}.json`);
+      const outB = join(tmp, `b-${slug}.json`);
+      buildPatch(specPath, outA);
+      buildPatch(specPath, outB);
+      const jsonA = readFileSync(outA, "utf8");
+      const jsonB = readFileSync(outB, "utf8");
+      assert.equal(jsonA, jsonB, `non-deterministic output for ${slug}`);
+      const doc = JSON.parse(jsonA) as {
+        name: string;
+        version: string;
+        targets: Record<string, { format?: string; regions?: unknown[]; sections?: unknown[] }>;
+      };
+      assert.ok(doc.name.length > 0);
+      assert.ok(Object.keys(doc.targets).length > 0);
+      if (slug === "dsp-idle") {
+        assert.equal(doc.targets.dsp.format, "dat-l2");
+        assert.ok((doc.targets.dsp.sections?.length ?? 0) > 0);
+        assert.ok((doc.targets.dsp.regions?.length ?? 0) > 0);
+      } else {
+        assert.ok((doc.targets.main.regions?.length ?? 0) > 0);
+      }
     }
   });
 });

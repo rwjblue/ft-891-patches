@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Retired Python and Ruff completely from `ft-891-patches` (0 `.py` files remaining), porting `tools/cat-pty.ts` to a zero-Python POSIX C99 bridge, adding `tools/ci-helpers.ts` for GitHub Actions workflows, requiring `test-acceptance.ts` in `tools/verify-patches.ts`, and removing Python and Ruff from `mise.toml`, `mise.lock`, tasks, and CI."

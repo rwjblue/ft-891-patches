@@ -12,9 +12,6 @@ const ACCEPTANCE_EXEMPT_PATTERNS: readonly RegExp[] = [
 ];
 
 const FULL_CONTRACT_TRIGGER_PATHS = new Set<string>([
-  "tools/acceptance.py",
-  "tools/acceptance_contracts.py",
-  "tools/sim_contracts.py",
   "tools/acceptance.ts",
   "tools/acceptance-contracts.ts",
   "tools/radiosim.ts",
@@ -145,216 +142,6 @@ function requiresContractBus(slug: string, reqsByPatch: ReadonlyMap<string, read
   return false;
 }
 
-interface PyToken {
-  kind: "ident" | "string" | "punct" | "newline";
-  value: string;
-  col: number;
-}
-
-function tokenizePython(src: string): PyToken[] {
-  const tokens: PyToken[] = [];
-  const len = src.length;
-  let i = 0;
-  let lineStart = 0;
-
-  while (i < len) {
-    const ch = src[i];
-    if (ch === "\n") {
-      tokens.push({ kind: "newline", value: "\n", col: i - lineStart });
-      i++;
-      lineStart = i;
-      continue;
-    }
-    if (ch === " " || ch === "\t" || ch === "\r") {
-      i++;
-      continue;
-    }
-    if (ch === "#") {
-      while (i < len && src[i] !== "\n") i++;
-      continue;
-    }
-
-    // String literal with optional 1-2 char prefix (r, b, f, u, etc.).
-    let prefixLen = 0;
-    if (/[rRbBuUfF]/.test(ch)) {
-      if (i + 1 < len && (src[i + 1] === '"' || src[i + 1] === "'")) {
-        prefixLen = 1;
-      } else if (
-        i + 2 < len &&
-        /[rRbBuUfF]/.test(src[i + 1]) &&
-        (src[i + 2] === '"' || src[i + 2] === "'")
-      ) {
-        prefixLen = 2;
-      }
-    }
-
-    if (ch === '"' || ch === "'" || prefixLen > 0) {
-      const col = i - lineStart;
-      const prefix = src.slice(i, i + prefixLen).toLowerCase();
-      const isRaw = prefix.includes("r");
-      i += prefixLen;
-      const quote = src[i];
-      const triple = src[i + 1] === quote && src[i + 2] === quote;
-      const delimLen = triple ? 3 : 1;
-      i += delimLen;
-      let val = "";
-      while (i < len) {
-        if (src[i] === "\\" && !isRaw && i + 1 < len) {
-          val += src[i] + src[i + 1];
-          i += 2;
-          continue;
-        }
-        if (src[i] === "\\" && isRaw && i + 1 < len) {
-          val += src[i] + src[i + 1];
-          i += 2;
-          continue;
-        }
-        if (triple) {
-          if (src[i] === quote && src[i + 1] === quote && src[i + 2] === quote) {
-            i += 3;
-            break;
-          }
-        } else if (src[i] === quote) {
-          i += 1;
-          break;
-        }
-        if (src[i] === "\n") {
-          val += "\n";
-          i++;
-          lineStart = i;
-          continue;
-        }
-        val += src[i];
-        i++;
-      }
-      tokens.push({ kind: "string", value: val, col });
-      continue;
-    }
-
-    if (/[A-Za-z_]/.test(ch)) {
-      const col = i - lineStart;
-      const start = i;
-      i++;
-      while (i < len && /[A-Za-z0-9_]/.test(src[i])) i++;
-      tokens.push({ kind: "ident", value: src.slice(start, i), col });
-      continue;
-    }
-
-    if (ch === "(" || ch === ")" || ch === "," || ch === ":" || ch === ".") {
-      tokens.push({ kind: "punct", value: ch, col: i - lineStart });
-      i++;
-      continue;
-    }
-
-    i++;
-  }
-  return tokens;
-}
-
-function suiteHasRadioTestCase(tokens: readonly PyToken[]): boolean {
-  const classBases = new Map<string, string[]>();
-
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    // Top-level class definitions only (matches ast.Module.body ClassDef scan).
-    if (tok.kind !== "ident" || tok.value !== "class" || tok.col !== 0) continue;
-    const nameTok = tokens[i + 1];
-    if (!nameTok || nameTok.kind !== "ident") continue;
-    const bases: string[] = [];
-    let j = i + 2;
-    if (tokens[j]?.kind === "punct" && tokens[j].value === "(") {
-      j++;
-      let depth = 1;
-      let currentLastIdent: string | null = null;
-      let dottedChainValid = true;
-      while (j < tokens.length && depth > 0) {
-        const t = tokens[j];
-        if (t.kind === "punct" && t.value === "(") {
-          depth++;
-          dottedChainValid = false;
-        } else if (t.kind === "punct" && t.value === ")") {
-          depth--;
-          if (depth === 0) {
-            if (dottedChainValid && currentLastIdent !== null) {
-              bases.push(currentLastIdent);
-            }
-            j++;
-            break;
-          }
-        } else if (depth === 1 && t.kind === "punct" && t.value === ",") {
-          if (dottedChainValid && currentLastIdent !== null) {
-            bases.push(currentLastIdent);
-          }
-          currentLastIdent = null;
-          dottedChainValid = true;
-        } else if (depth === 1) {
-          if (t.kind === "ident") {
-            currentLastIdent = t.value;
-          } else if (t.kind === "punct" && t.value === ".") {
-            // Keep tracking final attribute identifier.
-          } else if (t.kind !== "newline") {
-            dottedChainValid = false;
-          }
-        }
-        j++;
-      }
-    }
-    classBases.set(nameTok.value, bases);
-  }
-
-  function inheritsRadioTestCase(clsName: string, seen: Set<string>): boolean {
-    if (seen.has(clsName)) return false;
-    seen.add(clsName);
-    for (const base of classBases.get(clsName) ?? []) {
-      if (base === "RadioTestCase") return true;
-      if (classBases.has(base) && inheritsRadioTestCase(base, seen)) return true;
-    }
-    return false;
-  }
-
-  for (const name of classBases.keys()) {
-    if (inheritsRadioTestCase(name, new Set())) return true;
-  }
-  return false;
-}
-
-function suiteReferencesContractBus(tokens: readonly PyToken[]): boolean {
-  // Match ast.walk(tree): string constants in CONTRACT_BUS_PROVIDERS or
-  // Name/Attribute references in CONTRACT_BUS_HELPER_NAMES (skipping import statements,
-  // since Python AST represents imported symbols as ast.alias, not ast.Name).
-  let inImport = false;
-  let importParenDepth = 0;
-
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (tok.kind === "newline") {
-      if (inImport && importParenDepth === 0) inImport = false;
-      continue;
-    }
-    if (inImport) {
-      if (tok.kind === "punct" && tok.value === "(") importParenDepth++;
-      else if (tok.kind === "punct" && tok.value === ")" && importParenDepth > 0) importParenDepth--;
-      continue;
-    }
-    if (
-      tok.kind === "ident" &&
-      (tok.value === "import" || tok.value === "from") &&
-      (i === 0 || tokens[i - 1].kind === "newline")
-    ) {
-      inImport = true;
-      importParenDepth = 0;
-      continue;
-    }
-    if (tok.kind === "string" && CONTRACT_BUS_PROVIDERS.has(tok.value)) {
-      return true;
-    }
-    if (tok.kind === "ident" && CONTRACT_BUS_HELPER_NAMES.has(tok.value)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function tsSuiteHasRadioTestCase(src: string): boolean {
   if (/\bdefineSuite\s*\(/.test(src)) return true;
   const classBases = new Map<string, string>();
@@ -396,29 +183,16 @@ export function patchExercisesContracts(
 ): boolean {
   if (!PATCH_SLUG_RE.test(slug)) return false;
   const tsPath = join(options.patchesRoot, slug, "test-acceptance.ts");
-  if (existsSync(tsPath) && statSync(tsPath).isFile()) {
-    let src: string;
-    try {
-      src = readFileSync(tsPath, "utf8");
-    } catch {
-      return false;
-    }
-    if (!tsSuiteHasRadioTestCase(src)) return false;
-    if (requiresContractBus(slug, options.reqsByPatch)) return true;
-    return tsSuiteReferencesContractBus(src);
-  }
-  const testPath = join(options.patchesRoot, slug, "test_acceptance.py");
-  if (!existsSync(testPath) || !statSync(testPath).isFile()) return false;
+  if (!existsSync(tsPath) || !statSync(tsPath).isFile()) return false;
   let src: string;
   try {
-    src = readFileSync(testPath, "utf8");
+    src = readFileSync(tsPath, "utf8");
   } catch {
     return false;
   }
-  const tokens = tokenizePython(src);
-  if (!suiteHasRadioTestCase(tokens)) return false;
+  if (!tsSuiteHasRadioTestCase(src)) return false;
   if (requiresContractBus(slug, options.reqsByPatch)) return true;
-  return suiteReferencesContractBus(tokens);
+  return tsSuiteReferencesContractBus(src);
 }
 
 export function classifyContractScope(

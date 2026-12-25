@@ -69,7 +69,7 @@ test("scaffoldPatch produces valid structure and allocations", () => {
     unlinkSync(join(patchesDir, "alpha-mod", "test-acceptance.ts"));
     assert.throws(
       () => verifyPatchStructure(patchesDir, catalog),
-      /missing required acceptance suite/,
+      /missing required file test-acceptance\.ts/,
     );
   });
 });

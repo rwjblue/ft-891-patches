@@ -20,7 +20,7 @@ The tools here never connect to a radio.
 - **I want to build or test one.** Start with the [local checks](#local-checks-and-toolchain),
   then [authoring and test setup](CONTRIBUTING.md). The [firmware study](https://github.com/rwjblue/ft-891-firmware-study)
   owns the processor maps, simulator and research notes. This repo has its
-  own [patch builder](tools/patchbuild.py). See the [CW Send Decoder](patches/cw-decode/README.md)
+  own [patch builder](tools/patchbuild.ts). See the [CW Send Decoder](patches/cw-decode/README.md)
   for an opt-in MAIN patch for paddle and straight-key practice, tested in RadioSim only.
 - **I'm looking for the updater.** [891flash](https://github.com/fventuri/891flash)
   maintains the community catalog and programming tools. A reservation in
@@ -56,11 +56,11 @@ switch an existing one:
 
 ```sh
 export FT891_FLASH_DIR="$(mktemp -d)/891flash"
-revision=$(mise exec -- python -c 'import tomllib; print(tomllib.load(open("data/891flash.toml", "rb"))["revision"])')
+revision=$(mise exec -- node tools/ci-helpers.ts toml-get data/891flash.toml revision)
 git init "$FT891_FLASH_DIR"
 git -C "$FT891_FLASH_DIR" fetch --depth 1 https://github.com/rwjblue/891flash.git "$revision"
 git -C "$FT891_FLASH_DIR" checkout --detach FETCH_HEAD
-mise exec -- python -m tools.acceptance --verify-flash-pin --flash-dir "$FT891_FLASH_DIR"
+mise exec -- node tools/acceptance.ts --verify-flash-pin --flash-dir "$FT891_FLASH_DIR"
 
 ZIP="$HOME/Downloads/FT-891_Firmware_Update_2022_12.zip"
 mise -E h8 run test-acceptance --zip "$ZIP"
@@ -98,7 +98,7 @@ mise -E h8 run bench-kit --zip "$ZIP" --out-dir "$KIT"
 ```
 
 Read `BENCH_COMMANDS.md` and `SHA256SUMS.txt` in the kit. Each candidate
-starts from stock. [The stage definitions](tools/bench_kit.py) are the
+starts from stock. [The stage definitions](tools/bench-kit.ts) are the
 authority for exactly what went into it. The [mixed-pair acceptance test](tests/acceptance/test-bench-kit.ts)
 boots combinations of complete images; it cannot simulate recovery from an
 interrupted write.

@@ -30,11 +30,11 @@ test("ci acceptance scope fails closed on empty, unsafe, or non-exempt paths", (
 
   for (const trigger of [
     "patches/menu-favorites/patch.toml",
-    "tools/acceptance.py",
+    "tools/acceptance.ts",
     "tools/ci-acceptance-scope.ts",
     "data/891flash.toml",
     ".github/workflows/check.yml",
-    "tests/test_acceptance_harness.py",
+    "tests/acceptance-harness.test.ts",
   ]) {
     const [run, why] = classifyAcceptanceScope(["docs/BENCH.md", trigger]);
     assert.equal(run, true, `expected trigger for ${trigger}`);
@@ -47,9 +47,6 @@ test("ci acceptance scope fails closed on empty, unsafe, or non-exempt paths", (
 test("ci contract scope targets changed patches, providers, and harness", () => {
   // Harness/observer edits promote all 4 shards to --assert-contracts.
   for (const harness of [
-    "tools/acceptance_contracts.py",
-    "tools/sim_contracts.py",
-    "tools/acceptance.py",
     "tools/acceptance.ts",
     "tools/acceptance-contracts.ts",
     "tools/radiosim.ts",

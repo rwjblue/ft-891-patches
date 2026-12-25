@@ -19,13 +19,16 @@ import {
   KB_APO_TIMER_RESET,
   KB_KBT1_START,
   KB_KEY_EVENT_FLAGS,
+  KB_KEY_HOLD_TIMER,
   KB_MULTI_CONTINUE,
   KB_MULTI_FINISH,
   KB_RAM_START,
   KB_SOFTKEY_FORMAT,
   LC_PENDING_CANCEL,
   LC_RAM_START,
+  MAIN_IO_START,
   MAIN_RAM_CLEAR_START,
+  MB_API_GET_DESC,
   OBSERVER_ABI_VERSION,
   parseAssertContracts,
   verifyRadioSimObserverSupport,
@@ -1090,4 +1093,417 @@ test("createObservedSim enforces checkpoint restore, RAM poke sync, and rejects 
   obs.finishObservationAndRestoreBaseline(foreign);
   assert.equal(obs.readMainRam(0xff0000), 0x55);
   obs.close();
+});
+
+test("lifecycle-bus counterexamples: duplicate INIT, pulse gating, slot order, pending reason, ABI, recursion, budget, stack, and stock scheduler", () => {
+  const makeTightPlan = (opts: { maxFg?: number; maxStack?: number } = {}) =>
+    new ComposedContractPlan({
+      scenario: "test.lifecycle_counterexamples",
+      contracts: ["lifecycle-bus", "scratch-bus"],
+      mainSha256: "a".repeat(64),
+      panelSha256: "b".repeat(64),
+      actors: {
+        "lifecycle-bus": new ActorPlan({
+          name: "lifecycle-bus",
+          codeRanges: [[LC_CODE_START, LC_CODE_END]],
+          ramRanges: [[LC_RAM_START, LC_RAM_START + 2]],
+          framRanges: [],
+          isProvider: true,
+          symbols: [
+            [LC_CANCEL_ENTRY, "_lc_cancel"],
+            [LC_SCHED_ENTRY, "_lc_scheduler"],
+          ],
+        }),
+        "scratch-bus": new ActorPlan({
+          name: "scratch-bus",
+          codeRanges: [[SB_CODE_START, SB_CODE_END]],
+          ramRanges: [[SB_HEADER_START, SB_PAYLOAD_START + SB_PAYLOAD_SIZE]],
+          framRanges: [],
+          lifecycleSlot: 0,
+          lifecycleEntry: SB_LC_ENTRY,
+          isProvider: true,
+        }),
+        probe: new ActorPlan({
+          name: "probe",
+          codeRanges: [[PROBE_ENTRY, PROBE_END]],
+          ramRanges: [[PROBE_RAM_START, PROBE_RAM_END]],
+          framRanges: [[0x5b00, 0x5b04]],
+          lifecycleSlot: 1,
+          lifecycleEntry: PROBE_ENTRY,
+          maxScratchBytes: 16,
+          scratchOwnerId: 7,
+        }),
+      },
+      lifecycleSlots: {
+        0: [SB_LC_ENTRY, "scratch-bus"],
+        1: [PROBE_ENTRY, "probe"],
+      },
+      exceptions: defaultContractExceptions(),
+      maxCallbackFgInsns: opts.maxFg ?? 2048,
+      maxCallbackStackBytes: opts.maxStack ?? 128,
+    });
+
+  // 1) Duplicate INIT in same epoch fails
+  {
+    const mon = new AcceptanceContractMonitor(makeTightPlan());
+    const fg = runLifecyclePass(mon, { init: true, pulse: false, baseInsn: 100 });
+    assert.throws(
+      () => runLifecyclePass(mon, { init: true, pulse: false, baseInsn: fg }),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.init_once_per_epoch",
+    );
+  }
+
+  // 2) Pulse gating: TICK when dial_motion_flags bit 0 == 0 fails
+  {
+    const mon = new AcceptanceContractMonitor(makeTightPlan());
+    let fg = runLifecyclePass(mon, { init: true, pulse: false, baseInsn: 100 });
+    mon.feed(makeEvent({ kind: "call", pc: HOOK_ADDR, addr: LC_SCHED_ENTRY, value: HOOK_CONT_ADDR, sp: INIT_SP - 4, fgInsn: fg }));
+    mon.feed(makeEvent({ kind: "call", pc: LC_SCHED_ENTRY + 4, addr: SCHED_STUB_ADDR, value: LC_SCHED_ENTRY + 8, sp: INIT_SP - 8, fgInsn: fg + 2 }));
+    mon.feed(makeEvent({ kind: "return", pc: SCHED_STUB_ADDR + 4, addr: LC_SCHED_ENTRY + 8, sp: INIT_SP - 4, er: [...POST_ER, INIT_SP - 4], ccr: POST_CCR, fgInsn: fg + 10 }));
+    mon.feed(makeEvent({ kind: "data_read", pc: LC_SCHED_ENTRY + 20, addr: DIAL_MOTION_FLAGS, width: 1, value: 0, sp: INIT_SP - 4, fgInsn: fg + 12 }));
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "call", pc: LC_DISPATCH_PC, addr: SB_LC_ENTRY, value: LC_DISPATCH_PC + 4, sp: INIT_SP - 8, er: [1, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: fg + 14 })),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.pulse_gating",
+    );
+  }
+
+  // 3) Slot order counterexample (slot 1 before slot 0)
+  {
+    const mon = new AcceptanceContractMonitor(makeTightPlan());
+    mon.feed(makeEvent({ kind: "call", pc: HOOK_ADDR, addr: LC_SCHED_ENTRY, value: HOOK_CONT_ADDR, sp: INIT_SP - 4, fgInsn: 100 }));
+    mon.feed(makeEvent({ kind: "call", pc: LC_SCHED_ENTRY + 4, addr: SCHED_STUB_ADDR, value: LC_SCHED_ENTRY + 8, sp: INIT_SP - 8, fgInsn: 102 }));
+    mon.feed(makeEvent({ kind: "return", pc: SCHED_STUB_ADDR + 4, addr: LC_SCHED_ENTRY + 8, sp: INIT_SP - 4, er: [...POST_ER, INIT_SP - 4], ccr: POST_CCR, fgInsn: 110 }));
+    mon.feed(makeEvent({ kind: "data_write", pc: LC_SCHED_ENTRY + 12, addr: LC_RAM_START, width: 1, value: 1, sp: INIT_SP - 4, fgInsn: 112 }));
+    mon.feed(makeEvent({ kind: "call", pc: LC_DISPATCH_PC, addr: PROBE_ENTRY, value: LC_DISPATCH_PC + 4, sp: INIT_SP - 8, er: [0, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: 114 }));
+    mon.feed(makeEvent({ kind: "return", pc: PROBE_ENTRY + 4, addr: LC_DISPATCH_PC + 4, sp: INIT_SP - 4, er: [0, 0, 0, 0, 4, 5, 6, INIT_SP - 4], fgInsn: 118 }));
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "call", pc: LC_DISPATCH_PC, addr: SB_LC_ENTRY, value: LC_DISPATCH_PC + 4, sp: INIT_SP - 8, er: [0, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: 120 })),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.slot_order",
+    );
+  }
+
+  // 4) First pending reason wins; wrong reason fails; _lc_cancel ER1 clobber fails
+  {
+    const mon = new AcceptanceContractMonitor(makeTightPlan());
+    const fg = runLifecyclePass(mon, {
+      init: true,
+      pulse: false,
+      baseInsn: 100,
+      onProbe: (_ev, f) => {
+        mon.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY + 10, addr: LC_CANCEL_ENTRY, value: PROBE_ENTRY + 14, sp: INIT_SP - 12, er: [7, 0, 0, 0, 4, 5, 6, INIT_SP - 12], fgInsn: f }));
+        mon.feed(makeEvent({ kind: "return", pc: LC_CANCEL_ENTRY + 4, addr: PROBE_ENTRY + 14, sp: INIT_SP - 8, er: [0xaa07, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: f + 2 }));
+        return f + 4;
+      },
+    });
+    assert.throws(
+      () => runLifecyclePass(mon, { init: false, pulse: false, cancelReason: 9, baseInsn: fg }),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.first_pending_reason",
+    );
+
+    const monAbi = new AcceptanceContractMonitor(makeTightPlan());
+    assert.throws(
+      () =>
+        runLifecyclePass(monAbi, {
+          init: true,
+          pulse: false,
+          baseInsn: 100,
+          onProbe: (_ev, f) => {
+            monAbi.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY + 10, addr: LC_CANCEL_ENTRY, value: PROBE_ENTRY + 14, sp: INIT_SP - 12, er: [7, 0, 0, 0, 4, 5, 6, INIT_SP - 12], fgInsn: f }));
+            monAbi.feed(makeEvent({ kind: "return", pc: LC_CANCEL_ENTRY + 4, addr: PROBE_ENTRY + 14, sp: INIT_SP - 8, er: [7, 0xdead, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: f + 2 }));
+            return f + 4;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.abi_regs",
+    );
+  }
+
+  // 5) Recursion, callback foreground budget, stack overrun (with IRQ), and wrapper CCR clobber
+  {
+    const plan = makeTightPlan({ maxFg: 40, maxStack: 32 });
+    const monRec = new AcceptanceContractMonitor(plan);
+    monRec.feed(makeEvent({ kind: "call", pc: HOOK_ADDR, addr: LC_SCHED_ENTRY, value: HOOK_CONT_ADDR, sp: INIT_SP - 4, fgInsn: 100 }));
+    assert.throws(
+      () => monRec.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY, addr: LC_SCHED_ENTRY, value: PROBE_ENTRY + 4, sp: INIT_SP - 12, fgInsn: 102 })),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.no_recursion",
+    );
+
+    const monBudget = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () =>
+        runLifecyclePass(monBudget, {
+          init: true,
+          pulse: false,
+          baseInsn: 100,
+          onProbe: (_ev, f) => f + 80,
+        }),
+      err => err instanceof ContractFailure && err.rule === "lifecycle.budget",
+    );
+
+    const monStack = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () =>
+        runLifecyclePass(monStack, {
+          init: true,
+          pulse: false,
+          baseInsn: 100,
+          onProbe: (_ev, f) => {
+            monStack.feed(makeEvent({ kind: "irq", pc: PROBE_ENTRY + 2, addr: 0x001000, sp: INIT_SP - 60, fgInsn: f }));
+            return f + 2;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "stack.overrun",
+    );
+
+    // Non-zero write from main_ram_clear is denied
+    const monClear = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () => monClear.feed(makeEvent({ kind: "data_write", pc: MAIN_RAM_CLEAR_START + 8, addr: LC_RAM_START, width: 1, value: 0x42 })),
+      err => err instanceof ContractFailure && err.rule === "mem.undeclared_write",
+    );
+
+    // Unauthorized I/O write inside callback fails with io.unauthorized
+    const monIo = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () =>
+        runLifecyclePass(monIo, {
+          init: true,
+          pulse: false,
+          baseInsn: 100,
+          onProbe: (_ev, f) => {
+            monIo.feed(makeEvent({ kind: "data_write", pc: PROBE_ENTRY + 4, addr: MAIN_IO_START + 0x10, width: 1, value: 1, sp: INIT_SP - 8, fgInsn: f }));
+            return f + 2;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "io.unauthorized",
+    );
+
+    // Missing contract hit fails on finalize()
+    const monEmpty = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () => monEmpty.finalize(),
+      err => err instanceof ContractFailure && err.rule === "contract.missing_hit",
+    );
+  }
+});
+
+test("scratch-bus counterexamples: inspect_required, header_owner, wipe_incomplete, revoked, owner_mismatch, and failed monitor cascade suppression", () => {
+  const plan = makeLifecycleScratchPlan();
+
+  // 1) Writing scratch payload before inspect() fails with scratch.inspect_required
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    const fg1 = runLifecyclePass(mon, { init: true, pulse: false, baseInsn: 100 });
+    assert.throws(
+      () =>
+        runLifecyclePass(mon, {
+          init: false,
+          pulse: true,
+          baseInsn: fg1,
+          onProbe: (ev, f) => {
+            if (ev !== 1) return f;
+            const tok = (1 << 8) | 7;
+            mon.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY + 10, addr: SB_ACQUIRE_ENTRY, value: PROBE_ENTRY + 14, sp: INIT_SP - 12, er: [7, 16, 10, 0, 4, 5, 6, INIT_SP - 12], fgInsn: f }));
+            for (let off = 0; off < SB_PAYLOAD_SIZE; off += 4) {
+              mon.feed(makeEvent({ kind: "data_write", pc: SB_CODE_START + 0x20, addr: SB_PAYLOAD_START + off, width: 4, value: 0, sp: INIT_SP - 12, fgInsn: f++ }));
+            }
+            mon.feed(makeEvent({ kind: "return", pc: SB_CODE_START + 0x40, addr: PROBE_ENTRY + 14, sp: INIT_SP - 8, er: [tok, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: f }));
+            mon.feed(makeEvent({ kind: "data_write", pc: PROBE_ENTRY + 20, addr: SB_PAYLOAD_START, width: 4, value: 1, sp: INIT_SP - 8, fgInsn: f + 1 }));
+            return f + 2;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "scratch.inspect_required",
+    );
+    // Once a monitor has failed, finalize() must suppress cascading errors (returns cleanly or re-throws nothing new)
+    assert.equal(mon.failed, true);
+    mon.finalize();
+  }
+
+  // 2) Incomplete 96B wipe on acquire fails with scratch.wipe_incomplete
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    const fg1 = runLifecyclePass(mon, { init: true, pulse: false, baseInsn: 100 });
+    assert.throws(
+      () =>
+        runLifecyclePass(mon, {
+          init: false,
+          pulse: true,
+          baseInsn: fg1,
+          onProbe: (ev, f) => {
+            if (ev !== 1) return f;
+            const tok = (1 << 8) | 7;
+            mon.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY + 10, addr: SB_ACQUIRE_ENTRY, value: PROBE_ENTRY + 14, sp: INIT_SP - 12, er: [7, 16, 10, 0, 4, 5, 6, INIT_SP - 12], fgInsn: f }));
+            // Only wipe 4 bytes instead of all 96
+            mon.feed(makeEvent({ kind: "data_write", pc: SB_CODE_START + 0x20, addr: SB_PAYLOAD_START, width: 4, value: 0, sp: INIT_SP - 12, fgInsn: f + 1 }));
+            mon.feed(makeEvent({ kind: "return", pc: SB_CODE_START + 0x40, addr: PROBE_ENTRY + 14, sp: INIT_SP - 8, er: [tok, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: f + 2 }));
+            return f + 4;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "scratch.wipe_incomplete",
+    );
+  }
+
+  // 3) Borrower writing scratch header directly fails with scratch.header_owner
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "data_write", pc: PROBE_ENTRY + 12, addr: SB_HEADER_START, width: 1, value: 1 })),
+      err => err instanceof ContractFailure && err.rule === "scratch.header_owner",
+    );
+  }
+
+  // 4) Wrong owner ID on acquire fails with scratch.owner_mismatch
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    const fg1 = runLifecyclePass(mon, { init: true, pulse: false, baseInsn: 100 });
+    assert.throws(
+      () =>
+        runLifecyclePass(mon, {
+          init: false,
+          pulse: true,
+          baseInsn: fg1,
+          onProbe: (ev, f) => {
+            if (ev !== 1) return f;
+            const tok = (1 << 8) | 99;
+            mon.feed(makeEvent({ kind: "call", pc: PROBE_ENTRY + 10, addr: SB_ACQUIRE_ENTRY, value: PROBE_ENTRY + 14, sp: INIT_SP - 12, er: [99, 16, 10, 0, 4, 5, 6, INIT_SP - 12], fgInsn: f }));
+            for (let off = 0; off < SB_PAYLOAD_SIZE; off += 4) {
+              mon.feed(makeEvent({ kind: "data_write", pc: SB_CODE_START + 0x20, addr: SB_PAYLOAD_START + off, width: 4, value: 0, sp: INIT_SP - 12, fgInsn: f++ }));
+            }
+            mon.feed(makeEvent({ kind: "return", pc: SB_CODE_START + 0x40, addr: PROBE_ENTRY + 14, sp: INIT_SP - 8, er: [tok, 0, 0, 0, 4, 5, 6, INIT_SP - 8], fgInsn: f }));
+            return f + 2;
+          },
+        }),
+      err => err instanceof ContractFailure && err.rule === "scratch.owner_mismatch",
+    );
+  }
+});
+
+test("key-bus counterexamples: turn APO required, ISR forbidden, RAM owner, preview MBH1 get_desc, and declarative FRAM read/write access", () => {
+  const kbActor = new ActorPlan({
+    name: "key-bus",
+    codeRanges: [[KB_CODE_START, KB_CODE_END]],
+    ramRanges: [[KB_RAM_START, KB_RAM_START + 1]],
+    framRanges: [],
+    isProvider: true,
+  });
+  const modActor = new ActorPlan({
+    name: "menu-favorites",
+    codeRanges: [[MOD_ENTRY, MOD_END]],
+    ramRanges: [[MOD_RAM_START, MOD_RAM_END]],
+    framRanges: [[0x5b60, 0x5b64]],
+    framReadRanges: [[0x5b60, 0x5b64], [0x0100, 0x0104]],
+    framWriteRanges: [[0x5b60, 0x5b64]],
+  });
+  const keybus: KeyBusPlan = {
+    version: "1.1.0",
+    versionTuple: [1, 1],
+    hasKbt1: true,
+    isV11: true,
+    hooks: {
+      press: {
+        name: "press",
+        hookAddr: 0x00cf28,
+        entryPc: KB_PRESS_ENTRY,
+        isJsr: false,
+        stockFallback: 0x00d23c,
+        phase: 0,
+      },
+      f_preview: {
+        name: "f_preview",
+        hookAddr: 0x022f62,
+        entryPc: KB_PREVIEW_ENTRY,
+        isJsr: true,
+        stockFallback: null,
+        phase: null,
+      },
+      turn: {
+        name: "turn",
+        hookAddr: 0x00b932,
+        entryPc: KB_TURN_ENTRY,
+        isJsr: false,
+        stockFallback: KB_MULTI_CONTINUE,
+        phase: null,
+      },
+    },
+    tables: {
+      modal_key: { 0: [MOD_ENTRY, "menu-favorites"] },
+      f_preview: { 0: [MOD_ENTRY + 0x40, "menu-favorites"] },
+      turn: { 0: [MOD_ENTRY + 0x80, "menu-favorites"] },
+      press: {},
+      short_release: {},
+      long_hold: {},
+      multi_press: {},
+      f_chord: {},
+    },
+  };
+  const plan = new ComposedContractPlan({
+    scenario: "test.keybus_rules",
+    contracts: ["key-bus"],
+    mainSha256: "a".repeat(64),
+    panelSha256: "b".repeat(64),
+    actors: { "key-bus": kbActor, "menu-favorites": modActor },
+    lifecycleSlots: {},
+    exceptions: defaultContractExceptions({ hasKeyBus: true, hasMenuBus: true }),
+    keybus,
+    requireLifecycleHit: false,
+    requireScratchHit: false,
+    requireKeybusHit: true,
+  });
+
+  // 1) Consumed turn jumping to multi_finish without calling apo_timer_reset fails
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    mon.feed(makeEvent({ kind: "jump", pc: 0x00b932, addr: KB_TURN_ENTRY, sp: INIT_SP, er: [0, 0, 0, 0, 4, 5, 6, INIT_SP] }));
+    mon.feed(makeEvent({ kind: "call", pc: KB_TURN_ENTRY + 10, addr: MOD_ENTRY + 0x80, value: KB_TURN_ENTRY + 14, sp: INIT_SP - 4, er: [1, 0, 0, 0x0402c4, 4, 5, 6, INIT_SP - 4] }));
+    mon.feed(makeEvent({ kind: "return", pc: MOD_ENTRY + 0x88, addr: KB_TURN_ENTRY + 14, sp: INIT_SP, er: [1, 0, 0, 0, 4, 5, 6, INIT_SP] }));
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "jump", pc: KB_TURN_ENTRY + 28, addr: KB_MULTI_FINISH, sp: INIT_SP, er: [0, 0, 0, 0, 4, 5, 6, INIT_SP] })),
+      err => err instanceof ContractFailure && err.rule === "keybus.turn_apo_required",
+    );
+  }
+
+  // 2) Key Bus entry from ISR fails with keybus.isr_forbidden
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "jump", pc: 0x00cf28, addr: KB_PRESS_ENTRY, sp: INIT_SP, irqDepth: 1 })),
+      err => err instanceof ContractFailure && err.rule === "keybus.isr_forbidden",
+    );
+  }
+
+  // 3) Unauthorized client write to key-bus RAM fails with keybus.ram_owner
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "data_write", pc: MOD_ENTRY + 4, addr: KB_RAM_START, width: 1, value: 1 })),
+      err => err instanceof ContractFailure && err.rule === "keybus.ram_owner",
+    );
+  }
+
+  // 4) Declarative FRAM read-only range [0x0100, 0x0104) allows fram_read and rejects fram_write
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    mon.feed(makeEvent({ board: "fram", kind: "fram_read", pc: MOD_ENTRY + 8, initiatorPc: MOD_ENTRY + 8, addr: 0x0102, value: 0xaa }));
+    assert.throws(
+      () => mon.feed(makeEvent({ board: "fram", kind: "fram_write", pc: MOD_ENTRY + 8, initiatorPc: MOD_ENTRY + 8, addr: 0x0102, value: 0xbb })),
+      err => err instanceof ContractFailure && err.rule === "fram.unauthorized",
+    );
+  }
+
+  // 5) f_preview allows read-only menu-bus MBH1 mb_api_get_desc call and rejects key-bus hold timer write
+  {
+    const mon = new AcceptanceContractMonitor(plan);
+    const er2Base = 0xff2494;
+    mon.feed(makeEvent({ kind: "call", pc: 0x022f62, addr: KB_PREVIEW_ENTRY, value: 0x022f66, sp: INIT_SP - 4, er: [0, 0, er2Base + 124, 0, 4, 5, 6, INIT_SP - 4] }));
+    mon.feed(makeEvent({ kind: "call", pc: KB_PREVIEW_ENTRY + 4, addr: KB_SOFTKEY_FORMAT, value: KB_PREVIEW_ENTRY + 8, sp: INIT_SP - 8, er: [0, 0, er2Base + 124, 0, 4, 5, 6, INIT_SP - 8] }));
+    mon.feed(makeEvent({ kind: "return", pc: KB_SOFTKEY_FORMAT + 4, addr: KB_PREVIEW_ENTRY + 8, sp: INIT_SP - 4, er: [0, 0, er2Base + 124, 0, 4, 5, 6, INIT_SP - 4] }));
+    mon.feed(makeEvent({ kind: "call", pc: KB_PREVIEW_ENTRY + 12, addr: MOD_ENTRY + 0x40, value: KB_PREVIEW_ENTRY + 16, sp: INIT_SP - 8, er: [0, 0, er2Base, 0x040284, 4, 5, 6, INIT_SP - 8] }));
+    // Read-only MBH1 get_desc lookup is allowed during f_preview
+    mon.feed(makeEvent({ kind: "call", pc: MOD_ENTRY + 0x44, addr: MB_API_GET_DESC, value: MOD_ENTRY + 0x48, sp: INIT_SP - 12, er: [0, 0, er2Base, 0, 4, 5, 6, INIT_SP - 12] }));
+    mon.feed(makeEvent({ kind: "return", pc: MB_API_GET_DESC + 4, addr: MOD_ENTRY + 0x48, sp: INIT_SP - 8, er: [0, 0, er2Base, 0, 4, 5, 6, INIT_SP - 8] }));
+    // Writing unrelated stock RAM (key_hold_timer) inside f_preview must fail!
+    assert.throws(
+      () => mon.feed(makeEvent({ kind: "data_write", pc: MOD_ENTRY + 0x4c, addr: KB_KEY_HOLD_TIMER, width: 1, value: 0, sp: INIT_SP - 8 })),
+      err => err instanceof ContractFailure && err.rule === "mem.undeclared_write",
+    );
+  }
 });

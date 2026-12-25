@@ -13,7 +13,7 @@
  */
 
 import assert from "node:assert/strict";
-import { fork, spawnSync } from "node:child_process";
+import { fork } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -667,10 +667,15 @@ export function loadStockDspDat(options: {
 export function verifyDspPatchComposition(
   patchName: string,
   stockDat: Uint8Array,
-  options: { scopePatchPath?: string | null } = {},
+  options: {
+    scopePatchPath?: string | null;
+    rootDir?: string;
+    profile?: ReturnType<typeof loadProfile>;
+  } = {},
 ): Record<string, unknown> {
-  const specPath = join(ROOT, "patches", patchName, "patch.toml");
-  const spec = readSpec(specPath);
+  const rootDir = options.rootDir ?? ROOT;
+  const specPath = join(rootDir, "patches", patchName, "patch.toml");
+  const spec = readSpec(specPath, { profile: options.profile });
   if (!Object.hasOwn(spec.targets, "dsp")) {
     throw new Error(`${patchName}: patch has no [target.dsp]`);
   }
@@ -3003,35 +3008,6 @@ export function discoverAcceptanceModules(
   return selected;
 }
 
-/** Find remaining Python acceptance suites (patches/<slug>/test_acceptance.py, tests/acceptance/test_*.py). */
-export function discoverPythonAcceptanceModules(filters: readonly string[] = []): string[] {
-  const found: string[] = [];
-  const patchesDir = join(ROOT, "patches");
-  if (isDir(patchesDir)) {
-    const entries = readdirSync(patchesDir, { withFileTypes: true })
-      .filter(e => e.isDirectory())
-      .map(e => e.name)
-      .sort(cmpAscii);
-    for (const name of entries) {
-      const cand = join(patchesDir, name, "test_acceptance.py");
-      if (isFile(cand)) found.push(cand);
-    }
-  }
-  const accDir = join(ROOT, "tests", "acceptance");
-  if (isDir(accDir)) {
-    const files = readdirSync(accDir)
-      .filter(f => f.startsWith("test_") && f.endsWith(".py"))
-      .sort(cmpAscii);
-    for (const f of files) {
-      const cand = join(accDir, f);
-      if (isFile(cand)) found.push(cand);
-    }
-  }
-
-  if (filters.length === 0) return found;
-  return found.filter(p => matchesAnyFilter(p, patchesDir, filters));
-}
-
 export function parseJobs(raw: string | number | null | undefined): number {
   const defaultJobs = Math.max(1, availableParallelism());
   if (raw === null || raw === undefined) return defaultJobs;
@@ -3827,7 +3803,6 @@ export interface ParsedAcceptanceCliArgs {
   assertContracts: boolean;
   contracts: string[] | null;
   jsonReport: string | null;
-  includePython: boolean;
   workerInit: string | null;
   filters: string[];
   help: boolean;
@@ -3837,7 +3812,7 @@ const USAGE = `usage: test-acceptance [-h] [--zip ZIP] [--main MAIN] [--panel PA
                        [--study-dir STUDY_DIR] [--flash-dir FLASH_DIR] [--verify-flash-pin]
                        [--gcc-image GCC_IMAGE] [-j JOBS] [--shard K/N] [-q] [-k PATTERN]
                        [--assert-contracts] [--contract NAME] [--suite FILTER]
-                       [--json-report PATH] [--include-python]
+                       [--json-report PATH]
                        [filters ...]
 
 Run dual-MCU acceptance tests for FT-891 patches using RadioSim (ft891-sim-napi).
@@ -3859,7 +3834,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
   let assertContracts = false;
   let contracts: string[] | null = null;
   let jsonReport: string | null = null;
-  let includePython = false;
   let workerInit: string | null = null;
   const filters: string[] = [];
   let positionalOnly = false;
@@ -3896,7 +3870,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
         assertContracts,
         contracts,
         jsonReport,
-        includePython,
         workerInit,
         filters,
         help: true,
@@ -3912,10 +3885,6 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
     }
     if (arg === "--assert-contracts") {
       assertContracts = true;
-      continue;
-    }
-    if (arg === "--include-python") {
-      includePython = true;
       continue;
     }
 
@@ -3981,37 +3950,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
     assertContracts,
     contracts,
     jsonReport,
-    includePython,
     workerInit,
     filters,
     help: false,
   };
-}
-
-function buildPythonPassthroughArgs(
-  args: ParsedAcceptanceCliArgs,
-  pyFilters: readonly string[],
-): string[] {
-  const out: string[] = ["-m", "tools.acceptance"];
-  if (args.zip) out.push("--zip", args.zip);
-  if (args.main) out.push("--main", args.main);
-  if (args.panel) out.push("--panel", args.panel);
-  if (args.dsp) out.push("--dsp", args.dsp);
-  if (args.studyDir) out.push("--study-dir", args.studyDir);
-  if (args.flashDir) out.push("--flash-dir", args.flashDir);
-  if (args.gccImage) out.push("--gcc-image", args.gccImage);
-  if (args.jobs) out.push("--jobs", args.jobs);
-  if (args.shard) out.push("--shard", args.shard);
-  if (args.quiet) out.push("-q");
-  if (args.pattern) out.push("-k", args.pattern);
-  if (args.assertContracts) out.push("--assert-contracts");
-  if (args.contracts) {
-    for (const c of args.contracts) out.push("--contract", c);
-  }
-  if (pyFilters.length > 0) {
-    out.push("--", ...pyFilters);
-  }
-  return out;
 }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
@@ -4054,40 +3996,6 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
   }
 
-  // Dual-mode filter partitioning when invoked with --include-python (from mise/tasks/test-acceptance).
-  let tsFilters: string[] = args.filters;
-  let pyFilters: string[] = [];
-  let runPython = false;
-
-  if (args.includePython) {
-    const allPy = discoverPythonAcceptanceModules();
-    if (args.filters.length === 0) {
-      tsFilters = [];
-      pyFilters = [];
-      runPython = allPy.length > 0;
-    } else {
-      const matchedTsFilters: string[] = [];
-      const matchedPyFilters: string[] = [];
-      const unmatched: string[] = [];
-      for (const f of args.filters) {
-        const hitTs = discoverAcceptanceModules([f], { allowEmpty: true }).length > 0;
-        const hitPy = discoverPythonAcceptanceModules([f]).length > 0;
-        if (hitTs) matchedTsFilters.push(f);
-        if (hitPy) matchedPyFilters.push(f);
-        if (!hitTs && !hitPy) unmatched.push(f);
-      }
-      if (unmatched.length > 0) {
-        process.stderr.write(
-          `test-acceptance: no acceptance test modules matched filter(s): ${unmatched.join(", ")}\n`,
-        );
-        return 2;
-      }
-      tsFilters = matchedTsFilters;
-      pyFilters = matchedPyFilters;
-      runPython = matchedPyFilters.length > 0;
-    }
-  }
-
   const zipPath = args.zip
     ? expandHome(args.zip)
     : process.env.FT891_STOCK_ZIP
@@ -4113,7 +4021,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   let jobs: number;
   let shardIndex: number;
   let shardTotal: number;
-  let tsModules: string[] = [];
+  let tsModules: string[];
 
   try {
     if (args.contracts !== null) {
@@ -4125,228 +4033,154 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
     jobs = parseJobs(args.jobs);
     [shardIndex, shardTotal] = parseShard(args.shard);
-    if (!args.includePython || args.filters.length === 0 || tsFilters.length > 0) {
-      tsModules = discoverAcceptanceModules(tsFilters, { allowEmpty: args.includePython });
-    }
+    tsModules = discoverAcceptanceModules(args.filters);
   } catch (err) {
     process.stderr.write(`test-acceptance: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
   }
 
-  let tsSummary: SuiteRunSummary | null = null;
+  let tsSummary: SuiteRunSummary;
   const verbosity = args.quiet ? 1 : 2;
 
-  if (tsModules.length > 0 || !runPython) {
-    let stockMain: Uint8Array;
-    let stockPanel: Uint8Array;
-    let stockDsp: Uint8Array | null;
-    let resolvedStudyDir: string;
-    let radiosimMod: RadioSimModule;
-    let flashPatchesDir: string | null;
-    let workItems: WorkItem[];
+  let stockMain: Uint8Array;
+  let stockPanel: Uint8Array;
+  let stockDsp: Uint8Array | null;
+  let resolvedStudyDir: string;
+  let radiosimMod: RadioSimModule;
+  let flashPatchesDir: string | null;
+  let workItems: WorkItem[];
 
+  try {
+    [stockMain, stockPanel] = loadStockImages({ zipPath, mainPath, panelPath });
+    stockDsp = loadStockDspDat({ zipPath, dspPath });
+    resolvedStudyDir = discoverStudyDir(args.studyDir);
+    radiosimMod = createRadioSimModule(resolvedStudyDir);
+    if (assertContracts.length > 0) {
+      verifyRadioSimObserverSupport(radiosimMod);
+    }
+    flashPatchesDir = discoverFlashPatchesDir(args.flashDir);
+    const allItems = await buildWorkItems(tsModules, { pattern: args.pattern });
+    workItems = selectShard(allItems, shardIndex, shardTotal);
+  } catch (err) {
+    process.stderr.write(
+      `test-acceptance: ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+    return 2;
+  }
+
+  // Build ft891sim.node once before spawning workers so all processes reuse it.
+  if (typeof radiosimMod.buildNapiAddon === "function") {
+    radiosimMod.buildNapiAddon();
+  }
+
+  if (jobs > 1 && workItems.length > 1) {
+    tsSummary = await runWorkItemsParallel(workItems, {
+      jobs,
+      stockMain,
+      stockPanel,
+      studyDir: resolvedStudyDir,
+      flashPatchesDir,
+      gccImage: args.gccImage,
+      verbosity,
+      assertContracts,
+      stockDsp,
+    });
+  } else {
+    const tAll = performance.now();
+    const session = new AcceptanceSession({
+      stockMain,
+      stockPanel,
+      radiosimMod,
+      studyDir: resolvedStudyDir,
+      gccImage: args.gccImage,
+      flashPatchesDir,
+      assertContracts,
+      stockDsp,
+    });
+    setActiveSession(session);
+    const results: WorkItemResult[] = [];
+    let totalTests = 0;
+    let totalFailures = 0;
+    let totalErrors = 0;
+    let totalSkipped = 0;
+    let chunksExecuted = 0;
+    let allOk = true;
     try {
-      [stockMain, stockPanel] = loadStockImages({ zipPath, mainPath, panelPath });
-      stockDsp = loadStockDspDat({ zipPath, dspPath });
-      resolvedStudyDir = discoverStudyDir(args.studyDir);
-      radiosimMod = createRadioSimModule(resolvedStudyDir);
-      if (assertContracts.length > 0) {
-        verifyRadioSimObserverSupport(radiosimMod);
+      for (const item of workItems) {
+        const res = await runWorkItemInProcess(item, verbosity);
+        results.push(res);
+        if (!(res.testsRun === 0 && res.ok && res.skipped === 0)) {
+          chunksExecuted += 1;
+          totalTests += res.testsRun;
+          totalFailures += res.failures;
+          totalErrors += res.errors;
+          totalSkipped += res.skipped;
+          if (!res.ok) allOk = false;
+          logWorkItemResult(res);
+        }
       }
-      flashPatchesDir = discoverFlashPatchesDir(args.flashDir);
-      const allItems = await buildWorkItems(tsModules, { pattern: args.pattern });
-      workItems = selectShard(allItems, shardIndex, shardTotal);
-    } catch (err) {
-      process.stderr.write(
-        `test-acceptance: ${err instanceof Error ? err.message : String(err)}\n`,
-      );
-      return 2;
-    }
-
-    // Build ft891sim.node once before spawning workers so all processes reuse it.
-    if (typeof radiosimMod.buildNapiAddon === "function") {
-      radiosimMod.buildNapiAddon();
-    }
-
-    const allowZeroContractsInTs = runPython && assertContracts.length > 0;
-
-    if (jobs > 1 && workItems.length > 1) {
-      tsSummary = await runWorkItemsParallel(workItems, {
-        jobs,
-        stockMain,
-        stockPanel,
-        studyDir: resolvedStudyDir,
-        flashPatchesDir,
-        gccImage: args.gccImage,
-        verbosity,
-        assertContracts,
-        stockDsp,
-        allowZeroContracts: allowZeroContractsInTs,
-      });
-    } else {
-      const tAll = performance.now();
-      const session = new AcceptanceSession({
-        stockMain,
-        stockPanel,
-        radiosimMod,
-        studyDir: resolvedStudyDir,
-        gccImage: args.gccImage,
-        flashPatchesDir,
-        assertContracts,
-        stockDsp,
-      });
-      setActiveSession(session);
-      const results: WorkItemResult[] = [];
-      let totalTests = 0;
-      let totalFailures = 0;
-      let totalErrors = 0;
-      let totalSkipped = 0;
-      let chunksExecuted = 0;
-      let allOk = true;
-      try {
-        for (const item of workItems) {
-          const res = await runWorkItemInProcess(item, verbosity);
-          results.push(res);
-          if (!(res.testsRun === 0 && res.ok && res.skipped === 0)) {
-            chunksExecuted += 1;
-            totalTests += res.testsRun;
-            totalFailures += res.failures;
-            totalErrors += res.errors;
-            totalSkipped += res.skipped;
-            if (!res.ok) allOk = false;
-            logWorkItemResult(res);
-          }
-        }
-        const totalContractsVerified = session.contractsVerifiedCount;
-        const wallS = (performance.now() - tAll) / 1000;
-        if (assertContracts.length > 0 && totalContractsVerified === 0 && !allowZeroContractsInTs) {
-          allOk = false;
-          process.stderr.write(
-            "test-acceptance: --assert-contracts verified 0 tests (unselected/skipped != passed)\n",
-          );
-        }
-        const summaryParts = [`${totalTests} tests`];
-        if (assertContracts.length > 0) summaryParts.push(`contracts_verified=${totalContractsVerified}`);
-        if (totalFailures > 0) summaryParts.push(`failures=${totalFailures}`);
-        if (totalErrors > 0) summaryParts.push(`errors=${totalErrors}`);
-        if (totalSkipped > 0) summaryParts.push(`skipped=${totalSkipped}`);
-        const verdict = allOk ? "OK" : "FAILED";
+      const totalContractsVerified = session.contractsVerifiedCount;
+      const wallS = (performance.now() - tAll) / 1000;
+      if (assertContracts.length > 0 && totalContractsVerified === 0) {
+        allOk = false;
         process.stderr.write(
-          `\nAcceptance summary (${summaryParts.join(", ")}) across ` +
-            `${chunksExecuted} chunks (1 workers) in ${wallS.toFixed(1)}s — ${verdict}\n`,
+          "test-acceptance: --assert-contracts verified 0 tests (unselected/skipped != passed)\n",
         );
-        tsSummary = {
-          exitCode: allOk ? 0 : 1,
-          testsRun: totalTests,
-          contractsVerified: totalContractsVerified,
-          failures: totalFailures,
-          errors: totalErrors,
-          skipped: totalSkipped,
-          chunksExecuted,
-          elapsedS: wallS,
-          results,
-        };
-      } finally {
-        setActiveSession(null);
-        session.close();
       }
-    }
-
-  }
-
-  interface RunnerReportEntry {
-    module: string;
-    tests_run: number;
-    ok: boolean;
-    failures: number;
-    errors: number;
-    skipped: number;
-    contracts_verified: number;
-    elapsed_s: number;
-  }
-  interface PythonSummaryReport {
-    exit_code: number;
-    tests_run: number;
-    contracts_verified: number;
-    failures: number;
-    errors: number;
-    skipped: number;
-    chunks: number;
-    elapsed_s: number;
-    results: RunnerReportEntry[];
-  }
-
-  let pyExitCode = 0;
-  let pyReport: PythonSummaryReport | null = null;
-  if (runPython) {
-    const pyArgs = buildPythonPassthroughArgs(args, pyFilters);
-    const pyEnv: NodeJS.ProcessEnv = { ...process.env };
-    if (assertContracts.length > 0 && tsSummary !== null && tsSummary.contractsVerified > 0) {
-      pyEnv.FT891_ACCEPTANCE_ALLOW_ZERO_CONTRACTS = "1";
-    } else {
-      delete pyEnv.FT891_ACCEPTANCE_ALLOW_ZERO_CONTRACTS;
-    }
-    let pyReportDir: string | null = null;
-    let pyReportPath: string | null = null;
-    if (args.jsonReport) {
-      pyReportDir = mkdtempSync(join(tmpdir(), "ft891-py-report-"));
-      pyReportPath = join(pyReportDir, "py-report.json");
-      pyEnv.FT891_ACCEPTANCE_PYTHON_REPORT_PATH = pyReportPath;
-    } else {
-      delete pyEnv.FT891_ACCEPTANCE_PYTHON_REPORT_PATH;
-    }
-    try {
-      const proc = spawnSync("python", pyArgs, { stdio: "inherit", env: pyEnv });
-      if (proc.error) {
-        process.stderr.write(`test-acceptance: failed to invoke python: ${proc.error.message}\n`);
-        pyExitCode = 2;
-      } else {
-        pyExitCode = proc.status ?? 1;
-      }
-      if (pyReportPath && existsSync(pyReportPath)) {
-        pyReport = JSON.parse(readFileSync(pyReportPath, "utf8")) as PythonSummaryReport;
-      }
+      const summaryParts = [`${totalTests} tests`];
+      if (assertContracts.length > 0) summaryParts.push(`contracts_verified=${totalContractsVerified}`);
+      if (totalFailures > 0) summaryParts.push(`failures=${totalFailures}`);
+      if (totalErrors > 0) summaryParts.push(`errors=${totalErrors}`);
+      if (totalSkipped > 0) summaryParts.push(`skipped=${totalSkipped}`);
+      const verdict = allOk ? "OK" : "FAILED";
+      process.stderr.write(
+        `\nAcceptance summary (${summaryParts.join(", ")}) across ` +
+          `${chunksExecuted} chunks (1 workers) in ${wallS.toFixed(1)}s — ${verdict}\n`,
+      );
+      tsSummary = {
+        exitCode: allOk ? 0 : 1,
+        testsRun: totalTests,
+        contractsVerified: totalContractsVerified,
+        failures: totalFailures,
+        errors: totalErrors,
+        skipped: totalSkipped,
+        chunksExecuted,
+        elapsedS: wallS,
+        results,
+      };
     } finally {
-      if (pyReportDir) {
-        rmSync(pyReportDir, { recursive: true, force: true });
-      }
+      setActiveSession(null);
+      session.close();
     }
   }
-
-  const tsExitCode = tsSummary ? tsSummary.exitCode : 0;
-  const finalExitCode = tsExitCode !== 0 ? tsExitCode : pyExitCode;
 
   if (args.jsonReport) {
-    const tsResults: RunnerReportEntry[] = tsSummary
-      ? tsSummary.results.map(r => ({
-          module: r.module,
-          tests_run: r.testsRun,
-          ok: r.ok,
-          failures: r.failures,
-          errors: r.errors,
-          skipped: r.skipped,
-          contracts_verified: r.contractsVerified,
-          elapsed_s: Number(r.elapsed.toFixed(3)),
-        }))
-      : [];
-    const pyResults: RunnerReportEntry[] = pyReport?.results ?? [];
     const report = {
       shard: `${shardIndex}/${shardTotal}`,
-      exit_code: finalExitCode,
-      tests_run: (tsSummary?.testsRun ?? 0) + (pyReport?.tests_run ?? 0),
-      contracts_verified: (tsSummary?.contractsVerified ?? 0) + (pyReport?.contracts_verified ?? 0),
-      failures: (tsSummary?.failures ?? 0) + (pyReport?.failures ?? 0),
-      errors: (tsSummary?.errors ?? 0) + (pyReport?.errors ?? 0),
-      skipped: (tsSummary?.skipped ?? 0) + (pyReport?.skipped ?? 0),
-      chunks: (tsSummary?.chunksExecuted ?? 0) + (pyReport?.chunks ?? 0),
-      elapsed_s: Number(((tsSummary?.elapsedS ?? 0) + (pyReport?.elapsed_s ?? 0)).toFixed(3)),
-      results: [...tsResults, ...pyResults],
+      exit_code: tsSummary.exitCode,
+      tests_run: tsSummary.testsRun,
+      contracts_verified: tsSummary.contractsVerified,
+      failures: tsSummary.failures,
+      errors: tsSummary.errors,
+      skipped: tsSummary.skipped,
+      chunks: tsSummary.chunksExecuted,
+      elapsed_s: Number(tsSummary.elapsedS.toFixed(3)),
+      results: tsSummary.results.map(r => ({
+        module: r.module,
+        tests_run: r.testsRun,
+        ok: r.ok,
+        failures: r.failures,
+        errors: r.errors,
+        skipped: r.skipped,
+        contracts_verified: r.contractsVerified,
+        elapsed_s: Number(r.elapsed.toFixed(3)),
+      })),
     };
     mkdirSync(dirname(resolve(args.jsonReport)), { recursive: true });
     writeFileSync(args.jsonReport, JSON.stringify(report, null, 2) + "\n", "utf8");
   }
 
-  return finalExitCode;
+  return tsSummary.exitCode;
 }
 
 if (import.meta.main) {

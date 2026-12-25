@@ -2,12 +2,13 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { deflateRawSync } from "node:zlib";
 import {
+  AcceptanceConfigError,
   AcceptanceSession,
   applyRegionChecked,
   buildWorkItems,
@@ -17,7 +18,7 @@ import {
   decodeToastText,
   defineSuite,
   discoverAcceptanceModules,
-  discoverPythonAcceptanceModules,
+  discoverFlashPatchesDir,
   EmbeddedMainTestCase,
   fillBuildVersionSlots,
   FLASH_PIN,
@@ -47,12 +48,16 @@ import {
   RadioTestCase,
   readUpstreamPatch,
   readZipEntries,
+  RecommendedDistTestCase,
+  RecommendedLayeredTestCase,
+  RecommendedModeKeysTestCase,
   resolveDistributionPreset,
   runWorkItemInProcess,
   selectShard,
   setActiveSession,
   SFL_CIPHER_TABLE,
   UPSTREAM_PATCHES,
+  UPSTREAM_PATCHES_BY_FILE,
   UPSTREAM_RECOMMENDED,
   verifyFlashPinDir,
   type DspSummary,
@@ -60,6 +65,7 @@ import {
   type RadioSimModule,
   type WorkItem,
 } from "../tools/acceptance.ts";
+import { ROOT } from "../tools/patchbuild.ts";
 import {
   Key,
   type KeyId,
@@ -656,21 +662,366 @@ test("parseJobs, parseShard, selectShard, and parseCliArgs validate inputs", () 
   assert.deepEqual(parsed.filters, ["eco-dim", "idle-sleep"]);
 });
 
-test("discoverAcceptanceModules finds pilot TS suites and buildWorkItems loads them", async () => {
+test("discoverAcceptanceModules finds all TS suites and buildWorkItems shards them cleanly", async () => {
   const tsMods = discoverAcceptanceModules();
+  assert.ok(tsMods.length >= 55, `expected >= 55 TS acceptance suites, got ${tsMods.length}`);
   assert.ok(tsMods.some(p => p.endsWith("patches/eco-dim/test-acceptance.ts")));
   assert.ok(tsMods.some(p => p.endsWith("patches/idle-sleep/test-acceptance.ts")));
-
-  const pyMods = discoverPythonAcceptanceModules();
-  assert.ok(pyMods.length > 0);
-  assert.ok(!pyMods.some(p => p.endsWith("patches/eco-dim/test_acceptance.py")));
-  assert.ok(!pyMods.some(p => p.endsWith("patches/idle-sleep/test_acceptance.py")));
+  assert.ok(tsMods.every(p => p.endsWith(".ts")));
 
   const items = await buildWorkItems(discoverAcceptanceModules(["eco-dim"]));
   assert.ok(items.length >= 3);
   assert.ok(items.some(i => i.className === "EcoDimAcceptanceTests"));
   assert.ok(items.some(i => i.className === "EcoDimMainOnlyMixedFlashTests"));
   assert.ok(items.some(i => i.className === "EcoDimPanelOnlyMixedFlashTests"));
+
+  // Balanced sharding across all real TS modules for 2 and 4 shards
+  const allItems = await buildWorkItems(tsMods, { maxClassChunk: 4 });
+  assert.ok(allItems.length > tsMods.length);
+  for (const item of allItems) {
+    assert.ok(item.methodNames.length <= 4, `${item.label} exceeds maxClassChunk`);
+  }
+  for (const shardTotal of [2, 4]) {
+    const shards = Array.from({ length: shardTotal }, (_, i) => selectShard(allItems, i + 1, shardTotal));
+    const seen = new Set<string>();
+    for (const shard of shards) {
+      assert.ok(shard.length > 0);
+      for (const item of shard) {
+        assert.equal(seen.has(item.label), false, `duplicate item ${item.label} across shards`);
+        seen.add(item.label);
+      }
+    }
+    assert.equal(seen.size, allItems.length);
+    const loads = shards.map(s => s.reduce((a, x) => a + x.weight, 0));
+    const maxWeight = Math.max(...allItems.map(i => i.weight));
+    assert.ok(Math.max(...loads) - Math.min(...loads) <= maxWeight);
+  }
+
+  // Heavy suites use tighter chunk limits and bench kit fans out per main stage
+  const catAtasItems = allItems.filter(i => i.rel === "patches/cat-atas-tune/test-acceptance.ts");
+  assert.ok(catAtasItems.length > 0);
+  assert.ok(catAtasItems.every(i => i.methodNames.length === 1));
+  const benchItems = allItems.filter(i => i.rel === "tests/acceptance/test-bench-kit.ts");
+  assert.ok(benchItems.length >= 4);
+});
+
+test("watchdog budget, SFL S3 + checksum corruption, and fail-closed flash pin schema", () => {
+  const defaultSession = new AcceptanceSession({
+    stockMain: new Uint8Array(0),
+    stockPanel: new Uint8Array(0),
+    radiosimMod: FakeRadioSimMod,
+  });
+  assert.equal(defaultSession.wdtTimeoutMs, 350);
+  defaultSession.close();
+  for (const bad of [0, 351]) {
+    assert.throws(
+      () =>
+        new AcceptanceSession({
+          stockMain: new Uint8Array(0),
+          stockPanel: new Uint8Array(0),
+          radiosimMod: FakeRadioSimMod,
+          wdtTimeoutMs: bad,
+        }),
+      /wdtTimeoutMs|wdt_timeout_ms/i,
+    );
+  }
+
+  // SFL round-trip with S2 + S3 + S7 and corrupted checksum rejection
+  const sfl = encodeSfl([
+    makeSrec("0", 0, 2, Buffer.from("HDR", "ascii")),
+    makeSrec("2", 0x001234, 3, Buffer.from("DEADBEEF", "hex")),
+    makeSrec("3", 0x040000, 4, Buffer.from("CAFEBABE", "hex")),
+    makeSrec("7", 0x000000, 4, new Uint8Array(0)),
+  ]);
+  const decoded = decodeSfl(sfl);
+  assert.equal(decoded.length, 393216);
+  assert.deepEqual(decoded.subarray(0x001234, 0x001238), new Uint8Array(Buffer.from("DEADBEEF", "hex")));
+  assert.deepEqual(decoded.subarray(0x040000, 0x040004), new Uint8Array(Buffer.from("CAFEBABE", "hex")));
+  const corrupted = Uint8Array.from(sfl);
+  corrupted[corrupted.length - 25] ^= 0x01;
+  assert.throws(() => decodeSfl(corrupted), /checksum|invalid/);
+
+  // Real data/891flash.toml pin contains all 7 community patches
+  assert.equal(FLASH_PIN.repo, "rwjblue/891flash");
+  assert.deepEqual(
+    Object.keys(UPSTREAM_PATCHES).sort(),
+    [
+      "bandupdown",
+      "ifshift_preserve",
+      "modekeys",
+      "quickdial_fine",
+      "scope",
+      "voltmeter",
+      "waitdefer",
+    ],
+  );
+  assert.deepEqual(UPSTREAM_RECOMMENDED, ["ft891_voltmeter", "ft891_bandupdown"]);
+  for (const [id, entry] of Object.entries(UPSTREAM_PATCHES)) {
+    assert.equal(UPSTREAM_PATCHES_BY_FILE[entry.file].id, id);
+  }
+
+  // Fail-closed schema validation for loadFlashPin
+  const valid = [
+    'repo = "rwjblue/891flash"',
+    `revision = "${"a".repeat(40)}"`,
+    'recommended = ["voltmeter"]',
+    "[patches.voltmeter]",
+    'file = "ft891_voltmeter.patch.json"',
+    'version = "1.0"',
+    `sha256 = "${"0".repeat(64)}"`,
+    "",
+  ].join("\n");
+  withTempDir(dir => {
+    const pinPath = join(dir, "891flash.toml");
+    const badCases: readonly [string, RegExp][] = [
+      [valid.replace('repo = "rwjblue/891flash"', 'repo = "other/891flash"'), /repo must be/],
+      [valid.replace("a".repeat(40), "main"), /40-char lowercase hex/],
+      [valid.replace('recommended = ["voltmeter"]', "recommended = []"), /non-empty array/],
+      [valid.replace('recommended = ["voltmeter"]', 'recommended = ["missing"]'), /must reference a key/],
+      [
+        valid.replace('recommended = ["voltmeter"]', 'recommended = ["voltmeter", "voltmeter"]'),
+        /duplicate recommended/,
+      ],
+      [valid.replace("[patches.voltmeter]", "[patches.ft891_voltmeter]"), /invalid patch ID/],
+      [valid.replace("ft891_voltmeter.patch.json", "../escape.patch.json"), /\.file must match/],
+      [valid.replace('version = "1.0"', 'version = "v1"'), /\.version must match/],
+      [valid.replace("0".repeat(64), "ABCDEF" + "0".repeat(58)), /64 lowercase hex/],
+      [
+        valid +
+          `[patches.dup]\nfile = "ft891_voltmeter.patch.json"\nversion = "1.0"\nsha256 = "${"1".repeat(64)}"\n`,
+        /duplicate patch file/,
+      ],
+      [valid + "[recommended_sha256]\n", /unexpected keys/],
+    ];
+    for (const [content, pattern] of badCases) {
+      writeFileSync(pinPath, content, "utf8");
+      assert.throws(() => loadFlashPin(pinPath), pattern);
+    }
+
+    // Unpinned file and JSON version mismatch fail closed
+    const patchesDir = join(dir, "patches");
+    mkdirSync(patchesDir);
+    const unpinned = join(patchesDir, "ft891_unknown.patch.json");
+    writeFileSync(unpinned, '{"version":"1.0"}', "utf8");
+    assert.throws(() => readUpstreamPatch(unpinned), /unpinned upstream patch/);
+
+    const badVerRaw = Buffer.from('{"version": "9.9"}', "utf8");
+    const badVerFile = join(patchesDir, "ft891_voltmeter.patch.json");
+    writeFileSync(badVerFile, badVerRaw);
+    const customPin = {
+      repo: "rwjblue/891flash",
+      revision: "a".repeat(40),
+      recommended: ["voltmeter"],
+      patches: {
+        voltmeter: {
+          file: "ft891_voltmeter.patch.json",
+          version: "1.0",
+          sha256: createHash("sha256").update(badVerRaw).digest("hex"),
+        },
+      },
+    };
+    assert.throws(() => readUpstreamPatch(badVerFile, customPin), /patch version mismatch/);
+    unlinkSync(badVerFile);
+    assert.throws(() => verifyFlashPinDir(dir, customPin), /missing pinned upstream/);
+  });
+});
+
+test("discoverFlashPatchesDir, distribution fail-closed checks, and pristine stock fingerprints", () => {
+  withTempDir(dir => {
+    const root = join(dir, "891flash");
+    const patchesDir = join(root, "patches");
+    mkdirSync(patchesDir, { recursive: true });
+    writeFileSync(join(patchesDir, "ft891_dummy.patch.json"), "{}", "utf8");
+
+    assert.equal(discoverFlashPatchesDir(root), realpathSync(patchesDir));
+    assert.equal(discoverFlashPatchesDir(patchesDir), realpathSync(patchesDir));
+    assert.throws(() => discoverFlashPatchesDir(join(root, "missing")), /No 891flash patches/);
+
+    // Distribution loader numeric ordering (10 > 7 > 2) and fail-closed errors
+    const studyDir = join(dir, "study");
+    assert.throws(() => loadLatestDistribution(studyDir), AcceptanceConfigError);
+    const distDir = join(studyDir, "data", "firmware-distributions");
+    mkdirSync(distDir, { recursive: true });
+    assert.throws(() => loadLatestDistribution(studyDir), AcceptanceConfigError);
+
+    const makeDist = (revision: number) => ({
+      revision,
+      firmware: {
+        automaticMain: ["build-version", "panel-relay"],
+        catalog: [
+          { id: "voltmeter", bitIndex: 0, requires: [] },
+          { id: "bandupdown", bitIndex: 1, requires: [] },
+          { id: "quickdial_fine", bitIndex: 2, requires: [] },
+          { id: "modekeys", bitIndex: 4, requires: [] },
+          { id: "key-bus", bitIndex: 7, requires: [] },
+          { id: "softkey-pages", bitIndex: 12, requires: ["key-bus"] },
+        ],
+        presets: {
+          recommended: ["voltmeter", "bandupdown", "softkey-pages"],
+          "recommended-modekeys": ["voltmeter", "bandupdown", "quickdial_fine", "modekeys"],
+        },
+        patches: {
+          voltmeter: { requires: [] },
+          bandupdown: { requires: [] },
+          quickdial_fine: { requires: [] },
+          modekeys: { requires: [] },
+          "key-bus": { requires: [] },
+          "softkey-pages": { requires: ["key-bus"] },
+          "build-version": { requires: [] },
+          "panel-relay": { requires: [] },
+        },
+      },
+      provenance: {
+        voltmeter: { url: "https://example.invalid/ft891_voltmeter.patch.json" },
+        bandupdown: { url: "https://example.invalid/ft891_bandupdown.patch.json" },
+        quickdial_fine: { url: "https://example.invalid/ft891_quickdial_fine.patch.json" },
+        modekeys: { url: "https://example.invalid/ft891_modekeys.patch.json" },
+        "key-bus": { url: "./patches/key-bus.patch.json" },
+        "softkey-pages": { url: "./patches/softkey-pages.patch.json" },
+        "build-version": { url: "./patches/build-version.patch.json" },
+        "panel-relay": { url: "./patches/panel-relay.patch.json" },
+      },
+    });
+    writeFileSync(join(distDir, "README.json"), "{}", "utf8");
+    for (const rev of [2, 7, 10]) {
+      writeFileSync(join(distDir, `${rev}.json`), JSON.stringify(makeDist(rev)), "utf8");
+    }
+    const latest = loadLatestDistribution(studyDir);
+    assert.equal(latest.revision, 10);
+
+    const session = new AcceptanceSession({
+      stockMain: new Uint8Array(0),
+      stockPanel: new Uint8Array(0),
+      radiosimMod: FakeRadioSimMod,
+      studyDir,
+    });
+    const recSpec = RecommendedDistTestCase.resolveDistributionSpec(session);
+    assert.equal(recSpec.revision, 10);
+    const mkSpec = RecommendedModeKeysTestCase.resolveDistributionSpec(session);
+    assert.ok(mkSpec.upstreamPatches.includes("ft891_modekeys"));
+    assert.ok(!mkSpec.localPatches.includes("softkey-pages"));
+
+    class LayeredSample extends RecommendedLayeredTestCase {
+      static override readonly extraPatches = ["key-bus", "atas-tune"] as const;
+    }
+    const [layeredLocal, layeredUpstream] = LayeredSample._prepareStack(session);
+    assert.ok(!layeredLocal.includes("build-version"));
+    assert.equal(layeredLocal.filter(p => p === "key-bus").length, 1);
+    assert.ok(layeredLocal.includes("atas-tune"));
+    assert.deepEqual(layeredUpstream, ["ft891_voltmeter", "ft891_bandupdown"]);
+    session.close();
+
+    writeFileSync(join(distDir, "11.json"), JSON.stringify(makeDist(10)), "utf8");
+    assert.throws(() => loadLatestDistribution(studyDir), /does not match filename/);
+    assert.throws(() => resolveDistributionPreset(latest, "nonexistent"), /unknown distribution preset/);
+
+    // patchRegions enforces stock base_size and base_sha256 for both main and panel
+    const stock = { main: Buffer.from("abc", "ascii"), panel: Buffer.from("xyz", "ascii") };
+    for (const board of ["main", "panel"] as const) {
+      const goodTarget = {
+        base_size: stock[board].length,
+        base_sha256: createHash("sha256").update(stock[board]).digest("hex"),
+        regions: [{ offset: 0, hex: "21", expect: stock[board].subarray(0, 1).toString("hex") }],
+      };
+      for (const [field, value, errPat] of [
+        ["base_size", 4, /expected 4 bytes/],
+        ["base_sha256", "0".repeat(64), /SHA-256 mismatch/],
+        ["base_size", undefined, /stock fingerprint/],
+        ["base_sha256", undefined, /stock fingerprint/],
+      ] as const) {
+        const bad = { ...goodTarget } as Record<string, unknown>;
+        if (value === undefined) delete bad[field];
+        else bad[field] = value;
+        assert.throws(() => patchRegions({ targets: { [board]: bad } }, stock, "demo"), errPat);
+      }
+    }
+  });
+});
+
+test("snapshot cache reuses boots across sessions and isolates FRAM cache tags", () => {
+  const boots: number[] = [];
+  class CountingSim extends FakeRadioSim {
+    constructor(mainImg?: Uint8Array | null, panelImg?: Uint8Array | null) {
+      super(mainImg, panelImg);
+      if ((mainImg && mainImg.length > 0) || (panelImg && panelImg.length > 0)) {
+        boots.push(1);
+      }
+    }
+    override snapshot(): Uint8Array {
+      const base = super.snapshot();
+      const out = new Uint8Array(base.length + this.fram.length);
+      out.set(base, 0);
+      out.set(this.fram, base.length);
+      return out;
+    }
+    override restore(state: Uint8Array): void {
+      const baseLen = state.length - this.fram.length;
+      super.restore(state.subarray(0, baseLen));
+      this.fram.set(state.subarray(baseLen));
+    }
+  }
+  const countingMod: RadioSimModule = { ...FakeRadioSimMod, RadioSim: CountingSim };
+
+  withTempDir(cacheDir => {
+    const main = new Uint8Array(64).fill(0xaa);
+    const panel = new Uint8Array(64).fill(0xbb);
+    const s1 = new AcceptanceSession({
+      stockMain: main,
+      stockPanel: panel,
+      radiosimMod: countingMod,
+      bootSettleMs: 600,
+      snapshotCacheDir: cacheDir,
+    });
+    const s2 = new AcceptanceSession({
+      stockMain: main,
+      stockPanel: panel,
+      radiosimMod: countingMod,
+      bootSettleMs: 600,
+      snapshotCacheDir: cacheDir,
+    });
+    try {
+      const [snap1, lcd1] = s1.snapshotImages(main, panel);
+      const [snap2, lcd2] = s2.snapshotImages(main, panel);
+      assert.deepEqual(Buffer.from(snap1), Buffer.from(snap2));
+      assert.deepEqual(Buffer.from(lcd1), Buffer.from(lcd2));
+      assert.equal(boots.length, 1);
+
+      const seed = (fram: Uint8Array) => {
+        fram[0xe3] = 0x80;
+      };
+      const [seeded1] = s1.snapshotImages(main, panel, { framTransform: seed, cacheTag: "scale-128" });
+      const [seeded2] = s2.snapshotImages(main, panel, { framTransform: seed, cacheTag: "scale-128" });
+      assert.deepEqual(Buffer.from(seeded1), Buffer.from(seeded2));
+      assert.notDeepEqual(Buffer.from(seeded1), Buffer.from(snap1));
+      assert.equal(boots.length, 1);
+
+      let calls = 0;
+      const prod = () => {
+        calls += 1;
+        return new Uint8Array(Buffer.from("derived-state", "ascii"));
+      };
+      assert.deepEqual(Buffer.from(s1.cachedSnapshot("prep-v1", prod)), Buffer.from("derived-state", "ascii"));
+      assert.deepEqual(Buffer.from(s2.cachedSnapshot("prep-v1", prod)), Buffer.from("derived-state", "ascii"));
+      assert.equal(calls, 1);
+    } finally {
+      s1.close();
+      s2.close();
+    }
+  });
+});
+
+test("patch acceptance suites never override stackSnapshot() directly", () => {
+  for (const mod of discoverAcceptanceModules()) {
+    const src = readFileSync(mod, "utf8");
+    const rel = relative(ROOT, mod).replaceAll("\\", "/");
+    if (rel.startsWith("patches/")) {
+      assert.equal(
+        /\bstackSnapshot\s*\(/.test(src),
+        false,
+        `${rel} should override stackImages() or stackFramSetup(), not stackSnapshot()`,
+      );
+    }
+  }
 });
 
 test("RadioTestCase, defineSuite, pokeMainRam, and AcceptanceSession run offline with FakeRadioSim", async () => {
@@ -692,20 +1043,46 @@ test("RadioTestCase, defineSuite, pokeMainRam, and AcceptanceSession run offline
           pokeMainRam(t.sim, 0xff2500, new Uint8Array([0x5a, 0xa5]));
           t.assertRam(0xff2500, new Uint8Array([0x5a, 0xa5]));
 
-          // Menu and popup flag helpers.
+          // Menu and popup flag helpers, including stale bit-2 RX flags.
           t.pokeMainRam(MAIN_RADIO_MODE_FLAGS, new Uint8Array([0x0c]));
           t.pokeMainRam(MAIN_MENU_SELECTED_INDEX, new Uint8Array([0x00]));
           t.assertInMenu("01-01", { editing: true });
+          for (const [flags, wantOpen, wantEdit] of [
+            [0x0c, true, true],
+            [0x0e, true, true],
+            [0x0a, true, false],
+            [0x02, false, false],
+            [0x04, false, false],
+            [0x06, false, false],
+          ] as const) {
+            t.pokeMainRam(MAIN_RADIO_MODE_FLAGS, new Uint8Array([flags]));
+            const ms = t.menuState();
+            assert.deepEqual([ms.open, ms.editing], [wantOpen, wantEdit]);
+          }
+          t.pokeMainRam(MAIN_RADIO_MODE_FLAGS, new Uint8Array([0x00]));
 
           t.pokeMainRam(MAIN_PANEL_POPUP_FLAGS, new Uint8Array([0x80]));
           t.assertInFlist();
 
-          // Softkey / toast timer helpers.
+          // Softkey / toast timer helpers (no toast without center-enable bit 0).
           t.pokeMainRam(MAIN_SOFTKEY_FOCUS_TIMER, new Uint8Array([0x01, 0x02]));
           assert.equal(t.toastTimer(), 0x0102);
+          t.pokeMainRam(MAIN_OP_PAYLOAD_BASE + OP_OFF_OVERLAY_FLAGS, new Uint8Array([0x08]));
+          t.assertNoToast();
+          t.pokeMainRam(MAIN_OP_PAYLOAD_BASE + OP_OFF_OVERLAY_FLAGS, new Uint8Array([0x09]));
+          t.pokeMainRam(MAIN_OP_PAYLOAD_BASE + OP_OFF_TOAST_CENTER, Buffer.from("50W".padEnd(28, " "), "ascii"));
+          t.assertToast("50W");
 
           t.pokeMainRam(MAIN_OP_PAYLOAD_BASE + OP_OFF_SOFTKEY_0, new Uint8Array([0x82, 0x41, 0x42]));
           t.assertSoftkey(0, "AB", { inverted: true });
+
+          // waitUntil advances simulated time until predicate becomes truthy
+          const startMs = t.sim.status().simMs;
+          const elapsed = t.waitUntil(() => t.sim.status().simMs >= startMs + 120, {
+            timeoutMs: 500,
+            pollMs: 50,
+          });
+          assert.equal(elapsed, 150);
 
           // Panel RAM helper.
           t.pokeMainRam(MAIN_OP_PAYLOAD_BASE + OP_OFF_DUAL_TX_MODE, new Uint8Array([0x82, 50]));
