@@ -532,7 +532,7 @@ export class SelectTests extends RadioTestCase {
 /** An accepting BAND press must not also step the band on release. */
 export class SelectWithBandUpDownTests extends RadioTestCase {
   static override readonly patches = ["key-bus", "mode-select"] as const;
-  static override readonly upstreamPatches = ["ft891_bandupdown"] as const;
+  static override readonly upstreamPatches = ["ft891_keyhook_chain", "ft891_bandupdown"] as const;
 
   test_band_accept_does_not_step_band(): void {
     this.tap("BAND");

@@ -357,7 +357,11 @@ export class StackedSmartQuickDialAcceptance extends RadioTestCase {
     "profiles",
     "smart-quick-dial",
   ] as const;
-  static override readonly upstreamPatches = ["ft891_voltmeter", "ft891_bandupdown"] as const;
+  static override readonly upstreamPatches = [
+    "ft891_voltmeter",
+    "ft891_keyhook_chain",
+    "ft891_bandupdown",
+  ] as const;
 
   #focusQuickDial(): void {
     for (let i = 0; i < 4; i++) {

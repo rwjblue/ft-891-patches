@@ -57,6 +57,8 @@ test("local operator IDs include local patches, aliases, and upstream pin withou
     "modekeys",
     "ifshift_preserve",
     "scope",
+    "keyhook-chain",
+    "eq",
   ]) {
     assert.ok(ids.has(id), `expected modIds() to include ${id}`);
   }

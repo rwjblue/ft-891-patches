@@ -1,0 +1,8 @@
+audience = "operator"
+section = "Changed"
+summary = "Updated upstream `891flash` patch pins (`rwjblue/891flash@46e21b6`): pinned relocated `keyhook-chain` (`1.1`, clear of `modekeys` `1.1`), upgraded `bandupdown` to `2.0` (on `keyhook-chain`, keeping `ft-891-patches` tools on `key-bus`), and pinned upstream 16-band RX audio equalizer `eq` (`1.0`, MAIN + PANEL + DSP `02-05` only; conflicts with `scope`)."
+mods = ["bandupdown", "keyhook-chain", "eq"]
+links = [
+  "https://github.com/fventuri/891flash/pull/26",
+  "https://github.com/fventuri/891flash/pull/27",
+]

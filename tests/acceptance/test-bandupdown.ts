@@ -17,7 +17,7 @@ const MODE_CURSOR = 0xff8cf8;
 const HOLD_TIMER = 0xff240b;
 
 export class BandUpDownTests extends RadioTestCase {
-  static override upstreamPatches: readonly string[] = ["ft891_bandupdown"];
+  static override upstreamPatches: readonly string[] = ["ft891_keyhook_chain", "ft891_bandupdown"];
 
   popup(): number {
     return this.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_MODE;

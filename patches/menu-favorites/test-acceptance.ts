@@ -2229,6 +2229,7 @@ export class MixedModeKeysCATTests extends RadioTestCase {
   ];
   static override readonly upstreamPatches: readonly string[] = [
     ...MODE_KEYS_UPSTREAM,
+    "ft891_keyhook_chain",
     "ft891_bandupdown",
     "ft891_voltmeter",
   ];
