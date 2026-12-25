@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Changed"
+summary = "Ported all 10 cross-patch and integration acceptance suites under `tests/acceptance/` (`test-dsp-idle-emu.ts`, `test-swr-session.ts`, `test-recommended-pack.ts`, `test-operator-controls.ts`, `test-swr-stop.ts`, `test-tx-and-display-coexistence.ts`, `test-pota-and-digital.ts`, `test-bandupdown.ts`, `test-bench-kit.ts`, `test-dsp-composition.ts`) to native Node 24 TypeScript and removed their Python counterparts, making `test-dsp-idle-emu.ts` 100% Python-free by invoking `check-dsp-sys-emu.ts` and `c674x-call` directly."
