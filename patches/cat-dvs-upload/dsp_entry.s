@@ -264,19 +264,19 @@ int5_pop_loop:
 	AND.L2	B8, B7, B6
 	SHL.S2	B6, 1, B6
 	OR.L2	B9, B6, B6
-	LDH.D2T1	*B6, A5			; sample[i]
-	ADD.L2	1, B7, B7		; rd_idx++
+	LDH.D2T1	*B6, A5			; sample[i] (4 delay slots -> ready at STH)
 	AND.L1	3, A6, A7		; i & 3 (proves _AddrRange in [0..3])
 	SHL.S1	A7, 1, A2		; (i & 3) * 2
 	OR.L1	A8, A2, A2		; raw4 + i*2
 	SHL.S1	A7, 2, A3		; (i & 3) * 4
 	STH.D1T1	A5, *A2			; raw4[i] = sample[i] (A5 ready!)
-	INTSP.L1	A5, A5
+	INTSP.L1	A5, A5			; retires on .L1 at i+3, ready at i+4
 	OR.L1	A4, A3, A3		; buf4 + i*4
 	ADD.L1	1, A6, A6		; i++
-	CMPEQ.L1	4, A6, A0
+	ADD.L2	1, B7, B7		; rd_idx++ (i+3 on .L2, disjoint from .L1 write port)
 	MPYSP.M1	A9, A5, A5		; INTSP ready (3 cycles elapsed!)
-	NOP	3
+	CMPEQ.L1	4, A6, A0		; loop exit check (fills slot 1 of MPYSP)
+	NOP	2
 	STW.D1T1	A5, *A3			; buf4[i] = float(sample[i]) / 32767.0f
   [!A0]	BNOP.S1	int5_pop_loop, 5
 

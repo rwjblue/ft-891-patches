@@ -188,6 +188,7 @@ export interface DspAuditCfgResult {
   readonly storeHits: readonly (readonly [number, number | null])[];
   readonly regBranchHits: readonly (readonly [number, number | null])[];
   readonly loadHazardErrors: readonly string[];
+  readonly writePortHazardErrors: readonly string[];
 }
 
 export function hexAddr(value: number): string {

@@ -118,6 +118,388 @@ const PRED_CREG_TO_REG: ReadonlyMap<number, number> = new Map([
 const LOAD_MNEMONICS: ReadonlySet<string> = new Set(["LDW", "LDHU", "LDH", "LDBU"]);
 const FP4_MNEMONICS: ReadonlySet<string> = new Set(["INTSP", "MPYSP", "ADDSP", "SUBSP"]);
 
+type WritePort = "L1" | "L2" | "S1" | "S2" | "M1" | "M2" | "D1" | "D2" | "T1" | "T2";
+
+interface WritePortUse {
+  readonly port: WritePort;
+  readonly writeOffset: number;
+}
+
+function writePortLabel(port: WritePort): string {
+  return port.startsWith("T") ? `${port} load` : `.${port}`;
+}
+
+/**
+ * Return the C674x register-file write port and retirement cycle offset (TI SPRUFE8B)
+ * for an instruction that writes a general-purpose register, or `null` if it writes none.
+ *
+ * Note: Load instructions (`LD*`) write through the dedicated `T1`/`T2` load data path
+ * at E5 (`writeOffset = 4`), NOT the `.D1`/`.D2` ALU write port (`writeOffset = 0`).
+ */
+function insnWritePort(insn: AssembledInsn): WritePortUse | null {
+  if (insn.isData) return null;
+  const op = insn.mnemonic;
+  if (
+    op === "NOP" ||
+    op === "IDLE" ||
+    op === "B" ||
+    op === "BNOP" ||
+    op === "STW" ||
+    op === "STH" ||
+    op === "STB"
+  ) {
+    return null;
+  }
+  const w = insn.word;
+  const side = (w >>> 1) & 1;
+  const unitNum = side === 0 ? "1" : "2";
+
+  if (LOAD_MNEMONICS.has(op)) {
+    return { port: `T${unitNum}` as WritePort, writeOffset: 4 };
+  }
+  if (op === "MPYSP") {
+    return { port: `M${unitNum}` as WritePort, writeOffset: 3 };
+  }
+  if (op === "INTSP" || op === "ADDSP" || op === "SUBSP") {
+    return { port: `L${unitNum}` as WritePort, writeOffset: 3 };
+  }
+  if (
+    op === "CMPEQ" ||
+    op === "CMPGT" ||
+    op === "CMPGTU" ||
+    op === "CMPLT" ||
+    op === "CMPLTU"
+  ) {
+    return { port: `L${unitNum}` as WritePort, writeOffset: 0 };
+  }
+  if (
+    op === "CALLP" ||
+    op === "MVKL" ||
+    op === "MVKH" ||
+    op === "SHL" ||
+    op === "SHR" ||
+    op === "SHRU" ||
+    op === "CMPGTSP" ||
+    op === "CMPLTSP" ||
+    op === "RCPSP" ||
+    op === "RSQRSP"
+  ) {
+    return { port: `S${unitNum}` as WritePort, writeOffset: 0 };
+  }
+  if (op === "MVK") {
+    if (((w >>> 2) & 0x1f) === 0x0a) return { port: `S${unitNum}` as WritePort, writeOffset: 0 };
+    if ((w & 0x3fffc) === 0xa358) return { port: `L${unitNum}` as WritePort, writeOffset: 0 };
+    if ((w & 0x1ffc) === 0x0040) return { port: `D${unitNum}` as WritePort, writeOffset: 0 };
+    return null;
+  }
+  if (
+    op === "ADD" ||
+    op === "SUB" ||
+    op === "AND" ||
+    op === "OR" ||
+    op === "MV" ||
+    op === "ZERO"
+  ) {
+    const dMask13 = w & 0x1ffc;
+    const dMask12 = w & 0x0ffc;
+    if (
+      dMask13 === 0x0840 ||
+      dMask13 === 0x08c0 ||
+      dMask13 === 0x0940 ||
+      dMask13 === 0x09c0 ||
+      dMask12 === 0x08b0 ||
+      dMask12 === 0x08f0 ||
+      dMask12 === 0x09b0 ||
+      dMask12 === 0x09f0
+    ) {
+      return { port: `D${unitNum}` as WritePort, writeOffset: 0 };
+    }
+    if ((w & 0x1c) === 0x18) return { port: `L${unitNum}` as WritePort, writeOffset: 0 };
+    if ((w & 0x3c) === 0x20) return { port: `S${unitNum}` as WritePort, writeOffset: 0 };
+    return null;
+  }
+  return null;
+}
+
+interface WriteReservation {
+  readonly insn: AssembledInsn;
+  readonly predReg: number | null;
+  readonly predZ: number;
+  readonly predIntact: boolean;
+}
+
+type WritePipeState = Map<string, WriteReservation[]>;
+
+function makeWriteReservation(insn: AssembledInsn): WriteReservation {
+  const creg = (insn.word >>> 29) & 0x7;
+  const predZ = (insn.word >>> 28) & 1;
+  const predReg = PRED_CREG_TO_REG.get(creg) ?? null;
+  return {
+    insn,
+    predReg,
+    predZ,
+    predIntact: predReg !== null,
+  };
+}
+
+function areMutuallyExclusiveWrites(a: WriteReservation, b: WriteReservation): boolean {
+  return (
+    a.predIntact &&
+    b.predIntact &&
+    a.predReg !== null &&
+    a.predReg === b.predReg &&
+    a.predZ !== b.predZ
+  );
+}
+
+function mergeReservation(list: WriteReservation[], item: WriteReservation): boolean {
+  for (let i = 0; i < list.length; i++) {
+    if (list[i].insn.address === item.insn.address) {
+      if (list[i].predIntact && !item.predIntact) {
+        list[i] = { ...list[i], predIntact: false };
+        return true;
+      }
+      return false;
+    }
+  }
+  list.push(item);
+  return true;
+}
+
+function cloneWritePipe(state: ReadonlyMap<string, readonly WriteReservation[]>): WritePipeState {
+  const out: WritePipeState = new Map();
+  for (const [k, list] of state) {
+    out.set(k, list.slice());
+  }
+  return out;
+}
+
+function stepWritePortPacket(
+  pkt: readonly AssembledInsn[],
+  incoming: ReadonlyMap<string, readonly WriteReservation[]>,
+  advanceCycles: number,
+  patchName: string,
+  errorMap: Map<string, string>,
+): WritePipeState {
+  const combined = cloneWritePipe(incoming);
+  for (const insn of pkt) {
+    const use = insnWritePort(insn);
+    if (use === null) continue;
+    const key = `${use.port}:${use.writeOffset}`;
+    const cur = makeWriteReservation(insn);
+    const existing = combined.get(key);
+    if (existing !== undefined) {
+      for (const prev of existing) {
+        if (areMutuallyExclusiveWrites(prev, cur)) continue;
+        const errKey = `${prev.insn.address}:${insn.address}:${use.port}`;
+        if (!errorMap.has(errKey)) {
+          errorMap.set(
+            errKey,
+            `${patchName} @ ${hexAddr(insn.address)}: ${insn.mnemonic} collides on ${writePortLabel(use.port)} write port ` +
+              `with ${prev.insn.mnemonic} at ${hexAddr(prev.insn.address)} (both retire on the same cycle)`,
+          );
+        }
+      }
+      mergeReservation(existing, cur);
+    } else {
+      combined.set(key, [cur]);
+    }
+  }
+
+  // Track any register written during [0, advanceCycles) so in-flight predicated
+  // reservations lose mutual-exclusion guarantees if their predicate register changes.
+  const clobberedRegs = new Set<number>();
+  for (const [key, list] of combined) {
+    const rem = Number.parseInt(key.slice(key.indexOf(":") + 1), 10);
+    if (rem < advanceCycles) {
+      for (const res of list) {
+        const dst = insnDstReg(res.insn);
+        if (dst !== null) clobberedRegs.add(dst);
+      }
+    }
+  }
+
+  const next: WritePipeState = new Map();
+  for (const [key, list] of combined) {
+    const sep = key.indexOf(":");
+    const port = key.slice(0, sep);
+    const rem = Number.parseInt(key.slice(sep + 1), 10) - advanceCycles;
+    if (rem < 0) continue;
+    const nextKey = `${port}:${rem}`;
+    let bucket = next.get(nextKey);
+    if (!bucket) {
+      bucket = [];
+      next.set(nextKey, bucket);
+    }
+    for (const res of list) {
+      const predIntact = res.predIntact && res.predReg !== null && !clobberedRegs.has(res.predReg);
+      mergeReservation(bucket, predIntact === res.predIntact ? res : { ...res, predIntact });
+    }
+  }
+  return next;
+}
+
+function checkWritePortHazards(
+  packets: readonly (readonly AssembledInsn[])[],
+  fallthroughNext: readonly (number | null)[],
+  addrToPkt: ReadonlyMap<number, number>,
+  inStates: readonly (RegState | null)[],
+  seedPkts: readonly number[],
+  patchName: string,
+): string[] {
+  const pipeIn: Array<WritePipeState | null> = Array.from({ length: packets.length }, () => null);
+  const visitedDelaySlots = new Set<number>();
+  const worklist: number[] = [];
+  const inWorklist = new Set<number>();
+  const errorMap = new Map<string, string>();
+
+  const enqueuePipe = (
+    pIdx: number | null,
+    incoming: ReadonlyMap<string, readonly WriteReservation[]>,
+  ): void => {
+    if (pIdx === null || pIdx < 0 || pIdx >= packets.length) return;
+    const cur = pipeIn[pIdx];
+    if (cur === null) {
+      pipeIn[pIdx] = cloneWritePipe(incoming);
+      if (!inWorklist.has(pIdx)) {
+        worklist.push(pIdx);
+        inWorklist.add(pIdx);
+      }
+      return;
+    }
+    let changed = false;
+    for (const [k, list] of incoming) {
+      let bucket = cur.get(k);
+      if (!bucket) {
+        cur.set(k, list.slice());
+        changed = true;
+      } else {
+        for (const item of list) {
+          if (mergeReservation(bucket, item)) changed = true;
+        }
+      }
+    }
+    if (changed && !inWorklist.has(pIdx)) {
+      worklist.push(pIdx);
+      inWorklist.add(pIdx);
+    }
+  };
+
+  const drainWorklist = (): void => {
+    while (worklist.length > 0) {
+      const pIdx = worklist.shift()!;
+      inWorklist.delete(pIdx);
+      const pkt = packets[pIdx];
+      const prePipe = pipeIn[pIdx]!;
+
+      const hasCallp = pkt.some(insn => insn.branchKind === "callp");
+      const hasIdle = pkt.some(insn => insn.mnemonic === "IDLE");
+      const branches = pkt.filter(
+        insn =>
+          insn.branchKind === "b" ||
+          insn.branchKind === "b_reg" ||
+          insn.branchKind === "bnop" ||
+          insn.branchKind === "bnop_reg",
+      );
+
+      if (hasCallp || hasIdle) {
+        // Check same-cycle collision on CALLP/parallel writes; CALLP (5 internal delay
+        // slots + callee return) and IDLE drain all in-flight write-port reservations.
+        const drained = stepWritePortPacket(pkt, prePipe, 6, patchName, errorMap);
+        for (const callp of pkt) {
+          if (callp.branchKind === "callp" && callp.branchTarget !== null) {
+            const calleePkt = addrToPkt.get(callp.branchTarget);
+            if (calleePkt !== undefined) enqueuePipe(calleePkt, drained);
+          }
+        }
+        enqueuePipe(fallthroughNext[pIdx], drained);
+        continue;
+      }
+
+      if (branches.length === 0) {
+        let pktCycles = 1;
+        for (const insn of pkt) {
+          if (insn.nopCycles > pktCycles) pktCycles = insn.nopCycles;
+        }
+        const afterP = stepWritePortPacket(pkt, prePipe, pktCycles, patchName, errorMap);
+        enqueuePipe(fallthroughNext[pIdx], afterP);
+        continue;
+      }
+
+      let anyUnconditional = false;
+      for (const branch of branches) {
+        const isUncond = ((branch.word >>> 29) & 0x7) === 0;
+        if (isUncond) anyUnconditional = true;
+
+        let curPipe = stepWritePortPacket(pkt, prePipe, branch.nopCycles, patchName, errorMap);
+        let k = fallthroughNext[pIdx];
+        let cycles = Math.max(0, branch.nopCycles - 1);
+        while (k !== null && cycles < 5) {
+          visitedDelaySlots.add(k);
+          const slotPkt = packets[k];
+          let slotCycles = 1;
+          for (const i of slotPkt) {
+            if (i.nopCycles > slotCycles) slotCycles = i.nopCycles;
+          }
+          curPipe = stepWritePortPacket(slotPkt, curPipe, slotCycles, patchName, errorMap);
+          cycles += slotCycles;
+          k = fallthroughNext[k];
+        }
+
+        if (branch.branchTarget !== null) {
+          const targetPkt = addrToPkt.get(branch.branchTarget);
+          if (targetPkt !== undefined) enqueuePipe(targetPkt, curPipe);
+        } else if (branch.branchKind === "b_reg" || branch.branchKind === "bnop_reg") {
+          const preRegState = inStates[pIdx];
+          if (preRegState !== null) {
+            const rNum = (branch.word >>> 18) & 0x1f;
+            const rSide = ((branch.word >>> 12) & 1) ? 0 : 1;
+            const regTargets = preRegState.get(regKey(rSide, rNum)) ?? null;
+            if (regTargets !== null) {
+              for (const tgt of regTargets.ints) {
+                const tgtPkt = addrToPkt.get(tgt);
+                if (tgtPkt !== undefined) enqueuePipe(tgtPkt, curPipe);
+              }
+            }
+          }
+        }
+      }
+
+      if (!anyUnconditional) {
+        // Per TI SPRUFE8B (BNOP), a predicated BNOP still executes its specified NOP
+        // cycles even when the branch is not taken; only the branch itself is conditional.
+        let fallthroughCycles = 1;
+        for (const insn of pkt) {
+          if (insn.nopCycles > fallthroughCycles) fallthroughCycles = insn.nopCycles;
+        }
+        const afterFallthrough = stepWritePortPacket(
+          pkt,
+          prePipe,
+          fallthroughCycles,
+          patchName,
+          errorMap,
+        );
+        enqueuePipe(fallthroughNext[pIdx], afterFallthrough);
+      }
+    }
+  };
+
+  for (const seed of seedPkts) enqueuePipe(seed, new Map());
+  drainWorklist();
+
+  // Also sweep any unvisited packets (e.g., standalone helper snippets in unit tests),
+  // excluding delay-slot packets already executed by a branch walker so we do not invent
+  // spurious fall-through past an unconditional branch.
+  for (let i = 0; i < packets.length; i++) {
+    if (pipeIn[i] === null && !visitedDelaySlots.has(i)) {
+      enqueuePipe(i, new Map());
+      drainWorklist();
+    }
+  }
+
+  return [...errorMap.values()];
+}
+
 const DST_REG_MNEMONICS: ReadonlySet<string> = new Set([
   "MVK",
   "MVKL",
@@ -1088,7 +1470,7 @@ export function auditDspCfg(
   }
 
   if (packets.length === 0) {
-    return { storeHits: [], regBranchHits: [], loadHazardErrors: [] };
+    return { storeHits: [], regBranchHits: [], loadHazardErrors: [], writePortHazardErrors: [] };
   }
 
   const addrToPkt = new Map<number, number>();
@@ -1147,6 +1529,7 @@ export function auditDspCfg(
   ]);
 
   let seeded = false;
+  const seedPkts: number[] = [];
   if (options.entrySeeds && options.entrySeeds.length > 0) {
     for (const [addr, writableRegs] of options.entrySeeds) {
       const pIdx = addrToPkt.get(addr);
@@ -1154,6 +1537,7 @@ export function auditDspCfg(
       const hookState: RegState = new Map(entryState);
       for (const rk of writableRegs) hookState.set(rk, VAL_ARG_BUF);
       enqueue(pIdx, hookState);
+      seedPkts.push(pIdx);
       seeded = true;
     }
   } else if (options.entryAddrs && options.entryAddrs.length > 0) {
@@ -1161,12 +1545,16 @@ export function auditDspCfg(
       const pIdx = addrToPkt.get(addr);
       if (pIdx !== undefined) {
         enqueue(pIdx, entryState);
+        seedPkts.push(pIdx);
         seeded = true;
       }
     }
   }
   if (!seeded) {
-    for (const seed of caveStarts) enqueue(seed, entryState);
+    for (const seed of caveStarts) {
+      enqueue(seed, entryState);
+      seedPkts.push(seed);
+    }
   }
 
   const storeHits = new Map<string, readonly [number, number | null]>();
@@ -1280,10 +1668,20 @@ export function auditDspCfg(
     }
   }
 
+  const writePortHazardErrors = checkWritePortHazards(
+    packets,
+    fallthroughNext,
+    addrToPkt,
+    inStates,
+    seedPkts,
+    patchName,
+  );
+
   return {
     storeHits: sortHits(storeHits),
     regBranchHits: sortHits(regBranchHits),
     loadHazardErrors,
+    writePortHazardErrors,
   };
 }
 
@@ -1590,12 +1988,15 @@ export function auditDspTarget(
     }
   }
 
-  const { storeHits, regBranchHits, loadHazardErrors } = auditDspCfg(assembledObjs, {
-    entrySeeds: hookEntrySeeds,
-    allowedSymbols,
-    patchName,
-  });
-  errors.push(...loadHazardErrors);
+  const { storeHits, regBranchHits, loadHazardErrors, writePortHazardErrors } = auditDspCfg(
+    assembledObjs,
+    {
+      entrySeeds: hookEntrySeeds,
+      allowedSymbols,
+      patchName,
+    },
+  );
+  errors.push(...loadHazardErrors, ...writePortHazardErrors);
 
   for (const [addr, tgt] of storeHits) {
     if (tgt === null) {

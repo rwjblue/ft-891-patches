@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+summary = "Fixed a latent C6746 `.L1` functional-unit write-port collision in `cat-dvs-upload` `0.1.3` (`int5_pop_loop`) introduced by the Distribution 17 cave compaction that could prevent the 4-sample DVS recording loop from exiting on physical hardware (`DSP 02-05` / `CS4270` only; simulator tested, hardware verification pending)."
+mods = ["cat-dvs-upload"]
+links = ["https://github.com/rwjblue/ft-891-patches/issues/328"]

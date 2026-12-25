@@ -120,7 +120,7 @@ Every individual voice (4/4 Kokoro TTS and 5/5 real human speakers) gained `+2.6
 - **MAIN 01-10 (`requires = ["menu-bus"]`):** `280 B` cave (`0x52600..0x52718`), `4 B` RAM (`0xFF958C..0xFF9590`), `2 B` FRAM (`0x5B7C..0x5B7E`), `1` hook (`0x01FBE2`), `menu-bus` slot 12 (`19-13 CESSB` / `EX1913` at `0x51030`). Zero PANEL changes.
 - **DSP L2 cave:** `0x11836000..0x11836660` (`1,632 B`, 32-byte aligned, non-compact).
 - **DSP L2 scratch RAM:** `0x11839000..0x11839D00` (`3,328 B`: 6 × 512 B FIR rings + 2 × 32 B polyphase rings + 192 B state/save block).
-- **Stack & flash safety:** `0 B` of `B15` stack; zero EMIFA (`0x60000000`) references; zero DVS state writes; passes `tools/c674x/` static load/FP4-latency/CFG audit.
+- **Stack & flash safety:** `0 B` of `B15` stack; zero EMIFA (`0x60000000`) references; zero DVS state writes; passes `tools/c674x/` static load/FP4-latency/write-port/CFG audit.
 - **Stacking:** Stacks simultaneously with **all three** other DSP `02-05` mods — `dsp-idle` (`0x11836700`, `288 B`), `cat-dvs-upload` (`0x11836900`, `1,088 B`), and `ft891_scope` (`0x1183F000`) — at **`131,020 B <= 131,072 B`** (`52 B` headroom under the 2-sector NOR flash ceiling) with zero conflicts, and stays L2-disjoint from `ft891_eq` (`0x1183A000..0x1183FE60`).
 - **Real-time CPU:** `~51.5k` avg / `~55.5k` max cycles per `122,880`-cycle `3 kHz` `INT5` frame (`~54.9%` headroom, zero overruns).
 

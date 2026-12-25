@@ -1191,6 +1191,244 @@ size = 32
     assert.throws(() => auditDspTarget(spec.dsp, root), /FP4|latency|ADDSP/);
   });
 
+  test("C674x functional-unit write-port structural hazard audit", t => {
+    // 1. Old cessb 0.2.2 pattern: INTSP.L2 (i+0, retires E4=i+3) collides with ADD.L2 (i+3, E1=i+3)
+    const oldCessb = `
+      entry:
+        INTSP.L2  B4, B4
+        ADD.L2    B5, B7, B5
+        ADD.L1    -1, A3, A3
+        ADD.L2    -1, B0, B0
+        MPYSP.M1X A4, B4, A6
+        NOP       3
+        BNOP.S2   B3, 5
+    `;
+    const oldCessbAudit = auditDspCfg(assembleC674x(oldCessb, 0x1183d000), { patchName: "cessb" });
+    assert.ok(
+      oldCessbAudit.writePortHazardErrors.some(
+        e => e.includes("ADD") && e.includes(".L2 write port") && e.includes("INTSP"),
+      ),
+      `expected .L2 write-port hazard, got ${JSON.stringify(oldCessbAudit.writePortHazardErrors)}`,
+    );
+
+    // Fixed cessb 0.2.3 pattern: ADD.L2 at i+2, ADD.L1 at i+3 -> zero write-port collision
+    const fixedCessb = `
+      entry:
+        INTSP.L2  B4, B4
+        ADD.L2    B5, B7, B5
+        ADD.L2    -1, B0, B0
+        ADD.L1    -1, A3, A3
+        MPYSP.M1X A4, B4, A6
+        NOP       3
+        BNOP.S2   B3, 5
+    `;
+    const fixedCessbAudit = auditDspCfg(assembleC674x(fixedCessb, 0x1183d000), {
+      patchName: "cessb",
+    });
+    assert.deepEqual(fixedCessbAudit.loadHazardErrors, []);
+    assert.deepEqual(fixedCessbAudit.writePortHazardErrors, []);
+
+    // 2. Old cat-dvs-upload 0.1.2 pattern: INTSP.L1 (i+0, E4=i+3) collides with CMPEQ.L1 (i+3, E1=i+3)
+    const oldDvs = `
+      entry:
+        INTSP.L1  A5, A5
+        OR.L1     A4, A3, A3
+        ADD.L1    1, A6, A6
+        CMPEQ.L1  4, A6, A0
+        MPYSP.M1  A9, A5, A5
+        NOP       3
+        BNOP.S2   B3, 5
+    `;
+    const oldDvsAudit = auditDspCfg(assembleC674x(oldDvs, 0x1183d100), {
+      patchName: "cat-dvs-upload",
+    });
+    assert.ok(
+      oldDvsAudit.writePortHazardErrors.some(
+        e => e.includes("CMPEQ") && e.includes(".L1 write port") && e.includes("INTSP"),
+      ),
+      `expected .L1 write-port hazard, got ${JSON.stringify(oldDvsAudit.writePortHazardErrors)}`,
+    );
+
+    // Fixed cat-dvs-upload 0.1.3 pattern: ADD.L2 at i+3, CMPEQ.L1 in MPYSP delay slot -> clean
+    const fixedDvs = `
+      entry:
+        INTSP.L1  A5, A5
+        OR.L1     A4, A3, A3
+        ADD.L1    1, A6, A6
+        ADD.L2    1, B7, B7
+        MPYSP.M1  A9, A5, A5
+        CMPEQ.L1  4, A6, A0
+        NOP       2
+        BNOP.S2   B3, 5
+    `;
+    const fixedDvsAudit = auditDspCfg(assembleC674x(fixedDvs, 0x1183d100), {
+      patchName: "cat-dvs-upload",
+    });
+    assert.deepEqual(fixedDvsAudit.loadHazardErrors, []);
+    assert.deepEqual(fixedDvsAudit.writePortHazardErrors, []);
+
+    // 3. ADDSP/SUBSP 4-cycle .L write-port collisions rejected; cross-side .L passes
+    const badAddsp = `
+      entry:
+        ADDSP.L1  A4, A5, A6
+        NOP       2
+        ZERO.L1   A7
+        BNOP.S2   B3, 5
+    `;
+    assert.ok(
+      auditDspCfg(assembleC674x(badAddsp, 0x1183d200)).writePortHazardErrors.some(
+        e => e.includes("ZERO") && e.includes(".L1 write port") && e.includes("ADDSP"),
+      ),
+    );
+
+    // 4. SPRUFE8B accuracy: LDW.D1T1 writes via T1 load path (E5=i+4), NOT .D1 ALU write port
+    const validLoadThenDAlu = `
+      entry:
+        LDW.D1T1  *A4, A7
+        NOP       3
+        ADD.D1    A4, 4, A4
+        BNOP.S2   B3, 5
+    `;
+    const validLoadAudit = auditDspCfg(assembleC674x(validLoadThenDAlu, 0x1183d300));
+    assert.deepEqual(validLoadAudit.loadHazardErrors, []);
+    assert.deepEqual(validLoadAudit.writePortHazardErrors, []);
+
+    // 5. Same-packet load port collision (T1 vs T1 rejected; T1 + T2 accepted)
+    const badParallelLoad = `
+      entry:
+        LDW.D1T1  *A4, A7
+     || LDW.D2T1  *B4, A8
+        NOP       4
+        BNOP.S2   B3, 5
+    `;
+    assert.ok(
+      auditDspCfg(assembleC674x(badParallelLoad, 0x1183d400)).writePortHazardErrors.some(e =>
+        e.includes("T1 load write port"),
+      ),
+    );
+    const goodParallelLoad = `
+      entry:
+        LDW.D1T1  *A4, A7
+     || LDW.D2T2  *B4, B8
+        NOP       4
+        BNOP.S2   B3, 5
+    `;
+    assert.deepEqual(
+      auditDspCfg(assembleC674x(goodParallelLoad, 0x1183d400)).writePortHazardErrors,
+      [],
+    );
+
+    // 6. Cross-CFG branch delay-slot write-port collision (INTSP in delay slot 3 -> ADD at target)
+    const badBranchDelay = `
+      entry:
+        B.S1      target
+        NOP       2
+        INTSP.L1  A5, A5
+        NOP       2
+      target:
+        ADD.L1    1, A6, A6
+        BNOP.S2   B3, 5
+    `;
+    assert.ok(
+      auditDspCfg(assembleC674x(badBranchDelay, 0x1183d500)).writePortHazardErrors.some(
+        e => e.includes("ADD") && e.includes(".L1 write port") && e.includes("INTSP"),
+      ),
+    );
+
+    // 6b. Delay slots after an unconditional branch must NOT fall through lexically into a
+    //     subsequent separately-called helper (regression guard against false positives).
+    const safeBranchDelayThenHelper = `
+      entry:
+        B.S1      target
+        NOP       2
+        INTSP.L1  A5, A5
+        NOP       2
+      helper:
+        ADD.L1    1, A6, A6
+        BNOP.S2   B3, 5
+      target:
+        NOP       4
+        BNOP.S2   B3, 5
+    `;
+    const safeDelayAudit = auditDspCfg(assembleC674x(safeBranchDelayThenHelper, 0x1183d540), {
+      entryAddrs: [0x1183d540],
+    });
+    assert.deepEqual(safeDelayAudit.writePortHazardErrors, []);
+
+    // 6c. Predicated BNOP executes its NOP cycles unconditionally even when not taken
+    //     (TI SPRUFE8B), so an in-flight INTSP in the same packet drains before fallthrough.
+    const safePredBnopFallthrough = `
+      entry:
+        [A0] BNOP.S2 target, 5
+     ||      INTSP.L1 A5, A5
+        NOP       2
+        ADD.L1    1, A6, A6
+        BNOP.S2   B3, 5
+      target:
+        BNOP.S2   B3, 5
+    `;
+    const safeBnopAudit = auditDspCfg(assembleC674x(safePredBnopFallthrough, 0x1183d580), {
+      entryAddrs: [0x1183d580],
+    });
+    assert.deepEqual(safeBnopAudit.loadHazardErrors, []);
+    assert.deepEqual(safeBnopAudit.writePortHazardErrors, []);
+
+    // 6d. Mutually exclusive predicates with unchanged predicate register do not collide,
+    //     while clobbering the predicate register in between (even via an in-flight load)
+    //     or matching polarities MUST still be flagged as a write-port collision.
+    const safeMutexPred = `
+      entry:
+        [A0]  INTSP.L1  A5, A5
+        NOP             2
+        [!A0] ADD.L1    1, A6, A6
+        NOP             3
+        BNOP.S2         B3, 5
+    `;
+    assert.deepEqual(
+      auditDspCfg(assembleC674x(safeMutexPred, 0x1183d5c0)).writePortHazardErrors,
+      [],
+    );
+
+    const badClobberedPred = `
+      entry:
+        [A0]  INTSP.L1  A5, A5
+        CMPEQ.L1        0, A1, A0
+        NOP             1
+        [!A0] ADD.L1    1, A6, A6
+        NOP             3
+        BNOP.S2         B3, 5
+    `;
+    assert.ok(
+      auditDspCfg(assembleC674x(badClobberedPred, 0x1183d600)).writePortHazardErrors.some(
+        e => e.includes("ADD") && e.includes(".L1 write port") && e.includes("INTSP"),
+      ),
+    );
+
+    const badSamePred = `
+      entry:
+        [A0]  INTSP.L1  A5, A5
+        NOP             2
+        [A0]  ADD.L1    1, A6, A6
+        NOP             3
+        BNOP.S2         B3, 5
+    `;
+    assert.ok(
+      auditDspCfg(assembleC674x(badSamePred, 0x1183d640)).writePortHazardErrors.some(
+        e => e.includes("ADD") && e.includes(".L1 write port") && e.includes("INTSP"),
+      ),
+    );
+
+    // 7. End-to-end auditDspTarget throws on write-port hazard
+    const root = makeTempDir(t);
+    const badSpec = readDspPatchSpec(
+      writeDspSpec(
+        root,
+        "dsp_entry:\n  INTSP.L2 B4, B4\n  ADD.L2 B5, B7, B5\n  ADD.L1 -1, A3, A3\n  ADD.L2 -1, B0, B0\n  BNOP.S2 B3, 5\n",
+      ),
+    );
+    assert.throws(() => auditDspTarget(badSpec.dsp, badSpec.root), /\.L2 write port/);
+  });
+
   test("real DSP patches link and pass static audit deterministically", () => {
     const slugs = ["cat-dvs-upload", "cessb", "dsp-idle"];
     for (const slug of slugs) {
