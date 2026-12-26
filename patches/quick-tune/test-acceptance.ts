@@ -463,6 +463,11 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.startQuickTune();
     this.setMeters({ fwdPower: 100, revPower: 90, settleMs: 150 });
     this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x00]));
+    this.waitUntil(() => topCenter(this) === "STOPPED", {
+      timeoutMs: 200,
+      pollMs: 10,
+      description: "Quick Tune STOPPED notice after Hi-SWR abort",
+    });
     assert.equal(topCenter(this), "STOPPED");
     assert.equal(this.dsp().txActive, false);
 

@@ -175,7 +175,7 @@ test("lifecycle pointer must be dispatchable even at an instruction", () => {
 });
 
 test("display and badge callbacks must be dispatchable", () => {
-  for (const slot of [0x44308, 0x4430c, 0x4d000, 0x4d00c]) {
+  for (const slot of [0x44308, 0x4430c, 0x44310, 0x4d000, 0x4d00c]) {
     for (const target of [0x3fffe, 0x40001, 0x60000]) {
       assert.throws(
         () =>

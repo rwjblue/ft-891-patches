@@ -268,6 +268,11 @@ export class RecommendedPackAcceptanceTests extends RecommendedDistTestCase {
     const popup = Uint8Array.from(this.panelRam(0xff2965));
     this.startQuickTune();
     assert.equal(this.dsp().txActive, true);
+    this.waitUntil(() => (this.sim.readMainRamBytes(0xff2c2e, 1)[0] & 0x0f) === 2, {
+      timeoutMs: 200,
+      pollMs: 5,
+      description: "Quick Tune SWR meter mode on completed operating frame",
+    });
     assert.equal(this.sim.readMainRamBytes(0xff2c2e, 1)[0] & 0x0f, 2);
     assert.equal(this.panelRam(0xff2967)[0] & 15, 2);
     assert.deepEqual(this.panelRam(0xff2965), popup);

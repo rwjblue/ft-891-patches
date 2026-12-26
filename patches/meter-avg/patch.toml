@@ -1,0 +1,132 @@
+name = "FT-891 Rolling Average Meter (Ghost Meter, MAIN + PANEL)"
+version = "0.1.0"
+note = "Draws a 2x3 px rolling 1-second average marker (white notch inside the live bar, black tick beyond it) on the primary RX S-meter and optionally TX PO meter (only when PO is primary, rejecting ATAS/tuner forced-SWR overrides). Configure via Menu 19-17 (METER AVG / CAT EX1917: OFF default, RX, RX+PO). Leaves live bar, stock 02-05 PEAK HOLD (average hides on peak touch), warnings/popups, Dual TX second bar, S-Meter/SWR Hold badges, and voltmeter intact. Safe across mixed MAIN/PANEL flashes. Requires menu-bus and display-bus 0.4+. Simulator tested only."
+requires = ["menu-bus", "display-bus"]
+
+[[menu_items]]
+menu = "19-17"
+descriptor = "ma_menu_desc"
+title = "METER AVG"
+kind = "enum"
+default = 0
+summary = "Rolling 1-second average marker on the primary meter bar (OFF, RX S-meter, or RX+PO)."
+options = [
+  { value = 0, label = "OFF", description = "Disable the rolling average meter marker (default)." },
+  { value = 1, label = "RX", description = "Show 1-second rolling average on the RX S-meter." },
+  { value = 2, label = "RX+PO", description = "Show 1-second rolling average on RX S-meter and primary TX PO." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim (constant/stepped/alternating 64+192->49 cols, genuine zero, 100 ms settling, 150 ms stale clear, missed-sample aging, zero extra frames when steady, notch/tick/endpoint/peak-collision/decay/peak-expiry pixels, rapid RX<->TX, split, ATAS bit 5 and ext-tuner bit 7 SWR override rejection, popups/scope/warnings, OFF stock parity, mixed MAIN/PANEL safety, and stacking with s-meter-hold, swr-hold, dual-tx-meter, eco-dim, and voltmeter). No physical radio testing."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9700
+end = 0xff9788
+note = "136 B Ghost Meter config cache, context snapshot, timing/sum state, 13 B validity bitmap, and 100 B elapsed-time sample ring"
+
+[[allocations.fram]]
+start = 0x5ec8
+end = 0x5ecc
+note = "4 B versioned, tagged METER AVG setting ('M', 0x01, mode 0..2, ~mode)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x57000
+sources = ["main_entry.s"]
+over = "erased"
+size = 1436
+
+# display-bus slot 4 (operating payload byte 171)
+[[target.main.ptr]]
+address = 0x44310
+symbol = "_ma_display"
+over = "erased"
+
+# menu-bus slot 16 (Menu 19-17 / CAT EX1917)
+[[target.main.ptr]]
+address = 0x51040
+symbol = "ma_menu_desc"
+over = "erased"
+
+# scheduler_and_timers_task: observe stock meter_update_task
+[[target.main.hook]]
+address = 0x02a8ac
+insn = "jsr"
+symbol = "_ma_meter_hook"
+
+[target.main.symbols]
+ma_state = 0xff9700
+ma_fram_addr = 0x5ec8
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+meter_update_task = 0x02b37e
+tx_abi = 0x042500
+tx_call = 0x042504
+dial_motion_flags = 0xff200d
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+rx_busy_flags = 0xff2017
+vfo_temp_and_tx_flags = 0xff201a
+tx_band_and_1750_flags = 0xff201b
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_status_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner_active_flags = 0xff202b
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+operating_mode = 0xff2070
+rx_hz = 0xff23a2
+tick_elapsed_delta = 0xff23c6
+boot_mute = 0xff23f8
+tx_rx_seq_state = 0xff23fc
+panel_meter_value = 0xff2444
+vfo_memory_mode_flags = 0xff8cd0
+proc_eq_and_split_flags = 0xff8cd3
+tx_meter_select = 0xff8d1f
+io_phdr = 0xfffba4
+
+[target.panel]
+release = "01-01"
+
+[[target.panel.place]]
+address = 0x11000
+sources = ["panel_entry.s"]
+over = "erased"
+size = 204
+
+# draw_operating_screen: jsr draw_meter_and_scale
+[[target.panel.hook]]
+address = 0x0024c2
+insn = "jsr"
+symbol = "_ma_panel_normal"
+
+# tick_meter_decay: jsr draw_meter_bar_and_peak
+[[target.panel.hook]]
+address = 0x007f7c
+insn = "jsr"
+symbol = "_ma_panel_decay"
+
+# tick_meter_peak_hold: jsr draw_meter_bar_and_peak
+[[target.panel.hook]]
+address = 0x0080e8
+insn = "jsr"
+symbol = "_ma_panel_peak_exp"
+
+[target.panel.symbols]
+draw_meter_and_scale = 0x004ee2
+draw_meter_bar_and_peak = 0x004fa4
+operating_message_tag = 0xff2345
+lcd_meter_bar_base = 0xff26ff
+op_meter_mode = 0xff2967
+op_meter_avg = 0xff2a06
+meter_peak_value = 0xff2d4c
+display_state = 0xff2d59
+meter_and_bcd_flags = 0xff2d5d

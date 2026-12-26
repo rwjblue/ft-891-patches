@@ -1,5 +1,5 @@
 name = "FT-891 MAIN Display Bus"
-version = "0.3.0"
+version = "0.4.0"
 bus_abi = 1
 note = "Included in MAIN firmware builds for dependent mods. Ordered callbacks on completed operating-screen frames; no standalone display changes. Tested only in simulation; not hardware validated."
 
@@ -9,7 +9,7 @@ status = "cpu"
 [[allocations.main_slots]]
 start = 0x44300
 end = 0x44320
-note = "Display Bus ABI 1. Four dispatched callback slots; remaining addresses reserved."
+note = "Display Bus ABI 1. Five dispatched callback slots (0x44300..0x44313); remaining addresses reserved."
 
 [target.main]
 release = "01-10"
