@@ -1,0 +1,106 @@
+name = "FT-891 CW Auto Hang Delay"
+version = "0.1.0"
+note = "Adds opt-in Menu 19-16 (CW HANG / CAT EX1916: FIXED default, AUTO) so CW semi-break-in hang delay follows the live electronic keyer speed as min(1500, 8 * floor(1200 / WPM)) ms for simplex CW/CW-R with 07-12 PC KEYING OFF. Keeps straight keys, bugs, CW memories/beacon, CAT KY, PC keying, SPOT, SSB CW AUTO, PTT, MOX, CAT TX, tuners, Quick Tune, SWR Sweep, full QSK, and stock 07-09 / SD / EX0709 unchanged. Standalone MAIN 01-10 mod (requires menu-bus). Simulator tested only."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-16"
+descriptor = "cw_hang_menu_desc"
+title = "CW HANG"
+kind = "enum"
+default = 0
+summary = "CW semi-break-in hang mode for live electronic-keyer paddles in simplex CW/CW-R."
+options = [
+  { value = 0, label = "FIXED", description = "Use the stock 07-09 CW BK-IN DELAY setting (default)." },
+  { value = 1, label = "AUTO", description = "Scale semi-break-in hang to 8 dit times (max 1500 ms) for live paddles." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim (FIXED/AUTO at 4/12/20/30/60 WPM in CW/CW-R, rekey and mid-send/mid-hang speed changes, FRAM persistence and corrupt-record fallback, CAT/Menu/shortcut busy-write rejection, profile recall immunity, straight key/bug/PC-keying/split/FULL-QSK/memory/PTT/MOX/CAT-TX/Quick-Tune/SWR-Sweep exclusions, overlap veto and clean-RX recovery, held paddle at boot, and standby wake). No physical radio testing."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9660
+end = 0xff9668
+note = "8 B CW Auto Hang config cache (tag, ver, mode, ~mode, loaded) and episode ownership state (live, veto, pre)"
+
+[[allocations.fram]]
+start = 0x5ec4
+end = 0x5ec8
+note = "4 B versioned, tagged CW Auto Hang preference ('H', 0x01, mode 0..1, ~mode)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x56000
+sources = ["entry.s"]
+over = "erased"
+size = 1148
+
+# menu-bus slot 15 (Menu 19-16 / CAT EX1916)
+[[target.main.ptr]]
+address = 0x5103c
+symbol = "cw_hang_menu_desc"
+over = "erased"
+
+# scheduler_and_timers_task: observe live electronic-keyer paddle start around cw_paddle_keyer_task
+[[target.main.hook]]
+address = 0x02a90e
+insn = "jsr"
+symbol = "_ch_keyer_hook"
+
+# tx_rx_sequencer_task: latch competing TX sources, clean-RX reset, and one-time quiet-RX FRAM load
+[[target.main.hook]]
+address = 0x02e674
+insn = "jsr"
+symbol = "_ch_tx_poll_hook"
+
+# tx_rx_sequencer_task state 3 -> 5: supply speed-scaled hang delay for proven live paddle episodes
+[[target.main.hook]]
+address = 0x02ea7c
+insn = "jsr"
+symbol = "_ch_hang_hook"
+
+[target.main.symbols]
+ch_state = 0xff9660
+ch_fram_addr = 0x5ec4
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+cw_get_bkin_delay = 0x020ab6
+cw_paddle_keyer_task = 0x020aee
+tx_poll_tx_req = 0x02f0e0
+tx_abi = 0x042500
+tx_call = 0x042504
+wait_display_flags = 0xff2011
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+tx_band_and_1750_flags = 0xff201b
+cw_breakin_timer_flags = 0xff201f
+cw_keyer_ctrl_flags = 0xff2020
+cw_paddle_state_flags = 0xff2021
+wait_tuner_flags = 0xff2027
+cw_mem_play_rec_flags = 0xff202e
+cat_control_flags = 0xff2034
+dvs_status_flags = 0xff2040
+key_dial_action_flags = 0xff2049
+atas_active_and_tx_flags = 0xff2054
+operating_mode = 0xff2070
+cw_bkin_and_apf_flags = 0xff2084
+tx_rx_seq_state = 0xff23fc
+cw_keying_state = 0xff895f
+cw_breakin_state = 0xff8960
+cw_keyer_state = 0xff8974
+cw_text_play_state = 0xff8975
+cw_paddle_play_state = 0xff8980
+cw_paddle_rec_state = 0xff8982
+active_cw_speed_wpm = 0xff8a28
+proc_eq_and_split_flags = 0xff8cd3
+vox_and_keyer_flags = 0xff8cd4
+menu_cw_keyer_type = 0xff8d6d
+menu_cw_weight_bkin_disp = 0xff8d6f
+menu_cw_data_rtty_ssb_ptt = 0xff8d9f
+io_phdr = 0xfffba4
+io_port2 = 0xffff41

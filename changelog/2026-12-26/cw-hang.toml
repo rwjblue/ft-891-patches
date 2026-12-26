@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["cw-hang"]
+summary = "Add CW Auto Hang Delay (`cw-hang`, Menu `19-16 CW HANG` / CAT `EX1916`: `FIXED` default, `AUTO`) so CW semi-break-in hang delay follows live electronic-keyer paddle speed as `min(1500, 8 * floor(1200 / WPM))` ms in simplex CW/CW-R with `07-12 PC KEYING` OFF, while keeping straight keys, bugs, memories, PC keying, PTT/MOX/CAT/tuner overlaps, Full QSK, and stock `07-09`/`SD` unchanged. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/336"]

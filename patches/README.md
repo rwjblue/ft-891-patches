@@ -196,6 +196,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
 
 ## Transmit and antenna experiments
 
+- [CW Auto Hang Delay](cw-hang/README.md) lets CW semi-break-in delay follow
+  live electronic-keyer paddle speed (`min(1500, 8 × floor(1200 / WPM))` ms) in
+  simplex CW/CW-R with `07-12 PC KEYING` OFF. Menu `19-16 CW HANG` defaults to
+  `FIXED`; straight keys, bugs, CW memories, PC keying, PTT/MOX/CAT/tuner
+  overlaps, Full QSK, and stock `07-09`/`SD` remain unchanged. Requires
+  `menu-bus`. Opt-in, simulator tested only.
 - [CW Send Decoder](cw-decode/README.md) shows your last 15 sent characters
   in CW or CW-R. Menu `19-10 CW DECODE` defaults to OFF. No receive decoding
   or PANEL/DSP changes; stock break-in still controls TX. Opt-in, simulator tested only.
@@ -276,6 +282,7 @@ conflict is declared, not that every combination has been tested.
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1212 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
+| [`cw-hang`](cw-hang/patch.toml) · [test](cw-hang/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1148 | 8 | 4 | menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
@@ -344,6 +351,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, AUTO |
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
+| `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
 
 ### Key bus consumers
 
