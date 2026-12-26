@@ -23,7 +23,7 @@ _display_operating_frame:
 	mov.l er5, er1
 	jsr @er0
 .Ladvance:
-	cmp.l #display_slots+16, er6
+	cmp.l #display_slots+20, er6
 	blo .Lnext
 .Lrestore:
 	ldm.l @er7+, er4-er6
