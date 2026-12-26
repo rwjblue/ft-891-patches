@@ -6,9 +6,7 @@ proposal](https://github.com/rwjblue/ft-891-patches/issues/41) describes
 a usable 2:1 SWR range only 15–30 kHz wide.
 The patch slows the final approach and lets you choose a target SWR.
 
-> **Simulator only.** We ran MAIN `01-10` and PANEL `01-01` in RadioSim
-> with a virtual antenna and injected readings. We haven't tried the patch
-> on a physical FT-891 and ATAS-120A.
+> **Partial physical radio run.** Converged cleanly across all bands above 40 m (30 m `MIN DIP` → `1.5:1`) with confirmed pulsed fine-tuning on a physical FT-891 + ATAS-120A on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md); 40 m sharp-dip comparison against stock remains open.
 
 ## How the search changes
 

@@ -1,4 +1,6 @@
-# SWR meter (simulator only)
+# SWR meter (`swr-meter`)
+
+> **Radio tested (`1.0.0`).** Exercised live on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md) via `swr-hold` and `swr-sweep`.
 
 This is a pure MAIN arithmetic helper for [SWR Sweep](https://github.com/rwjblue/ft-891-patches/issues/101).
 It has no stock caller. The ATAS and replay **host models** use the same

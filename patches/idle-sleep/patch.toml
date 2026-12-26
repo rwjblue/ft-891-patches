@@ -4,7 +4,7 @@ note = "Puts both MAIN (01-10) and PANEL (01-01) H8SX/1653R MCUs into CPU Sleep 
 
 [testing]
 status = "cpu"
-note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests (including SCKCR clock scaling, MSTPCR gating, and FC-50 tuner attach/tune/detach); hardware bench current check pending."
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance tests; partial physical field run (Dist 20 09KJQ1GK3M, 2026-12-26) confirmed snappy rapid VFO/MULTI tuning at 22.12 MHz with zero lag/glitches. Stock A/B RX current diff and soft [PWR]-off standby (~19 mA) checks pending."
 
 [allocations]
 main_ram = []

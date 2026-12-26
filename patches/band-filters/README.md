@@ -4,7 +4,7 @@
 
 Stops the FT-891 from wiping your receive filter, DSP, and clarifier settings back to factory defaults every time you change bands, press **`[A/B]`**, or recall a memory/QMB channel. Each band and VFO automatically remembers its own settings across band changes and power cycles.
 
-> **Partial radio check.** On [one MAIN + PANEL build, `0CC-000QC7`](../../docs/bench-2026-12-12.md#paired-main-and-panel), WDH showed 300 Hz in CW, unset in SSB and 300 Hz again in CW at the same frequency. That's a display observation, not proof of a particular file or a measured filter response.
+> **Radio tested (`1.1.0`).** Verified on a physical FT-891 on [2026-12-26 (`09KJQ1GK3M`)](../../docs/bench-2026-12-26.md), following the earlier display check on [2026-12-12 (`0CC-000QC7`)](../../docs/bench-2026-12-12.md#paired-main-and-panel).
 >
 > **Simulator-tested (`cpu`). Partial radio check** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `ba90458a75b6…` only). CW on 20 m and 40 m recalled independent DNR and WIDTH settings after band changes and restart. This was not a passband measurement or a same-band mode test ([#73](https://github.com/rwjblue/ft-891-patches/issues/73)). See the [open bench checks](bench-card.md).
 

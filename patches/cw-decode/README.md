@@ -1,6 +1,6 @@
 # CW Send Decoder
 
-**Version 0.2.0: simulator tested only. No physical radio evidence.**
+**Radio tested (`1.0.0`).** Live CW send decoding confirmed on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). Note: when paired with `dual-tx-meter`, `dual-tx-meter` currently covers the page-4 sub-display row during TX.
 
 Check your own sending, including sidetone practice with break-in disabled.
 This opt-in patch ([#252](https://github.com/rwjblue/ft-891-patches/issues/252))
