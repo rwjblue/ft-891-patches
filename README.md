@@ -44,6 +44,9 @@ For acceptance, supply your own [verified stock ZIP](https://github.com/rwjblue/
 Keep it, decoded images, manuals, firmware-derived output and backups outside
 all checkouts. No private repository access is needed.
 
+The [CW and RTTY decoder experiment](docs/rx-decoder.md) runs against
+simulated DSP audio. It is not an installable patch.
+
 ### Include the community patches
 
 Full acceptance and the Stage 2D kit use the **fork revision, versions, and

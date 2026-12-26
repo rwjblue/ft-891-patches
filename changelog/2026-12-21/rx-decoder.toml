@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Decode synthetic CW and RTTY in a simulator-only DSP 02-05 experiment. The C674x detector reports tones over UART to a host model of the 15-character display line."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/252"]
