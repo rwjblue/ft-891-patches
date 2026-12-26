@@ -205,6 +205,47 @@ export function iterKeyNames(): string[] {
 
 // --- Rust ft891-sim discovery & N-API addon staging ---
 
+const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
+  "darwin-arm64": "@rwjblue/ft891-sim-darwin-arm64",
+  "darwin-x64": "@rwjblue/ft891-sim-darwin-x64",
+  "linux-x64": "@rwjblue/ft891-sim-linux-x64-gnu",
+  "linux-arm64": "@rwjblue/ft891-sim-linux-arm64-gnu",
+};
+
+function resolvePrebuiltPackageDir(): string | null {
+  const pkgName = PLATFORM_PACKAGES[`${process.platform}-${process.arch}`];
+  if (!pkgName) return null;
+  try {
+    const req = createRequire(import.meta.url);
+    return dirname(req.resolve(`${pkgName}/package.json`));
+  } catch {
+    return null;
+  }
+}
+
+export function resolvePrebuiltNapiAddon(): string | null {
+  const dir = resolvePrebuiltPackageDir();
+  if (!dir) return null;
+  const addonPath = join(dir, "ft891sim.node");
+  return isFile(addonPath) ? addonPath : null;
+}
+
+export function resolvePrebuiltBinary(name: string): string | null {
+  const suffix = process.platform === "win32" ? ".exe" : "";
+  const binDir = (process.env.FT891_SIM_BIN_DIR ?? "").trim();
+  if (binDir) {
+    const candidate = join(resolve(expandHome(binDir)), `${name}${suffix}`);
+    if (!isFile(candidate)) {
+      throw new Error(`FT891_SIM_BIN_DIR override missing binary: ${candidate}`);
+    }
+    return candidate;
+  }
+  const dir = resolvePrebuiltPackageDir();
+  if (!dir) return null;
+  const binPath = join(dir, "bin", `${name}${suffix}`);
+  return isFile(binPath) ? binPath : null;
+}
+
 export function simBackend(): SimBackend {
   const raw = (process.env.FT891_SIM_BACKEND ?? DEFAULT_SIM_BACKEND).trim().toLowerCase();
   if (raw !== "rust") {
@@ -426,7 +467,7 @@ function stageNodeAddon(cdylibPath: string): string {
   return staged;
 }
 
-/** Build and stage the Node-API addon `ft891sim.node` from `rwjblue/ft891-sim`. */
+/** Resolve the prebuilt `@rwjblue/ft891-sim` Node-API addon, or build from `FT891_SIM_DIR`. */
 export function buildNapiAddon(
   options: { studyDir?: string | null; spawn?: CargoSpawnFn } = {},
 ): string {
@@ -439,6 +480,10 @@ export function buildNapiAddon(
     return resolved;
   }
   simBackend();
+  if (!(process.env.FT891_SIM_DIR ?? "").trim() && !options.spawn) {
+    const prebuilt = resolvePrebuiltNapiAddon();
+    if (prebuilt) return prebuilt;
+  }
   const cdylib = cargoBuildArtifact(["--release", "-p", "ft891-sim-napi"], {
     targetName: "ft891_sim_napi",
     kind: "cdylib",
@@ -447,6 +492,53 @@ export function buildNapiAddon(
     spawn: options.spawn,
   });
   return stageNodeAddon(cdylib);
+}
+
+/** Resolve the prebuilt `c674x-call` binary, or build from `FT891_SIM_DIR`. */
+export function buildC674xCall(
+  options: { studyDir?: string | null; spawn?: CargoSpawnFn } = {},
+): string {
+  simBackend();
+  if (!(process.env.FT891_SIM_DIR ?? "").trim() && !options.spawn) {
+    const prebuilt = resolvePrebuiltBinary("c674x-call");
+    if (prebuilt) return prebuilt;
+  }
+  return cargoBuildArtifact(["--release", "-p", "ft891-sim-cli", "--bin", "c674x-call"], {
+    targetName: "c674x-call",
+    kind: "bin",
+    studyDir: options.studyDir,
+    spawn: options.spawn,
+  });
+}
+
+/** Build `ft891-sim-core` `.rlib` for standalone Rust probes (auto-preparing source if needed). */
+export function buildCoreRlib(studyDir?: string | null): string {
+  simBackend();
+  if (!(process.env.FT891_SIM_DIR ?? "").trim() && studyDir) {
+    try {
+      resolveRustSimDir(studyDir);
+    } catch {
+      const prep = join(studyDir, "mise", "prepare-rust-sim.sh");
+      if (isFile(prep)) {
+        const proc = spawnSync("bash", [prep, "--core-only"], {
+          cwd: studyDir,
+          encoding: "utf8",
+        });
+        if (proc.error || proc.status !== 0) {
+          throw new Error(
+            `failed to prepare pinned ft891-sim core checkout (${prep} --core-only):\n` +
+              `${proc.stderr || proc.error?.message || ""}`,
+          );
+        }
+      }
+    }
+  }
+  return cargoBuildArtifact(["--release", "-p", "ft891-sim-core", "--lib"], {
+    targetName: "ft891_sim_core",
+    kind: "lib",
+    suffix: ".rlib",
+    studyDir,
+  });
 }
 
 // --- Native N-API addon interface matching crates/ft891-sim-napi ---

@@ -35,10 +35,12 @@ import {
   type ContractSidecar,
   type ObserverRecord,
 } from "../tools/sim-contracts.ts";
+import { buildC674xCall, buildNapiAddon } from "../tools/radiosim.ts";
 import {
   parseCliArgs,
   resolveRustSimDir,
   selectContractSuites,
+  simBinary,
 } from "../tools/simrun.ts";
 
 function makeTempDir(t: TestContext, prefix = "ft891-sim-contracts-"): string {
@@ -674,4 +676,24 @@ test("resolveRustSimDir honors FT891_SIM_DIR and study data/ft891-sim.toml pins"
   writeFileSync(join(cachedSim, "Cargo.toml"), "[workspace]\n", "utf8");
   process.env.XDG_CACHE_HOME = xdg;
   assert.equal(resolveRustSimDir(studyDir), realpathSync(cachedSim));
+
+  // 4) Prebuilt @rwjblue/ft891-sim binaries and N-API addon resolve without FT891_SIM_DIR
+  const prevH8Sim = process.env.H8_SIM;
+  const prevNapi = process.env.FT891_SIM_NAPI_PATH;
+  const prevBinDir = process.env.FT891_SIM_BIN_DIR;
+  delete process.env.H8_SIM;
+  delete process.env.FT891_SIM_NAPI_PATH;
+  delete process.env.FT891_SIM_BIN_DIR;
+  try {
+    assert.match(simBinary(null), /@rwjblue\/ft891-sim-.*h8sx-elf-run/);
+    assert.match(buildNapiAddon(), /@rwjblue\/ft891-sim-.*ft891sim\.node$/);
+    assert.match(buildC674xCall(), /@rwjblue\/ft891-sim-.*c674x-call/);
+  } finally {
+    if (prevH8Sim === undefined) delete process.env.H8_SIM;
+    else process.env.H8_SIM = prevH8Sim;
+    if (prevNapi === undefined) delete process.env.FT891_SIM_NAPI_PATH;
+    else process.env.FT891_SIM_NAPI_PATH = prevNapi;
+    if (prevBinDir === undefined) delete process.env.FT891_SIM_BIN_DIR;
+    else process.env.FT891_SIM_BIN_DIR = prevBinDir;
+  }
 });

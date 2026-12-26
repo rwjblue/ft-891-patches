@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { resolvePrebuiltBinary } from "./radiosim.ts";
 import {
   binutilsDir,
   compileC,
@@ -294,6 +295,12 @@ export function simBinary(studyDir?: string | null): string {
   if ((process.env.FT891_SIM_DIR ?? "").trim()) {
     const rustDir = resolveRustSimDir(null);
     if (rustDir) return buildRustElfSim(rustDir);
+  }
+
+  checkSimBackend();
+  const prebuilt = resolvePrebuiltBinary("h8sx-elf-run");
+  if (prebuilt !== null) {
+    return realpathSync(prebuilt);
   }
 
   const foundStudy = findStudyDir(studyDir);

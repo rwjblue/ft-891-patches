@@ -19,7 +19,7 @@ import {
   type DspPatchDocumentInput,
 } from "../../tools/c674x/index.ts";
 import { ROOT, patchDocument, readSpec, toDspTargetSpec } from "../../tools/patchbuild.ts";
-import { cargoBuildArtifact } from "../../tools/radiosim.ts";
+import { buildC674xCall } from "../../tools/radiosim.ts";
 
 const CLAMP_SPECIAL: readonly (readonly [number, number])[] = [
   [0x40200000, 0x3f666666], // +2.5f -> +0.9f
@@ -352,13 +352,7 @@ export class DspIdleEmuAcceptanceTests extends AcceptanceTestCase {
     if (this._phase2ProbeBin !== null && isFile(this._phase2ProbeBin)) {
       return this._phase2ProbeBin;
     }
-    const binPath = resolve(
-      cargoBuildArtifact(["--release", "-p", "ft891-sim-cli", "--bin", "c674x-call"], {
-        targetName: "c674x-call",
-        kind: "bin",
-        studyDir: this._studyDir,
-      }),
-    );
+    const binPath = resolve(buildC674xCall({ studyDir: this._studyDir }));
     this._phase2ProbeBin = binPath;
     return binPath;
   }
