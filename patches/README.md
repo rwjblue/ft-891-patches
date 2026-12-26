@@ -158,6 +158,11 @@ in the client manifest, not as overlapping physical RAM allocations. The
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
   peak RX indication for up to five seconds on TX.
+- [Rolling Average Meter (Ghost Meter)](meter-avg/README.md) draws a 2×3 px
+  rolling 1-second average notch/tick directly on the primary RX S-meter and
+  optionally TX PO bar (`19-17 METER AVG` / `EX1917`: `OFF` default, `RX`,
+  `RX+PO`). Changes **both MAIN and PANEL** with mixed-flash safety; requires
+  `menu-bus` and `display-bus` 0.4+. **Simulator tested only.**
 - [Dual TX meters](dual-tx-meter/README.md) puts two readings on the display
   when transmitting. It changes **both MAIN and PANEL**.
 - [Runtime CPU Idle Sleep](idle-sleep/README.md) puts both MAIN (`01-10`) and
@@ -284,7 +289,7 @@ conflict is declared, not that every combination has been tested.
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1212 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`cw-hang`](cw-hang/patch.toml) · [test](cw-hang/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1148 | 8 | 4 | menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 428 | 4 | 2 | menu-bus | — |
-| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 488, PANEL: 200 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
@@ -295,6 +300,7 @@ conflict is declared, not that every combination has been tested.
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 158 | 2 | 0 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 2276 | 0 | 0 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7690 | 14 | 8 | key-bus, display-bus | — |
+| [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 948 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
@@ -352,6 +358,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
 | `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
+| `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 
 ### Key bus consumers
 
