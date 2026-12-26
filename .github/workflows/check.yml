@@ -57,29 +57,11 @@ jobs:
         env:
           H8_BUILD_JOBS: "4"
         run: mise -E h8 install
-      - name: Clone ft-891-firmware-study for MIT h8sx_elf_run simulator
+      - name: Clone ft-891-firmware-study for companion metadata
         id: study
         run: |
           git clone --depth 1 https://github.com/rwjblue/ft-891-firmware-study.git "$RUNNER_TEMP/ft-891-firmware-study"
           echo "Tested revisions: patches=$(git rev-parse HEAD) study=$(git -C "$RUNNER_TEMP/ft-891-firmware-study" rev-parse HEAD)"
-          if [ -f "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" ]; then
-            sim_rev=$(node tools/ci-helpers.ts toml-get "$RUNNER_TEMP/ft-891-firmware-study/data/ft891-sim.toml" rev)
-            echo "sim_rev=$sim_rev" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Cache Rust ft891-sim Cargo artifacts
-        if: steps.study.outputs.sim_rev != ''
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            ${{ runner.temp }}/ft891-sim-target
-          key: ft891-sim-${{ runner.os }}-${{ steps.study.outputs.sim_rev }}
-          restore-keys: |
-            ft891-sim-${{ runner.os }}-
-      - name: Prepare pinned Rust ft891-sim checkout
-        if: steps.study.outputs.sim_rev != ''
-        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh"
       - name: Link, statically audit, and CPU-simulate all patches
         run: |
           mise -E h8 run verify-patches
@@ -228,7 +210,7 @@ jobs:
           git -C "$flash" rev-parse HEAD
           node tools/acceptance.ts --verify-flash-pin --flash-dir "$flash"
 
-      - name: Cache Rust ft891-sim Cargo artifacts
+      - name: Cache Rust ft891-sim core Cargo artifacts
         if: ${{ !inputs.reviewed_sha && steps.companion.outputs.sim_rev != '' }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -236,13 +218,13 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ${{ runner.temp }}/ft891-sim-target
-          key: ft891-sim-${{ runner.os }}-${{ steps.companion.outputs.sim_rev }}
+          key: ft891-sim-core-${{ runner.os }}-${{ steps.companion.outputs.sim_rev }}
           restore-keys: |
-            ft891-sim-${{ runner.os }}-
+            ft891-sim-core-${{ runner.os }}-
 
-      - name: Prepare pinned Rust ft891-sim checkout
+      - name: Prepare pinned Rust ft891-sim core checkout for panel-relay wire probe
         if: steps.companion.outputs.sim_rev != ''
-        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh" --napi
+        run: bash "$RUNNER_TEMP/ft-891-firmware-study/mise/prepare-rust-sim.sh" --core-only
 
       - name: Verify stock archive SHA-256 and run dual-MCU acceptance shard ${{ matrix.shard }}
         env:

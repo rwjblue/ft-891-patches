@@ -33,7 +33,7 @@ import {
 import { validateStack } from "../../tools/bench-kit.ts";
 import { bytesEqual, hexToBytes } from "../../tools/c674x/index.ts";
 import { buildPatch, type Region } from "../../tools/patchbuild.ts";
-import { cargoBuildArtifact, simBackend } from "../../tools/radiosim.ts";
+import { buildCoreRlib, simBackend } from "../../tools/radiosim.ts";
 
 const HERE = resolve(import.meta.dirname);
 
@@ -283,12 +283,7 @@ function compileWireBinary(studyDir: string | null): string {
   const cacheDir = join(tmpdir(), "ft891-sim-cache");
   mkdirSync(cacheDir, { recursive: true });
   return withWireBuildLock(join(cacheDir, "panel-relay-wire.lock"), () => {
-    const rlib = cargoBuildArtifact(["--release", "-p", "ft891-sim-core", "--lib"], {
-      targetName: "ft891_sim_core",
-      kind: "lib",
-      suffix: ".rlib",
-      studyDir,
-    });
+    const rlib = buildCoreRlib(studyDir);
     const wireRs = join(HERE, "wire.rs");
     const rustc = (process.env.RUSTC ?? "").trim() || "rustc";
     const st = statSync(rlib, { bigint: true });
