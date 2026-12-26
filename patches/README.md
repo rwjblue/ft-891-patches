@@ -74,6 +74,12 @@ in the client manifest, not as overlapping physical RAM allocations. The
   `10Hz/1kHz` options (`500 Hz` and `1 kHz` grid-snapped steps with `[FAST]`),
   caps Clarifier (RIT/XIT) at `≤ 10 Hz`, and keeps CAT `EX1403` and stock
   rollback compatible.
+- [Progressive Main VFO Dial Acceleration](vfo-accel/README.md) adds opt-in
+  Menu `19-15 VFO ACCEL` (`OFF` default / `ON`, CAT `EX1915`) for progressive
+  `1×` / `2×` / `4×` physical main-dial acceleration with hysteresis (`+16`
+  extra cap, `127` total cap) on the normal unlocked simplex plain-VFO RX
+  screen in SSB or CW with `[FAST]` off and Clarifier inactive. Requires
+  `menu-bus`.
 - [Favorites](menu-favorites/README.md) recalls three Menu or F-LIST items
   with **F + A/B/C**. Use `FK` v1 over CAT for Shift favorites and,
   without pages or per-mode keys, the plain A/B/C functions.
@@ -321,6 +327,7 @@ conflict is declared, not that every combination has been tested.
 | [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 1644 | 10 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
+| [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
 
@@ -357,6 +364,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, AUTO |
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
+| `19-15` | `EX1915` | [`vfo-accel`](vfo-accel/patch.toml) | `VFO ACCEL` | `bool` | `OFF` | OFF, ON |
 | `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 

@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["vfo-accel"]
+summary = "Add opt-in Progressive Main VFO Dial Acceleration (`vfo-accel`, Menu `19-15 VFO ACCEL` / CAT `EX1915`, default `OFF`) for progressive 1x/2x/4x physical main-dial acceleration with hysteresis (+16 extra cap, 127 total cap) on the normal unlocked simplex plain-VFO RX screen in SSB or CW with `[FAST]` off and Clarifier inactive. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/335"]
