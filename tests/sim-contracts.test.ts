@@ -35,7 +35,7 @@ import {
   type ContractSidecar,
   type ObserverRecord,
 } from "../tools/sim-contracts.ts";
-import { buildC674xCall, buildNapiAddon } from "../tools/radiosim.ts";
+import { buildC674xCall, buildNapiAddon, runPacedCat, splitCatCommands } from "../tools/radiosim.ts";
 import {
   parseCliArgs,
   resolveRustSimDir,
@@ -696,4 +696,57 @@ test("resolveRustSimDir honors FT891_SIM_DIR and study data/ft891-sim.toml pins"
     if (prevBinDir === undefined) delete process.env.FT891_SIM_BIN_DIR;
     else process.env.FT891_SIM_BIN_DIR = prevBinDir;
   }
+});
+
+test("splitCatCommands and runPacedCat pace multi-command CAT strings one slot at a time", () => {
+  assert.deepEqual(splitCatCommands(""), []);
+  assert.deepEqual(splitCatCommands("FA;"), ["FA;"]);
+  assert.deepEqual(splitCatCommands("FA013880000;MD02;"), ["FA013880000;", "MD02;"]);
+  assert.deepEqual(splitCatCommands("FA013880000;MD02"), ["FA013880000;", "MD02"]);
+
+  // Single command preserves exact single catWrite + waitMs call.
+  const singleEvents: string[] = [];
+  const singleReply = runPacedCat(
+    {
+      catWrite(data) {
+        singleEvents.push(`w:${String(data)}`);
+        return String(data).length;
+      },
+      stepMs(ms) {
+        singleEvents.push(`s:${ms}`);
+      },
+      catRead() {
+        return Uint8Array.from(Buffer.from("FA014200000;", "ascii"));
+      },
+    },
+    "FA;",
+    { waitMs: 120 },
+  );
+  assert.equal(singleReply, "FA014200000;");
+  assert.deepEqual(singleEvents, ["w:FA;", "s:120"]);
+
+  // Multi-command strings step between each `;`-terminated command and
+  // concatenate replies in order.
+  const multiEvents: string[] = [];
+  const replies = ["FA014200000;", "MD02;", "PC050;"];
+  let idx = 0;
+  const multiReply = runPacedCat(
+    {
+      catWrite(data) {
+        multiEvents.push(`w:${String(data)}`);
+        return String(data).length;
+      },
+      stepMs(ms) {
+        multiEvents.push(`s:${ms}`);
+      },
+      catRead() {
+        const next = replies[idx++];
+        return next ? Uint8Array.from(Buffer.from(next, "ascii")) : new Uint8Array(0);
+      },
+    },
+    "FA;MD0;PC;",
+    { waitMs: 200 },
+  );
+  assert.equal(multiReply, "FA014200000;MD02;PC050;");
+  assert.deepEqual(multiEvents, ["w:FA;", "s:30", "w:MD0;", "s:30", "w:PC;", "s:200"]);
 });

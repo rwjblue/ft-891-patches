@@ -1158,6 +1158,74 @@ function wrapDspRtStatus(raw: NativeJsDspRtStatus): DspRtStatus {
   };
 }
 
+const CAT_INTER_COMMAND_WAIT_MS = 30;
+
+/**
+ * Split a concatenated CAT command string into individual `;`-terminated
+ * commands (preserving any unterminated trailing fragment).
+ */
+export function splitCatCommands(command: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i < command.length; i++) {
+    if (command.charCodeAt(i) === 0x3b /* ';' */) {
+      parts.push(command.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < command.length) {
+    parts.push(command.slice(start));
+  }
+  return parts;
+}
+
+function drainCatAscii(sim: Pick<RadioSimLike, "catRead">): string {
+  let out = "";
+  while (true) {
+    const bytes = sim.catRead(512);
+    if (bytes.length === 0) break;
+    for (let i = 0; i < bytes.length; i++) {
+      const b = bytes[i];
+      out += b < 0x80 ? String.fromCharCode(b) : "\ufffd";
+    }
+    if (bytes.length < 512) break;
+  }
+  return out;
+}
+
+/**
+ * Send one or more `;`-terminated CAT commands and collect their ASCII replies.
+ *
+ * Stock MAIN 01-10 `cat_command_poll` runs on a ~20 ms cadence and does not
+ * guard its active RX slot while copying out a completed command. Pushing
+ * multiple `;`-terminated commands into SCI4 RX in a single unpaced burst can
+ * let the next command's `;` interrupt `cat_command_poll` mid-copy, causing
+ * phase-dependent `?;?;` rejections. Pacing multi-command strings one command
+ * at a time keeps `cat()` immune to boot-phase alignment; callers that want to
+ * inject raw unpaced UART bursts can use `catWrite()` + `stepMs()` + `catRead()`.
+ */
+export function runPacedCat(
+  sim: Pick<RadioSimLike, "catWrite" | "stepMs" | "catRead">,
+  command: string,
+  options: { waitMs?: number } = {},
+): string {
+  const waitMs = options.waitMs ?? 80;
+  const parts = splitCatCommands(command);
+  if (parts.length <= 1) {
+    sim.catWrite(command);
+    sim.stepMs(waitMs);
+    return drainCatAscii(sim);
+  }
+  const paceMs = waitMs > 0 ? CAT_INTER_COMMAND_WAIT_MS : 0;
+  let out = "";
+  for (let i = 0; i < parts.length; i++) {
+    sim.catWrite(parts[i]);
+    sim.stepMs(i < parts.length - 1 ? paceMs : waitMs);
+    out += drainCatAscii(sim);
+  }
+  return out;
+}
+
 /** High-level controller over the dual/tri-MCU Rust FT-891 simulator (`ft891-sim-napi`). */
 export class RadioSim implements Disposable {
   readonly #native: NativeRadioSim;
@@ -1637,16 +1705,7 @@ export class RadioSim implements Disposable {
   }
 
   cat(command: string, options: { waitMs?: number } = {}): string {
-    const waitMs = options.waitMs ?? 80;
-    this.catWrite(command);
-    this.stepMs(waitMs);
-    const bytes = this.catRead(512);
-    let out = "";
-    for (let i = 0; i < bytes.length; i++) {
-      const b = bytes[i];
-      out += b < 0x80 ? String.fromCharCode(b) : "\ufffd";
-    }
-    return out;
+    return runPacedCat(this, command, options);
   }
 
   lcdBytes(): Uint8Array {
