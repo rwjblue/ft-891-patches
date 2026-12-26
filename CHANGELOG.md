@@ -2,6 +2,12 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-26
+
+### Added
+
+- Added standalone MAIN `01-10` patch `cat-queue-sync` (`0.1.0`), fixing stock `cat_command_poll`'s unmasked interrupt race against `vector_rxi4` on the 30-slot CAT RX ring buffer that could corrupt and reject back-to-back `;`-terminated CAT commands with `?;?;` (simulator tested, physical bench verification pending).
+
 ## 2026-12-25
 
 ### Changed

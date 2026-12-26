@@ -147,6 +147,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
   on cold boot in FM TSQL (`67.0–127.3 Hz`) / DCS and when scrolling CTCSS/DCS
   tones with the `MULTI` knob across `127.3 ↔ 131.8 Hz`. Standalone MAIN mod
   (`40 B` cave, `0 B` RAM, `0 B` FRAM). **Simulator tested only.**
+- [CAT RX Queue Interrupt-Race Fix](cat-queue-sync/README.md) fixes stock MAIN
+  `01-10`'s unmasked `cat_command_poll` vs `vector_rxi4` ring-buffer race that
+  corrupts back-to-back `;`-terminated CAT commands with `?;?;`. Copies the head
+  slot first while `count >= 1`, then masks only `SCI4` (`io_iprl` bits 6..4)
+  for the atomic `head++` / `count--` update (keeping `ft891_scope`'s hook
+  untouched). Standalone MAIN mod (`104 B` cave, `0 B` RAM, `0 B` FRAM).
+  **Simulator tested only.**
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
@@ -264,6 +271,7 @@ conflict is declared, not that every combination has been tested.
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1088 | 1176 | 0 | — | — |
+| [`cat-queue-sync`](cat-queue-sync/patch.toml) · [test](cat-queue-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 104 | 0 | 0 | — | — |
 | [`cessb`](cessb/patch.toml) · [test](cessb/bench-card.md) | `0.2.3` | Simulator tested | MAIN: 280, DSP (02-05 CS4270): 1632 | 3332 | 2 | menu-bus | — |
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
