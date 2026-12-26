@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["meter-avg", "display-bus"]
+summary = "Add Rolling Average Meter (`meter-avg`, Ghost Meter, MAIN + PANEL, Menu `19-17 METER AVG` / CAT `EX1917`: `OFF` default, `RX`, `RX+PO`) drawing a 2×3 px 1-second rolling average notch/tick on the primary RX S-meter and primary TX PO bar while hiding on `02-05 PEAK HOLD` overlap, rejecting ATAS/tuner forced-SWR overrides, and leaving warnings/popups and other meters stock; extends `display-bus` 0.4.0 to dispatch slot 4 (`0x44310`, payload byte `171`). Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/337"]

@@ -617,7 +617,7 @@ export function auditPtrRegion(
   const mainTables: Array<[string, (addr: number) => boolean]> = [
     ["lifecycle", inLifecycleTable],
     ["MODS", addr => MODS_TOOLS.includes(addr)],
-    ["display", addr => addr >= 0x44300 && addr < 0x44310],
+    ["display", addr => addr >= 0x44300 && addr < 0x44314],
     ["badge", addr => addr >= 0x4d000 && addr < 0x4d020],
   ];
   for (const [name, inSlots] of mainTables) {
