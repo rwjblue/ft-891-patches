@@ -1,0 +1,109 @@
+name = "FT-891 Progressive Main VFO Dial Acceleration"
+version = "0.1.0"
+note = "Adds opt-in Menu 19-15 (VFO ACCEL / CAT EX1915: OFF default, ON) for progressive physical main-dial acceleration (1x/2x/4x with hysteresis, +16 extra step cap, 127 total cap) on the normal unlocked simplex plain-VFO RX screen in SSB or CW with [FAST] off and Clarifier inactive. Leaves [FAST], split/TXW, lock, RIT/XIT, MULTI, Memory/MT/HOME/QMB/PMS, scan, Scope, menus, pickers, AM/FM/RTTY/DATA, CAT ED/EU, mic UP/DN, and TX untouched. Standalone MAIN 01-10 mod (requires menu-bus). Simulator tested only."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-15"
+descriptor = "vfo_accel_menu_desc"
+title = "VFO ACCEL"
+kind = "bool"
+default = 0
+summary = "Progressive physical main-dial speed acceleration (1x/2x/4x) in simplex plain-VFO SSB/CW RX."
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim (slow/medium/fast physical dial replays in both directions, exact Hz, OFF parity, band/frequency limits, timer wrap, idle >=80 ms reset, reversal, context changes, CAT ED/EU interleaving, excluded states, FRAM persistence/corrupt fallback/CLAR reset/shortcuts, plus both Recommended and upstream quickdial_fine stacks). No physical radio testing."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9620
+end = 0xff9638
+note = "24 B VFO Accel config cache (tag, ver, enabled, ~enabled, loaded), physical-origin/resync flags, tier/hysteresis/elapsed-ms state, and RX context snapshot"
+
+[[allocations.fram]]
+start = 0x5ec0
+end = 0x5ec4
+note = "4 B versioned, tagged VFO Accel preference ('V', 0x01, enabled 0..1, ~enabled)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x55000
+sources = ["entry.s"]
+over = "erased"
+size = 1560
+
+# menu-bus slot 14 (Menu 19-15 / CAT EX1915)
+[[target.main.ptr]]
+address = 0x51038
+symbol = "vfo_accel_menu_desc"
+over = "erased"
+
+# main_task_loop: accumulate scheduler elapsed ms, quiet-RX FRAM load, idle/context invalidation
+[[target.main.hook]]
+address = 0x0015ce
+insn = "jsr"
+symbol = "_va_tick_hook"
+
+# display_task: mark physical dial origin only while main_dial_handler executes
+[[target.main.hook]]
+address = 0x00b528
+insn = "jsr"
+symbol = "_va_dial_hook"
+
+# main_dial_step_dispatch: substitute boosted magnitude around vfo_rx_step_by_dial, then restore
+[[target.main.hook]]
+address = 0x00b6a4
+insn = "jsr"
+symbol = "_va_step_hook"
+
+# panel_rx_dispatch (ISR): mark resync flag after panel_encoders_sync_baseline
+[[target.main.hook]]
+address = 0x026222
+insn = "jsr"
+symbol = "_va_resync_hook"
+
+[target.main.symbols]
+va_state = 0xff9620
+va_fram_addr = 0x5ec0
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+panel_encoders_sync_baseline = 0x00b4e4
+main_dial_handler = 0x00b532
+vfo_rx_step_by_dial = 0x02735a
+scope_sweep_task = 0x02a0b2
+tx_abi = 0x042500
+tx_call = 0x042504
+boot_link_ready_flags = 0xff200e
+wait_display_flags = 0xff2011
+band_step_flags = 0xff2016
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+quick_dial_rounding_flags = 0xff201c
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_status_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner_active_flags = 0xff202b
+cw_mem_play_rec_flags = 0xff202e
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+cat_control_flags = 0xff2034
+dvs_status_flags = 0xff2040
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+vfo_a_record = 0xff20ca
+vfo_b_record = 0xff2124
+tick_elapsed_delta = 0xff23c6
+tx_rx_seq_state = 0xff23fc
+cat_main_dial_steps = 0xff241d
+scope_sweep_state = 0xff8a57
+vfo_memory_mode_flags = 0xff8cd0
+fast_and_lock_flags = 0xff8cd2
+proc_eq_and_split_flags = 0xff8cd3
+vfo_band_indices = 0xff8cda
+io_phdr = 0xfffba4
