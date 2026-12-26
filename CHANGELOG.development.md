@@ -2,6 +2,12 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-25
+
+### Added
+
+- Added C674x functional-unit write-port structural hazard checking across CFG paths in `tools/c674x/audit.ts` (modeling `.L`/`.S`/`.M`/`.D` and `T1`/`T2` load write ports per TI SPRUFE8B) with unit tests covering both the `cessb` `0.2.2` and `cat-dvs-upload` `0.1.2` `INTSP` write-port collisions. [#328](https://github.com/rwjblue/ft-891-patches/issues/328)
+
 ## 2026-12-24
 
 ### Changed

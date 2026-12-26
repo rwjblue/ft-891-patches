@@ -8,6 +8,11 @@ Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#ch
 
 - Updated upstream `891flash` patch pins (`rwjblue/891flash@46e21b6`): pinned relocated `keyhook-chain` (`1.1`, clear of `modekeys` `1.1`), upgraded `bandupdown` to `2.0` (on `keyhook-chain`, keeping `ft-891-patches` tools on `key-bus`), and pinned upstream 16-band RX audio equalizer `eq` (`1.0`, MAIN + PANEL + DSP `02-05` only; conflicts with `scope`). [891flash#26](https://github.com/fventuri/891flash/pull/26) [891flash#27](https://github.com/fventuri/891flash/pull/27)
 
+### Fixed
+
+- Fixed a latent C6746 `.L1` functional-unit write-port collision in `cat-dvs-upload` `0.1.3` (`int5_pop_loop`) introduced by the Distribution 17 cave compaction that could prevent the 4-sample DVS recording loop from exiting on physical hardware (`DSP 02-05` / `CS4270` only; simulator tested, hardware verification pending). [#328](https://github.com/rwjblue/ft-891-patches/issues/328)
+- Fixed a C6746 `.L2` functional-unit write-port collision in `cessb` `0.2.3` (`cessb_poly_tap_loop`) introduced by the Distribution 17 cave compaction that stalled TX audio and froze transmit when `PROC` and Menu `19-13` (`CESSB`) were enabled on physical hardware (`DSP 02-05` / `CS4270` only; simulator tested, hardware re-verification pending). [#328](https://github.com/rwjblue/ft-891-patches/issues/328)
+
 ## 2026-12-24
 
 ### Changed
