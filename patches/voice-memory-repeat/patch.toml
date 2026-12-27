@@ -1,6 +1,6 @@
 name = "FT-891 SSB Voice-Memory CQ Repeat"
-version = "1.2.0"
-note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, configurable listening-gap delay via Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m, default 10s), and configurable repeat count via Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10). Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats per 19-18/19-19 (with 25 s per-play DSP watchdog) with live per-second top-right PLAY banner readout (RPT TX / RPT 1s..RPT59s / R 1:00..R 5:00 via Display Bus slot 5); F-LIST and stock CW 04-04 stay 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
+version = "1.3.0"
+note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, configurable listening-gap delay via Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m, default 5s), and configurable repeat count via Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10). Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats per 19-18/19-19 (with 25 s per-play DSP watchdog) with live per-second top-right PLAY banner readout (RPT TX / RPT 1s..RPT59s / R 1:00..R 5:00 via Display Bus slot 5); F-LIST and stock CW 04-04 stay 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
 requires = ["key-bus", "lifecycle-bus", "display-bus", "menu-bus"]
 
 [[menu_items]]
@@ -8,16 +8,16 @@ menu = "19-18"
 descriptor = "vmr_delay_menu_desc"
 title = "VMR DELAY"
 kind = "enum"
-default = 6
+default = 4
 summary = "RX listening-gap delay between SSB voice-memory CQ repeats."
 options = [
   { value = 0, label = "1s", description = "Wait 1 second on RX between voice-memory repeats." },
   { value = 1, label = "2s", description = "Wait 2 seconds on RX between voice-memory repeats." },
   { value = 2, label = "3s", description = "Wait 3 seconds on RX between voice-memory repeats." },
   { value = 3, label = "4s", description = "Wait 4 seconds on RX between voice-memory repeats." },
-  { value = 4, label = "5s", description = "Wait 5 seconds on RX between voice-memory repeats." },
+  { value = 4, label = "5s", description = "Wait 5 seconds on RX between voice-memory repeats (default)." },
   { value = 5, label = "8s", description = "Wait 8 seconds on RX between voice-memory repeats." },
-  { value = 6, label = "10s", description = "Wait 10 seconds on RX between voice-memory repeats (default)." },
+  { value = 6, label = "10s", description = "Wait 10 seconds on RX between voice-memory repeats." },
   { value = 7, label = "15s", description = "Wait 15 seconds on RX between voice-memory repeats." },
   { value = 8, label = "20s", description = "Wait 20 seconds on RX between voice-memory repeats." },
   { value = 9, label = "30s", description = "Wait 30 seconds on RX between voice-memory repeats." },
@@ -53,7 +53,7 @@ options = [
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "1.0.0 verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro; Dist 20 09KJQ1GK3M, 2026-12-26). 1.2.0 adds Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m, default 10s) and Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10) persisted in one 4 B FRAM record, decouples from stock 04-04, keeps the 25 s per-play DSP watchdog and all safety triggers, and displays a live per-second countdown (RPT 1s..RPT59s, R 1:00..R 5:00) in the top-right PLAY banner (Display Bus slot 5); verified in host C, H8SX CPU sim, and dual-MCU RadioSim including voltmeter coexistence."
+note = "1.0.0 verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro; Dist 20 09KJQ1GK3M, 2026-12-26). 1.2.0 adds Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m) and Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10) persisted in one 4 B FRAM record, decouples from stock 04-04, keeps the 25 s per-play DSP watchdog and all safety triggers, and displays a live per-second countdown (RPT 1s..RPT59s, R 1:00..R 5:00) in the top-right PLAY banner (Display Bus slot 5). 1.3.0 changes the default Menu 19-18 VMR DELAY from 10s to 5s; verified in host C, H8SX CPU sim, and dual-MCU RadioSim including voltmeter coexistence."
 
 [lifecycle]
 abi = 1

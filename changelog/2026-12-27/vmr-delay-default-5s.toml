@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["voice-memory-repeat"]
+summary = "Changed the default `voice-memory-repeat` (`1.3.0`, simulator tested; `1.0.0` radio tested) Menu `19-18 VMR DELAY` (`EX1918`) listening gap from `10s` to `5s` (preset `4`). Existing saved FRAM values are preserved."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/103"]

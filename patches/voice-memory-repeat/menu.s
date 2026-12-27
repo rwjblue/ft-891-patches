@@ -6,7 +6,7 @@
 ;   +0  'V' (0x56)
 ;   +1  0x01 (schema version)
 ;   +2  packed = (repeat_limit << 4) | delay_preset
-;         delay_preset: 0..15 (1s, 2s, 3s, 4s, 5s, 8s, 10s [default], 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m)
+;         delay_preset: 0..15 (1s, 2s, 3s, 4s, 5s [default], 8s, 10s, 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m)
 ;         repeat_limit: 0..10 (0 = INF [default], 1..10 = finite repeat count after initial play)
 ;   +3  ~packed
 ;
@@ -33,7 +33,7 @@
 	.equ VMR_FRAM_TAG,         0x56		; 'V'
 	.equ VMR_FRAM_VER,         0x01
 	.equ VMR_DELAY_COUNT,      16
-	.equ VMR_DELAY_DEFAULT,    6		; 10s
+	.equ VMR_DELAY_DEFAULT,    4		; 5s
 	.equ VMR_REPEATS_COUNT,    11		; 0=INF, 1..10
 	.equ VMR_REPEATS_DEFAULT,  0		; INF
 
@@ -123,7 +123,7 @@ vmr_cfg_save_fram:
 
 ; ---------------------------------------------------------------------------
 ; Resolve configured listening-gap delay in seconds (1..300 s).
-; Never accesses FRAM (uses RAM cache, falling back to default 10s if unloaded).
+; Never accesses FRAM (uses RAM cache, falling back to default 5s if unloaded).
 ; Output: r0 = seconds. Preserves er1..er6 and SP. Clobbers er0.
 ; ---------------------------------------------------------------------------
 vmr_effective_interval_seconds:
@@ -218,7 +218,7 @@ _vmr_repeats_menu_ops:
 
 	.section .rodata
 	.align 2
-	MENU_BUS_DESC vmr_delay_menu_desc, MB_KIND_ENUM, 6, 0, 15, 1, vmr_delay_labels, _vmr_delay_menu_ops, "VMR DELAY      "
+	MENU_BUS_DESC vmr_delay_menu_desc, MB_KIND_ENUM, 4, 0, 15, 1, vmr_delay_labels, _vmr_delay_menu_ops, "VMR DELAY      "
 	.align 2
 	MENU_BUS_DESC vmr_repeats_menu_desc, MB_KIND_ENUM, 0, 0, 10, 1, vmr_repeats_labels, _vmr_repeats_menu_ops, "VMR REPEATS    "
 	.align 2

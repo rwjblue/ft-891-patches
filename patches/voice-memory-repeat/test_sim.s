@@ -768,17 +768,17 @@ _main:
 	mov.l	er0, @fram_buf:24
 	sub.l	er0, er0
 	mov.l	er0, @vmr_cfg:24
-	mov.w	#0x0000, r0		; MB_OP_GET 19-18 on erased FRAM -> default 6 (10s)
+	mov.w	#0x0000, r0		; MB_OP_GET 19-18 on erased FRAM -> default 4 (5s)
 	jsr	@_vmr_delay_menu_ops:24
-	cmp.b	#6, r0l
+	cmp.b	#4, r0l
 	bne	.Lfail:16
 	mov.w	#0x0000, r0		; MB_OP_GET 19-19 on erased FRAM -> default 0 (INF)
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#0, r0l
 	bne	.Lfail:16
-	mov.w	#0x1001, r0		; out-of-range delay SET (16) rejected -> stays 6
+	mov.w	#0x1001, r0		; out-of-range delay SET (16) rejected -> stays 4
 	jsr	@_vmr_delay_menu_ops:24
-	cmp.b	#6, r0l
+	cmp.b	#4, r0l
 	bne	.Lfail:16
 	mov.w	#0x0b01, r0		; out-of-range repeats SET (11) rejected -> stays 0
 	jsr	@_vmr_repeats_menu_ops:24
@@ -817,14 +817,14 @@ _main:
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#5, r0l
 	bne	.Lfail:16
-	; Corrupt FRAM complement -> cold-boot reload falls back to defaults (10s, INF)
+	; Corrupt FRAM complement -> cold-boot reload falls back to defaults (5s, INF)
 	mov.b	#0x00, r0l
 	mov.b	r0l, @fram_buf+3:24
 	sub.l	er0, er0
 	mov.l	er0, @vmr_cfg:24
 	mov.w	#0x0000, r0
 	jsr	@_vmr_delay_menu_ops:24
-	cmp.b	#6, r0l
+	cmp.b	#4, r0l
 	bne	.Lfail:16
 	mov.w	#0x0000, r0
 	jsr	@_vmr_repeats_menu_ops:24

@@ -36,7 +36,7 @@
 #define VMR_DELAY_3M              14u
 #define VMR_DELAY_5M              15u
 #define VMR_DELAY_COUNT           16u
-#define VMR_DELAY_DEFAULT         VMR_DELAY_10S
+#define VMR_DELAY_DEFAULT         VMR_DELAY_5S
 
 #define VMR_REPEATS_INF_OPT       0u
 #define VMR_REPEATS_COUNT         11u   /* 0=INF, 1..10 */
