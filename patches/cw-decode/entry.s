@@ -114,7 +114,12 @@ _cw_tool:
 
 ; Display slot 3. ER1 points one byte BEFORE the operating payload. Yield
 ; to stock text, alpha tags, Shift previews, popups and warning overlays.
+; Advertise an active CW sub-line in payload byte 172 bit 0 (@(173, er1))
+; so dual-tx-meter PANEL 1.2+ can share Page 4 during CW TX.
 _cw_display:
+	mov.b @(173:16, er1), r0l
+	and.b #0xfe, r0l
+	mov.b r0l, @(173:16, er1)
 	mov.b @(8:16, er1), r0l
 	and.b #0x67, r0l
 	bne .Lskip
@@ -138,6 +143,9 @@ _cw_display:
 	beq .Lskip
 	mov.l #state+LINE, er2
 .Lshow:
+	mov.b @(173:16, er1), r0l
+	or.b #1, r0l
+	mov.b r0l, @(173:16, er1)
 	mov.b @(37:16, er1), r0l
 	or.b #1, r0l
 	mov.b r0l, @(37:16, er1)

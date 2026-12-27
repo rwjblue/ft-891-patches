@@ -232,7 +232,7 @@ static void test_panel_fallback_and_scaling(void) {
     assert(p.stock_sub_display_calls == 1u);
     assert(p.badge_blit_calls == 0u);
 
-    /* Scaling boundary checks */
+    /* Scaling boundary checks (full-width 96 inner cols) */
     assert(dtm_panel_scale_cols(DTM_SCALE_PO, 0u) == 0u);
     assert(dtm_panel_scale_cols(DTM_SCALE_PO, 1u) == 0u);
     assert(dtm_panel_scale_cols(DTM_SCALE_PO, 2u) == 1u);
@@ -242,6 +242,16 @@ static void test_panel_fallback_and_scaling(void) {
     assert(dtm_panel_scale_cols(DTM_SCALE_SWR, 0u) == 1u);
     assert(dtm_panel_scale_cols(DTM_SCALE_SWR, 1u) == 1u);
     assert(dtm_panel_scale_cols(DTM_SCALE_SWR, 255u) == 96u);
+
+    /* Scaling boundary checks (CW-split compact 32 inner cols) */
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_PO, 0u, DTM_SPLIT_BAR_INNER_W) == 0u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_PO, 3u, DTM_SPLIT_BAR_INNER_W) == 0u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_PO, 4u, DTM_SPLIT_BAR_INNER_W) == 1u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_PO, 128u, DTM_SPLIT_BAR_INNER_W) == 16u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_PO, 255u, DTM_SPLIT_BAR_INNER_W) == 32u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_SWR, 0u, DTM_SPLIT_BAR_INNER_W) == 1u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_SWR, 128u, DTM_SPLIT_BAR_INNER_W) == 16u);
+    assert(dtm_panel_scale_cols_width(DTM_SCALE_SWR, 255u, DTM_SPLIT_BAR_INNER_W) == 32u);
 }
 
 static void test_panel_framebuffer_geometry_and_e2e(void) {
@@ -324,11 +334,97 @@ static void test_panel_framebuffer_geometry_and_e2e(void) {
     }
 }
 
+static void test_panel_cw_decode_horizontal_split(void) {
+    /* Upper bits of byte 172 without bit 0 must stay full-width (96 inner cols) */
+    DualTxPanelState p = make_panel();
+    p.op_tx_meter2_mode = DTM_MODE_ACTIVE_BIT | DTM_SCALE_PO;
+    p.op_tx_meter2_value = 0u;
+    p.op_cw_decode_flags = 0xfeu;
+    memcpy(p.op_sub_text_line, "12345CQ N1RWJ/?", DTM_SUB_TEXT_LEN);
+    dtm_panel_hook(&p);
+    assert(p.small_text_calls == 0u);
+    assert(p.page4[DTM_BAR_X + DTM_BAR_TOTAL_W - 1u] == DTM_PIX_BORDER);
+    assert(p.page4[DTM_BAR_X + 1u + 24u] == DTM_PIX_TICK);
+    assert_side_regions_untouched(&p);
+
+    /* Split mode: SWR val=0 -> 1-col floor, ticks at 8/16/24, 2-px gap, right 10 chars */
+    p = make_panel();
+    p.op_tx_meter2_mode = DTM_MODE_ACTIVE_BIT | DTM_SCALE_SWR;
+    p.op_tx_meter2_value = 0u;
+    p.op_cw_decode_flags = 0xa1u; /* bit 0 set + upper bits set */
+    memcpy(p.op_sub_text_line, "ABCDE  CQ N1RWJ", DTM_SUB_TEXT_LEN);
+    dtm_panel_hook(&p);
+    assert(p.stock_sub_display_calls == 0u);
+    assert(p.badge_blit_calls == 1u);
+    assert(p.last_badge_idx == DTM_SCALE_SWR);
+    assert(p.small_text_calls == 1u);
+    assert(p.last_text_x == 77u);
+    assert(p.last_text_ybit == 1u);
+    assert(p.last_text_len == 10u);
+    assert(memcmp(p.last_text, "  CQ N1RWJ", 10) == 0);
+    assert_side_regions_untouched(&p);
+
+    assert(p.page4[41] == DTM_PIX_BORDER);
+    assert(p.page4[42] == DTM_PIX_FILL);  /* SWR 1-col floor */
+    assert(p.page4[43] == DTM_PIX_EMPTY);
+    assert(p.page4[42 + 8] == DTM_PIX_TICK);  /* x=50 */
+    assert(p.page4[42 + 16] == DTM_PIX_TICK); /* x=58 */
+    assert(p.page4[42 + 24] == DTM_PIX_TICK); /* x=66 */
+    assert(p.page4[74] == DTM_PIX_BORDER);
+    assert(p.page4[75] == 0x00u); /* 2-px blank gap */
+    assert(p.page4[76] == 0x00u);
+    assert(p.page4[77] == 0x00u); /* leading space of "  CQ N1RWJ" */
+    assert(p.page4[89] == DTM_PIX_TEXT_MODEL); /* 'C' at char index 2: 77 + 12 */
+    assert(p.page4[135] == DTM_PIX_TEXT_MODEL); /* 'J' last glyph col: 77 + 9*6 + 4 */
+    assert(p.page4[136] == 0x00u); /* trailing blank col */
+    assert(p.page4[137] == 0x00u);
+    assert(p.page4[138] == 0x00u);
+
+    /* Split mode: PO val=128 -> exact 16 filled cols, tick at 16 visible, tick at 24 visible */
+    p = make_panel();
+    p.op_tx_meter2_mode = DTM_MODE_ACTIVE_BIT | DTM_SCALE_PO;
+    p.op_tx_meter2_value = 128u;
+    p.op_cw_decode_flags = DTM_CW_LINE_ACTIVE_BIT;
+    memcpy(p.op_sub_text_line, "0123456789ABCDE", DTM_SUB_TEXT_LEN);
+    dtm_panel_hook(&p);
+    assert(memcmp(p.last_text, "56789ABCDE", 10) == 0);
+    for (uint8_t col = 0u; col < 16u; col++) {
+        assert(p.page4[42u + col] == DTM_PIX_FILL);
+    }
+    assert(p.page4[42 + 16] == DTM_PIX_TICK);
+    assert(p.page4[42 + 17] == DTM_PIX_EMPTY);
+    assert(p.page4[42 + 24] == DTM_PIX_TICK);
+    assert(p.page4[74] == DTM_PIX_BORDER);
+
+    /* Split mode: PO val=255 -> all 32 inner cols filled, right border x=74, bit 7 clear */
+    p = make_panel();
+    p.op_tx_meter2_mode = DTM_MODE_ACTIVE_BIT | DTM_SCALE_PO;
+    p.op_tx_meter2_value = 255u;
+    p.op_cw_decode_flags = DTM_CW_LINE_ACTIVE_BIT;
+    memcpy(p.op_sub_text_line, "ZZZZZ1RWJ CQ/? ", DTM_SUB_TEXT_LEN);
+    dtm_panel_hook(&p);
+    assert(memcmp(p.last_text, "1RWJ CQ/? ", 10) == 0);
+    assert(p.page4[41] == DTM_PIX_BORDER);
+    for (uint8_t col = 0u; col < DTM_SPLIT_BAR_INNER_W; col++) {
+        assert(p.page4[42u + col] == DTM_PIX_FILL);
+    }
+    assert(p.page4[74] == DTM_PIX_BORDER);
+    assert(p.page4[75] == 0x00u);
+    assert(p.page4[76] == 0x00u);
+    for (uint8_t x = DTM_BADGE_X; x <= 138u; x++) {
+        if (x != 40u) {
+            assert((p.page4[x] & 0x80u) == 0u);
+        }
+    }
+    assert_side_regions_untouched(&p);
+}
+
 int main(void) {
     test_main_auto_pairing_and_gates();
     test_menu_19_14_persistence_and_explicit_meters();
     test_panel_fallback_and_scaling();
     test_panel_framebuffer_geometry_and_e2e();
-    puts("dual-tx-meter host C tests: 4/4 passed");
+    test_panel_cw_decode_horizontal_split();
+    puts("dual-tx-meter host C tests: 5/5 passed");
     return 0;
 }

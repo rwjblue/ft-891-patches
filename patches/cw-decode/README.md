@@ -1,8 +1,8 @@
 # CW Send Decoder
 
-![RadioSim FT-891 LCD showing live 15-character CW send-decode sub-line displaying CQ N1RWJ](../../docs/screenshots/cw-decode.png)
+![RadioSim FT-891 LCD strip showing full 15-character CW send-decode sub-line on RX and Page-4 horizontal split with dual-tx-meter compact SWR bar plus live CW text on TX](../../docs/screenshots/cw-decode.png)
 
-**Radio tested (`1.0.0`).** Live CW send decoding confirmed on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). Note: when paired with `dual-tx-meter`, `dual-tx-meter` currently covers the page-4 sub-display row during TX.
+**Simulator tested (`1.1.0`); `1.0.0` radio tested.** Live CW send decoding was confirmed on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). Version `1.1.0` adds a 1-bit wire flag (`0x20` payload byte `172` bit `0`) so [`dual-tx-meter`](../dual-tx-meter/README.md) `1.2.0+` shares Page 4 horizontally during CW transmit (compact secondary meter on the left + last 10 CW characters in `small_6px` on the right) and smoothly expands back to the full 15-character ticker on receive.
 
 Check your own sending, including sidetone practice with break-in disabled.
 This opt-in patch ([#252](https://github.com/rwjblue/ft-891-patches/issues/252))
@@ -45,6 +45,13 @@ In CW or CW-R, choose **Menu 19-10 → CW DECODE** (`EX19100;`–`EX19103;`). CL
   space appears with the next letter. After eight seconds of silence the
   normal row returns. Existing sub-line text, alpha tags and warnings take
   priority. Live keying only: SPOT and memory playback are excluded.
+- When stacked with [`dual-tx-meter`](../dual-tx-meter/README.md) `1.2.0+`,
+  CW transmit automatically splits Page 4 horizontally: the secondary meter
+  uses a compact 34-column bar on the left (`x=41..74`) while the last 10
+  sent CW characters stay live on the right (`x=77..136`, `small_6px`) with
+  Page 5 softkeys untouched. Returning to receive expands back to the full
+  15-character ticker. Non-CW transmit and CW transmit with `CW DECODE` OFF
+  keep the full 96-column secondary meter.
 
 ## What gets decoded
 
@@ -86,11 +93,15 @@ preview priority. These are synthetic inputs, not physical key or RF tests.
 ## Build and rollback
 
 Build [`patch.toml`](patch.toml) with Menu Bus, Display Bus, Function Pages,
-and Lifecycle Bus. Function Pages also pulls in Key Bus. The patch uses
-1,212 MAIN cave bytes at `0x52800`, 28 scratch RAM bytes at `0xff955c`, and
-a two-byte FRAM direction record at `0x5b74`. It registers Menu `19-10`,
-the assignable `CWDEC` tool (`0xa7`), Display Bus slot 3 and Lifecycle
-Bus slot 4.
+and Lifecycle Bus. Function Pages also pulls in Key Bus. The patch stays
+MAIN-only (`0 B` PANEL flash) and uses 1,232 MAIN cave bytes at `0x52800`,
+28 scratch RAM bytes at `0xff955c`, and a two-byte FRAM direction record at
+`0x5b74`. It registers Menu `19-10`, the assignable `CWDEC` tool (`0xa7`),
+Display Bus slot 3, Lifecycle Bus slot 4, and sets `0x20` operating-payload
+byte `172` bit `0` (`MAIN 0xFF2540` → `PANEL 0xFF2A07`) whenever it populates
+`op_sub_text_line` (clearing bit `0` whenever it yields or is inactive, and
+preserving bits `7..1`). Stock PANEL and older `dual-tx-meter` PANEL builds
+ignore byte `172` cleanly.
 
 Turn the setting **OFF** before removing the patch if you want it off when
 reinstalling. Removing the patch restores the stock UI and keying path but

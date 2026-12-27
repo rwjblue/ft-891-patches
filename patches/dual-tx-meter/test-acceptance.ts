@@ -1,7 +1,9 @@
 /** Acceptance tests for patches/dual-tx-meter on the full dual-MCU simulator. */
 
 import assert from "node:assert/strict";
-import { RadioTestCase } from "../../tools/acceptance.ts";
+import { RadioTestCase, countLitPixels } from "../../tools/acceptance.ts";
+
+const OP_OFF_CW_DECODE_FLAGS = 172;
 
 // Page 4 LCD strip where dual-tx-meter draws badge (x=21..39) + framed bar (x=41..138).
 const PAGE4_METER_REGION: readonly [number, number, number, number] = [20, 32, 120, 8];
@@ -296,6 +298,74 @@ export class DualTxMeterHotkeyTests extends RadioTestCase {
     this.assertDualTxMeter("SWR", { minBar: 1 });
     this.ptt(false, { settleMs: 350 });
     this.assertDualTxMeter("NONE", { minBar: 0, maxBar: 0 });
+    this.assertWdtHealthy();
+  }
+}
+
+/** Verify dual-tx-meter 1.2+ Page-4 horizontal split when stacked with cw-decode 1.1+ (#346). */
+export class DualTxMeterCwSplitTests extends RadioTestCase {
+  static override readonly patches = [
+    "key-bus",
+    "display-bus",
+    "lifecycle-bus",
+    "function-pages",
+    "menu-bus",
+    "cw-decode",
+    "dual-tx-meter",
+  ] as const;
+
+  test_cw_tx_splits_page4_and_clips_to_last_10_chars(): void {
+    for (const cmd of ["FA014060000;", "MD03;", "BI1;", "KR1;", "KS040;", "SD0600;", "EX19101;"]) {
+      assert.equal(this.cat(cmd, { waitMs: 180 }), "", cmd);
+    }
+    this.setMeters({ fwdPower: 0xc0, revPower: 0x10, settleMs: 150 });
+    const rxPage5 = Uint8Array.from(this.lcd().subarray(5 * 160, 6 * 160));
+
+    // Send >10 characters so the 15-char buffer scrolls past 10 chars ("CQ N1RWJ CQ N1R").
+    const dit = 30;
+    const seq = "-.-. --.-/-. .---- .-. .-- .---/-.-. --.-/-. .---- .-.";
+    for (const sym of seq) {
+      if (sym === " ") {
+        this.sim.stepMs(2 * dit);
+      } else if (sym === "/") {
+        this.sim.stepMs(6 * dit);
+      } else {
+        const mark = sym === "." ? dit : 3 * dit;
+        const hold = Math.min(20, dit);
+        this.cwKey({ dot: sym === ".", dash: sym === "-", settleMs: hold });
+        this.cwKey({ settleMs: mark + dit - hold });
+      }
+    }
+    this.sim.stepMs(2 * dit + 120);
+
+    // Confirm 15-char buffer filled and TX split active on PANEL.
+    assert.equal(this.subLine({ board: "panel" }), "CQ N1RWJ CQ N1R");
+    assert.equal(this.sim.status().txLed, true);
+    this.assertDualTxMeter("SWR", { minBar: 0 });
+    assert.equal(this.operatingPayload({ board: "panel" })[OP_OFF_CW_DECODE_FLAGS] & 1, 1);
+
+    const page4 = Uint8Array.from(this.lcd().subarray(4 * 160, 5 * 160));
+    assert.equal(page4[41], 0x7f, "compact bar left border x=41");
+    assert.equal(page4[74], 0x7f, "compact bar right border x=74");
+    assert.equal(page4[75], 0x00, "2-px blank gap x=75");
+    assert.equal(page4[76], 0x00, "2-px blank gap x=76");
+    assert.equal(page4[138], 0x00, "no full-width border x=138");
+    let lit = 0;
+    for (let x = 77; x <= 136; x++) {
+      assert.equal(page4[x] & 0xc1, 0, `x=${x} stays within y=33..37`);
+      lit += countLitPixels(this.lcd(), [x, 32, 1, 8]);
+    }
+    assert.ok(lit >= 30, `expected 10-char small_6px tail pixels, got ${lit}`);
+    assert.deepEqual(this.lcd().subarray(5 * 160, 6 * 160), rxPage5);
+
+    // Wait for break-in RX return and confirm full 15-char CW ticker restores.
+    this.advance(900);
+    this.assertDualTxMeter("NONE", { minBar: 0, maxBar: 0 });
+    assert.equal(this.subLine({ board: "panel" }), "CQ N1RWJ CQ N1R");
+    const rxPage4 = Uint8Array.from(this.lcd().subarray(4 * 160, 5 * 160));
+    assert.notEqual(rxPage4[41], 0x7f);
+    assert.notEqual(rxPage4[74], 0x7f);
+    assert.deepEqual(this.lcd().subarray(5 * 160, 6 * 160), rxPage5);
     this.assertWdtHealthy();
   }
 }
