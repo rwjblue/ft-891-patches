@@ -2,6 +2,13 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-26
+
+### Added
+
+- Bump `@rwjblue/ft891-sim` to `0.4.0`, add `RadioTestCase.captureScreenshot()` / `captureScreenshotStrip()` and `mise -E h8 run screenshots`, and replace hand-drawn `docs/mockups/` with real monochrome RadioSim LCD captures in `docs/screenshots/` across 25 visual patches.
+- Added optional `[[stock_menu_items]]` schema in `patch.toml` (with stock menu range validation, derived `EX<GG><II>` CAT codes, and cross-patch conflict checks), extended `tools/gen-catalog.ts` to render the Modified stock menu items table and per-patch `<!-- menu-settings:start -->` README sections, and enforced menu-doc sync via `node tools/gen-catalog.ts --check` in `mise run check`. [#355](https://github.com/rwjblue/ft-891-patches/pull/355)
+
 ## 2026-12-25
 
 ### Added
