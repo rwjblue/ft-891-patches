@@ -7,12 +7,11 @@ slot 2 at 0x44308. **Build the providers and clients together**: Display Bus
 ## Requesting a badge
 
 Register an erased MAIN pointer at 0x4D000 + 4 × slot (slots 0–7), declare
-the `badge-bus` dependency, and return with RTS. Slots 0, 1, 3, and 4 are assigned to
+the `badge-bus` dependency, and return with RTS. Slots 0, 1, and 3 are assigned to
 [SWR hold](https://github.com/rwjblue/ft-891-patches/issues/143),
-[S-meter hold](https://github.com/rwjblue/ft-891-patches/issues/144),
-[us-60m-vfo](../us-60m-vfo/README.md), and
-[band-badge](../band-badge/README.md).
-Slots 2 and 5–7 are available for future clients (`voice-memory-repeat` moved off slot 2 to Display Bus slot 5 in 1.1.0). Callbacks run in slot order
+[S-meter hold](https://github.com/rwjblue/ft-891-patches/issues/144), and
+[us-60m-vfo](../us-60m-vfo/README.md).
+Slots 2 and 4–7 are available for future clients (`voice-memory-repeat` moved off slot 2 to Display Bus slot 5 in 1.1.0; `band-badge` moved off slot 4 to Display Bus slot 6 in 1.1.0). Callbacks run in slot order
 on eligible operating frames only. R0L is 0 for RX or 0x10 for TX (meter
 mode bit 4). Preserve ER4–ER7. Return three big-endian, four-byte records:
 

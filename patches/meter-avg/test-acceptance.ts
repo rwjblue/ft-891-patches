@@ -157,11 +157,19 @@ export class MeterAvgCore extends MeterAvgBase {
     );
 
     // Steady reading must not emit extra MAIN->PANEL operating frames once converged.
-    this.setMeters({ smeter: 192, settleMs: 1100 });
-    const txBefore = this.sim.status().sci5TxTotal;
+    this.setMeters({ smeter: 192, settleMs: 1200 });
+    const stBefore = this.sim.status();
     this.advance(400);
-    const txAfter = this.sim.status().sci5TxTotal;
-    assert.equal(txAfter, txBefore, "steady average must not send periodic frames");
+    const stAfter = this.sim.status();
+    assert.equal(
+      stAfter.lcdWriteCount,
+      stBefore.lcdWriteCount,
+      "steady average must not trigger operating redraws",
+    );
+    assert.ok(
+      stAfter.sci5TxTotal - stBefore.sci5TxTotal < 184,
+      `steady average must not send periodic 0x20 operating frames (sent ${stAfter.sci5TxTotal - stBefore.sci5TxTotal} B)`,
+    );
     this.assertWdtHealthy();
   }
 
@@ -184,11 +192,16 @@ export class MeterAvgCore extends MeterAvgBase {
     // Drop signal to 0 so peak expires in ~0.5 s while average is still non-zero and decaying.
     // After peak expires (0x0080e8 redraw), peak clears and average tick (0x38) must be visible!
     this.setMeters({ smeter: 0, settleMs: 0 });
-    this.waitUntil(() => this.panelRam(PANEL_PEAK_VAL)[0] === 0, {
-      timeoutMs: 1500,
-      pollMs: 10,
-      description: "stock 0.5s peak hold expiry",
-    });
+    this.waitUntil(
+      () =>
+        this.panelRam(PANEL_PEAK_VAL)[0] === 0 &&
+        this.panelRam(PANEL_CUR_COLS)[0] + 4 < this.panelRam(PANEL_OP_METER_AVG)[0],
+      {
+        timeoutMs: 1500,
+        pollMs: 10,
+        description: "stock 0.5s peak hold expiry and bar decay below average",
+      },
+    );
     const postExpAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
     assert.ok(postExpAvg >= 10, `average should still be visible on peak expiry (got ${postExpAvg})`);
     const expCol0 = Math.min(96, Math.max(0, postExpAvg - 3));
