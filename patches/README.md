@@ -241,10 +241,11 @@ in the client manifest, not as overlapping physical RAM allocations. The
   **A CAT start transmits.** Other tuner selections keep stock `AC`.
 - [SSB Voice-Memory CQ Repeat](voice-memory-repeat/README.md) lets a short press
   of `[A]`/`[B]`/`[C]` (assigned to `CH1`–`CH5`, on Page 1 or Page 2) play once
-  (stock) and a long hold (~1 s) repeat up to 5 times on USB/LSB simplex using
-  F-LIST **`PB`** and Menu `04-04 BEACON INTERVAL` (F-LIST stays 100% stock;
-  top-right `PLAY` banner readout `RPT TX` / `RPT 5s`; instant cancel on
-  keys/MULTI/PTT/dial/fault). **Simulator tested (`1.1.0`; `1.0.0` radio tested); transmits.**
+  (stock) and a long hold (~1 s) repeat on USB/LSB simplex using F-LIST **`PB`**,
+  Menu `19-18 VMR DELAY` (`EX1918`: `1s`–`5m`, default `10s`), and Menu `19-19 VMR REPEATS`
+  (`EX1919`: `INF` default, or `1`–`10`) while leaving F-LIST and stock CW `04-04`
+  100% stock (live per-second top-right `PLAY` banner countdown `RPT TX` / `RPT 1s`–`RPT59s` /
+  `R 1:00`–`R 5:00`; instant cancel on keys/MULTI/PTT/dial/fault). **Simulator tested (`1.2.0`; `1.0.0` radio tested); transmits.**
 - [US 60 m VFO Operation](us-60m-vfo/README.md) enables simplex VFO transmit on
   unmodified US units across the 2026 US 60 m contiguous sub-band and four
   discrete 100 W channels in CW, USB, and DATA-U, with non-destructive runtime
@@ -330,7 +331,7 @@ conflict is declared, not that every combination has been tested.
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 2172 | 22 | 0 | key-bus, lifecycle-bus, display-bus | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 2960 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
 
 ### MAIN bus consumers
 
@@ -368,6 +369,8 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-15` | `EX1915` | [`vfo-accel`](vfo-accel/patch.toml) | `VFO ACCEL` | `bool` | `OFF` | OFF, ON |
 | `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
+| `19-18` | `EX1918` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR DELAY` | `enum` | `10s` | 1s, 2s, 3s, 4s, 5s, 8s, 10s, 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m |
+| `19-19` | `EX1919` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR REPEATS` | `enum` | `INF` | INF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 |
 
 ### Modified stock menu items
 

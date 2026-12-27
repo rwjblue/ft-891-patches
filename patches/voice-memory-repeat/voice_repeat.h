@@ -2,8 +2,9 @@
  * FT-891 MAIN 01-10: SSB Voice-Memory CQ Repeat reference model.
  *
  * Clean-room freestanding C99 behavioral model for patches/voice-memory-repeat.
- * Mirrors entry.s state machine, stock 04-04 BEACON INTERVAL decoding,
- * fail-closed TX/context/fault guards, and Display Bus top-right banner formatting.
+ * Mirrors entry.s + menu.s state machine, Menu 19-18 VMR DELAY (EX1918) +
+ * FRAM persistence, fail-closed TX/context/fault guards, and Display Bus
+ * top-right banner formatting.
  */
 #ifndef FT891_VOICE_REPEAT_H
 #define FT891_VOICE_REPEAT_H
@@ -14,6 +15,37 @@
 #include "include/tx_bus_probe.h"
 
 #define VMR_MAGIC                 0x5652u /* 'VR' cold-boot guard */
+#define VMR_CFG_RAM_MAGIC         0x5644u /* 'VD' FRAM-loaded cache guard */
+#define VMR_FRAM_TAG              0x56u   /* 'V' */
+#define VMR_FRAM_VER              0x01u
+
+#define VMR_DELAY_1S              0u
+#define VMR_DELAY_2S              1u
+#define VMR_DELAY_3S              2u
+#define VMR_DELAY_4S              3u
+#define VMR_DELAY_5S              4u
+#define VMR_DELAY_8S              5u
+#define VMR_DELAY_10S             6u
+#define VMR_DELAY_15S             7u
+#define VMR_DELAY_20S             8u
+#define VMR_DELAY_30S             9u
+#define VMR_DELAY_45S             10u
+#define VMR_DELAY_60S             11u
+#define VMR_DELAY_90S             12u
+#define VMR_DELAY_2M              13u
+#define VMR_DELAY_3M              14u
+#define VMR_DELAY_5M              15u
+#define VMR_DELAY_COUNT           16u
+#define VMR_DELAY_DEFAULT         VMR_DELAY_10S
+
+#define VMR_REPEATS_INF_OPT       0u
+#define VMR_REPEATS_COUNT         11u   /* 0=INF, 1..10 */
+#define VMR_REPEATS_DEFAULT       VMR_REPEATS_INF_OPT
+#define VMR_REPEATS_INF           0xffu /* runtime sentinel in repeats_remaining */
+
+#define VMR_MB_OP_GET             0u
+#define VMR_MB_OP_SET             1u
+#define VMR_MB_OP_COMMIT          2u
 
 #define VMR_STATE_IDLE            0u
 #define VMR_STATE_REQUEST_START   1u
@@ -33,7 +65,6 @@
 #define VMR_START_TIMEOUT_TICKS   250u   /* 2.5 s to reach confirmed TX */
 #define VMR_PLAY_TIMEOUT_TICKS    2500u  /* 25.0 s max single playback (20 s slot + margin) */
 #define VMR_WAIT_RX_TIMEOUT_TICKS 300u   /* 3.0 s max TX->RX teardown */
-#define VMR_MAX_REPEATS           5u     /* up to 5 repeats after initial play (6 plays max) */
 #define VMR_SUB_TICKS_PER_SEC     100u   /* 100 x 10 ms = 1 s */
 
 #define VMR_FLIST_CH1             25u
@@ -54,7 +85,7 @@ typedef struct {
     uint8_t snap_mode;
     uint8_t snap_enc1;
     uint32_t snap_rx_hz;
-    uint8_t repeats_remaining;       /* 5..0 repeats left after current play */
+    uint8_t repeats_remaining;       /* 0xff=INF, or 10..0 finite repeats left */
     uint8_t pending_key;             /* key code that started press / armed repeat (2=A,3=B,5=C) */
     uint16_t phase_ticks;
     uint16_t listen_secs;
@@ -62,9 +93,16 @@ typedef struct {
     uint8_t eof_seen;
     uint8_t arm_hold_mask;           /* debounced_key_matrix[0] bit for held arming key */
 
+    /* Menu 19-18/19-19 RAM cache (0xFF9598..0xFF959C) + simulated FRAM (0x5ECC..0x5ED0) */
+    uint16_t cfg_magic;
+    uint8_t delay_preset;            /* 0..15 */
+    uint8_t repeat_limit;            /* 0=INF, 1..10 */
+    uint8_t fram[4];                 /* persisted 4 B tagged record ('V', 0x01, packed, ~packed) */
+    uint16_t fram_read_calls;
+    uint16_t fram_write_calls;
+
     /* Stock MAIN RAM / I/O inputs */
     uint8_t debounced_key_matrix[4]; /* 0xFF2410..0xFF2413 */
-    uint8_t menu_beacon_interval;    /* 0xFF8DC2 (04-04 BEACON INTERVAL) */
     uint8_t operating_mode;          /* 0xFF2070 (low nibble: 0=LSB, 1=USB) */
     uint8_t ssb_mode_option_flags;   /* 0xFF207A (bit 1 = F-LIST PB voice TX enable) */
     uint8_t proc_eq_and_split_flags; /* 0xFF8CD3 (bit 4 = SPLIT) */
@@ -118,11 +156,80 @@ typedef struct {
     uint16_t error_beeps;
 } vmr_state_t;
 
-/* Stock 04-04 BEACON INTERVAL conversion (matches MAIN 0x02AC1A). */
-static inline uint16_t vmr_interval_seconds(uint8_t raw) {
-    if (raw == 0u) return 0u;
-    if (raw <= 240u) return (uint16_t)raw;
-    return (uint16_t)(240u + ((uint16_t)(raw - 240u) * 30u));
+static const uint16_t VMR_DELAY_SECS_TABLE[VMR_DELAY_COUNT] = {
+    1u, 2u, 3u, 4u, 5u, 8u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
+};
+
+static inline void vmr_cfg_ensure_loaded(vmr_state_t *s) {
+    if (s->cfg_magic == VMR_CFG_RAM_MAGIC) return;
+    s->fram_read_calls++;
+    uint8_t preset = VMR_DELAY_DEFAULT;
+    uint8_t repeats = VMR_REPEATS_DEFAULT;
+    if (s->fram[0] == VMR_FRAM_TAG &&
+        s->fram[1] == VMR_FRAM_VER &&
+        s->fram[3] == (uint8_t)(~s->fram[2])) {
+        uint8_t packed = s->fram[2];
+        uint8_t rep = (uint8_t)(packed >> 4);
+        if (rep < VMR_REPEATS_COUNT) {
+            preset = (uint8_t)(packed & 0x0fu);
+            repeats = rep;
+        }
+    }
+    s->delay_preset = preset;
+    s->repeat_limit = repeats;
+    s->cfg_magic = VMR_CFG_RAM_MAGIC;
+}
+
+static inline void vmr_cfg_save_fram(vmr_state_t *s) {
+    uint8_t preset = (s->delay_preset < VMR_DELAY_COUNT) ? s->delay_preset : VMR_DELAY_DEFAULT;
+    uint8_t repeats = (s->repeat_limit < VMR_REPEATS_COUNT) ? s->repeat_limit : VMR_REPEATS_DEFAULT;
+    uint8_t packed = (uint8_t)((repeats << 4) | preset);
+    s->delay_preset = preset;
+    s->repeat_limit = repeats;
+    s->fram[0] = VMR_FRAM_TAG;
+    s->fram[1] = VMR_FRAM_VER;
+    s->fram[2] = packed;
+    s->fram[3] = (uint8_t)(~packed);
+    s->fram_write_calls++;
+}
+
+static inline uint8_t vmr_delay_menu_ops(vmr_state_t *s, uint8_t op, uint8_t val) {
+    vmr_cfg_ensure_loaded(s);
+    if (op == VMR_MB_OP_SET) {
+        if (val < VMR_DELAY_COUNT) {
+            s->delay_preset = val;
+        }
+    } else if (op == VMR_MB_OP_COMMIT) {
+        vmr_cfg_save_fram(s);
+    }
+    return s->delay_preset;
+}
+
+static inline uint8_t vmr_repeats_menu_ops(vmr_state_t *s, uint8_t op, uint8_t val) {
+    vmr_cfg_ensure_loaded(s);
+    if (op == VMR_MB_OP_SET) {
+        if (val < VMR_REPEATS_COUNT) {
+            s->repeat_limit = val;
+        }
+    } else if (op == VMR_MB_OP_COMMIT) {
+        vmr_cfg_save_fram(s);
+    }
+    return s->repeat_limit;
+}
+
+/* Configured listening-gap seconds without accessing FRAM (matches menu.s). */
+static inline uint16_t vmr_effective_interval_seconds(const vmr_state_t *s) {
+    uint8_t preset = (s->cfg_magic == VMR_CFG_RAM_MAGIC && s->delay_preset < VMR_DELAY_COUNT)
+        ? s->delay_preset
+        : VMR_DELAY_DEFAULT;
+    return VMR_DELAY_SECS_TABLE[preset];
+}
+
+/* Configured repeat limit (0=INF, 1..10) without accessing FRAM (matches menu.s). */
+static inline uint8_t vmr_get_repeat_limit(const vmr_state_t *s) {
+    return (s->cfg_magic == VMR_CFG_RAM_MAGIC && s->repeat_limit < VMR_REPEATS_COUNT)
+        ? s->repeat_limit
+        : VMR_REPEATS_DEFAULT;
 }
 
 static inline void vmr_reset_ram(vmr_state_t *s) {
@@ -150,7 +257,6 @@ static inline void vmr_ensure_init(vmr_state_t *s) {
 }
 
 static inline int vmr_common_guards_ok(const vmr_state_t *s) {
-    if (s->menu_beacon_interval == 0u) return 0;
     if ((s->operating_mode & 0x0fu) >= 2u) return 0; /* LSB(0) / USB(1) only */
     if ((s->ssb_mode_option_flags & 0x02u) == 0u) return 0; /* F-LIST PB must be ON */
     if ((s->proc_eq_and_split_flags & 0x10u) != 0u) return 0; /* simplex only */
@@ -226,6 +332,7 @@ static inline void vmr_trigger_dvs(vmr_state_t *s, uint8_t ch) {
 
 static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
     vmr_ensure_init(s);
+    vmr_cfg_ensure_loaded(s);
     if (ch > 4u || s->state != VMR_STATE_IDLE || !vmr_can_start(s)) {
         s->error_beeps++;
         return 0;
@@ -235,7 +342,8 @@ static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
     s->snap_mode = (uint8_t)(s->operating_mode & 0x0fu);
     s->snap_enc1 = s->panel_enc1_raw;
     s->snap_rx_hz = s->rx_hz;
-    s->repeats_remaining = VMR_MAX_REPEATS;
+    uint8_t lim = vmr_get_repeat_limit(s);
+    s->repeats_remaining = (lim == 0u) ? VMR_REPEATS_INF : lim;
     s->arm_hold_mask = (key == VMR_KEY_A) ? 0x04u : (key == VMR_KEY_B) ? 0x08u : 0x20u;
     vmr_trigger_dvs(s, ch);
     s->confirm_beeps++;
@@ -443,7 +551,7 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
                 vmr_abort(s);
                 return;
             }
-            uint16_t secs = vmr_interval_seconds(s->menu_beacon_interval);
+            uint16_t secs = vmr_effective_interval_seconds(s);
             if (secs == 0u) {
                 vmr_abort(s);
                 return;
@@ -475,7 +583,9 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
                     vmr_abort(s);
                     return;
                 }
-                s->repeats_remaining--;
+                if (s->repeats_remaining != VMR_REPEATS_INF) {
+                    s->repeats_remaining--;
+                }
                 vmr_trigger_dvs(s, s->channel);
                 return;
             }
@@ -510,23 +620,31 @@ static inline int vmr_display_frame(const vmr_state_t *s, uint8_t frame[183]) {
     if ((flags & 0x10u) != 0u) return 0;
     if (s->state >= VMR_STATE_WAIT_RX && (flags & 0x04u) != 0u) return 0;
 
-    frame[163] = 'R';
-    frame[164] = 'P';
-    frame[165] = 'T';
     if (s->state == VMR_STATE_LISTEN) {
         uint16_t secs = s->listen_secs;
-        if (secs > 99u) {
-            frame[166] = '>';
-            frame[167] = '9';
-            frame[168] = '9';
+        if (secs >= 60u) {
+            uint8_t mins = (uint8_t)(secs / 60u);
+            uint8_t rem = (uint8_t)(secs % 60u);
+            frame[163] = 'R';
+            frame[164] = ' ';
+            frame[165] = (uint8_t)('0' + mins);
+            frame[166] = ':';
+            frame[167] = (uint8_t)('0' + (rem / 10u));
+            frame[168] = (uint8_t)('0' + (rem % 10u));
         } else {
             uint8_t tens = (uint8_t)(secs / 10u);
             uint8_t ones = (uint8_t)(secs % 10u);
+            frame[163] = 'R';
+            frame[164] = 'P';
+            frame[165] = 'T';
             frame[166] = (tens == 0u) ? ' ' : (uint8_t)('0' + tens);
             frame[167] = (uint8_t)('0' + ones);
             frame[168] = 's';
         }
     } else {
+        frame[163] = 'R';
+        frame[164] = 'P';
+        frame[165] = 'T';
         frame[166] = ' ';
         frame[167] = 'T';
         frame[168] = 'X';

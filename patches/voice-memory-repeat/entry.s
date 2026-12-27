@@ -1,17 +1,20 @@
 ; FT-891 MAIN 01-10: SSB Voice-Memory CQ Repeat (patches/voice-memory-repeat).
 ;
 ; Operator-attended SSB voice memory repeat using stock DVS playback and
-; TX/RX sequencing (no DSP audio changes, no FRAM writes, volatile state only):
+; TX/RX sequencing (no DSP audio changes; volatile repeat state only, plus
+; 4 B FRAM persistence for Menu 19-18 VMR DELAY / EX1918 and Menu 19-19
+; VMR REPEATS / EX1919):
 ;   - On soft keys A/B/C assigned to CH1..CH5 (func IDs 25..29) on the clean
 ;     operating screen (works on stock soft keys, softkey-pages P1/P2, and modekeys):
 ;     * Short press stays stock one-shot playback (local if PB off, TX if PB on).
-;     * Long hold (~1 s) starts repeating that channel (requires SSB simplex,
-;       F-LIST PB on, and Menu 04-04 BEACON INTERVAL != OFF), waiting the full
-;       04-04 listening gap after each RX recovery, up to 5 repeats (6 plays).
+;     * Long hold (~1 s) starts repeating that channel (requires SSB simplex and
+;       F-LIST PB on), waiting the full listening gap from Menu 19-18 VMR DELAY
+;       (1s..5m, default 10s) after each RX recovery, for Menu 19-19 VMR REPEATS
+;       (INF [default] or 1..10 repeats after initial play).
 ;   - F-LIST itself stays 100% stock (short/long MULTI and A/B/C programming).
 ;   - Display Bus slot 5 shows RPT TX during repeat TX/teardown and
-;     RPT 5s..RPT99s / RPT>99 during the RX listening gap in the top-right
-;     PLAY status banner (yielding to stock TOT/APO/REC/alignment).
+;     RPT 1s..RPT59s / R 1:00..R 5:00 during the RX listening gap in the
+;     top-right PLAY status banner (yielding to stock TOT/APO/REC/alignment).
 ;   - Cancels immediately on any key press, MULTI turn, Mic/DATA PTT, TX-REQ,
 ;     CW key, CAT TX, MOX, dial/frequency/mode/split/PB change, menu/list/popup,
 ;     tuner/ATAS/TX-Bus/scan/fault, DSP/PANEL link drop, or empty/error slot.
@@ -27,10 +30,10 @@
 ;   +6  uint8_t  snap_mode         (operating_mode & 0x0f)
 ;   +7  uint8_t  snap_enc1         (panel_enc1_raw)
 ;   +8  uint32_t snap_rx_hz        (synth_rx_effective_hz)
-;   +12 uint8_t  repeats_remaining (5..0 repeats left after initial play)
+;   +12 uint8_t  repeats_remaining (0xff=INF, or 10..0 finite repeats left)
 ;   +13 uint8_t  pending_key       (key code: 2=A, 3=B, 5=C)
 ;   +14 uint16_t phase_ticks       (start=250, play=2500, wait_rx=300)
-;   +16 uint16_t listen_secs       (1..690 s remaining)
+;   +16 uint16_t listen_secs       (1..300 s remaining)
 ;   +18 uint8_t  listen_sub        (100..1 x 10 ms)
 ;   +19 uint8_t  eof_seen          (0=none, 1=normal EOF, 2=error/empty)
 ;   +20 uint8_t  arm_hold_mask     (debounced_key_matrix[0] bit for held arming key)
@@ -56,7 +59,7 @@
 	.equ VMR_START_TIMEOUT_TICKS,   250
 	.equ VMR_PLAY_TIMEOUT_TICKS,    2500
 	.equ VMR_WAIT_RX_TIMEOUT_TICKS, 300
-	.equ VMR_MAX_REPEATS,           5
+	.equ VMR_REPEATS_INF,           0xff
 	.equ VMR_SUB_TICKS_PER_SEC,     100
 
 	.equ OFF_MAGIC,             0
@@ -105,33 +108,11 @@ vmr_ensure_init:
 	rts
 
 ; ---------------------------------------------------------------------------
-; Helper: vmr_interval_seconds
-;   Input:  r0l = menu_beacon_interval (0..255)
-;   Output: r0  = seconds (0, 1..240, or 270..690)
-;   Clobbers: er0, er1.
-; ---------------------------------------------------------------------------
-vmr_interval_seconds:
-	extu.w	r0
-	cmp.w	#0, r0
-	beq	.Lis_done:8
-	cmp.w	#240, r0
-	bls	.Lis_done:8
-	sub.w	#240, r0
-	mov.w	#30, r1
-	mulxu.w	r1, er0
-	add.w	#240, r0
-.Lis_done:
-	rts
-
-; ---------------------------------------------------------------------------
 ; Helper: vmr_common_guards_ok
 ;   Output: r0l = 1 if ok, 0 if blocked
 ;   Clobbers: er0, er1.
 ; ---------------------------------------------------------------------------
 vmr_common_guards_ok:
-	mov.b	@menu_beacon_interval:24, r0l
-	beq	.Lcg_no:16
-
 	mov.b	@operating_mode:24, r0l
 	and.b	#0x0f, r0l
 	cmp.b	#2, r0l
@@ -437,6 +418,7 @@ _vmr_modal_key:
 	mov.b	r0l, @(OFF_PENDING_PRESS:16, er1)
 	bset	#0, @key_event_flags:24
 
+	jsr	@vmr_cfg_ensure_loaded:24
 	bsr	vmr_can_start:16
 	mov.b	r0l, r0l
 	beq	.Lmk_refuse:16
@@ -451,7 +433,11 @@ _vmr_modal_key:
 	mov.b	r0l, @(OFF_SNAP_ENC1:16, er1)
 	mov.l	@rx_hz:24, er0
 	mov.l	er0, @(OFF_SNAP_RX_HZ:16, er1)
-	mov.b	#VMR_MAX_REPEATS, r0l
+	jsr	@vmr_get_repeat_limit:24
+	mov.b	r0l, r0l
+	bne	.Lmk_rep_lim:8
+	mov.b	#VMR_REPEATS_INF, r0l
+.Lmk_rep_lim:
 	mov.b	r0l, @(OFF_REPEATS_REM:16, er1)
 	; Record arming soft key bit in debounced_key_matrix[0] (A=2->0x04, B=3->0x08, C=5->0x20).
 	; Reload from vmr_ram because tx_band_check_update clobbers r4.
@@ -664,10 +650,9 @@ _vmr_lifecycle:
 	bne	.Lst_phase_dec:16
 
 	mov.b	@(OFF_REPEATS_REM:16, er1), r0l
-	beq	.Llc_abort:16		; completed all 5 repeats -> stop cleanly
+	beq	.Llc_abort:16		; finite repeat count exhausted -> stop cleanly
 
-	mov.b	@menu_beacon_interval:24, r0l
-	bsr	vmr_interval_seconds:16
+	jsr	@vmr_effective_interval_seconds:24
 	cmp.w	#0, r0
 	beq	.Llc_abort:16
 	mov.l	#vmr_ram, er1
@@ -713,8 +698,11 @@ _vmr_lifecycle:
 	beq	.Llc_abort:16
 	mov.l	#vmr_ram, er1
 	mov.b	@(OFF_REPEATS_REM:16, er1), r0l
+	cmp.b	#VMR_REPEATS_INF, r0l
+	beq	.Lls_fire_go:8
 	dec.b	r0l
 	mov.b	r0l, @(OFF_REPEATS_REM:16, er1)
+.Lls_fire_go:
 	mov.b	@(OFF_CHANNEL:16, er1), r3l
 	bsr	vmr_trigger_dvs:16
 	bra	.Llc_ret:16
@@ -723,8 +711,8 @@ _vmr_lifecycle:
 ; Display Bus slot 5 (0x44314): _vmr_display
 ;   Input: ER1 = pointer to 0x20 frame opcode (payload[i] at @(1+i:16, er1)).
 ;   Writes the 6-char top-right PLAY status banner (payload[162..167] and
-;   payload[7] bits 2/4): "RPT TX" during repeat TX/teardown and
-;   "RPT 5s" / "RPT15s" / "RPT>99" during the RX listening gap.
+;   payload[7] bits 2/4): "RPT TX" during repeat TX/teardown and live per-second
+;   countdown "RPT 1s".."RPT59s" / "R 1:00".."R 5:00" during the RX listening gap.
 ;   Yields to alignment, scope, stock TOT/APO/REC/CW-mem, and any foreign
 ;   top-right overlay. Preserves ER4..ER7.
 ; ---------------------------------------------------------------------------
@@ -766,21 +754,21 @@ _vmr_display:
 	bne	.Ldp_ret:16
 
 .Ldp_write:
-	mov.b	#'R', r0l
-	mov.b	r0l, @(163:16, er1)
-	mov.b	#'P', r0l
-	mov.b	r0l, @(164:16, er1)
-	mov.b	#'T', r0l
-	mov.b	r0l, @(165:16, er1)
-
 	cmp.b	#VMR_STATE_LISTEN, r2l
-	bne	.Ldp_tx:8
+	bne	.Ldp_tx:16
 
 	mov.w	@(OFF_LISTEN_SECS:16, er3), r0
-	cmp.w	#99, r0
-	bhi	.Ldp_gt99:8
+	cmp.w	#60, r0
+	bhs	.Ldp_mmss:8
+
+	mov.b	#'R', r2l
+	mov.b	r2l, @(163:16, er1)
+	mov.b	#'P', r2l
+	mov.b	r2l, @(164:16, er1)
+	mov.b	#'T', r2l
+	mov.b	r2l, @(165:16, er1)
 	mov.b	#10, r2l
-	divxu.b	r2l, r0			; r0l = tens (0..9), r0h = ones (0..9)
+	divxu.b	r2l, r0			; r0l = tens (0..5), r0h = ones (0..9)
 	mov.b	r0l, r0l
 	beq	.Ldp_sp:8
 	add.b	#'0', r0l
@@ -793,17 +781,37 @@ _vmr_display:
 	mov.b	r0h, @(167:16, er1)
 	mov.b	#'s', r0l
 	mov.b	r0l, @(168:16, er1)
-	bra	.Ldp_flag:8
+	bra	.Ldp_flag:16
 
-.Ldp_gt99:
-	mov.b	#'>', r0l
-	mov.b	r0l, @(166:16, er1)
-	mov.b	#'9', r0l
+.Ldp_mmss:
+	; 60..300 s -> live "R m:ss" countdown (e.g. "R 5:00" -> "R 4:59" -> ... -> "R 1:00")
+	mov.b	#60, r2l
+	divxu.b	r2l, r0			; r0l = mins (1..5), r0h = rem_secs (0..59)
+	mov.b	#'R', r2l
+	mov.b	r2l, @(163:16, er1)
+	mov.b	#' ', r2l
+	mov.b	r2l, @(164:16, er1)
+	add.b	#'0', r0l
+	mov.b	r0l, @(165:16, er1)
+	mov.b	#':', r2l
+	mov.b	r2l, @(166:16, er1)
+	mov.b	r0h, r0l
+	extu.w	r0
+	mov.b	#10, r2l
+	divxu.b	r2l, r0			; r0l = sec_tens (0..5), r0h = sec_ones (0..9)
+	add.b	#'0', r0l
+	add.b	#'0', r0h
 	mov.b	r0l, @(167:16, er1)
-	mov.b	r0l, @(168:16, er1)
-	bra	.Ldp_flag:8
+	mov.b	r0h, @(168:16, er1)
+	bra	.Ldp_flag:16
 
 .Ldp_tx:
+	mov.b	#'R', r0l
+	mov.b	r0l, @(163:16, er1)
+	mov.b	#'P', r0l
+	mov.b	r0l, @(164:16, er1)
+	mov.b	#'T', r0l
+	mov.b	r0l, @(165:16, er1)
 	mov.b	#' ', r0l
 	mov.b	r0l, @(166:16, er1)
 	mov.b	#'T', r0l

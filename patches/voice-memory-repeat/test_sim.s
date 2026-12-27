@@ -1,15 +1,17 @@
-; H8SX CPU simulator test for patches/voice-memory-repeat (entry.s).
-; Exercises cold-boot safety, stock F-LIST pass-through, soft-key short-release
+; H8SX CPU simulator test for patches/voice-memory-repeat (entry.s + menu.s).
+; Exercises cold-boot safety, Menu 19-18 VMR DELAY (EX1918) FRAM persistence
+; & corrupt fallback, stock F-LIST pass-through, soft-key short-release
 ; one-shot vs long-hold repeat, 3 complete playback->EOF->WAIT_RX->LISTEN cycles
 ; at 5 s interval, Display Bus slot 5 top-right banner formatting and yield
-; guards (RPT TX / RPT 5s / RPT15s / RPT>99), ATAS bit 6 idle vs bit 7 queued,
-; empty-slot error (bit 1), manual PTT handoff without clobbering PTT, context
-; drift, and 5-repeat count cap.
+; guards (RPT TX / RPT 5s / RPT15s / R 4:59 / R 5:00), ATAS bit 6 idle
+; vs bit 7 queued, empty-slot error (bit 1), manual PTT handoff without
+; clobbering PTT, context drift, indefinite repeat (> 6 plays), and 25 s DSP
+; play watchdog.
 
 	.h8300sx
 	.section .bss
 	.align 4
-	.global vmr_ram, tx_abi, menu_beacon_interval, operating_mode, ssb_mode_option_flags
+	.global vmr_ram, vmr_cfg, tx_abi, operating_mode, ssb_mode_option_flags
 	.global proc_eq_and_split_flags, rx_hz, panel_enc1_raw, panel_link_flags
 	.global dsp_link_flags, panel_test_mode_flags, panel_special_mode_flags
 	.global radio_mode_flags, cw_edit_and_list_flags, panel_list_screen_flags
@@ -23,12 +25,14 @@
 	.global debounced_key_matrix, rx_busy_flags, apo_and_mem_banner_flags
 
 vmr_ram:                 .space 22
+	.align 2
+vmr_cfg:                 .space 4
+fram_buf:                .space 4
 tx_abi:                  .space 4
 rx_hz:                   .space 4
 debounced_key_matrix:    .space 4
 panel_aux_popup_timer:   .space 2
 softkey_focus_timer:     .space 2
-menu_beacon_interval:    .space 1
 operating_mode:          .space 1
 ssb_mode_option_flags:   .space 1
 proc_eq_and_split_flags: .space 1
@@ -87,6 +91,29 @@ stub_wait:               .space 2
 	.global dvs_stop_and_clear, tx_band_check_update, vfo_load_rx
 	.global memory_keyer_or_dvs_play_action
 	.global beep_long_hold_confirm, beep_error_tone, beep_key_click
+	.global fram_read_block, fram_write_block
+
+fram_read_block:
+	mov.b	@fram_buf:24, r0l
+	mov.b	r0l, @er3
+	mov.b	@fram_buf+1:24, r0l
+	mov.b	r0l, @(1:16, er3)
+	mov.b	@fram_buf+2:24, r0l
+	mov.b	r0l, @(2:16, er3)
+	mov.b	@fram_buf+3:24, r0l
+	mov.b	r0l, @(3:16, er3)
+	rts
+
+fram_write_block:
+	mov.b	@er3, r0l
+	mov.b	r0l, @fram_buf:24
+	mov.b	@(1:16, er3), r0l
+	mov.b	r0l, @fram_buf+1:24
+	mov.b	@(2:16, er3), r0l
+	mov.b	r0l, @fram_buf+2:24
+	mov.b	@(3:16, er3), r0l
+	mov.b	r0l, @fram_buf+3:24
+	rts
 
 tx_call:
 	mov.b	@stub_tx_bus_busy:24, r0l
@@ -162,12 +189,16 @@ beep_key_click:
 	mov.b	r0l, @stub_click_beeps:24
 	rts
 
-; Helper: setup idle SSB USB radio with 5 s interval
+; Helper: setup idle SSB USB radio with Menu 19-18 = 5s (preset 4), Menu 19-19 = INF (0)
 setup_idle:
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0401, r0		; MB_OP_SET (1), preset 4 (5s)
+	jsr	@_vmr_delay_menu_ops:24
 	mov.b	#0, r0l
 	jsr	@_vmr_lifecycle:24	; INIT
-	mov.b	#5, r0l
-	mov.b	r0l, @menu_beacon_interval:24
 	mov.b	#1, r0l
 	mov.b	r0l, @operating_mode:24
 	mov.b	r0l, @stub_band_ok:24
@@ -418,7 +449,7 @@ _main:
 	cmp.b	#' ', r0l
 	bne	.Lfail:16
 
-	; Check 2-digit ("RPT15s") and >99 ("RPT>99") formatting, then restore 5
+	; Check 2-digit ("RPT15s") and m:ss ("R 4:59", "R 5:00") formatting, then restore 5
 	mov.w	#15, r0
 	mov.w	r0, @(vmr_ram+16:24)
 	sub.b	r0l, r0l
@@ -435,20 +466,48 @@ _main:
 	cmp.b	#'s', r0l
 	bne	.Lfail:16
 
-	mov.w	#240, r0
+	mov.w	#299, r0
 	mov.w	r0, @(vmr_ram+16:24)
 	sub.b	r0l, r0l
 	jsr	@reset_frame:24
 	mov.l	#op_frame, er1
 	jsr	@_vmr_display:24
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#'R', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+164:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+165:24), r0l
+	cmp.b	#'4', r0l
+	bne	.Lfail:16
 	mov.b	@(op_frame+166:24), r0l
-	cmp.b	#'>', r0l
+	cmp.b	#':', r0l
 	bne	.Lfail:16
 	mov.b	@(op_frame+167:24), r0l
-	cmp.b	#'9', r0l
+	cmp.b	#'5', r0l
 	bne	.Lfail:16
 	mov.b	@(op_frame+168:24), r0l
 	cmp.b	#'9', r0l
+	bne	.Lfail:16
+
+	mov.w	#300, r0
+	mov.w	r0, @(vmr_ram+16:24)
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+165:24), r0l
+	cmp.b	#'5', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#':', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'0', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'0', r0l
 	bne	.Lfail:16
 
 	mov.w	#5, r0
@@ -523,7 +582,7 @@ _main:
 	mov.b	@stub_last_oneshot_ch:24, r0l
 	cmp.b	#3, r0l
 	bne	.Lfail:16
-	; Long hold A -> arms repeat on CH4 with 5 repeats remaining
+	; Long hold A -> arms repeat on CH4
 	mov.w	#0x0002, r0
 	jsr	@_vmr_modal_key:24
 	mov.w	#0x0202, r0		; key=2 (A), phase=2 (long hold)
@@ -532,9 +591,6 @@ _main:
 	bne	.Lfail:16
 	mov.b	@(vmr_ram+2:24), r0l
 	cmp.b	#1, r0l
-	bne	.Lfail:16
-	mov.b	@(vmr_ram+12:24), r0l	; repeats_remaining == 5
-	cmp.b	#5, r0l
 	bne	.Lfail:16
 	; Tap A again -> cancels and consumes without firing one-shot
 	mov.w	#0x0002, r0
@@ -547,19 +603,99 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail:16
 
-	; 5c. Repeat-count cap: verify 5 repeats (6 total plays) auto-disarm cleanly on final EOF+RX
+	; 5c. Indefinite repeat (19-19 = INF): verify 11 consecutive repeats (12 plays)
+	;     continue cleanly using Menu 19-18 = 1s (preset 0), then cancel.
 	jsr	@setup_idle:24
+	mov.w	#0x0001, r0		; MB_OP_SET (1), preset 0 (1s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
 	mov.b	#25, r0l		; CH1 on A
 	mov.b	r0l, @soft_key_assignments:24
-	mov.b	#1, r0l			; 1 s interval
-	mov.b	r0l, @menu_beacon_interval:24
 	mov.w	#0x0002, r0
 	jsr	@_vmr_modal_key:24
 	mov.w	#0x0202, r0
 	jsr	@_vmr_modal_key:24
-	mov.b	#5, r0l
+	mov.b	@(vmr_ram+12:24), r0l	; repeats_remaining == 0xff (INF)
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+	mov.b	#11, r0l
 	mov.b	r0l, @stub_cycles:24
-.Lcap_loop:
+.Linf_loop:
+	mov.b	#3, r0l
+	mov.b	r0l, @tx_rx_seq_state:24
+	mov.b	#0x80, r0l
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	#0x04, r0l
+	mov.b	r0l, @io_phdr:24
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.b	#0x01, r0l
+	mov.b	r0l, @stub_reply_bits:24
+	jsr	@_vmr_dvs_reply_hook:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @dvs_dsp_ack_flags:24
+	mov.b	r0l, @dvs_channel_state:24
+	bclr	#4, @mox_flags:24
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24	; -> WAIT_RX
+	sub.b	r0l, r0l
+	mov.b	r0l, @tx_rx_seq_state:24
+	mov.b	r0l, @wait_display_flags:24
+	mov.b	r0l, @io_phdr:24
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24	; -> LISTEN (1 s)
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#4, r0l
+	bne	.Lfail:16
+	mov.w	#100, r0
+	mov.w	r0, @stub_wait:24
+.Linf_wait:
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.w	@stub_wait:24, r0
+	dec.w	#1, r0
+	mov.w	r0, @stub_wait:24
+	bne	.Linf_wait:16
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l			; re-triggered REQ_START
+	bne	.Lfail:16
+	mov.b	@stub_cycles:24, r0l
+	dec.b	r0l
+	mov.b	r0l, @stub_cycles:24
+	bne	.Linf_loop:16
+	; Confirmed 12 plays (initial + 11 repeats) and still armed!
+	mov.b	@stub_play_calls:24, r0l
+	cmp.b	#12, r0l
+	bne	.Lfail:16
+	; Operator tap on A cancels cleanly
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+2:24), r0l
+	bne	.Lfail:16
+
+	; 5c1. Finite repeat count (19-19 = 2 repeats -> 3 plays total, auto-disarms cleanly)
+	jsr	@setup_idle:24
+	mov.w	#0x0001, r0		; 19-18 = 1s (0)
+	jsr	@_vmr_delay_menu_ops:24
+	mov.w	#0x0201, r0		; 19-19 = 2 repeats
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	mov.b	#25, r0l
+	mov.b	r0l, @soft_key_assignments:24
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+12:24), r0l
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	mov.b	#2, r0l
+	mov.b	r0l, @stub_cycles:24
+.Lfin_loop:
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	mov.b	#0x80, r0l
@@ -585,20 +721,20 @@ _main:
 	jsr	@_vmr_lifecycle:24	; -> LISTEN (1 s)
 	mov.w	#100, r0
 	mov.w	r0, @stub_wait:24
-.Lcap_wait:
+.Lfin_wait:
 	mov.b	#1, r0l
 	jsr	@_vmr_lifecycle:24
 	mov.w	@stub_wait:24, r0
 	dec.w	#1, r0
 	mov.w	r0, @stub_wait:24
-	bne	.Lcap_wait:16
+	bne	.Lfin_wait:16
 	mov.b	@stub_cycles:24, r0l
 	dec.b	r0l
 	mov.b	r0l, @stub_cycles:24
-	bne	.Lcap_loop:16
-	; Now on 6th play (repeats_remaining == 0): EOF + RX recovery -> auto-IDLE!
+	bne	.Lfin_loop:16
+	; On 3rd play (repeats_remaining == 0): EOF + RX recovery -> auto-IDLE!
 	mov.b	@stub_play_calls:24, r0l
-	cmp.b	#6, r0l
+	cmp.b	#3, r0l
 	bne	.Lfail:16
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
@@ -624,6 +760,75 @@ _main:
 	mov.b	#1, r0l
 	jsr	@_vmr_lifecycle:24	; repeats_remaining==0 -> IDLE!
 	mov.b	@(vmr_ram+2:24), r0l
+	bne	.Lfail:16
+
+	; 5c2. Menu 19-18/19-19 FRAM persistence (5m + 5 repeats -> packed 0x5f),
+	;      out-of-range rejection, and corrupt FRAM fallback
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0		; MB_OP_GET 19-18 on erased FRAM -> default 6 (10s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#6, r0l
+	bne	.Lfail:16
+	mov.w	#0x0000, r0		; MB_OP_GET 19-19 on erased FRAM -> default 0 (INF)
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	mov.w	#0x1001, r0		; out-of-range delay SET (16) rejected -> stays 6
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#6, r0l
+	bne	.Lfail:16
+	mov.w	#0x0b01, r0		; out-of-range repeats SET (11) rejected -> stays 0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	mov.w	#0x0f01, r0		; SET delay 15 (5m = 300s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#15, r0l
+	bne	.Lfail:16
+	mov.w	#0x0501, r0		; SET repeats 5
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#5, r0l
+	bne	.Lfail:16
+	mov.w	#0x0002, r0		; COMMIT -> writes 'V', 0x01, 0x5f, 0xa0 to fram_buf
+	jsr	@_vmr_repeats_menu_ops:24
+	mov.b	@fram_buf:24, r0l
+	cmp.b	#'V', r0l
+	bne	.Lfail:16
+	mov.b	@fram_buf+2:24, r0l
+	cmp.b	#0x5f, r0l
+	bne	.Lfail:16
+	mov.b	@fram_buf+3:24, r0l
+	cmp.b	#0xa0, r0l
+	bne	.Lfail:16
+	; Clear RAM cache -> cold-boot reload restores delay=15 (300 s) & repeats=5
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#15, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#300, r0
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#5, r0l
+	bne	.Lfail:16
+	; Corrupt FRAM complement -> cold-boot reload falls back to defaults (10s, INF)
+	mov.b	#0x00, r0l
+	mov.b	r0l, @fram_buf+3:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#6, r0l
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#0, r0l
 	bne	.Lfail:16
 
 	; 5d. Debounced key matrix: holding arming key stays armed; another key cancels on tick

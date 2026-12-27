@@ -30,7 +30,7 @@ after the center toast.
 | `0x44308` | Badge Bus (since 0.2). Free side badges only, payload `56..75` and `80..99`. |
 | `0x4430C` | [CW Send Decoder](../cw-decode/README.md). Free sub-line only (payload `41..55` and byte `36` bit `0`); yields to stock and earlier overlays. |
 | `0x44310` | [Rolling Average Meter](../meter-avg/README.md). Operating payload byte `171` (`0` hidden, `1..99` = average column `0..98`); leaves all other payload bytes and overlays untouched. |
-| `0x44314` | [SSB Voice-Memory CQ Repeat](../voice-memory-repeat/README.md). Top-right status banner (payload `162..167` and byte `7` bits `2`/`4`) showing `RPT TX` during repeat playback/teardown and `RPT 5s` / `RPT15s` / `RPT>99` during the RX listening gap; yields to stock `TOT`/`APO`/`REC`/alignment and any foreign top-right status. |
+| `0x44314` | [SSB Voice-Memory CQ Repeat](../voice-memory-repeat/README.md). Top-right status banner (payload `162..167` and byte `7` bits `2`/`4`) showing `RPT TX` during repeat playback/teardown and live per-second countdown `RPT 1s`–`RPT59s` / `R 1:00`–`R 5:00` during the RX listening gap; yields to stock `TOT`/`APO`/`REC`/alignment and any foreign top-right status. |
 | `0x44318` | [Momentary Band Badge](../band-badge/README.md). Fallback top-center band toast on RX band changes (payload `152..161` and byte `7` bit `1`); yields to stock overlays, Menu Favorites, Quick Tune, Voice-Memory Repeat, and TX. |
 
 A client declares `requires = ["display-bus", ...]` and an erased 4-byte
