@@ -2,7 +2,7 @@
 
 ![RadioSim FT-891 LCD strip showing RPT TX during DVS transmit and RPT 5s listen countdown in the top-right status banner](../../docs/screenshots/voice-memory-repeat.png)
 
-> **Simulator tested (`1.2.0`; `1.0.0` radio tested).** Core DVS voice memory playback and repeat were confirmed on physical FT-891 radios on 2026-12-23 (Dist 15 `072NWC6KEF`; see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)) and 2026-12-26 (Dist 20 `09KJQ1GK3M`). `1.1.0` moved the repeat/countdown display from Badge Bus into the top-right `PLAY` status banner and dropped the channel number ([issue #349](https://github.com/rwjblue/ft-891-patches/issues/349)). `1.2.0` adds standalone Menu **`19-18 VMR DELAY`** (`EX1918`: `1s`–`5m`, default `10s`) and Menu **`19-19 VMR REPEATS`** (`EX1919`: `INF` default, or `1`–`10`), decouples voice repeat from stock CW `04-04 BEACON INTERVAL`, and displays a live per-second countdown (`RPT 1s`–`RPT59s` and `R 1:00`–`R 5:00`) in the top-right `PLAY` banner; verified in simulation including `voltmeter` coexistence. Always verify TX into a rated 50 Ω dummy load or matched antenna. See the [bench card](bench-card.md) and [tracking issue #103](https://github.com/rwjblue/ft-891-patches/issues/103).
+> **Simulator tested (`1.3.0`; `1.0.0` radio tested).** Core DVS voice memory playback and repeat were confirmed on physical FT-891 radios on 2026-12-23 (Dist 15 `072NWC6KEF`; see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)) and 2026-12-26 (Dist 20 `09KJQ1GK3M`). `1.1.0` moved the repeat/countdown display from Badge Bus into the top-right `PLAY` status banner and dropped the channel number ([issue #349](https://github.com/rwjblue/ft-891-patches/issues/349)). `1.2.0` adds standalone Menu **`19-18 VMR DELAY`** (`EX1918`: `1s`–`5m`) and Menu **`19-19 VMR REPEATS`** (`EX1919`: `INF` default, or `1`–`10`), decouples voice repeat from stock CW `04-04 BEACON INTERVAL`, and displays a live per-second countdown (`RPT 1s`–`RPT59s` and `R 1:00`–`R 5:00`) in the top-right `PLAY` banner. `1.3.0` changes the default **`19-18 VMR DELAY`** from `10s` to `5s`; verified in simulation including `voltmeter` coexistence. Always verify TX into a rated 50 Ω dummy load or matched antenna. See the [bench card](bench-card.md) and [tracking issue #103](https://github.com/rwjblue/ft-891-patches/issues/103).
 
 Operator-attended SSB (USB/LSB, simplex) CQ repeat using stock DVS voice memories (`CH1`–`CH5`), stock TX/RX sequencing, and dedicated Menu `19-18 VMR DELAY` / `19-19 VMR REPEATS` settings.
 
@@ -14,7 +14,7 @@ Operator-attended SSB (USB/LSB, simplex) CQ repeat using stock DVS voice memorie
 
 RX listening-gap delay between SSB voice-memory CQ repeats.
 
-- **Kind:** `enum` · **Default:** `10s` (`6`)
+- **Kind:** `enum` · **Default:** `5s` (`4`)
 
 | Value | Label | Description |
 | :---: | --- | --- |
@@ -22,9 +22,9 @@ RX listening-gap delay between SSB voice-memory CQ repeats.
 | `1` | `2s` | Wait 2 seconds on RX between voice-memory repeats. |
 | `2` | `3s` | Wait 3 seconds on RX between voice-memory repeats. |
 | `3` | `4s` | Wait 4 seconds on RX between voice-memory repeats. |
-| `4` | `5s` | Wait 5 seconds on RX between voice-memory repeats. |
+| `4` | `5s` | Wait 5 seconds on RX between voice-memory repeats (default). |
 | `5` | `8s` | Wait 8 seconds on RX between voice-memory repeats. |
-| `6` | `10s` | Wait 10 seconds on RX between voice-memory repeats (default). |
+| `6` | `10s` | Wait 10 seconds on RX between voice-memory repeats. |
 | `7` | `15s` | Wait 15 seconds on RX between voice-memory repeats. |
 | `8` | `20s` | Wait 20 seconds on RX between voice-memory repeats. |
 | `9` | `30s` | Wait 30 seconds on RX between voice-memory repeats. |
@@ -65,7 +65,7 @@ Stock CW Menu `04-04 BEACON INTERVAL` is completely unaffected and no longer nee
   - Assign `CH1`–`CH5` to any soft key (`[A]`, `[B]`, or `[C]` — works with stock soft keys, `softkey-pages` Page 1 and Page 2, and `modekeys`) via the normal stock F-LIST assignment (`MESSAGE` page via Menu `05-11`).
   - **F-LIST itself stays 100% stock:** programming `[A]`/`[B]`/`[C]` and pressing `MULTI` inside F-LIST behave identically to stock firmware.
   - **Short press `[A]`/`[B]`/`[C]`** on the operating screen plays the selected voice memory **once** via stock `memory_keyer_or_dvs_play_action` (local speaker review if F-LIST **`PB`** is OFF; single on-air TX if **`PB`** is ON). Pressing again while a stock one-shot is playing stops it immediately.
-  - **Long hold `[A]`/`[B]`/`[C]` (~1 s)** on idle USB/LSB simplex RX with F-LIST **`PB`** ON plays a confirmation beep, immediately keys the first transmission, and repeats according to Menu `19-18 VMR DELAY` (default `10s`) and Menu `19-19 VMR REPEATS` (default `INF`), displaying **`RPT TX`** during repeat transmission/teardown and a live per-second countdown (**`RPT 1s`**–**`RPT59s`** and **`R 1:00`**–**`R 5:00`**) during the RX listening gap in the stock top-right `PLAY` status box (via Display Bus slot 5). Stock `voltmeter` (`1.1+`) hides automatically while the top-right box is active and restores once repeat ends, and the banner yields cleanly to stock `TOT`/`APO`/`REC`/alignment overlays. If `PB` is OFF, long-hold refuses cleanly with an error tone and zero RF.
+  - **Long hold `[A]`/`[B]`/`[C]` (~1 s)** on idle USB/LSB simplex RX with F-LIST **`PB`** ON plays a confirmation beep, immediately keys the first transmission, and repeats according to Menu `19-18 VMR DELAY` (default `5s`) and Menu `19-19 VMR REPEATS` (default `INF`), displaying **`RPT TX`** during repeat transmission/teardown and a live per-second countdown (**`RPT 1s`**–**`RPT59s`** and **`R 1:00`**–**`R 5:00`**) during the RX listening gap in the stock top-right `PLAY` status box (via Display Bus slot 5). Stock `voltmeter` (`1.1+`) hides automatically while the top-right box is active and restores once repeat ends, and the banner yields cleanly to stock `TOT`/`APO`/`REC`/alignment overlays. If `PB` is OFF, long-hold refuses cleanly with an error tone and zero RF.
   - **Shift favorites (`[F]` + `[A]`/`[B]`/`[C]` via `menu-favorites`):** binding `CH1`–`CH5` to a Shift favorite stays one-shot only (no repeat mode).
 - **Full listening gap after RX recovery:** Each interval countdown starts only after DSP reports normal playback completion (`0xC7 <ch|0x20>`) **and** MAIN's TX/RX sequencer returns to idle RX with the RF gate off.
 - **Immediate cancellation & safety:**

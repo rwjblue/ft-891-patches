@@ -73,11 +73,11 @@ int main(void) {
     {
         vmr_state_t s = {0};
         memset(s.fram, 0xff, sizeof(s.fram));
-        /* Erased FRAM -> defaults to delay 10s (6) and repeats INF (0) */
+        /* Erased FRAM -> defaults to delay 5s (4) and repeats INF (0) */
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
         assert(s.fram_read_calls == 1u);
-        assert(vmr_effective_interval_seconds(&s) == 10u);
+        assert(vmr_effective_interval_seconds(&s) == 5u);
         assert(vmr_get_repeat_limit(&s) == 0u);
         /* Subsequent GETs use RAM cache without re-reading FRAM */
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
@@ -114,7 +114,7 @@ int main(void) {
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == 5u);
         assert(vmr_effective_interval_seconds(&s) == 300u);
         assert(vmr_get_repeat_limit(&s) == 5u);
-        /* Invalid high nibble (>= 11) or corrupt complement -> falls back to defaults (10s, INF) */
+        /* Invalid high nibble (>= 11) or corrupt complement -> falls back to defaults (5s, INF) */
         s.fram[2] = 0xb6u; /* repeats = 11 (out of range) */
         s.fram[3] = (uint8_t)(~0xb6u);
         s.cfg_magic = 0u;
@@ -219,7 +219,7 @@ int main(void) {
     /* 6. Refusal conditions on initial start */
     {
         vmr_state_t base = idle_ssb_radio();
-        /* Out-of-the-box erased FRAM loads default 10s (preset 6) on first arm */
+        /* Out-of-the-box erased FRAM loads default 5s (preset 4) on first arm */
         vmr_state_t s = base;
         s.cfg_magic = 0u;
         memset(s.fram, 0xff, sizeof(s.fram));

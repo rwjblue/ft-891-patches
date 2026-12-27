@@ -9,7 +9,7 @@
 ;     * Short press stays stock one-shot playback (local if PB off, TX if PB on).
 ;     * Long hold (~1 s) starts repeating that channel (requires SSB simplex and
 ;       F-LIST PB on), waiting the full listening gap from Menu 19-18 VMR DELAY
-;       (1s..5m, default 10s) after each RX recovery, for Menu 19-19 VMR REPEATS
+;       (1s..5m, default 5s) after each RX recovery, for Menu 19-19 VMR REPEATS
 ;       (INF [default] or 1..10 repeats after initial play).
 ;   - F-LIST itself stays 100% stock (short/long MULTI and A/B/C programming).
 ;   - Display Bus slot 5 shows RPT TX during repeat TX/teardown and

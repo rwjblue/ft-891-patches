@@ -3,7 +3,7 @@
  *
  * Verifies real-firmware F-LIST stock pass-through, Elecraft-style soft-key
  * [A]/[B]/[C] short=one-shot vs long=repeat, Menu 19-18 VMR DELAY / CAT EX1918
- * (16 presets 1s..5m, default 10s) and Menu 19-19 VMR REPEATS / CAT EX1919
+ * (16 presets 1s..5m, default 5s) and Menu 19-19 VMR REPEATS / CAT EX1919
  * (INF default, or 1..10) with FRAM persistence, DSP 0x47 wire commands, async
  * 0xC7 normal EOF and empty-slot replies through stock MAIN 0x0203DE/0x02046C,
  * full RX teardown before the listen countdown, Display Bus slot 5 top-right
@@ -412,13 +412,13 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
   }
 
   test_menu_19_18_and_19_19_cat_fram_persistence_and_long_delay_banner(): void {
-    // 1. Cold-boot defaults: 19-18 = 10s (EX191806;), 19-19 = INF (EX191900;),
+    // 1. Cold-boot defaults: 19-18 = 5s (EX191804;), 19-19 = INF (EX191900;),
     //    working out of the box even when stock 04-04 is OFF.
-    this.assertCat("EX1918;", "EX191806;");
+    this.assertCat("EX1918;", "EX191804;");
     this.assertCat("EX1919;", "EX191900;");
     this.cat("EX0404000;", { waitMs: 150 });
     this.assertCat("EX0404;", "EX0404000;");
-    this.setupUsbSimplex(10, { delayPreset: null });
+    this.setupUsbSimplex(5, { delayPreset: null });
     this.assignChToSoftkey("CH1", "A");
     this.sim.setDvsPlayback(600);
     this.armSoftkeyRepeat("A", 0);
@@ -426,22 +426,22 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
       timeoutMs: 1500,
       pollMs: 20,
-      description: "default 10s/INF preset entered LISTEN even with 04-04 OFF",
+      description: "default 5s/INF preset entered LISTEN even with 04-04 OFF",
     });
     this.advance(250);
     const defBanner = this.topRightBanner();
     assert.equal(defBanner.active, true);
     assert.equal(defBanner.fiveChar, false);
     assert.ok(
-      defBanner.text === "RPT10s" || defBanner.text === "RPT 9s",
-      `expected default 10s countdown banner, got ${JSON.stringify(defBanner.text)}`,
+      defBanner.text === "RPT 5s" || defBanner.text === "RPT 4s",
+      `expected default 5s countdown banner, got ${JSON.stringify(defBanner.text)}`,
     );
     this.tap("A", { holdMs: 120, settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
 
     // 2. Out-of-range CAT writes rejected with ?;.
     this.assertCat("EX191816;", "?;");
-    this.assertCat("EX1918;", "EX191806;");
+    this.assertCat("EX1918;", "EX191804;");
     this.assertCat("EX191911;", "?;");
     this.assertCat("EX1919;", "EX191900;");
 
@@ -457,7 +457,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.advance(400);
     this.assertCat("EX1918;", "EX191815;");
     this.assertCat("EX1919;", "EX191905;");
-    this.setupUsbSimplex(10, { delayPreset: null });
+    this.setupUsbSimplex(5, { delayPreset: null });
     this.sim.setDvsPlayback(600);
     this.armSoftkeyRepeat("A", 0);
     assert.equal(this.u8(VMR_REPEATS_REM), 5);
