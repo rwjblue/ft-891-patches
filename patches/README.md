@@ -220,8 +220,8 @@ in the client manifest, not as overlapping physical RAM allocations. The
   in CW or CW-R. Menu `19-10 CW DECODE` defaults to OFF. No receive decoding
   or PANEL/DSP changes; stock break-in still controls TX. Opt-in, simulator tested only.
 - [SWR Sweep](swr-sweep/README.md) **automatically transmits** across
-  41 frequencies. Experimental MAIN + PANEL bench candidate, not part of
-  Recommended. Review [limits and checks](swr-sweep/bench-card.md) first.
+  41 frequencies. Experimental MAIN + PANEL bench candidate. Review
+  [limits and checks](swr-sweep/bench-card.md) first.
 - [SWR meter](swr-meter/README.md) checks detector pairs for SWR Sweep
   and Manual SWR Plot. It has no stock entry point and doesn’t request TX.
 - [Quick Tune](quick-tune/README.md) replaces **F + A/B** with **MODS → QTUNE**.

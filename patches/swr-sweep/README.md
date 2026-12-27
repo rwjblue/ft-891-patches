@@ -146,7 +146,7 @@ save a sweep point. A new pending save interrupts the pass.
 Pair MAIN 01-10 with PANEL 01-01. Include Key Bus, Lifecycle Bus, Scratch
 Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
-provider versions. Not part of Recommended.
+provider versions.
 
 MAIN uses 4,576 bytes at 0x4BE00, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
