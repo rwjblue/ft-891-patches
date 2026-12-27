@@ -10,6 +10,10 @@ title = "VFO ACCEL"
 kind = "bool"
 default = 0
 summary = "Progressive physical main-dial speed acceleration (1x/2x/4x) in simplex plain-VFO SSB/CW RX."
+options = [
+  { value = 0, label = "OFF", description = "Stock 1x physical main-dial tuning (default)." },
+  { value = 1, label = "ON", description = "Enable progressive 1x/2x/4x physical main-dial acceleration in simplex plain-VFO SSB/CW RX." },
+]
 
 [testing]
 status = "cpu"

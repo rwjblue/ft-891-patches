@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Added optional `[[stock_menu_items]]` schema in `patch.toml` (with stock menu range validation, derived `EX<GG><II>` CAT codes, and cross-patch conflict checks), extended `tools/gen-catalog.ts` to render the Modified stock menu items table and per-patch `<!-- menu-settings:start -->` README sections, and enforced menu-doc sync via `node tools/gen-catalog.ts --check` in `mise run check`."
+links = ["https://github.com/rwjblue/ft-891-patches/pull/355"]

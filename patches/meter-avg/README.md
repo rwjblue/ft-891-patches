@@ -8,15 +8,27 @@ meter bar on RX S-meter and optionally TX PO
 bar, stock `02-05 PEAK HOLD`, warnings (`HI-SWR`, `WAIT`), popups/toasts,
 Dual TX's second bar, S-Meter/SWR Hold badges, and the voltmeter untouched.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-17` — `METER AVG` (CAT `EX1917`)
+
+Rolling 1-second average marker on the primary meter bar (OFF, RX S-meter, or RX+PO).
+
+- **Kind:** `enum` · **Default:** `OFF` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Disable the rolling average meter marker (default). |
+| `1` | `RX` | Show 1-second rolling average on the RX S-meter. |
+| `2` | `RX+PO` | Show 1-second rolling average on RX S-meter and primary TX PO. |
+
+<!-- menu-settings:end -->
+
 ## Controls
 
-Choose **Menu 19-17 → METER AVG** (or CAT `EX1917`):
-
-| Setting | CAT write | Behavior |
-| --- | --- | --- |
-| `OFF` | `EX19170;` | Stock meter only (default, including erased or invalid FRAM). |
-| `RX` | `EX19171;` | Rolling 1-second average on the RX S-meter. |
-| `RX+PO` | `EX19172;` | Rolling 1-second average on RX S-meter and TX PO (only when PO is the primary meter). |
+Choose **Menu 19-17 → METER AVG** (or CAT `EX19170;` = `OFF`, `EX19171;` = `RX`, `EX19172;` = `RX+PO`).
 
 - `CLAR` in edit mode restores `OFF`. Only the setting persists in FRAM, never
   meter history.

@@ -12,6 +12,18 @@ The [web builder](https://ft891.n1rwj.com/flash.html) can stamp the selected cat
 
 The commit field defaults to `0000000` if not supplied. Long replies can abbreviate the list with `...`; the code recovers catalog IDs, not custom file contents. See [`ft-891-firmware-study/docs/build-version-spec.md`](https://github.com/rwjblue/ft-891-firmware-study/blob/main/docs/build-version-spec.md).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Stock Menu `18-01` — `MAIN`
+
+Replaces stock MAIN firmware version readout with a read-only 10-character build identity code (DDD-MMMMMM); also exposed via read-only CAT VS;.
+
+- **Kind:** `display`
+
+<!-- menu-settings:end -->
+
 ## Fixed ROM Slot Table (`0x43000`–`0x4309F`)
 
 The patch places a pure-`.rodata` 160-byte slot table at `0x43000` ahead of the executable code at `0x430A0`, so external build tools (`ft891.n1rwj.com/flash.html` or CLI patchers) can splice build-specific ASCII strings at permanent addresses without reassembling H8SX code:

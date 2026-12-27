@@ -22,13 +22,13 @@ kind = "enum"
 default = 6
 summary = "AUTO stops on steady low indicated SWR or after 10 seconds. Fixed times ignore low readings. Press again to cancel."
 options = [
-  { value = 0, label = "2s" },
-  { value = 1, label = "3s" },
-  { value = 2, label = "5s" },
-  { value = 3, label = "10s" },
-  { value = 4, label = "15s" },
-  { value = 5, label = "20s" },
-  { value = 6, label = "AUTO" },
+  { value = 0, label = "2s", description = "Fixed 2-second CW carrier (ignores low SWR)." },
+  { value = 1, label = "3s", description = "Fixed 3-second CW carrier (ignores low SWR)." },
+  { value = 2, label = "5s", description = "Fixed 5-second CW carrier (ignores low SWR)." },
+  { value = 3, label = "10s", description = "Fixed 10-second CW carrier (ignores low SWR)." },
+  { value = 4, label = "15s", description = "Fixed 15-second CW carrier (ignores low SWR)." },
+  { value = 5, label = "20s", description = "Fixed 20-second CW carrier (ignores low SWR)." },
+  { value = 6, label = "AUTO", description = "Stop early on steady low SWR (<= 1.5:1) or time out after 10 seconds (default)." },
 ]
 
 [[actions]]

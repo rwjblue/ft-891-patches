@@ -2,6 +2,25 @@
 
 When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. `1.1.0` simulator tested (`1.0.0` radio tested, [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-09` — `SMETER HOLD` (CAT `EX1909`)
+
+How long the pre-TX peak S-meter badge remains visible while transmitting (RX lookback stays 5 s).
+
+- **Kind:** `enum` · **Default:** `5s` (`2`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Disable the TX peak S-meter badge. |
+| `1` | `3s` | Hold peak S-meter badge for 3 seconds during TX. |
+| `2` | `5s` | Hold peak S-meter badge for 5 seconds during TX (default). |
+| `3` | `10s` | Hold peak S-meter badge for 10 seconds during TX. |
+
+<!-- menu-settings:end -->
+
 Build with [Badge Bus](../badge-bus/README.md), Display Bus 0.2, and [Menu Bus](../menu-bus/README.md).
 Client slot 1 requests a single plain non-inverted row (`S0`–`S9` with `0xA0`,
 or `+10`–`+60` with `0x80`, no `PK` header row), landing in the right column

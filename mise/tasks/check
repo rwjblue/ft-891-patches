@@ -6,6 +6,7 @@ bash mise/tasks/test-node
 bash mise/tasks/test-c
 node tools/patch-changelog.ts > /dev/null
 node tools/gen-menu-labels.ts --check
+node tools/gen-catalog.ts --check
 node tools/verify-patches.ts --structure-only
 node tools/check-allocations.ts
 node tools/check-public-files.ts

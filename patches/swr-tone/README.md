@@ -9,6 +9,23 @@ Optional local falling-pitch SWR audio cue shared across [**Quick Tune**](../qui
 - **Requires:** [`tx-bus`](../tx-bus/README.md), [`swr-meter`](../swr-meter/README.md), [`menu-bus`](../menu-bus/README.md) (`19-02` / `0x51004`)
 - **Zero stock audio DAC or speaker-mute hooks:** leaves `monitor_sync_ph4_mute_gpio` (`0x008B10`) and `io_phdr` bit 4 completely untouched, driving stock TPU3 (`sidetone_pwm_enable` `0x01EA30`, `sidetone_stop` `0x01EA62`) and stock `audio_dac_ch8_beep_moni_vol` (`0x02C06E`) directly.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-02` — `SWR TONE` (CAT `EX1902`)
+
+Play a falling-pitch local audio cue proportional to SWR during Quick Tune and SWR Sweep.
+
+- **Kind:** `bool` · **Default:** `OFF` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Silent tuning (default). |
+| `1` | `ON` | Enable local SWR audio pitch cue. |
+
+<!-- menu-settings:end -->
+
 ## Operator Controls & Behavior
 
 - **Opt-in toggle (default OFF):** Configure via **Menu `19-02 SWR TONE`** (or CAT **`EX1902`**) to toggle SWR Tone **ON** / **OFF**.

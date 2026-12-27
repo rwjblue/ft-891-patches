@@ -3,6 +3,22 @@ version = "0.2.0"
 note = "Adds mode-aware AUTO step (500 Hz in CW/RTTY/DATA, 1 kHz in LSB/USB) alongside 1/5/10/50/100/500 kHz fixed steps in Menu 14-01 QUICK DIAL (CAT EX14010;-EX14016;), aligns [CLAR] reset and the Menu default indicator on AUTO (6), and makes VFO-A Quick Dial sticky across main VFO fine tuning in plain VFO while preserving stock Memory->MT focus clearing. Standalone MAIN 01-10 mod (0 B RAM, 0 B FRAM); supersedes upstream quickdial_fine. Simulator tested only."
 conflicts = ["quickdial_fine"]
 
+[[stock_menu_items]]
+menu = "14-01"
+title = "QUICK DIAL"
+kind = "enum"
+default = "AUTO"
+summary = "Adds mode-aware AUTO step (500 Hz in CW/RTTY/DATA, 1 kHz in LSB/USB) alongside 1/5/10/50/100/500 kHz fixed steps, with [CLAR] reset and default indicator on AUTO (6)."
+options = [
+  { value = 6, label = "AUTO", description = "500 Hz in CW/RTTY/DATA, 1 kHz in LSB/USB; 1st in menu scroll order (default)." },
+  { value = 0, label = "1kHz", description = "1 kHz fixed Quick Dial step." },
+  { value = 1, label = "5kHz", description = "5 kHz fixed Quick Dial step." },
+  { value = 2, label = "10kHz", description = "10 kHz fixed Quick Dial step." },
+  { value = 3, label = "50kHz", description = "50 kHz fixed Quick Dial step." },
+  { value = 4, label = "100kHz", description = "100 kHz fixed Quick Dial step." },
+  { value = 5, label = "500kHz", description = "500 kHz fixed Quick Dial step." },
+]
+
 [testing]
 status = "cpu"
 note = "Simulator-verified in dual-MCU RadioSim (Menu 14-01, CAT EX1401, CW/SSB/RTTY/DATA grid snapping, Sticky Quick Dial, soft-key exit, Memory->MT focus clearing, and stacking); awaiting physical radio check."

@@ -30,13 +30,25 @@ Stock firmware already kept frequency, mode, `NB`, `IPO/AMP`, `ATT`, `NAR`, `AGC
 
 Settings outside the per-band record remain global as stock: RF power (`16-01`–`16-06`), CW speed/pitch/keyer type (`04-01`), VOX/PROC/MONI/mic gain/TX EQ, meter selection, and soft-key assignments.
 
-## Menu `19-06 BAND FILTERS` / CAT `EX1906`
+<!-- menu-settings:start -->
 
-Choose how much state is preserved across band changes and `[A/B]` swaps (persisted in FRAM `0x5B6C..0x5B6D`):
+## Menu Settings
 
-- `0` (`OFF`): Stock `filter_reset` behavior (also safe for Service Alignment Mode without reflashing).
-- `1` (`SFT+WDH`): Preserves IF WIDTH (normal & narrow) and IF SHIFT across SSB, CW, RTTY, and DATA while resetting Clarifier/XIT, DNR, Contour, Notch/DNF, and CW APF.
-- `2` (`ALL`, default): Preserves all filter, DSP, and Clarifier settings per band and VFO.
+### Menu `19-06` — `BAND FILTERS` (CAT `EX1906`)
+
+Which per-band filter and DSP settings are preserved across band changes and [A/B] swaps.
+
+- **Kind:** `enum` · **Default:** `ALL` (`2`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Stock reset on band change (also safe for Service Alignment Mode). |
+| `1` | `SFT+WDH` | Preserve IF SHIFT and IF WIDTH across SSB/CW/RTTY/DATA; reset DNR, Contour, Notch, APF, and Clarifier. |
+| `2` | `ALL` | Preserve all filter, DSP, and Clarifier settings per band (default). |
+
+<!-- menu-settings:end -->
+
+Persisted in FRAM `0x5B6C..0x5B6D`.
 
 ## Stacking & compatibility
 

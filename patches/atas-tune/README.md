@@ -20,15 +20,27 @@ The patch slows the final approach and lets you choose a target SWR.
    below 10 MHz or 40 ms pulses on 30 m through 6 m. It waits 80 ms after
    each pulse and can reverse one step after passing the minimum.
 
-## Choose a target
+<!-- menu-settings:start -->
 
-Select one of five presets via **Menu `19-01 ATAS TARGET`** (or CAT **`EX1901`**), persisted in two FRAM bytes (`0x5B60..0x5B61`):
+## Menu Settings
 
-  - `0` (default): `<= 1.5:1` (`<=1.5`)
-  - `1`: `<= 1.8:1` (`<=1.8`)
-  - `2`: `<= 2.0:1` (`<=2.0`)
-  - `3`: `MIN` dip-seek (`MIN DIP`) — seek the lowest observed SWR, then check the settled reading after stepping back
-  - `4`: `<= 1.3:1` (`<=1.3`)
+### Menu `19-01` — `ATAS TARGET` (CAT `EX1901`)
+
+Target SWR threshold where smart ATAS-120A tuning stops.
+
+- **Kind:** `enum` · **Default:** `<=1.5` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `<=1.5` | Stop once SWR reaches 1.5:1 or lower (default). |
+| `1` | `<=1.8` | Stop once SWR reaches 1.8:1 or lower. |
+| `2` | `<=2.0` | Stop once SWR reaches 2.0:1 or lower. |
+| `3` | `MIN DIP` | Search for the lowest achievable SWR dip. |
+| `4` | `<=1.3` | Tight 1.3:1 stop target for resonant setups. |
+
+<!-- menu-settings:end -->
+
+Persisted in two FRAM bytes (`0x5B60..0x5B61`).
 
 ## When a tune counts as a match
 

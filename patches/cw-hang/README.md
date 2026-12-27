@@ -7,14 +7,26 @@ without editing Menu `07-09` whenever you adjust `SPD` / `KS`
 ([#336](https://github.com/rwjblue/ft-891-patches/issues/336)). Standalone
 MAIN `01-10` mod requiring `menu-bus`. No PANEL, DSP, or Lifecycle Bus changes.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-16` — `CW HANG` (CAT `EX1916`)
+
+CW semi-break-in hang mode for live electronic-keyer paddles in simplex CW/CW-R.
+
+- **Kind:** `enum` · **Default:** `FIXED` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `FIXED` | Use the stock 07-09 CW BK-IN DELAY setting (default). |
+| `1` | `AUTO` | Scale semi-break-in hang to 8 dit times (max 1500 ms) for live paddles. |
+
+<!-- menu-settings:end -->
+
 ## Controls
 
-Choose **Menu 19-16 → CW HANG** (or CAT `EX1916`):
-
-| Setting | CAT write | Behavior |
-| --- | --- | --- |
-| `FIXED` | `EX19160;` | Stock `07-09 CW BK-IN DELAY` (default, including erased or invalid FRAM). |
-| `AUTO` | `EX19161;` | `min(1500, 8 × floor(1200 / WPM))` ms for proven live electronic-keyer paddle episodes. |
+Choose **Menu 19-16 → CW HANG** (`EX19160;` = `FIXED`, `EX19161;` = `AUTO`). In `AUTO`, semi-break-in hang scales to `min(1500, 8 × floor(1200 / WPM))` ms for proven live electronic-keyer paddle episodes.
 
 Examples in `AUTO`: **1,500 ms** at 4–6 WPM, **800 ms** at 12 WPM, **480 ms** at
 20 WPM, **320 ms** at 30 WPM, and **160 ms** at 60 WPM.

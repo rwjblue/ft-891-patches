@@ -20,6 +20,29 @@ All other modes (`SSB`, `CW`, `RTTY`, `AM`, `FM`) are completely untouched.
 
 > **Digital audio passband tip:** This patch widens the IF filter bottleneck from 500 Hz to 3000 Hz. For full 0–3000 Hz FT8/VARA audio alignment, still set Menu `08-01 DATA MODE` = `OTHERS`, `08-03`/`08-04` = `1500 Hz`, and `08-05`/`08-07` (`LCUT`/`HCUT`) = `100 Hz` / `3000 Hz` (all of which can be saved together in [`profiles`](../profiles/README.md) slot `P3:FT8`).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-07` — `DATA WIDTH` (CAT `EX1907`)
+
+Default normal IF filter width in DATA-U and DATA-L when WDH is off (NAR remains 300 Hz).
+
+- **Kind:** `enum` · **Default:** `3000Hz` (`7`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `500Hz` | Stock 500 Hz DATA default width. |
+| `1` | `800Hz` | 800 Hz DATA default width. |
+| `2` | `1200Hz` | 1200 Hz DATA default width. |
+| `3` | `1400Hz` | 1400 Hz DATA default width. |
+| `4` | `1700Hz` | 1700 Hz DATA default width. |
+| `5` | `2000Hz` | 2000 Hz DATA default width. |
+| `6` | `2400Hz` | 2400 Hz DATA default width. |
+| `7` | `3000Hz` | Full 3000 Hz passband for FT8/JS8/Winlink (default). |
+
+<!-- menu-settings:end -->
+
 ## Stacking & compatibility
 
 - **Target:** MAIN `01-10` only (no PANEL or DSP patch).

@@ -10,18 +10,30 @@ Displays **two live transmit meters at once** on the FT-891 operating screen whe
 >
 > **Prior v1.0 radio check.** On [one MAIN + PANEL build, `0CC-000QC7`](../../docs/bench-2026-12-12.md#paired-main-and-panel), the operator configured both TX meters and reported that they worked (v1.0 auto-pairing only; neither every pairing nor meter accuracy/RF output was measured). See the [open bench checks](bench-card.md).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-14` — `DUAL TX MTR` (CAT `EX1914`)
+
+Secondary TX meter shown on Page 4 while transmitting (AUTO pairs automatically with F-LIST MTR; explicit choices stay fixed).
+
+- **Kind:** `enum` · **Default:** `AUTO` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `AUTO` | Smart auto-pairing based on primary TX meter: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO (default). |
+| `1` | `PO` | Always show RF Power Output (PO) on Page 4 during transmit. |
+| `2` | `ALC` | Always show Automatic Level Control (ALC) on Page 4 during transmit. |
+| `3` | `SWR` | Always show Standing Wave Ratio (SWR) on Page 4 during transmit. |
+| `4` | `COMP` | Always show Speech Processor Compression (COMP) on Page 4 during transmit. |
+| `5` | `ID` | Always show PA Drain Current (ID) on Page 4 during transmit. |
+
+<!-- menu-settings:end -->
+
 ## How to use it
 
-Pick your primary TX meter through stock **`F-LIST` → `MTR`** as usual, and choose what appears on Page 4 (directly below the primary bar) via **Menu `19-14` (`DUAL TX MTR`)** or CAT **`EX1914`**:
-
-| Menu `19-14` / `EX1914` | Secondary TX meter (Page 4) | Notes |
-| --- | --- | --- |
-| `0` · **`AUTO`** *(default)* | Smart pair based on primary `F-LIST` → `MTR` | `PO`→`SWR`, `SWR`→`PO`, `ALC`→`PO`, `COMP`→`ALC`, `ID`→`PO` |
-| `1` · **`PO`** | Always **`PO`** (RF power output) | Independent of primary TX meter |
-| `2` · **`ALC`** | Always **`ALC`** (audio/drive level) | Pairs e.g. **`SWR` + `ALC`** when using an external wattmeter |
-| `3` · **`SWR`** | Always **`SWR`** (standing wave ratio) | Includes stock 1-column left SWR floor indicator |
-| `4` · **`COMP`** | Always **`COMP`** (speech processor compression) | Live via stock `meter_calc_comp` (`0x02B79A`) when `PROC` is ON |
-| `5` · **`ID`** | Always **`ID`** (PA drain current) | Live from stock `tx_meter_id` (`0xFF244A`) |
+Pick your primary TX meter through stock **`F-LIST` → `MTR`** as usual, and choose what appears on Page 4 (directly below the primary bar) via **Menu `19-14` (`DUAL TX MTR`)** or CAT **`EX1914`** (`EX19140;`–`EX19145;`).
 
 *Note:* The FT-891 exposes five transmit meter scales (`PO`, `ALC`, `SWR`, `COMP`, `ID`) in stock `F-LIST` → `MTR`, CAT `MS`, and PANEL badge ROM (`0x001D10`); supply voltage (`VDD`) is displayed numerically on Page 0 by stacking [`voltmeter`](https://github.com/fventuri/891flash/tree/main/patch-src/voltmeter).
 

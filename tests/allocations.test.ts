@@ -753,6 +753,60 @@ over = "erased"
   });
 });
 
+test("stock_menu_items reject conflicting stock menu edits unless conflicts declared", () => {
+  const makeStockMod = (
+    root: string,
+    slug: string,
+    cave: number,
+    conflictsLine = "",
+  ): string => {
+    const pdir = join(root, slug);
+    mkdirSync(pdir);
+    writeFileSync(join(pdir, "entry.s"), ".h8300sx\n.text\n.global _e\n_e:\n\trts\n");
+    const spec = join(pdir, "patch.toml");
+    writeFileSync(
+      spec,
+      `name = "${slug}"
+version = "0.1.0"
+note = "stock menu test"
+${conflictsLine}
+
+[[stock_menu_items]]
+menu = "14-01"
+title = "QUICK DIAL"
+kind = "display"
+summary = "Modifies 14-01."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = ${hexAddr(cave)}
+sources = ["entry.s"]
+over = "erased"
+size = 2
+`,
+      "utf8",
+    );
+    return spec;
+  };
+
+  withTempDir(root => {
+    const a = makeStockMod(root, "mod-a", 0x52000);
+    const b = makeStockMod(root, "mod-b", 0x52100);
+    assert.throws(
+      () => validateAllocations([a, b], loadUpstream()),
+      /stock_menu_items: menu 14-01 is modified by both/,
+    );
+  });
+
+  withTempDir(root => {
+    const a = makeStockMod(root, "mod-a", 0x52000, 'conflicts = ["mod-b"]');
+    const b = makeStockMod(root, "mod-b", 0x52100, 'conflicts = ["mod-a"]');
+    validateAllocations([a, b], loadUpstream());
+  });
+});
+
 test("DSP L2 cave, RAM, scope hook collision, and 2-sector budget checks", () => {
   const makeDsp = (
     root: string,

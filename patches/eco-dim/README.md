@@ -10,6 +10,59 @@ Adds two-stage inactivity auto-dim and true `0%` backlight off, a smart wake mat
 
 > **Simulator-tested (`cpu`).** Verified in host C, H8SX CPU simulation, and full dual-MCU `RadioSim` (including mixed-flash MAIN/PANEL combinations and `--assert-contracts`). Not yet hardware-qualified on a physical FT-891; see [bench-card.md](bench-card.md).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-04` — `ECO DIM` (CAT `EX1904`)
+
+Two-stage inactivity backlight auto-dim and true 0% off timeout.
+
+- **Kind:** `enum` · **Default:** `OFF` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Disable automatic inactivity dimming (default). |
+| `1` | `15 SEC` | Dim after 15 s, turn backlight off after 30 s. |
+| `2` | `30 SEC` | Dim after 30 s, turn backlight off after 60 s. |
+| `3` | `60 SEC` | Dim after 60 s, turn backlight off after 2 min. |
+| `4` | `3 MIN` | Dim after 3 min, turn backlight off after 6 min. |
+
+### Stock Menu `02-02` — `KEY BACKLIGHT` (CAT `EX0202 / DA`)
+
+Extends lower bound from 01 to 00 in Menu and CAT EX0202/DA for manual true 0% key backlight off.
+
+- **Kind:** `int` · **Range:** `00..15`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `00` | `00` | True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL). |
+| `01..15` | `01-15` | Stock key backlight dimmer levels 1-15. |
+
+### Stock Menu `02-03` — `LCD BACKLIGHT` (CAT `EX0203 / DA`)
+
+Extends lower bound from 01 to 00 in Menu and CAT EX0203/DA for manual true 0% LCD backlight off (zero key-swallow when awake).
+
+- **Kind:** `int` · **Range:** `00..15`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `00` | `00` | True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL). |
+| `01..15` | `01-15` | Stock LCD backlight dimmer levels 1-15. |
+
+### Stock Menu `02-04` — `TX/BUSY LED` (CAT `EX0204 / DA`)
+
+Extends lower bound from 01 to 00 in Menu and CAT EX0204/DA for manual true 0% TX/BUSY LED off (02-01 LCD Contrast stays 01..15).
+
+- **Kind:** `int` · **Range:** `00..15`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `00` | `00` | True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL). |
+| `01..15` | `01-15` | Stock TX/BUSY LED dimmer levels 1-15. |
+
+<!-- menu-settings:end -->
+
 ## How it works on the radio
 
 - **Configure timeout via Menu `19-04 ECO DIM` (CAT `EX1904`):** Selects from 5 presets (`OFF`, `15 SEC`, `30 SEC`, `60 SEC`, `3 MIN`). Fresh boot defaults to `OFF`; saving wakes the display and writes 4 bytes to FRAM `0x5B66..0x5B69` (outside `profiles` snapshots).

@@ -18,6 +18,42 @@ options = [
   { value = 4, label = "3 MIN", description = "Dim after 3 min, turn backlight off after 6 min." },
 ]
 
+[[stock_menu_items]]
+menu = "02-02"
+title = "KEY BACKLIGHT"
+cat = "EX0202 / DA"
+kind = "int"
+range = "00..15"
+summary = "Extends lower bound from 01 to 00 in Menu and CAT EX0202/DA for manual true 0% key backlight off."
+options = [
+  { value = "00", label = "00", description = "True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL)." },
+  { value = "01..15", label = "01-15", description = "Stock key backlight dimmer levels 1-15." },
+]
+
+[[stock_menu_items]]
+menu = "02-03"
+title = "LCD BACKLIGHT"
+cat = "EX0203 / DA"
+kind = "int"
+range = "00..15"
+summary = "Extends lower bound from 01 to 00 in Menu and CAT EX0203/DA for manual true 0% LCD backlight off (zero key-swallow when awake)."
+options = [
+  { value = "00", label = "00", description = "True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL)." },
+  { value = "01..15", label = "01-15", description = "Stock LCD backlight dimmer levels 1-15." },
+]
+
+[[stock_menu_items]]
+menu = "02-04"
+title = "TX/BUSY LED"
+cat = "EX0204 / DA"
+kind = "int"
+range = "00..15"
+summary = "Extends lower bound from 01 to 00 in Menu and CAT EX0204/DA for manual true 0% TX/BUSY LED off (02-01 LCD Contrast stays 01..15)."
+options = [
+  { value = "00", label = "00", description = "True 0% PWM off with eco-dim PANEL (safely renders level 1 on stock PANEL)." },
+  { value = "01..15", label = "01-15", description = "Stock TX/BUSY LED dimmer levels 1-15." },
+]
+
 [testing]
 status = "bench"
 tested_version = "1.0"

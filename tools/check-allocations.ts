@@ -397,6 +397,22 @@ export function validateAllocations(
   validateActions([...specsBySlug.values()].flatMap(spec => [...spec.actions]));
   validateMenuItems([...specsBySlug.values()].flatMap(spec => [...spec.menuItems]));
 
+  const stockMenuOwners = new Map<string, string[]>();
+  for (const [slug, spec] of specsBySlug.entries()) {
+    for (const item of spec.stockMenuItems) {
+      const owners = stockMenuOwners.get(item.menu) ?? [];
+      for (const prior of owners) {
+        if (!allowedConflicts.has(conflictKey(slug, prior))) {
+          throw new Error(
+            `stock_menu_items: menu ${item.menu} is modified by both patch:${prior} and patch:${slug} without a declared conflict`,
+          );
+        }
+      }
+      owners.push(slug);
+      stockMenuOwners.set(item.menu, owners);
+    }
+  }
+
   const upstreamSpans = (kind: string): Array<[number, number, string]> => {
     const rows = (activeUpstream[kind] as readonly UpstreamRow[] | undefined) ?? [];
     return rows.map(r => [r.start, r.end, `upstream:${r.patch}`]);

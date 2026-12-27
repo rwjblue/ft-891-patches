@@ -13,12 +13,12 @@ vfo_refresh = true
 summary = "Default normal IF filter width in DATA-U and DATA-L when WDH is off (NAR remains 300 Hz)."
 options = [
   { value = 0, label = "500Hz", description = "Stock 500 Hz DATA default width." },
-  { value = 1, label = "800Hz" },
-  { value = 2, label = "1200Hz" },
-  { value = 3, label = "1400Hz" },
-  { value = 4, label = "1700Hz" },
-  { value = 5, label = "2000Hz" },
-  { value = 6, label = "2400Hz" },
+  { value = 1, label = "800Hz", description = "800 Hz DATA default width." },
+  { value = 2, label = "1200Hz", description = "1200 Hz DATA default width." },
+  { value = 3, label = "1400Hz", description = "1400 Hz DATA default width." },
+  { value = 4, label = "1700Hz", description = "1700 Hz DATA default width." },
+  { value = 5, label = "2000Hz", description = "2000 Hz DATA default width." },
+  { value = 6, label = "2400Hz", description = "2400 Hz DATA default width." },
   { value = 7, label = "3000Hz", description = "Full 3000 Hz passband for FT8/JS8/Winlink (default)." },
 ]
 
