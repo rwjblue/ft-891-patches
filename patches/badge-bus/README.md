@@ -1,6 +1,6 @@
 # Badge Bus (MAIN 01-10, ABI 1)
 
-Simulator only. No new controls. Requires [Display Bus 0.2](../display-bus/README.md)
+Radio tested (`1.0.0`, [2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md)). No new controls. Requires [Display Bus 0.2](../display-bus/README.md)
 slot 2 at 0x44308. **Build the providers and clients together**: Display Bus
 0.1 does not dispatch that slot. No PANEL code, new wire fields or FRAM.
 

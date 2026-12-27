@@ -1,6 +1,6 @@
 # MAIN Menu Bus (`menu-bus`)
 
-**0.2.0 · MAIN 01-10 · Simulator tested only.** Shared provider (`bus_abi = 1`).
+**1.0.0 · MAIN 01-10 · Radio tested** ([2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md)). Shared provider (`bus_abi = 1`).
 Works with stock PANEL and DSP. No `key-bus`, RAM, or FRAM footprint of its own.
 
 ## What it does

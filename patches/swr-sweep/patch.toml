@@ -13,6 +13,7 @@ callback = "_scan_tool"
 
 [testing]
 status = "cpu"
+note = "Partial physical field run (Dist 20 09KJQ1GK3M, 2026-12-26): entry guards passed and TX relay keyed, then immediately aborted/discarded trace on >= 3.0:1 edge SWR on 40 m ATAS; tracked in #345."
 
 [lifecycle]
 abi = 1

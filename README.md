@@ -9,7 +9,8 @@ The tools here never connect to a radio.
 
 - **I own a radio.** [Browse the patch guides](patches/README.md) by task
   for current SemVer versions (`1.0.0`+ once radio-tested) and bench cards.
-  See the session notes from [2026-12-23](docs/bench-2026-12-23.md),
+  See the session notes from [2026-12-26](docs/bench-2026-12-26.md),
+  [2026-12-23](docs/bench-2026-12-23.md),
   [2026-12-13](docs/bench-2026-12-13.md), and
   [2026-12-12](docs/bench-2026-12-12.md). You can
   [compare the controls in a browser](https://ft891.n1rwj.com/simulator.html)
@@ -21,7 +22,7 @@ The tools here never connect to a radio.
   then [authoring and test setup](CONTRIBUTING.md). The [firmware study](https://github.com/rwjblue/ft-891-firmware-study)
   owns the processor maps, simulator and research notes. This repo has its
   own [patch builder](tools/patchbuild.ts). See the [CW Send Decoder](patches/cw-decode/README.md)
-  for an opt-in MAIN patch for paddle and straight-key practice, tested in RadioSim only.
+  for an opt-in MAIN patch for live CW sending and sidetone practice.
 - **I'm looking for the updater.** [891flash](https://github.com/fventuri/891flash)
   maintains the community catalog and programming tools. A reservation in
   its allocation ledger doesn't mean a prototype is included or tested.

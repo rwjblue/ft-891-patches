@@ -1,11 +1,13 @@
 name = "FT-891 MAIN Badge Bus"
-version = "0.2.0"
+version = "1.0.0"
 bus_abi = 1
 requires = ["display-bus"]
-note = "Fits temporary readouts into unoccupied side badges on normal operating frames (8 client slots). Requires Display Bus 0.2 or later. No new controls or PANEL changes. Simulator tested only."
+note = "Fits temporary readouts into unoccupied side badges on normal operating frames (8 client slots). Requires Display Bus 0.2 or later. No new controls or PANEL changes."
 
 [testing]
-status = "cpu"
+status = "bench"
+tested_version = "1.0"
+note = "Verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26): live side-badge rendering exercised by swr-hold, s-meter-hold, band-badge, and voice-memory-repeat; UX follow-up to prefer the right column first."
 
 [[allocations.main_slots]]
 start = 0x4d000

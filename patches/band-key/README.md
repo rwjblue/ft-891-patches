@@ -1,8 +1,8 @@
-# Band Key Mode (`band-key`) · MAIN 01-10 · simulator only
+# Band Key Mode (`band-key`) · MAIN 01-10
 
 Tap `[BAND]` to open Band Select by default. For one-press band stepping, choose **`UP-DN`** in **Menu `19-05 BAND KEY`** or send `EX19051;` over CAT. Upgrading keeps your saved choice. To restore **`PICKER`**, press `[CLAR]` while editing `19-05` and click `[MULTI]` to save, or send `EX19050;`.
 
-> **Simulator-tested (`cpu`).** Verified in host C, H8SX CPU simulation, and full dual-MCU `RadioSim` (including stacking with `mode-select`). Not yet hardware-qualified on a physical FT-891; see [bench-card.md](bench-card.md).
+> **Radio tested (`1.0.0`).** Confirmed `Menu 19-05 = UP-DN` on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). See [bench-card.md](bench-card.md).
 
 ## Operator Controls & Behavior
 

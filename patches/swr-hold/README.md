@@ -1,6 +1,6 @@
 # SWR Hold (MAIN 01-10)
 
-See the highest valid indicated SWR for a configurable hold time (`OFF` / `3s` / `5s` / `10s` / `15s` via Menu `19-08 SWR HOLD` / CAT `EX1908`, default `10s`) after returning to receive, regardless of the selected meter. No PANEL changes. Simulator only.
+See the highest valid indicated SWR for a configurable hold time (`OFF` / `3s` / `5s` / `10s` / `15s` via Menu `19-08 SWR HOLD` / CAT `EX1908`, default `10s`) after returning to receive, regardless of the selected meter. No PANEL changes. Radio tested (`1.0.0`, [bench-2026-12-26.md](../../docs/bench-2026-12-26.md)).
 
 Build with [Badge Bus](../badge-bus/README.md), Display Bus 0.2,
 [SWR Meter](../swr-meter/README.md), and [Menu Bus](../menu-bus/README.md). Badge slot 0 requests SWR over 1.5

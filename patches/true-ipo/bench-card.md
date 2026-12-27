@@ -4,14 +4,12 @@
 > and keep two verified FRAM/settings backups. `true-ipo` is a 2-byte MAIN
 > `01-10` patch (`0x028120` and `0x028128`) with zero PANEL or DSP changes.
 
-## Radio test · 2026-12-23
+## Radio tests · 2026-12-23 & 2026-12-26
 
-Verified on a physical FT-891 (Dist 16 `07JGVFACYR`, video-confirmed by Vilen;
-see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): all four `(ATT, IPO)`
-states produced distinct S-meter steps on 20 m USB (`AMP` S7 → True `IPO` S3 →
-`ATT` S3 → `IPO+ATT` S1). Qualitative 4-state S-meter/GPIO behavior is verified
-on real hardware; quantitative MDS/noise-floor and strong-signal IMD RF bench
-measurements below remain optional follow-up.
+- **2026-12-23 (Dist 16 `07JGVFACYR`, Vilen; [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)):** Video-confirmed all four `(ATT, IPO)` states produced distinct S-meter steps on 20 m USB (`AMP` S7 → True `IPO` S3 → `ATT` S3 → `IPO+ATT` S1).
+- **2026-12-26 (Dist 20 `09KJQ1GK3M`, N1RWJ; [bench-2026-12-26.md](../../docs/bench-2026-12-26.md)):** Acoustic `RL1001` relay check confirmed — silent PIN-diode switching on `IPO` toggle, mechanical relay click only on `ATT` toggle.
+
+Qualitative 4-state S-meter/GPIO and acoustic relay behavior are verified on real hardware; quantitative MDS/noise-floor and strong-signal IMD RF bench measurements below remain optional follow-up.
 
 > **Tip — live A/B comparison without reflashing:** With `true-ipo` installed,
 > `ATT`-only (`RA01;PA01;`) still emits `(PD6 = 1, PD7 = 1)`, which is the

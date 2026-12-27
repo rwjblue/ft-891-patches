@@ -1,4 +1,6 @@
-# Eco Backlight Dimming (`eco-dim`) · MAIN 01-10 + PANEL 01-01 · simulator only
+# Eco Backlight Dimming (`eco-dim`) · MAIN 01-10 + PANEL 01-01
+
+> **Radio tested (`1.0.0`).** Verified on a physical FT-891 on 2026-12-26 (Dist 20 `09KJQ1GK3M`, `19-04 = 15 SEC`, IPO ON): `0.96 A` active → `0.90 A` Stage 1 → `0.87 A` Stage 2 (−90 mA total), readable in full sun and shade. See [bench-2026-12-26.md](../../docs/bench-2026-12-26.md).
 
 [Issue #226](https://github.com/rwjblue/ft-891-patches/issues/226) ·
 [Parent #223](https://github.com/rwjblue/ft-891-patches/issues/223) ·

@@ -2,7 +2,7 @@
 
 Fixes the FT-891's **500 Hz `DATA-U` / `DATA-L` default filter width** and makes it runtime-configurable via **Menu `19-07 DATA WIDTH`** (or CAT **`EX1907`**) across all 8 stock normal DATA steps (`500Hz`, `800Hz`, `1200Hz`, `1400Hz`, `1700Hz`, `2000Hz`, `2400Hz`, `3000Hz` — defaulting to **3000 Hz** out of the box for FT8, FT4, JS8Call, Winlink, and VARA HF). Committing `19-07` or writing `EX1907x;` refreshes the live DSP passband immediately.
 
-> **Simulator-tested (`cpu`). No functional radio test** on [2026-12-12, MAIN build `0CC-000QW3`](../../docs/bench-2026-12-12.md) (v0.1, `cc31a1bc1333…` only). Installed but DATA width was not exercised. See the [open bench checks](bench-card.md).
+> **Radio tested (`1.0.0`).** Confirmed on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). See [bench-card.md](bench-card.md).
 
 ## How it works on the radio
 
