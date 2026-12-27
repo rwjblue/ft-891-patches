@@ -10,7 +10,7 @@ on:
         required: true
         type: string
     secrets:
-      FT891_STOCK_TOKEN:
+      FT891_APP_PRIVATE_KEY:
         required: true
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -120,10 +120,11 @@ jobs:
       - name: Require private stock fixture access for acceptance
         if: steps.scope.outputs.run_acceptance == 'true'
         env:
-          HAS_STOCK_TOKEN: ${{ secrets.FT891_STOCK_TOKEN != '' }}
+          HAS_APP_ID: ${{ vars.FT891_APP_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.FT891_APP_PRIVATE_KEY != '' }}
         run: |
-          if [ "$HAS_STOCK_TOKEN" != "true" ]; then
-            echo "::error::Dual-MCU Acceptance is required but FT891_STOCK_TOKEN is unavailable. Configure the Actions secret with read access to rwjblue/ft-891-private-fixtures and rerun the workflow."
+          if [ "$HAS_APP_ID" != "true" ] || [ "$HAS_APP_KEY" != "true" ]; then
+            echo "::error::Dual-MCU Acceptance is required but FT891_APP_CLIENT_ID/FT891_APP_PRIVATE_KEY are unavailable. Configure the GitHub App variable and secret with read access to rwjblue/ft-891-private-fixtures and rerun the workflow."
             exit 1
           fi
 
@@ -164,9 +165,18 @@ jobs:
           H8_BUILD_JOBS: "4"
         run: mise -E h8 install
 
+      - name: Mint read-only GitHub App token for stock fixtures
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FT891_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FT891_APP_PRIVATE_KEY }}
+          repositories: ft-891-private-fixtures
+          permission-contents: read
+
       - name: Download private stock firmware archive into RUNNER_TEMP
         env:
-          GH_TOKEN: ${{ secrets.FT891_STOCK_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           gh release download fixtures \
             --repo rwjblue/ft-891-private-fixtures \
