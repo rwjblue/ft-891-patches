@@ -149,6 +149,31 @@ export class EcoDimAcceptanceTests extends EcoDimHelpers {
     assert.equal(this.p8(PANEL_PWM_TMR1_CACHE), 6);
   }
 
+  testDocScreenshot(): void {
+    this.assertOnOperatingScreen();
+    this.cat("FA014200000;MD02;");
+    this.setActiveLevels(8, 6, 10, 7);
+    assert.equal(this.cat("EX19041;", { waitMs: 150 }), "");
+    assert.equal(this.u8(MAIN_ECO_STAGE), 0);
+    const activeFb = Uint8Array.from(this.lcd());
+
+    this.sim.stepMs(16000);
+    assert.equal(this.u8(MAIN_ECO_STAGE), 1);
+    assert.equal(this.p8(PANEL_PWM_CH3_CACHE), 1);
+    const dimFb = Uint8Array.from(this.lcd());
+
+    this.sim.stepMs(16000);
+    assert.equal(this.u8(MAIN_ECO_STAGE), 2);
+    assert.equal(this.p8(PANEL_PWM_CH3_CACHE), 0);
+    const offFb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("eco-dim", [
+      { fb: activeFb, label: "Active (full backlight)", theme: "monochrome" },
+      { fb: dimFb, label: "Stage 1: Dim (after 15s)", theme: "monochrome-dim" },
+      { fb: offFb, label: "Stage 2: Backlight off (after 30s)", theme: "monochrome-off" },
+    ]);
+  }
+
   test_cat_poll_and_smeter_immunity(): void {
     this.setActiveLevels(8, 6, 10, 7);
     assert.equal(this.cat("EX19041;", { waitMs: 150 }), ""); // 15s

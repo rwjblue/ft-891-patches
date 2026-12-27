@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Added"
+summary = "Bump `@rwjblue/ft891-sim` to `0.4.0`, add `RadioTestCase.captureScreenshot()` / `captureScreenshotStrip()` and `mise -E h8 run screenshots`, and replace hand-drawn `docs/mockups/` with real monochrome RadioSim LCD captures in `docs/screenshots/` across 25 visual patches."

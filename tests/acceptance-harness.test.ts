@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -1141,4 +1141,144 @@ test("RadioTestCase subclass inherits base helpers cleanly", () => {
   }
   const inst = new SubTest();
   inst.test_dummy();
+});
+
+test("--screenshots CLI flag and buildWorkItems screenshotsOnly filter", async () => {
+  const parsedDefault = parseCliArgs(["swr-hold"]);
+  assert.equal(parsedDefault.screenshots, false);
+  assert.deepEqual(parsedDefault.filters, ["swr-hold"]);
+
+  const parsedShots = parseCliArgs(["--screenshots", "swr-hold", "band-badge"]);
+  assert.equal(parsedShots.screenshots, true);
+  assert.deepEqual(parsedShots.filters, ["swr-hold", "band-badge"]);
+
+  const modules = discoverAcceptanceModules(["swr-hold", "band-badge", "cw-hang"]);
+  const allItems = await buildWorkItems(modules);
+  const shotItems = await buildWorkItems(modules, { screenshotsOnly: true });
+  assert.ok(allItems.length > shotItems.length);
+  assert.equal(shotItems.length, 2);
+  for (const item of shotItems) {
+    assert.ok(item.methodNames.length > 0);
+    for (const m of item.methodNames) {
+      assert.ok(m.startsWith("testDocScreenshot"), `unexpected method ${m}`);
+    }
+  }
+  assert.equal(
+    shotItems.some(item => item.rel.includes("cw-hang")),
+    false,
+    "non-visual patch without testDocScreenshot* should be excluded",
+  );
+
+  // Fixture-backed screenshots (swr-replay -> test-swr-session) are discoverable by patch slug.
+  const replayMods = discoverAcceptanceModules(["swr-replay"], { screenshotsOnly: true });
+  const replayItems = await buildWorkItems(replayMods, { screenshotsOnly: true });
+  assert.equal(replayItems.length, 1);
+  assert.equal(replayItems[0].rel, "tests/acceptance/test-swr-session.ts");
+  assert.equal(replayItems[0].className, "ReplaySession");
+  assert.deepEqual(replayItems[0].methodNames, ["testDocScreenshot"]);
+});
+
+test("captureScreenshot and captureScreenshotStrip validate offline without writing and write PNGs when enabled", () => {
+  const PNG_SIG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const prevEnv = process.env.FT891_CAPTURE_SCREENSHOTS;
+  delete process.env.FT891_CAPTURE_SCREENSHOTS;
+
+  try {
+    withTempDir(outDir => {
+      // 1. Default acceptance mode (captureScreenshots=false): validates non-empty 960B fb, zero disk writes.
+      const drySession = new AcceptanceSession({
+        stockMain: new Uint8Array(64).fill(0xff),
+        stockPanel: new Uint8Array(64).fill(0xff),
+        radiosimMod: FakeRadioSimMod,
+        captureScreenshots: false,
+        screenshotOutDir: outDir,
+      });
+      setActiveSession(drySession);
+      try {
+        const DrySuite = defineSuite("DryScreenshotSuite", { tests: { test_noop() {} } });
+        DrySuite.setUpClass();
+        const inst = new DrySuite();
+        inst.setUp();
+        try {
+          // Blank (all-zero) LCD fails validation even in dry mode.
+          assert.throws(() => inst.captureScreenshot("sample"), /non-empty LCD framebuffer/);
+          assert.throws(
+            () => inst.captureScreenshot("sample", { fb: new Uint8Array(16) }),
+            /expected 960-byte LCD framebuffer/,
+          );
+          assert.throws(() => inst.captureScreenshotStrip("sample", []), /at least one frame/);
+
+          // Set some pixels on FakeRadioSim LCD: dry mode returns null and writes nothing to disk.
+          (inst.sim as FakeRadioSim).lcd[0] = 0x55;
+          (inst.sim as FakeRadioSim).lcd[160] = 0xaa;
+          assert.equal(inst.captureScreenshot("sample"), null);
+          assert.equal(existsSync(join(outDir, "sample.png")), false);
+          assert.equal(
+            inst.captureScreenshotStrip("strip-sample", [
+              { fb: Uint8Array.from(inst.lcd()), label: "Frame 1", theme: "monochrome" },
+              { fb: Uint8Array.from(inst.lcd()), label: "Frame 2", theme: "monochrome-dim" },
+            ]),
+            null,
+          );
+          assert.equal(existsSync(join(outDir, "strip-sample.png")), false);
+
+          // Invalid names (path traversal) fail closed.
+          assert.throws(() => inst.captureScreenshot("../escape"), /invalid screenshot name/);
+          assert.throws(() => inst.captureScreenshot("sub/dir"), /invalid screenshot name/);
+        } finally {
+          inst.tearDown();
+          DrySuite.tearDownClass();
+        }
+      } finally {
+        setActiveSession(null);
+        drySession.close();
+      }
+
+      // 2. Capture mode (captureScreenshots=true): writes valid deterministic PNGs to outDir.
+      const writeSession = new AcceptanceSession({
+        stockMain: new Uint8Array(64).fill(0xff),
+        stockPanel: new Uint8Array(64).fill(0xff),
+        radiosimMod: FakeRadioSimMod,
+        captureScreenshots: true,
+        screenshotOutDir: outDir,
+      });
+      setActiveSession(writeSession);
+      try {
+        const WriteSuite = defineSuite("WriteScreenshotSuite", { tests: { test_noop() {} } });
+        WriteSuite.setUpClass();
+        const inst = new WriteSuite();
+        inst.setUp();
+        try {
+          (inst.sim as FakeRadioSim).lcd[0] = 0xff;
+          (inst.sim as FakeRadioSim).lcd[320] = 0x3c;
+          const singlePath = inst.captureScreenshot("demo-single");
+          assert.equal(singlePath, join(outDir, "demo-single.png"));
+          const singleBytes = readFileSync(singlePath!);
+          assert.deepEqual(Uint8Array.from(singleBytes.subarray(0, 8)), PNG_SIG);
+
+          const stripPath = inst.captureScreenshotStrip("demo-strip", [
+            { fb: Uint8Array.from(inst.lcd()), label: "Active", theme: "monochrome" },
+            { fb: Uint8Array.from(inst.lcd()), label: "Dim", theme: "monochrome-dim" },
+            { fb: Uint8Array.from(inst.lcd()), label: "Off", theme: "monochrome-off" },
+          ]);
+          assert.equal(stripPath, join(outDir, "demo-strip.png"));
+          const stripBytes = readFileSync(stripPath!);
+          assert.deepEqual(Uint8Array.from(stripBytes.subarray(0, 8)), PNG_SIG);
+          assert.ok(stripBytes.length > singleBytes.length);
+        } finally {
+          inst.tearDown();
+          WriteSuite.tearDownClass();
+        }
+      } finally {
+        setActiveSession(null);
+        writeSession.close();
+      }
+    });
+  } finally {
+    if (prevEnv !== undefined) {
+      process.env.FT891_CAPTURE_SCREENSHOTS = prevEnv;
+    } else {
+      delete process.env.FT891_CAPTURE_SCREENSHOTS;
+    }
+  }
 });

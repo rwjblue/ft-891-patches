@@ -1,5 +1,7 @@
 # Function pages · MAIN 01-10
 
+![RadioSim FT-891 LCD showing the MODS F-LIST grid with QTUNE, PROFL, and SWEEP tools](../../docs/screenshots/function-pages.png)
+
 [Issue #106 and LCD captures](https://github.com/rwjblue/ft-891-patches/issues/106)
 · [Test checklist](bench-card.md)
 

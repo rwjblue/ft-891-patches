@@ -5,9 +5,9 @@ or `F + push MULTI` with Function Pages 1.1+) to switch between four user-record
 setups without changing a dozen menus. Profiles requires [Function Pages](../function-pages/README.md).
 There is no separate F-LIST page to skip and no **F + QMB** shortcut.
 
-![RadioSim LCD showing the four stock cells with CW highlighted and PROFILE 2: SAVED above them](../../docs/mockups/profiles.png)
+![RadioSim FT-891 LCD showing the four profile cells with CW highlighted and PROFILE 2: SAVED above them](../../docs/screenshots/profiles.png)
 
-*Stock PANEL layout 9 in RadioSim, enlarged and tinted for readability.
+*Stock PANEL layout 9 captured from RadioSim.
 Simulator tested (`1.1.0`); prior `1.0.0` was radio tested on 2026-12-23 ([bench-2026-12-23.md](../../docs/bench-2026-12-23.md)). See the [verification checklist](bench-card.md).*
 
 ## How to use it

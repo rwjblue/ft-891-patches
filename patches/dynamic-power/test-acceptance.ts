@@ -219,6 +219,14 @@ export class DynamicPowerFullStackTests extends RadioTestCase {
     this.assertWdtHealthy();
   }
 
+  testDocScreenshot(): void {
+    this.#setBandMode("FA014200000;", "MD02;");
+    this.highlightMod("PWR  ");
+    this.tap("MULTI");
+    this.#assertLivePower("AUTO:HF SSB", 50);
+    this.captureScreenshot("dynamic-power");
+  }
+
   test_plain_key_tool_pwr_multi_detent_across_buckets_and_split(): void {
     // Bind TOOL:PWR to plain P1 [A] in SSB via MODS long-hold, and to CW/DATA/FM P1 [A]
     // via CAT FK so tapping plain [A] is exercised across every band/mode bucket and Split.

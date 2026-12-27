@@ -881,6 +881,27 @@ export class MenuFavoritesAcceptanceTests extends RadioTestCase {
     this.assertSoftkeys(stockLabels, { inverted: [false, false, false] });
   }
 
+  testDocScreenshot(): void {
+    seedLiveFavorites(this);
+    this.cat("FA014200000;MD02;");
+    let shiftFb!: Uint8Array;
+    this.hold("F", () => {
+      assert.ok(
+        this.softkeys({ board: "panel" })
+          .slice(0, 3)
+          .every(k => k.inverted),
+      );
+      shiftFb = Uint8Array.from(this.lcd());
+    });
+    this.chord("F", "B");
+    assertPower(this, "HF SSB PWR", 50);
+    const editFb = Uint8Array.from(this.lcd());
+    this.captureScreenshotStrip("menu-favorites", [
+      { fb: shiftFb, label: "Hold [F] (Shift preview)" },
+      { fb: editFb, label: "[F]+[B] (Live edit overlay)" },
+    ]);
+  }
+
   test_rebind_menu_favorite_on_radio_persists_across_power_cycle(): void {
     // Open Menu via 2s [F] hold and scroll from 01-01 to 02-01 (+3 detents).
     this.longHold("F", { holdMs: 2250 });

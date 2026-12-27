@@ -513,4 +513,13 @@ export class ReplaySession extends RunningSession {
     this.assertIdle();
     this.assertOnOperatingScreen();
   }
+
+  testDocScreenshot(): void {
+    this.openPage();
+    this.tap("MULTI");
+    this.assertRunning();
+    this.advance(3000);
+    assert.deepEqual(this.panelRam(GRID + 65, 44), expectedRecord(41, 30, 1));
+    this.captureScreenshot("swr-replay");
+  }
 }

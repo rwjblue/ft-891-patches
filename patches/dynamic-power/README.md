@@ -1,5 +1,7 @@
 # Dynamic TX Power Shortcut (`dynamic-power`)
 
+![RadioSim FT-891 LCD showing the live TOOL:PWR AUTO:HF SSB 50W overlay on 14.200 MHz USB](../../docs/screenshots/dynamic-power.png)
+
 Adds a single band- and mode-aware TX power shortcut (**`MODS → PWR`**, `TOOL:PWR`, permanent code `0xa5`) that resolves the active transmit VFO's stock power register (`16-01` through `16-06`) at runtime.
 
 **0.2.2 · Simulator tested.** MAIN `01-10` only. Requires [Function Pages](../function-pages/README.md). Zero new scratch RAM, zero new FRAM, and zero stock hooks. See the [bench card](bench-card.md).

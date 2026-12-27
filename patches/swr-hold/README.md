@@ -1,5 +1,7 @@
 # SWR Hold (MAIN 01-10)
 
+![RadioSim FT-891 LCD showing plain non-inverted SWR 1.5 in the right badge column on RX after transmit](../../docs/screenshots/swr-hold.png)
+
 See the highest valid indicated SWR for a configurable hold time (`OFF` / `3s` / `5s` / `10s` / `15s` via Menu `19-08 SWR HOLD` / CAT `EX1908`, default `10s`) after returning to receive, regardless of the selected meter. No PANEL changes. `1.1.0` simulator tested (`1.0.0` radio tested, [bench-2026-12-26.md](../../docs/bench-2026-12-26.md)).
 
 <!-- menu-settings:start -->

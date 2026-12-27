@@ -1,5 +1,7 @@
 # S-Meter Hold (MAIN 01-10)
 
+![RadioSim FT-891 LCD showing single-row plain +10 peak S-meter badge in the right column between NAR and FST during TX](../../docs/screenshots/s-meter-hold.png)
+
 When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. `1.1.0` simulator tested (`1.0.0` radio tested, [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)).
 
 <!-- menu-settings:start -->

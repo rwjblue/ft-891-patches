@@ -656,6 +656,22 @@ export class QuickTuneAutoTests extends RadioTestCase {
     assert.ok(topCenter(this)?.startsWith("TUNE "));
     this.tap("MULTI");
   }
+
+  testDocScreenshot(): void {
+    this.#startAuto(20);
+    const tuneFb = Uint8Array.from(this.lcd());
+    this.waitUntil(() => topCenter(this) === "STABLE", {
+      timeoutMs: 2500,
+      pollMs: 20,
+      description: "Quick Tune STABLE centered toast",
+    });
+    assert.equal(this.dsp().txActive, false);
+    const stableFb = Uint8Array.from(this.lcd());
+    this.captureScreenshotStrip("quick-tune", [
+      { fb: tuneFb, label: "Active 5W CW tune (AUTO 10s)" },
+      { fb: stableFb, label: "Auto-stopped (STABLE)" },
+    ]);
+  }
 }
 
 export class QuickTuneSweepStackTests extends RadioTestCase {

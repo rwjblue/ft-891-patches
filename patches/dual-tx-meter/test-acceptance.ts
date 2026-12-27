@@ -215,6 +215,24 @@ export class DualTxMeterAcceptanceTests extends RadioTestCase {
     this.assertDualTxMeter("NONE", { minBar: 0, maxBar: 0 });
     this.assertWdtHealthy();
   }
+
+  testDocScreenshot(): void {
+    this.assertOnOperatingScreen();
+    this.cat("FA014200000;MD02;");
+    this.setMeters({ smeter: 110, fwdPower: 0xc0, revPower: 0x06, settleMs: 250 });
+    const rxFb = Uint8Array.from(this.lcd());
+
+    this.ptt(true, { settleMs: 400 });
+    assert.equal(this.sim.status().txLed, true);
+    this.assertDualTxMeter("SWR", { minBar: 10 });
+    const txFb = Uint8Array.from(this.lcd());
+
+    this.ptt(false, { settleMs: 250 });
+    this.captureScreenshotStrip("dual-tx-meter", [
+      { fb: rxFb, label: "RX (stock)" },
+      { fb: txFb, label: "TX (PO + SWR)" },
+    ]);
+  }
 }
 
 /** Verify Menu 19-14 binds cleanly to A/B/C, F+A/B/C, and F+MULTI hotkeys (#290/#293). */

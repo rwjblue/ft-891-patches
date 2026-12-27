@@ -255,6 +255,28 @@ export class ShiftMultiAcceptanceTests extends RadioTestCase {
     this.assertOnOperatingScreen();
   }
 
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD02;");
+    this.assertOnOperatingScreen();
+    let previewFb!: Uint8Array;
+    let liveFb!: Uint8Array;
+    this.hold(
+      "F",
+      () => {
+        this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
+        previewFb = Uint8Array.from(this.lcd());
+        this.turnMulti(-1);
+        this.assertToast("AUTO:HF SSB", { board: "panel" });
+        liveFb = Uint8Array.from(this.lcd());
+      },
+      { holdMs: 550 },
+    );
+    this.captureScreenshotStrip("shift-multi", [
+      { fb: previewFb, label: "Hold [F] (MLT preview)" },
+      { fb: liveFb, label: "[F]+turn MULTI (live overlay)" },
+    ]);
+  }
+
   test_menu_exit_and_shift_binding_use_real_key_timing(): void {
     this.longHold("F", { holdMs: 2250 });
     const target = this.menuIndex("02-01");

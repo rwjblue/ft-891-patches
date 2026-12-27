@@ -552,6 +552,14 @@ export class ProfileSubpage extends RadioTestCase {
     this.tap("F");
     assert.deepEqual(this.panelRam(GRID + 3, 10), asciiBytes("FUNCTION-1"));
   }
+
+  testDocScreenshot(): void {
+    for (let i = 0; i < 4; i++) {
+      this.tap("F");
+    }
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+    this.captureScreenshot("function-pages");
+  }
 }
 
 export class SixTools extends RadioTestCase {

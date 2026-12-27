@@ -2,9 +2,7 @@
 
 Displays **two live transmit meters at once** on the FT-891 operating screen whenever you transmit (for example, **`PO` + `SWR`** for portable/mobile antenna tuning, **`SWR` + `ALC`** when using an external wattmeter, or **`ALC` + `PO`** for SSB and digital audio drive) and automatically restores your stock sub-VFO / Clarifier / memory-tag line the instant you return to receive.
 
-![FT-891 160x48 LCD mockup showing RX (stock + voltmeter in blue) vs TX (simultaneous PO + SWR meters in red + voltmeter)](../../docs/mockups/dual-tx-meter.png)
-
-*(Mockup highlights `voltmeter` in blue and the TX-only secondary meter in red for clarity; both render monochrome black on the actual 160×48 LCD.)*
+![RadioSim FT-891 LCD strip comparing normal RX screen vs TX with simultaneous PO and SWR meters](../../docs/screenshots/dual-tx-meter.png)
 
 > **Simulator-tested (`cpu`) for v1.1.0.** Menu `19-14` (`DUAL TX MTR`), CAT `EX1914`, FRAM persistence, explicit secondary meters (`PO`, `ALC`, `SWR`, `COMP`, `ID`), and hotkey binding are verified in host C, H8SX CPU sim, and dual-MCU RadioSim acceptance.
 >

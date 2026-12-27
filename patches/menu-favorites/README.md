@@ -2,9 +2,7 @@
 
 Adds **three on-radio programmable shortcut slots** on **`[F]` + `[A]`**, **`[F]` + `[B]`**, and **`[F]` + `[C]`** that can jump directly to **any numbered Menu item (`01-01`–`18-03` and all installed `19-xx` Menu Bus items)**, trigger **any non-momentary `F-LIST` function**, or launch **any installed `MODS` page/tool** (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`) — without sacrificing your normal `[A]`/`[B]`/`[C]` soft keys, touching `[CLAR]`, or requiring `softkey-pages`.
 
-![FT-891 160x48 LCD mockup showing normal RX screen vs holding [F] for at least 250 ms to reveal inverted KEY, PWR, BFO favorite labels on [A], [B], [C]](../../docs/mockups/menu-favorites.png)
-
-*(Mockup highlights the Shift-layer favorite boxes in red for clarity; they render as inverted monochrome black boxes on the actual 160×48 LCD.)*
+![RadioSim FT-891 LCD strip showing holding [F] to preview inverted KEY, HSP, BFO favorites and pressing [F]+[B] to open the live HF SSB PWR overlay](../../docs/screenshots/menu-favorites.png)
 
 > **1.14 lifts the `MODS` tool restriction on `FAV` and `MULTI,SHIFT` ([#290](https://github.com/rwjblue/ft-891-patches/issues/290)): every installed `MODS` action (`PAGE:MODS`, `QTUNE`, `SWEEP`, `PROFL`, `PLOT`, `PWR`, `CWDEC`) now binds via on-panel `F + A/B/C` (`FBM1`) and CAT `FK` v1 (`A`/`Q`/`W`/`R`), previews on `[F]`-hold, and dispatches through `FPA1` — even when `softkey-pages` is not installed.** Simulator only.
 > **1.13 adds full Menu `19-xx` (`menu-bus` 0.2+ `MBH1`) support across front-panel long-hold binding (with error-beep fix when `MBH1` is absent), inverted `19-XX`/`N/A` Shift preview, live RX MULTI editing (exported via `FMB1` at `0x43FE4`/`0x43FE8` for `softkey-pages`), read-only Menu browse recall, and CAT `FK` v1 `MENU:1901`..`MENU:1996`, backed by a power-loss-atomic 4-byte FRAM sidecar (`0x5BF0..0x5BF3`) and 4-byte RAM cache (`0xFF9590..0xFF9593`).** Simulator only.

@@ -71,6 +71,16 @@ export class ProfilesAcceptanceTests extends RadioTestCase {
     assert.equal(this.sim.status().framWriteCount, writes);
   }
 
+  testDocScreenshot(): void {
+    this.openProfiles();
+    this.turnMulti(1); // CW (slot 2)
+    this.longHold("MULTI");
+    this.assertSubLine("SAVED  P2:CW", { board: "panel" });
+    this.openProfiles();
+    assert.deepEqual(this.panelRam(0xff2a1c, 16), asciiBytes("PROFILE 2: SAVED"));
+    this.captureScreenshot("profiles");
+  }
+
   test_opening_hold_and_chords_cannot_save(): void {
     for (let i = 0; i < 4; i++) {
       this.tap("F");

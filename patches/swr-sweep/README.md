@@ -1,5 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
+![RadioSim FT-891 LCD showing a completed 41-point automatic SWR sweep plot with LOW and CUR markers](../../docs/screenshots/swr-sweep.png)
+
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
 not a receive-only analyzer. Version 0.8.0 has been tested only in simulation;
 its relay-held, RF-gate-blanked stepping requires physical oscilloscope

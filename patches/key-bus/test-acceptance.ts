@@ -33,6 +33,21 @@ export class PluginReleaseTests extends RadioTestCase {
     this.assertSubLine("EMPTY", { contains: true, board: "panel" });
     assert.equal(this.ram(0xff200f)[0] & 1, 1);
   }
+
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD02;");
+    this.assertOnOperatingScreen();
+    const rxFb = Uint8Array.from(this.lcd());
+    let shiftFb!: Uint8Array;
+    this.hold("F", () => {
+      this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
+      shiftFb = Uint8Array.from(this.lcd());
+    });
+    this.captureScreenshotStrip("key-bus", [
+      { fb: rxFb, label: "Normal RX" },
+      { fb: shiftFb, label: "Hold [F] (Shift preview)" },
+    ]);
+  }
 }
 
 export class KeyBusAcceptanceTests extends RadioTestCase {

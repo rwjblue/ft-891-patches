@@ -102,4 +102,20 @@ export class BuildVersionAcceptanceTests extends RadioTestCase {
     assert.ok(line3.includes("LCD"), `expected LCD in ${JSON.stringify(line3)}`);
     assert.ok(line3.includes("V01-01"), `expected V01-01 in ${JSON.stringify(line3)}`);
   }
+
+  testDocScreenshot(): void {
+    // Seed saved menu cursor to 18-01 MAIN so opening Menu lands directly on 18-01.
+    const fram = Uint8Array.from(this.sim.framBytes());
+    fram[0x0156] = MENU_INDEX_MAIN_VER;
+    fram[0x0157] = 1;
+    this.sim.loadFram(fram);
+    this.powerCycle();
+    this.longHold("F", { holdMs: 1300, settleMs: 300 });
+    assert.equal(this.menuState().index, MENU_INDEX_MAIN_VER, this.formatScreenDebug());
+    const row = this.ram(MAIN_MENU_CURSOR_ROW, 1)[0];
+    const [label, value] = this.#menuRow(row);
+    assert.ok(label.includes("18-01"));
+    assert.equal(value, "000-000000     ");
+    this.captureScreenshot("build-version");
+  }
 }

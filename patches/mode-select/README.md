@@ -1,5 +1,7 @@
 # Mode & Sideband Select (`mode-select`)
 
+![RadioSim FT-891 LCD strip showing the MODE SELECT grid and SSB SIDEBAND (LSB / AUTO / USB) picker](../../docs/screenshots/mode-select.png)
+
 **1.1.0 · MAIN 01-10 · Simulator tested (`1.0.0` radio tested).** Requires [Key Bus](../key-bus/README.md)
 1.1 or newer. Works with stock PANEL and DSP. Hold **BAND** works standalone with no favorite, key assignment, or Function Pages dependency; when [Function Pages 1.2+](../function-pages/README.md) is installed, **MODE** (`TOOL:MODE`, code `0xa8`) also appears on **MODS** and can be bound to plain **A/B/C**, **F + A/B/C**, or **F + MULTI**.
 

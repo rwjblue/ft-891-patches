@@ -1,5 +1,7 @@
 # Momentary Band Badge (`band-badge`, MAIN 01-10)
 
+![RadioSim FT-891 LCD showing centered top-center 20M momentary band toast on receive](../../docs/screenshots/band-badge.png)
+
 Briefly displays the active meter band (`160M`, `80M`, `60M`, `40M`, `30M`,
 `20M`, `17M`, `15M`, `12M`, `10M`, `6M`, `MW`, or `GEN`) in the stock
 10-character centered top-center toast box (the same banner style as Quick Tune's

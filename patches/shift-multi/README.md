@@ -1,5 +1,7 @@
 # Shift MULTI (`shift-multi`)
 
+![RadioSim FT-891 LCD strip showing holding [F] to preview MLT:HF SSB PWR and turning MULTI to adjust power live](../../docs/screenshots/shift-multi.png)
+
 Hold **F** and turn **MULTI** on the receive screen to adjust any rotary
 setting without giving up a soft key, or press **F + push MULTI** on RX to
 invoke any bound non-rotary `F-LIST` function, `MODS` page/tool, or browse-only

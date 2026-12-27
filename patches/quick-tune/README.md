@@ -1,5 +1,7 @@
 # Quick Tune (`quick-tune`)
 
+![RadioSim FT-891 LCD strip showing active 5W CW tune (AUTO 10s with SWR meter) and auto-stop STABLE centered toast](../../docs/screenshots/quick-tune.png)
+
 **Quick Tune 2.5 is simulator-only.** Menu 19 now controls the carrier for
 **MODS → QTUNE** (which replaced **F + A/B**). The [2026-12-13 radio
 check](../../docs/bench-2026-12-13.md) covered 1.0 only. It does not qualify
