@@ -113,12 +113,10 @@ static void sweep_sample_tick(
         sweep_window_reset(w);
         return;
     }
-    /* Keep 3.0 safety trip conservative on ceiling (includes SWR_HIGH). */
-    if (pair.ceiling >= 30u) {
-        w->aborted = true;
-        return;
-    }
-    sweep_window_push_floor(w, pair.floor);
+    /* High SWR (>= 3.0:1) plots normally on the auto-scaled graph; overrange
+     * (> 9.9:1, SWR_HIGH = 254) clamps cleanly to 9.9 (99). */
+    uint8_t val = pair.floor == SWR_HIGH ? 99u : pair.floor;
+    sweep_window_push_floor(w, val);
 }
 
 static uint8_t sweep_window_result(const struct sweep_window *w) {
@@ -257,7 +255,7 @@ static void test_settled_window_and_rounding(void) {
     w = run_point(rev_zero, 128u);
     assert(!w.aborted && sweep_window_result(&w) == 0u);
 
-    /* Safety trips: reflected == 255 during settle, and ceiling >= 30 even when floor == 29. */
+    /* Safety trip: reflected == 255 during settle still aborts immediately. */
     const struct adc_pair clip_early[8] = {
         {100, 255}, {100, 20}, {100, 20},
         {100, 20}, {100, 20}, {100, 20}, {100, 20}, {100, 20}
@@ -265,15 +263,57 @@ static void test_settled_window_and_rounding(void) {
     w = run_point(clip_early, 128u);
     assert(w.aborted && sweep_window_result(&w) == 0u);
 
-    /* F=100, R=49, scale=128 -> exact 2.9216 -> floor=29, ceiling=30 -> MUST abort. */
+    /* High SWR (>= 3.0:1) and overrange (> 9.9:1) plot without aborting:
+     * - F=100, R=49 (2.92:1 -> floor=29, ceiling=30) plots 29
+     * - F=100, R=60 (4.00:1 -> floor=40) plots 40
+     * - F=100, R=72 (6.14:1 -> floor=61) plots 61
+     * - F=100, R=95 (> 9.9:1 -> SWR_HIGH=254) clamps to 99
+     * - F=100, R=120 (R >= F -> SWR_HIGH=254) clamps to 99
+     * - 98 <-> 99 jitter stays bounded at <= 99. */
     assert(swr_sample(100, 49, 128, 1).floor == 29u);
     assert(swr_sample(100, 49, 128, 1).ceiling == 30u);
-    const struct adc_pair trip_291[8] = {
-        {100, 20}, {100, 20}, {100, 20},
-        {100, 49}, {100, 20}, {100, 20}, {100, 20}, {100, 20}
+    const struct adc_pair high_29[8] = {
+        {100, 49}, {100, 49}, {100, 49},
+        {100, 49}, {100, 49}, {100, 49}, {100, 49}, {100, 49}
     };
-    w = run_point(trip_291, 128u);
-    assert(w.aborted && sweep_window_result(&w) == 0u);
+    w = run_point(high_29, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 29u);
+
+    const struct adc_pair high_40[8] = {
+        {100, 60}, {100, 60}, {100, 60},
+        {100, 60}, {100, 60}, {100, 60}, {100, 60}, {100, 60}
+    };
+    w = run_point(high_40, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 40u);
+
+    const struct adc_pair high_61[8] = {
+        {100, 72}, {100, 72}, {100, 72},
+        {100, 72}, {100, 72}, {100, 72}, {100, 72}, {100, 72}
+    };
+    w = run_point(high_61, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 61u);
+
+    assert(swr_sample(100, 95, 128, 1).floor == SWR_HIGH);
+    const struct adc_pair overrange_95[8] = {
+        {100, 95}, {100, 95}, {100, 95},
+        {100, 95}, {100, 95}, {100, 95}, {100, 95}, {100, 95}
+    };
+    w = run_point(overrange_95, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 99u);
+
+    assert(swr_sample(100, 120, 128, 1).floor == SWR_HIGH);
+    const struct adc_pair overrange_r_ge_f[8] = {
+        {100, 120}, {100, 120}, {100, 120},
+        {100, 120}, {100, 120}, {100, 120}, {100, 120}, {100, 120}
+    };
+    w = run_point(overrange_r_ge_f, 128u);
+    assert(!w.aborted && sweep_window_result(&w) == 99u);
+
+    /* 98 <-> 99 jitter must never overflow past 99. */
+    struct sweep_window cap_w = {0};
+    const uint8_t cap_seq[5] = {98u, 99u, 99u, 98u, 99u};
+    for (unsigned i = 0; i < 5u; ++i) sweep_window_push_floor(&cap_w, cap_seq[i]);
+    assert(sweep_window_result(&cap_w) == 99u);
 
     /* Shifting window suffix preservation:
      * [21, 22, 21, 20, 21] -> trailing [21, 20, 21] -> 21
@@ -311,21 +351,21 @@ static void test_settled_window_and_rounding(void) {
         assert(sweep_window_result(&sw) == brute_suffix_result(seq));
     }
 
-    /* Floor vs ceiling across typical 5 W (F, R) pairs and scales. */
+    /* Floor vs ceiling across typical 5 W (F, R) pairs and scales up to 9.9:1. */
     const uint8_t scales[] = {100u, 128u, 140u, 180u};
     for (unsigned si = 0; si < sizeof scales / sizeof *scales; ++si) {
         uint8_t sc = scales[si];
         for (uint8_t f = 15u; f <= 40u; ++f) {
-            for (uint8_t r = 1u; r <= 12u; ++r) {
+            for (uint8_t r = 1u; r <= 30u; ++r) {
                 struct swr_tenths t = swr_sample(f, r, sc, 1u);
-                if (t.ceiling >= 30u) continue;
+                if (t.floor == SWR_HIGH) continue;
                 uint32_t f_q7 = (uint32_t)f * 128u;
                 uint32_t r_q7 = (uint32_t)r * sc;
                 uint32_t num = 10u * (f_q7 + r_q7);
                 uint32_t den = f_q7 - r_q7;
                 uint8_t exact_floor = (uint8_t)(num / den);
                 assert(t.floor == exact_floor);
-                assert(t.floor >= 10u && t.floor <= t.ceiling);
+                assert(t.floor >= 10u && t.floor <= 99u && t.floor <= t.ceiling);
                 assert((unsigned)(t.ceiling - t.floor) == (num % den != 0u ? 1u : 0u));
             }
         }

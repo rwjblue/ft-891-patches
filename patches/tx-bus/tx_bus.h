@@ -209,7 +209,7 @@ static inline void txb_on_seq_poll(txb_state_t *s) {
         (s->held_keys & (s->held_keys - 1u)) ||
         (s->debounced_key_matrix_1 & 0x18u) != 0u ||
         s->panel_enc1_raw != s->enc1_snap ||
-        (s->swr_display_flags & 0x50u) != 0u ||
+        (s->swr_display_flags & ((s->active & TXB_SCAN_FLAG) ? 0x40u : 0x50u)) != 0u ||
         (s->atas_active_and_tx_flags & 0xb0u) != 0u ||
         (s->wait_tuner_flags & 0x80u) != 0u ||
         (s->radio_mode_flags & 0x80u) != 0u ||

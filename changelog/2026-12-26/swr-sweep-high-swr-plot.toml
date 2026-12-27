@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+mods = ["swr-sweep", "tx-bus"]
+summary = "Plot high-SWR off-resonance points (`3.0`–`9.9:1`, clamping `> 9.9:1` to `9.9`) in SWR Sweep (`0.8.0`) + TX Bus (`0.8.1`) instead of hard-aborting at `3.0:1` or stock `>= 5.0:1` `HI-SWR` display flags, while keeping real safety stops (reflected detector clip `255`, PLL unlock, invalid cal, watchdogs) and surfacing a centered on-screen fault notice (`DETECTOR CLIP`, `PLL UNLOCKED`, `CHECK SWR CAL`, `SWEEP ABORTED`) after restoring RX. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/345"]
