@@ -207,12 +207,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
 
 ## Transmit and antenna experiments
 
-- [CW Auto Hang Delay](cw-hang/README.md) lets CW semi-break-in delay follow
-  live electronic-keyer paddle speed (`min(1500, 8 × floor(1200 / WPM))` ms) in
-  simplex CW/CW-R with `07-12 PC KEYING` OFF. Menu `19-16 CW HANG` defaults to
-  `FIXED`; straight keys, bugs, CW memories, PC keying, PTT/MOX/CAT/tuner
-  overlaps, Full QSK, and stock `07-09`/`SD` remain unchanged. Requires
-  `menu-bus`. Opt-in, simulator tested only.
+- [Smart CW Break-In Delay](smart-cw-bkin/README.md) unifies speed-tracking CW
+  semi-break-in delay directly into stock **Menu `07-09 CW BK-IN DELAY`** (CAT
+  `EX0709`) with six dit-length `AUTO` presets (`AUTO 4d`, `7d`, `8d` default,
+  `10d`, `14d`, `21d`, clamped `120–1500 ms` and showing live ms at your
+  current WPM) ahead of stock `30msec–3000msec` fixed delays. Standalone
+  `MAIN 01-10` mod (`0 B` extra FRAM, `3 B` RAM, zero dependencies); replaces
+  `cw-hang`. Straight keys, bugs, CW memories, PC keying, PTT/MOX/CAT/tuner
+  overlaps, Full QSK, and CAT `SD;` reads remain safe. Simulator tested only.
 - [CW Send Decoder](cw-decode/README.md) shows your last 15 sent characters
   in CW or CW-R. Menu `19-10 CW DECODE` defaults to OFF. No receive decoding
   or PANEL/DSP changes; stock break-in still controls TX. Opt-in, simulator tested only.
@@ -295,7 +297,6 @@ conflict is declared, not that every combination has been tested.
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1212 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
-| [`cw-hang`](cw-hang/patch.toml) · [test](cw-hang/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1148 | 8 | 4 | menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
@@ -318,6 +319,7 @@ conflict is declared, not that every combination has been tested.
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
+| [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1604 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5734 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
@@ -367,7 +369,6 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
 | `19-15` | `EX1915` | [`vfo-accel`](vfo-accel/patch.toml) | `VFO ACCEL` | `bool` | `OFF` | OFF, ON |
-| `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 | `19-18` | `EX1918` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR DELAY` | `enum` | `5s` | 1s, 2s, 3s, 4s, 5s, 8s, 10s, 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m |
 | `19-19` | `EX1919` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR REPEATS` | `enum` | `INF` | INF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 |
@@ -381,6 +382,7 @@ Stock FT-891 menus (`01-01`–`18-03`) whose options, ranges, or readouts are ex
 | `02-02` | `EX0202 / DA` | [`eco-dim`](eco-dim/patch.toml) | `KEY BACKLIGHT` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0202/DA for manual true 0% key backlight off. |
 | `02-03` | `EX0203 / DA` | [`eco-dim`](eco-dim/patch.toml) | `LCD BACKLIGHT` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0203/DA for manual true 0% LCD backlight off (zero key-swallow when awake). |
 | `02-04` | `EX0204 / DA` | [`eco-dim`](eco-dim/patch.toml) | `TX/BUSY LED` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0204/DA for manual true 0% TX/BUSY LED off (02-01 LCD Contrast stays 01..15). |
+| `07-09` | `EX0709` | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) | `CW BK-IN DELAY` | `AUTO 8d` | AUTO 4d, AUTO 7d, AUTO 8d, AUTO 10d, AUTO 14d, AUTO 21d, 30msec..3000msec |
 | `14-01` | `EX1401` | [`smart-quick-dial`](smart-quick-dial/patch.toml) | `QUICK DIAL` | `AUTO` | AUTO, 1kHz, 5kHz, 10kHz, 50kHz, 100kHz, 500kHz |
 | `14-02` | `EX1402` | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) | `SSB DIAL STEP` | `10Hz` | 2Hz, 5Hz, 10Hz, 50Hz, 100Hz, 10Hz/1kHz |
 | `14-03` | `EX1403` | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) | `AM DIAL STEP` | `10Hz` | 10Hz, 50Hz, 100Hz, 10Hz/1kHz |

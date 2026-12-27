@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["smart-cw-bkin"]
+summary = "Rename `cw-hang` to Smart CW Break-In Delay (`smart-cw-bkin` v0.2.0, `aliases = [\"cw-hang\"]`) and unify it directly into stock Menu `07-09 CW BK-IN DELAY` (CAT `EX0709`) with six speed-tracking `AUTO` dit-length presets (`4d`, `7d`, `8d` default, `10d`, `14d`, `21d`; clamped `120–1500 ms` with live ms display) ahead of stock `30msec–3000msec` fixed delays, dropping the `menu-bus` dependency and extra FRAM allocation while preserving CAT `SD` compatibility, `07-13` QSK delay isolation, Operating Profiles persistence, and stock rollback safety. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/336"]
