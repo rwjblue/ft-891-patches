@@ -6,6 +6,7 @@
 	.data
 	.align 2
 	.global menu_bus_slots, menu_selected_index, menu_cursor_row
+	.global mb_edit_state, mb_edit_slot
 	.global radio_mode_flags, band_step_flags, menu_labels
 	.global menu_fmt_call_site, panel_operating_stage_payload, panel_screen_stage_buf
 	.global status_overlay_flags, cat_cmd_buffer, cat_cmd_param_len
@@ -144,6 +145,8 @@ val_int:	.byte 10, 10, 0
 
 ; Stock RAM / state mocks
 	.align 2
+mb_edit_state:		.byte 0
+mb_edit_slot:		.byte 0
 menu_selected_index:	.byte 0
 menu_cursor_row:	.byte 0
 radio_mode_flags:	.byte 0
@@ -185,6 +188,12 @@ cnt_cat_reply:		.byte 0
 last_cat_reply_len:	.byte 0
 last_fram_156:		.word 0
 last_cat_r3l:		.byte 0
+cnt_bm_writes:		.byte 0
+	.align 2
+sim_bitmap_fram:
+	.rept MENU_BUS_BITMAP_BYTES
+	.byte 0xff
+	.endr
 
 ; ---------------------------------------------------------------------------
 ; Stubs for stock MAIN routines
@@ -193,6 +202,7 @@ last_cat_r3l:		.byte 0
 	.align 2
 	.global menu_scroll_item, menu_edit_step, menu_item_is_default
 	.global menu_item_reset_default, menu_exit_edit_mode, fram_save_setting_156
+	.global fram_read_byte, fram_read_block, fram_write_byte
 	.global vfo_mark_full_refresh, panel_buf_clear_183, panel_tx_buf_clear_500
 	.global panel_build_operating_payload, panel_build_menu_screen_cont
 	.global memcpy_bytes, cat_send_error, cat_send_reply, cat_cmd_ex
@@ -218,6 +228,69 @@ menu_exit_edit_mode:
 fram_save_setting_156:
 	mov.w	@menu_selected_index:24, r0
 	mov.w	r0, @last_fram_156:24
+	rts
+fram_read_byte:
+	; In: r1 = 16-bit FRAM addr (0x5ed0..0x5edb). Out: r0l = byte, r1 += 1; preserves r2, er3, er4-er6.
+	cmp.w	#0x5ed0, r1
+	blo	.Lfrb_bad:16
+	cmp.w	#0x5edc, r1
+	bhs	.Lfrb_bad:16
+	mov.l	er2, @-er7
+	mov.w	r1, r2
+	sub.w	#0x5ed0, r2
+	extu.l	er2
+	add.l	#sim_bitmap_fram, er2
+	mov.b	@er2, r0l
+	inc.w	#1, r1
+	mov.l	@er7+, er2
+	rts
+.Lfrb_bad:
+	mov.b	#0, r0l
+	rts
+fram_write_byte:
+	; In: r0l = byte, r1 = 16-bit FRAM addr (0x5ed0..0x5edb). Out: r0l = 0, r1 += 1; preserves r2, er3, er4-er6.
+	cmp.w	#0x5ed0, r1
+	blo	.Lfwb_bad:16
+	cmp.w	#0x5edc, r1
+	bhs	.Lfwb_bad:16
+	mov.l	er2, @-er7
+	mov.w	r1, r2
+	sub.w	#0x5ed0, r2
+	extu.l	er2
+	add.l	#sim_bitmap_fram, er2
+	mov.b	r0l, @er2
+	mov.b	@cnt_bm_writes:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @cnt_bm_writes:24
+	sub.b	r0l, r0l
+	inc.w	#1, r1
+	mov.l	@er7+, er2
+	rts
+.Lfwb_bad:
+	sub.b	r0l, r0l
+	rts
+fram_read_block:
+	; In: r1 = 0x5ed0, r2 = count (12), er3 = dst. Out: r1 += count, r2 = 0, er3 += count; preserves er4-er6.
+	cmp.w	#0x5ed0, r1
+	blo	.Lfrblk_bad:16
+	mov.w	r1, r0
+	add.w	r2, r0
+	cmp.w	#0x5edc, r0
+	bhi	.Lfrblk_bad:16
+	mov.l	er4, @-er7
+	mov.w	r1, r4
+	sub.w	#0x5ed0, r4
+	extu.l	er4
+	add.l	#sim_bitmap_fram, er4
+.Lfrblk_lp:
+	mov.b	@er4+, r0l
+	mov.b	r0l, @er3+
+	inc.w	#1, r1
+	dec.w	#1, r2
+	bne	.Lfrblk_lp:16
+	mov.l	@er7+, er4
+	rts
+.Lfrblk_bad:
 	rts
 vfo_mark_full_refresh:
 	mov.b	@cnt_vfo_refresh:24, r0l
@@ -425,9 +498,21 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail:16
 
-	; Custom edit on idx 160 (slot 2 -> 19-03 ENUM, val=1 -> CW -> 2 -> CLAR -> 0 -> CW -> 1 -> commit)
+	; Custom edit on idx 160 (slot 2 -> 19-03 ENUM):
+	; First verify entering & exiting edit mode without stepping leaves bitmap untouched (0xFF, 0 writes).
 	mov.b	#160, r0l
 	mov.b	r0l, @menu_selected_index:24
+	mov.b	#0x0c, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@_mb_exit_edit_mode:24
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_bm_writes:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+
+	; Edit CW (1 -> 2), then CLAR (2 -> 0), then CW (0 -> 1), then commit -> pins slot 2 bit to 0 (0xFB)
 	sub.b	r0l, r0l
 	mov.b	r0l, @band_step_flags:24	; CW
 	jsr	@_mb_edit_step:24
@@ -448,17 +533,81 @@ _main:
 	mov.b	@val_enum+1:24, r0l		; saved == 1
 	cmp.b	#1, r0l
 	bne	.Lfail:16
-	mov.b	@cnt_vfo_refresh:24, r0l	; MB_FLAG_VFO_REFRESH triggered
+	mov.b	@cnt_vfo_refresh:24, r0l	; MB_FLAG_VFO_REFRESH triggered (2x incl. no-op edit)
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l	; slot 2 bit cleared -> 0xFB
+	cmp.b	#0xfb, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_bm_writes:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
 
-	; READ_ONLY on idx 162 (slot 7 -> 19-08): step & reset are no-ops
+	; CLAR + MULTI commit (without subsequent CW edit) -> resets to 0 AND restores slot 2 bit to 1 (0xFF)
+	jsr	@_mb_reset_default:24
+	mov.b	@val_enum:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	; Clamped CCW at min=0 must not overwrite CLAR_RESET state
+	mov.b	#0x04, r0l
+	mov.b	r0l, @band_step_flags:24	; CCW
+	jsr	@_mb_edit_step:24
+	mov.b	#0x0c, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@_mb_exit_edit_mode:24
+	mov.b	@val_enum+1:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l	; slot 2 bit restored -> 0xFF
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_bm_writes:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+
+	; Re-edit CW (0 -> 1) + commit -> pins slot 2 bit back to 0 (0xFB)
+	sub.b	r0l, r0l
+	mov.b	r0l, @band_step_flags:24	; CW
+	jsr	@_mb_edit_step:24
+	jsr	@_mb_exit_edit_mode:24
+	mov.b	@val_enum+1:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xfb, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_bm_writes:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lfail:16
+
+	; Abandoned edit: step slot 0 (idx 159), then [F] exit (_mb_save_cursor_safe) -> does NOT pin slot 0
+	mov.b	#159, r0l
+	mov.b	r0l, @menu_selected_index:24
+	jsr	@_mb_edit_step:24
+	jsr	@_mb_save_cursor_safe:24
+	mov.b	@mb_edit_state:24, r0l
+	bne	.Lfail:16
+	jsr	@_mb_exit_edit_mode:24
+	mov.b	@sim_bitmap_fram:24, r0l	; slot 0 bit still 1 (0xFB, only slot 2 pinned)
+	cmp.b	#0xfb, r0l
+	bne	.Lfail:16
+	; Restore val_bool live & saved to 0 for later MBH1 test
+	sub.b	r0l, r0l
+	mov.b	r0l, @val_bool:24
+	mov.b	r0l, @val_bool+1:24
+	mov.b	r0l, @val_bool+2:24
+
+	; READ_ONLY on idx 162 (slot 7 -> 19-08): step & reset are no-ops and leave bitmap untouched
 	mov.b	#162, r0l
 	mov.b	r0l, @menu_selected_index:24
 	jsr	@_mb_edit_step:24
 	jsr	@_mb_reset_default:24
+	jsr	@_mb_exit_edit_mode:24
 	mov.b	@val_ro:24, r0l
 	cmp.b	#42, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xfb, r0l
 	bne	.Lfail:16
 
 	; --- 6. Rollback-safe FRAM 0x0156 save ---
@@ -513,7 +662,7 @@ _main:
 	cmp.l	#0x3031303b, er0		; "010;"
 	bne	.Lfail:16
 
-	; Write EX1996125; -> updates val_int live & saved to 125
+	; Write EX1996125; -> updates val_int live & saved to 125 and pins slot 95 (byte 11 -> 0x7F)
 	mov.l	#0x3132353b, er0		; "125;"
 	mov.l	er0, @cat_cmd_buffer+6:24
 	mov.b	#7, r0l
@@ -527,8 +676,130 @@ _main:
 	mov.b	@val_int+1:24, r0l
 	cmp.b	#125, r0l
 	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram+11:24, r0l
+	cmp.b	#0x7f, r0l
+	bne	.Lfail:16
 
-	; Uninstalled EX1902; and out-of-range EX1997; -> cat_send_error (2x)
+	; Read EX1900; -> "EX1900FBFFFFFFFFFFFFFFFFFFFF7F;" (31 bytes)
+	mov.w	#0x3030, r0			; "00"
+	mov.w	r0, @cat_cmd_buffer+4:24
+	mov.b	#4, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	cmp.l	er7, er6
+	bne	.Lfail:16
+	mov.b	@last_cat_reply_len:24, r0l
+	cmp.b	#31, r0l
+	bne	.Lfail:16
+	mov.w	@cat_cmd_buffer+6:24, r0	; "FB"
+	cmp.w	#0x4642, r0
+	bne	.Lfail:16
+	mov.w	@cat_cmd_buffer+28:24, r0	; "7F"
+	cmp.w	#0x3746, r0
+	bne	.Lfail:16
+	mov.b	@cat_cmd_buffer+30:24, r0l	; ";"
+	cmp.b	#';', r0l
+	bne	.Lfail:16
+
+	; Reset EX1900R03; -> restores slot 2 bit (0xFF), preserves val_enum==1
+	mov.b	#'R', r0l
+	mov.b	r0l, @cat_cmd_buffer+6:24
+	mov.b	#'0', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	#'3', r0l
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	mov.b	#7, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	cmp.l	er7, er6
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+	mov.b	@val_enum:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; CLAR on 19-03 (idx 160, slot 2), then CAT EX19031;, then MULTI commit:
+	; CAT write must invalidate pending CLAR reset so MULTI exit keeps slot 2 pinned (0xFB).
+	mov.b	#160, r0l
+	mov.b	r0l, @menu_selected_index:24
+	jsr	@_mb_reset_default:24
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_CLAR_RESET, r0l
+	bne	.Lfail:16
+	mov.w	#0x3033, r0			; "03"
+	mov.w	r0, @cat_cmd_buffer+4:24
+	mov.b	#'1', r0l
+	mov.b	r0l, @cat_cmd_buffer+6:24
+	mov.b	#5, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	mov.b	@mb_edit_state:24, r0l
+	bne	.Lfail:16
+	jsr	@_mb_exit_edit_mode:24
+	mov.b	@val_enum+1:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xfb, r0l
+	bne	.Lfail:16
+	; Restore slot 2 bit to 1 via EX1900R03; for later tests
+	mov.w	#0x3030, r0			; "00"
+	mov.w	r0, @cat_cmd_buffer+4:24
+	mov.b	#'R', r0l
+	mov.b	r0l, @cat_cmd_buffer+6:24
+	mov.b	#'0', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	#'3', r0l
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	mov.b	#7, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+
+	; Reset EX1900R96; -> restores slot 95 bit (0xFF), preserves val_int==125
+	mov.b	#'9', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	#'6', r0l
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	jsr	@_mb_cat_ex:24
+	mov.b	@sim_bitmap_fram+11:24, r0l
+	cmp.b	#0xff, r0l
+	bne	.Lfail:16
+	mov.b	@val_int:24, r0l
+	cmp.b	#125, r0l
+	bne	.Lfail:16
+
+	; Invalid EX1900 commands (R00, R97, X03, R3) -> 4 cat_send_error calls
+	mov.b	#'0', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	jsr	@_mb_cat_ex:24
+	mov.b	#'9', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	#'7', r0l
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	jsr	@_mb_cat_ex:24
+	mov.b	#'X', r0l
+	mov.b	r0l, @cat_cmd_buffer+6:24
+	mov.b	#'0', r0l
+	mov.b	r0l, @cat_cmd_buffer+7:24
+	mov.b	#'3', r0l
+	mov.b	r0l, @cat_cmd_buffer+8:24
+	jsr	@_mb_cat_ex:24
+	mov.b	#'R', r0l
+	mov.b	r0l, @cat_cmd_buffer+6:24
+	mov.b	#6, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	mov.b	@cnt_cat_err:24, r0l
+	cmp.b	#4, r0l
+	bne	.Lfail:16
+
+	; Uninstalled EX1902; and out-of-range EX1997; -> cat_send_error (5x, 6x)
 	mov.w	#0x3032, r0
 	mov.w	r0, @cat_cmd_buffer+4:24
 	mov.b	#4, r0l
@@ -538,10 +809,10 @@ _main:
 	mov.w	r0, @cat_cmd_buffer+4:24
 	jsr	@_mb_cat_ex:24
 	mov.b	@cnt_cat_err:24, r0l
-	cmp.b	#2, r0l
+	cmp.b	#6, r0l
 	bne	.Lfail:16
 
-	; READ_ONLY write EX1908050; -> cat_send_error (3x), val_ro stays 42
+	; READ_ONLY write EX1908050; -> cat_send_error (7x), val_ro stays 42, bitmap stays 0xFF
 	mov.w	#0x3038, r0
 	mov.w	r0, @cat_cmd_buffer+4:24
 	mov.l	#0x3035303b, er0
@@ -550,10 +821,13 @@ _main:
 	mov.b	r0l, @cat_cmd_param_len:24
 	jsr	@_mb_cat_ex:24
 	mov.b	@cnt_cat_err:24, r0l
-	cmp.b	#3, r0l
+	cmp.b	#7, r0l
 	bne	.Lfail:16
 	mov.b	@val_ro:24, r0l
 	cmp.b	#42, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xff, r0l
 	bne	.Lfail:16
 
 	; --- 8. MBH1 ABI markers & 5 exported helpers (via api.s trampolines) ---
@@ -655,7 +929,7 @@ _main:
 	mov.b	r0l, @cnt_vfo_refresh:24
 	mov.b	r0l, @band_step_flags:24	; CW
 
-	; slot 0 (bool, val=0 -> 1, commits=1)
+	; slot 0 (bool, val=0 -> 1, commits=1, pins bit 0 -> 0xFE)
 	mov.b	#0, r0l
 	jsr	@mb_api_step_and_commit:24
 	beq	.Lfail:16
@@ -667,15 +941,24 @@ _main:
 	mov.b	@val_bool+2:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
-	; Second CW at max=1: returns 1, skips FRAM commit (commits still 1)
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xfe, r0l
+	bne	.Lfail:16
+	; Second CW at max=1: returns 1, skips FRAM commit & bitmap write
+	mov.b	@cnt_bm_writes:24, r0l
+	mov.w	r0, @-er7
 	mov.b	#0, r0l
 	jsr	@mb_api_step_and_commit:24
 	beq	.Lfail:16
 	mov.b	@val_bool+2:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
+	mov.w	@er7+, r1
+	mov.b	@cnt_bm_writes:24, r0l
+	cmp.b	r1l, r0l
+	bne	.Lfail:16
 
-	; slot 2 (enum + VFO_REFRESH, val=1 -> 2, triggers vfo_mark_full_refresh)
+	; slot 2 (enum + VFO_REFRESH, val=1 -> 2, pins bit 2 -> 0xFA, triggers vfo_mark_full_refresh)
 	mov.b	#2, r0l
 	jsr	@mb_api_step_and_commit:24
 	beq	.Lfail:16
@@ -685,13 +968,19 @@ _main:
 	mov.b	@cnt_vfo_refresh:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xfa, r0l
+	bne	.Lfail:16
 
-	; slot 5 (callback, val=2 -> 3) & slot 95 (int, val=125 -> CCW -> 120)
+	; slot 5 (callback, val=2 -> 3, pins bit 5 -> 0xDA) & slot 95 (int, val=125 -> CCW -> 120, pins bit 95 -> 0x7F)
 	mov.b	#5, r0l
 	jsr	@mb_api_step_and_commit:24
 	beq	.Lfail:16
 	mov.b	@val_cb:24, r0l
 	cmp.b	#3, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram:24, r0l
+	cmp.b	#0xda, r0l
 	bne	.Lfail:16
 	mov.b	#0x04, r0l
 	mov.b	r0l, @band_step_flags:24	; CCW
@@ -703,6 +992,9 @@ _main:
 	bne	.Lfail:16
 	mov.b	@val_int+1:24, r0l
 	cmp.b	#120, r0l
+	bne	.Lfail:16
+	mov.b	@sim_bitmap_fram+11:24, r0l
+	cmp.b	#0x7f, r0l
 	bne	.Lfail:16
 
 	; READ_ONLY (slot 7) and uninstalled (slot 1) return 0 (Z=1)

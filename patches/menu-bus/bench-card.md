@@ -30,7 +30,18 @@
    uninstalled slot (plus `EX1997;`).
    - **Pass:** Installed slot returns `EX19XX<val>;`; uninstalled/invalid slots
      return `?;`.
-2. Send `EX19XX<new>;` for a valid value, then `EX19XX;` and power cycle.
+2. Send `EX19XX<new>;` for a valid value, then `EX19XX;`, `EX1900;`, and power cycle.
    - **Pass:** Write succeeds silently, takes effect immediately (including live
-     LCD update if Menu is open), and persists across power cycle. Out-of-range
-     or read-only writes return `?;`.
+     LCD update if Menu is open), clears slot `XX - 1`'s bit in `EX1900;` (`0` =
+     user-pinned), and persists across power cycle. Out-of-range or read-only
+     writes return `?;` without modifying `EX1900;`.
+3. Send `EX1900R<XX>;` for that slot, then `EX1900;` and `EX19XX;`.
+   - **Pass:** Returns silently, restores slot `XX - 1`'s bit to `1` in `EX1900;`
+     while keeping `EX19XX;` unchanged, and rejects invalid forms (`EX1900R00;`,
+     `EX1900R97;`, `EX1900X01;`) with `?;`.
+4. In Menu `19-XX`, click `MULTI`, adjust the value, and click `MULTI` to commit
+   (`EX1900;` shows bit `0`). Re-open edit mode, press `CLAR`, then click `MULTI`
+   without turning `MULTI`.
+   - **Pass:** Value resets to default AND `EX1900;` restores that slot's bit to
+     `1` (`accept defaults`), surviving a power cycle. Entering and exiting edit
+     mode without turning `MULTI` leaves `EX1900;` unchanged.

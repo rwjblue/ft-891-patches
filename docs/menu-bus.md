@@ -108,12 +108,34 @@ options = [
 - **Read (`EX19NN;`):** Returns `EX19NN<val>;` where `<val>` is zero-padded decimal
   with width `1` (`max <= 9`), `2` (`max <= 99`), or `3` (`max <= 255`).
 - **Write (`EX19NN<val>;`):** Validates exact width, `min <= val <= max`, and not
-  `read_only`, then invokes `SET(val)` followed immediately by `COMMIT()` (and
-  `vfo_mark_full_refresh` if `vfo_refresh = true`). Succeeds silently (standard
-  Yaesu CAT set).
-- **Errors:** Uninstalled slots, `19-00`, `19-97..19-99`, wrong width, out-of-range,
-  or `read_only` writes return `?;`. Non-`19` `EX` commands pass directly to stock
-  `cat_cmd_ex` (`0x01a558`).
+  `read_only`, then invokes `SET(val)` followed immediately by `COMMIT()`,
+  clears slot `NN - 1`'s bit in the FRAM accept-defaults bitmap (`0x5ed0..0x5edc`)
+  to `0` (`user-pinned`), and invokes `vfo_mark_full_refresh` if `vfo_refresh = true`.
+  Succeeds silently (standard Yaesu CAT set).
+- **Accept-defaults bitmap query (`EX1900;`):** Reads the 12-byte FRAM bitmap
+  (`0x5ed0..0x5edb`, 96 bits = `19-01`..`19-96`, active-high on erased `0xFF`
+  FRAM: bit `1` = accept defaults, bit `0` = user-pinned; byte offset `slot >> 3`,
+  bit mask `1 << (slot & 7)`) and replies `EX1900<24 uppercase hex chars>;`
+  (byte 0..11 in order, MSB nibble first per byte; e.g.,
+  `EX1900FFFFFFFFFFFFFFFFFFFFFFFF;` on fresh FRAM, or
+  `EX1900F7FFFFFFFFFFFFFFFFFFFFFF;` when `19-04` / slot 3 is user-pinned).
+- **Accept-defaults single-slot reset (`EX1900R<NN>;`):** Validates exact 3-byte
+  payload `'R'` + 2 ASCII digits `01`..`96`, sets slot `NN - 1`'s bitmap bit back
+  to `1` (`accept defaults`) via single-byte `fram_write_byte` (skipping the write
+  if already `1`) while leaving the consumer's current stored value untouched, and
+  returns silently. Allows tools such as `flash.html` to apply a Recommended default
+  via `EX19NN<val>;` and then clear the user-pinned mark via `EX1900R<NN>;`.
+- **Menu & shortcut bitmap transitions:** Scrolling or entering/exiting Menu edit
+  mode without changing a value (or abandoning an edit via `[F]`) never modifies
+  the bitmap. Committing a Menu `19-xx` edit (`MULTI`) or stepping via `MBH1`
+  `mb_api_step_and_commit` (`shift-multi` / `menu-favorites`) clears that slot's
+  bit to `0`. Pressing `[CLAR]` while editing resets to `default_val` and marks
+  volatile RAM so committing via `MULTI` restores the bit to `1` (`accept defaults`)
+  unless `MULTI` was turned again after `[CLAR]` to change the value.
+- **Errors:** Uninstalled slots, `19-97..19-99`, wrong width, out-of-range,
+  `read_only` writes, or malformed `EX1900` payloads (`EX1900R00;`, `EX1900R97;`,
+  wrong prefix/width) return `?;` without modifying FRAM. Non-`19` `EX` commands
+  pass directly to stock `cat_cmd_ex` (`0x01a558`).
 
 ---
 

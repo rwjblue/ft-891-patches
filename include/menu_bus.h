@@ -12,6 +12,7 @@
 
 #define MENU_BUS_SLOTS_ADDR            0x051000u
 #define MENU_BUS_MAX_SLOTS             96u
+#define MENU_BUS_BITMAP_BYTES          12u
 #define MENU_BUS_ABI_ADDR              0x051180u
 #define MENU_BUS_ABI_MAGIC             0x4d424231u /* "MBB1" */
 #define MENU_BUS_HELPER_ABI_ADDR       0x051184u
@@ -23,6 +24,10 @@
 #define MENU_BUS_API_FORMAT_TOAST      0x051198u
 #define MENU_BUS_ABI_VERSION           1u
 #define MENU_BUS_STOCK_COUNT           159u
+
+#define MB_EDIT_NONE                   0u
+#define MB_EDIT_DIRTY                  1u
+#define MB_EDIT_CLAR_RESET             2u
 
 #define MB_KIND_MASK           0x03u
 #define MB_KIND_BOOL           0x00u

@@ -88,6 +88,12 @@ export class EmptyMenuBus extends RadioTestCase {
     this.restoreBaseline(this.session.bootSnapshot()[0]);
     assert.deepEqual(frames, exercise());
   }
+
+  test_empty_bus_ex1900_fresh_fram_no_writes(): void {
+    const writesBefore = this.sim.status().framWriteCount;
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
+    assert.equal(this.sim.status().framWriteCount, writesBefore);
+  }
 }
 
 class MenuBusProbeBase extends RadioTestCase {
@@ -215,9 +221,50 @@ class MenuBusProbeBase extends RadioTestCase {
     assert.ok(fram[0x0156] <= 0x9e);
     assert.deepEqual(fram.subarray(0x5f00, 0x5f04), new Uint8Array([0x4d, 0x00, 0x02, 0x00]));
 
-    // Power cycle and confirm persisted HYBRID value via CAT EX1993;
+    // Power cycle and confirm persisted HYBRID value & pinned bitmap bit (slot 92 = byte 11 bit 4 -> 0xEF)
     this.powerCycle();
     assert.equal(this.cat("EX1993;"), "EX19932;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFEF;");
+
+    // Re-open Menu on 19-93: enter edit mode & exit without turning -> leaves pinned bit 0 untouched
+    this.openMenuAt(0x9e, 3);
+    for (let i = 0; i < 2 + this.leadingItems.length; i++) {
+      this.turnMulti(1); // advance to 19-93
+    }
+    this.tap("MULTI");
+    this.tap("MULTI");
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFEF;");
+
+    // Re-open Menu on 19-93: press [CLAR] + [MULTI] -> resets value to default (1) AND restores bitmap bit to 1!
+    this.openMenuAt(0x9e, 3);
+    for (let i = 0; i < 2 + this.leadingItems.length; i++) {
+      this.turnMulti(1); // advance to 19-93
+    }
+    this.tap("MULTI");
+    this.tap("CLAR");
+    this.tap("MULTI");
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    this.powerCycle();
+    assert.equal(this.cat("EX1993;"), "EX19931;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
+
+    // Enter edit mode on 19-91 (unpinned), exit without changing -> leaves bit 1 untouched!
+    // Then enter edit mode on 19-91, turn MULTI, exit via [F] without committing -> leaves bit 1 untouched!
+    this.openMenuAt(0x9e, 3);
+    for (let i = 0; i < 1 + this.leadingItems.length; i++) {
+      this.turnMulti(1); // advance to 19-91
+    }
+    this.tap("MULTI");
+    this.tap("MULTI");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
+    this.tap("MULTI");
+    this.turnMulti(1);
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
     this.assertWdtHealthy();
   }
 
@@ -233,31 +280,52 @@ class MenuBusProbeBase extends RadioTestCase {
 
   test_cat_ex19_read_write_errors_and_live_menu_refresh(): void {
     // Initial reads across populated, uninstalled, and out-of-range slots
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
     assert.equal(this.cat("EX1991;"), "EX19910;");
     assert.equal(this.cat("EX1993;"), "EX19931;");
     assert.equal(this.cat("EX1995;"), "EX19950;");
     assert.equal(this.cat("EX1996;"), "EX1996042;");
     assert.equal(this.cat("EX1992;"), "?;"); // uninstalled gap slot 91
-    assert.equal(this.cat("EX1900;"), "?;");
     assert.equal(this.cat("EX1997;"), "?;");
 
-    // Reject invalid writes (out of range, wrong width, READ_ONLY)
+    // Reject invalid writes (out of range, wrong width, READ_ONLY) & leave bitmap untouched
     assert.equal(this.cat("EX19912;"), "?;");
     assert.equal(this.cat("EX199302;"), "?;");
     assert.equal(this.cat("EX1996050;"), "?;");
     assert.equal(this.cat("EX1996;"), "EX1996042;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
+
+    // Reject invalid EX1900 reset commands
+    assert.equal(this.cat("EX1900R00;"), "?;");
+    assert.equal(this.cat("EX1900R97;"), "?;");
+    assert.equal(this.cat("EX1900X91;"), "?;");
+    assert.equal(this.cat("EX1900R0A;"), "?;");
+    assert.equal(this.cat("EX1900R1;"), "?;");
+    assert.equal(this.cat("EX1900R001;"), "?;");
+    assert.equal(this.cat("EX19000;"), "?;");
 
     // Stock EX passes through untouched
     assert.ok(this.cat("EX1107;").startsWith("EX1107"));
 
-    // Valid CAT writes persist immediately across power cycle
+    // Valid CAT writes persist immediately and pin slots 90 (19-91 -> byte 11 bit 2 = 0x04)
+    // and 94 (19-95 -> byte 11 bit 6 = 0x40) -> byte 11 = 0xFF & ~0x44 = 0xBB.
     assert.equal(this.cat("EX19911;"), "");
     assert.equal(this.cat("EX19953;"), "");
     assert.equal(this.cat("EX1991;"), "EX19911;");
     assert.equal(this.cat("EX1995;"), "EX19953;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFBB;");
     this.powerCycle();
     assert.equal(this.cat("EX1991;"), "EX19911;");
     assert.equal(this.cat("EX1995;"), "EX19953;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFBB;");
+
+    // CAT EX1900R91; restores slot 90 bit to 1 (0xBF) while preserving value EX19911;
+    assert.equal(this.cat("EX1900R91;"), "");
+    assert.equal(this.cat("EX1991;"), "EX19911;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFBF;");
+    this.powerCycle();
+    assert.equal(this.cat("EX1991;"), "EX19911;");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFBF;");
 
     // Live LCD Menu screen refreshes when CAT EX19910; arrives while Menu is open
     this.openMenuAt(0x9e, 3);
@@ -337,12 +405,31 @@ export class StackedMenuBusProbe extends MenuBusProbeBase {
       new Uint8Array([0x42, 0x03, 0xff, 0xff]),
     );
 
-    // Edit 19-04, commit, exit Menu, and verify MODE SELECT (long hold BAND) still opens cleanly
+    // Edit 19-04 (slot 3 -> byte 0 bit 3 -> 0xF7), commit, exit Menu, and verify bitmap + MODE SELECT
     this.tap("MULTI");
     this.turnMulti(1);
     this.tap("MULTI");
     this.tap("F");
     this.assertOnOperatingScreen();
+    assert.equal(this.cat("EX1900;"), "EX1900F7FFFFFFFFFFFFFFFFFFFFFF;");
+
+    // Reset slot 3 via EX1900R04;, bind 19-04 to F+MULTI (shift-multi), step via F+turn MULTI -> re-pins slot 3!
+    assert.equal(this.cat("EX1900R04;"), "");
+    assert.equal(this.cat("EX1900;"), "EX1900FFFFFFFFFFFFFFFFFFFFFFFF;");
+    this.openMenuAt(0x9e, 3);
+    this.turnMulti(1); // 19-04
+    this.chord("F", "MULTI"); // bind 19-04 to F+MULTI (shift-multi)
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    this.hold(
+      "F",
+      () => {
+        this.turnMulti(-1); // step 19-04 ON -> OFF via mb_api_step_and_commit
+      },
+      { holdMs: 550 },
+    );
+    assert.equal(this.cat("EX1904;"), "EX19040;");
+    assert.equal(this.cat("EX1900;"), "EX1900F7FFFFFFFFFFFFFFFFFFFFFF;");
 
     this.longHold("BAND", { holdMs: 1200 });
     assert.equal(Boolean(this.ram(0xff2031)[0] & 0x20), true); // MODE SELECT open
