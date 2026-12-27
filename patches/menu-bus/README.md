@@ -2,8 +2,8 @@
 
 ![RadioSim FT-891 LCD showing custom Menu 19-xx MODS rows rendered on the native FT-891 Menu screen](../../docs/screenshots/menu-bus.png)
 
-**1.0.0 · MAIN 01-10 · Radio tested** ([2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md)). Shared provider (`bus_abi = 1`).
-Works with stock PANEL and DSP. No `key-bus`, RAM, or FRAM footprint of its own.
+**1.1.0 · MAIN 01-10 · Radio tested** (v1.0.0: [2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md); v1.1.0 simulator tested). Shared provider (`bus_abi = 1`).
+Works with stock PANEL and DSP. Uses 2 B volatile RAM and 12 B FRAM (`0x5ed0..0x5edc`), with no `key-bus` dependency.
 
 ## What it does
 
@@ -20,9 +20,7 @@ patch.
   CAT **`EX19(k+1)`** (`EX1901`..`EX1996`). Unpopulated slots are skipped when
   scrolling so there are never blank rows, while installed items keep permanent
   numbers across all mod combinations, docs, and CAT scripts.
-- **Native Menu controls:** Turn `MULTI` to scroll, click `MULTI` to edit, turn
-  `MULTI` to adjust, press `CLAR` to reset to the descriptor's default, click
-  `MULTI` to commit, or press `F` to exit.
+- **Native Menu controls & accept-defaults bitmap (`0x5ed0..0x5edc`):** Turn `MULTI` to scroll, click `MULTI` to edit, turn `MULTI` to adjust, press `CLAR` to reset to the descriptor's default, click `MULTI` to commit, or press `F` to exit. A 12-byte active-high FRAM bitmap tracks all 96 slots (`1` = accept defaults on erased `0xFF` FRAM with zero boot writes; `0` = user-pinned after a committed Menu, `shift-multi`/`menu-favorites`, or CAT `EX19NN` edit). Pressing `CLAR` then `MULTI` restores the item's bit to `1` (`accept defaults`); CAT **`EX1900;`** reads the 24-hex-char bitmap and **`EX1900R<NN>;`** (`01`..`96`) resets a single slot's bit to `1` without altering its stored value.
 - **Rollback-safe cursor persistence:** Exiting the Menu while focused on a
   `19-xx` item keeps the live RAM cursor during the current power session while
   clamping the persisted FRAM cursor (`0x0156..0x0157`) to `18-03` (`0x9e, 3`)
@@ -81,7 +79,7 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
 - **MAIN cave:** `0x51180..0x51188` (8 B `"MBB1"` + `"MBH1"`), `0x51188..0x5119c` (20 B `MBH1` jump table), and `0x53700` (code)
 - **MAIN hooks / ptrs:** `0x00b9ae`, `0x00b9b4`, `0x0252f8`, `0x005da8`,
   `0x0043a6`, `0x004146`, `0x004e1a`, and `0x019434` (`cat_handler_table[32]`)
-- **MAIN RAM / FRAM / PANEL:** 0 B / 0 B / 0 B
+- **MAIN RAM / FRAM / PANEL:** 2 B (`0xff959c..0xff959e`) / 12 B (`0x5ed0..0x5edc`) / 0 B
 
 ## Verification
 

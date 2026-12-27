@@ -1,7 +1,7 @@
 name = "FT-891 MAIN Menu Bus"
-version = "1.0.0"
+version = "1.1.0"
 bus_abi = 1
-note = "Shared MAIN-only custom Menu group (19-01..19-96, header MODS) with 96 erased descriptor slots (0x51000..0x51180), native CAT EX1901..EX1996 forwarding, and optional MBH1 helper ABI (0x51184..0x5119b) for shortcut consumers. Hidden with zero behavior change when no consumer registers a slot. Zero PANEL changes, zero RAM, zero FRAM, zero key-bus dependency."
+note = "Shared MAIN-only custom Menu group (19-01..19-96, header MODS) with 96 erased descriptor slots (0x51000..0x51180), native CAT EX1901..EX1996 forwarding, optional MBH1 helper ABI (0x51184..0x5119b) for shortcut consumers, 12 B active-high FRAM accept-defaults bitmap (0x5ed0..0x5edc) with [CLAR] reset-to-accept-defaults and live CAT EX1900;/EX1900R<NN>; query/reset. Hidden with zero behavior change when no consumer registers a slot. Zero PANEL changes, 2 B volatile RAM, 12 B FRAM, zero key-bus dependency."
 
 [testing]
 status = "bench"
@@ -9,8 +9,15 @@ tested_version = "1.0"
 note = "Verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26): Menu 19-xx group browsing, editing, and persistence exercised across 19-01..19-10."
 
 [allocations]
-main_ram = []
-fram = []
+[[allocations.main_ram]]
+start = 0xff959c
+end = 0xff959e
+note = "2 B volatile Menu 19-xx edit-tracking state (mb_edit_state: 0=none, 1=dirty, 2=CLAR-reset; mb_edit_slot: 0..95)."
+
+[[allocations.fram]]
+start = 0x5ed0
+end = 0x5edc
+note = "12 B active-high accept-defaults bitmap for Menu 19-01..19-96 (bit k = 1: accept defaults; bit k = 0: user-pinned). Zero boot FRAM writes on erased 0xFF FRAM."
 
 [[allocations.main_slots]]
 start = 0x51000
@@ -42,7 +49,7 @@ size = 20
 address = 0x53700
 sources = ["entry.s"]
 over = "erased"
-size = 2248
+size = 2664
 
 # multi_knob_route_dispatch: jsr menu_scroll_item (0x00fdcc)
 [[target.main.hook]]
@@ -94,6 +101,8 @@ over = "stock"
 
 [target.main.symbols]
 menu_bus_slots = 0x51000
+mb_edit_state = 0xff959c
+mb_edit_slot = 0xff959d
 menu_selected_index = 0xff8cd6
 menu_cursor_row = 0xff8cd7
 radio_mode_flags = 0xff2023
@@ -105,6 +114,9 @@ menu_item_is_default = 0x011598
 menu_item_reset_default = 0x011fca
 menu_exit_edit_mode = 0x0043d0
 fram_save_setting_156 = 0x00269a
+fram_read_byte = 0x003762
+fram_read_block = 0x00379c
+fram_write_byte = 0x0037e2
 vfo_mark_full_refresh = 0x003b90
 panel_buf_clear_183 = 0x02256a
 panel_tx_buf_clear_500 = 0x022576

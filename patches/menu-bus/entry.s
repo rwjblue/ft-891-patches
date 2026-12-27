@@ -4,7 +4,9 @@
 ; immediately after stock 18-03 LCD VERSION (index 158 / 0x9e) and forwards
 ; CAT EX1901..EX1996 reads/writes to each registered consumer patch.
 ;
-; Zero PANEL changes, zero scratch RAM, zero FRAM, zero key-bus dependency.
+; Zero PANEL changes, 2 B volatile scratch RAM (edit-tracking), 12 B FRAM
+; (0x5ed0..0x5edc active-high accept-defaults bitmap: bit 1 = accept defaults,
+; bit 0 = user-pinned), zero key-bus dependency.
 ; When all 96 erased pointer slots (0x51000..0x51180) are empty, Menu 19 does
 ; not appear and menu behavior matches stock byte-for-byte.
 ;
@@ -18,6 +20,7 @@
 
 	.h8300sx
 	.include "include/menu_bus.inc"
+	.equ MB_BITMAP_FRAM_ADDR, 0x5ed0
 	.section .text
 	.align 2
 
@@ -150,6 +153,59 @@ mb_call_op:
 	jsr	@er2
 	rts
 
+; Update one bit of the 12-byte FRAM accept-defaults bitmap (0x5ed0..0x5edb).
+; Active-high on erased 0xFF FRAM: 1 = accept defaults, 0 = user-pinned.
+; Writes FRAM (single-byte fram_write_byte) only when the byte actually changes.
+; In:  r0l = physical slot_k (0..95)
+;      r0h = 0 to clear bit (user-pinned), non-zero to set bit (accept defaults)
+; Preserves ER4..ER6 and SP; may clobber ER0..ER3 and CCR.
+mb_bitmap_update_slot:
+	cmp.b	#MENU_BUS_MAX_SLOTS, r0l
+	bhs	.Lbm_done:8
+	; Any bitmap write/reset for the active Menu slot supersedes pending
+	; edit or CLAR-reset state (even when the FRAM bit is already at the
+	; target value) so a subsequent MULTI exit cannot undo a CAT write.
+	mov.b	@mb_edit_slot:24, r1l
+	cmp.b	r0l, r1l
+	bne	.Lbm_no_inv:8
+	sub.b	r1l, r1l
+	mov.b	r1l, @mb_edit_state:24
+.Lbm_no_inv:
+	mov.b	r0h, r2h		; r2h = desired state (0=clear, !=0=set)
+	mov.b	r0l, r1l
+	and.b	#0x07, r1l		; bit_idx = slot & 7
+	mov.b	#1, r2l			; r2l = mask (1 << bit_idx)
+	mov.b	r1l, r1l
+	beq	.Lbm_mask_ok:8
+.Lbm_shl:
+	shll.b	r2l
+	dec.b	r1l
+	bne	.Lbm_shl:8
+.Lbm_mask_ok:
+	mov.b	r0l, r1l
+	shlr.b	r1l
+	shlr.b	r1l
+	shlr.b	r1l			; byte_idx = slot >> 3 (0..11)
+	extu.w	r1
+	add.w	#MB_BITMAP_FRAM_ADDR, r1
+	mov.w	r1, r3			; save FRAM address (fram_read_byte increments r1)
+	jsr	@fram_read_byte:24	; r0l = current FRAM byte; preserves r2, er3, er4..er6
+	mov.b	r0l, r0h		; save current byte for no-op diff check
+	mov.b	r2h, r2h
+	beq	.Lbm_clear:8
+	or.b	r2l, r0l		; set bit -> 1 (accept defaults)
+	bra	.Lbm_cmp:8
+.Lbm_clear:
+	not.b	r2l
+	and.b	r2l, r0l		; clear bit -> 0 (user-pinned)
+.Lbm_cmp:
+	cmp.b	r0h, r0l
+	beq	.Lbm_done:8
+	mov.w	r3, r1
+	jsr	@fram_write_byte:24
+.Lbm_done:
+	rts
+
 ; Format value R0L for descriptor ER4 into 15-byte space-filled buffer ER3.
 ; Preserves ER4..ER6.
 mb_format_value:
@@ -234,6 +290,9 @@ _mb_scroll_item:
 	stc	ccr, r0l
 	mov.w	r0, @-er7
 	stm.l	er4-er6, @-er7
+
+	sub.b	r0l, r0l
+	mov.b	r0l, @mb_edit_state:24
 
 	bsr	mb_count_slots:16
 	mov.b	r0l, r4l		; count (0..96)
@@ -594,12 +653,18 @@ _mb_edit_step:
 	bsr	mb_nth_slot:16
 	mov.l	er0, er4
 	beq	.Ledit_done:16
+	mov.b	r1l, r5l		; physical slot_k (0..95)
 
 	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
 	btst	#4, r0l			; MB_FLAG_READ_ONLY
 	bne	.Ledit_done:16
 
 	bsr	mb_step_desc:16
+	beq	.Ledit_done:16		; unchanged (clamped) -> do not mark dirty
+
+	mov.b	#MB_EDIT_DIRTY, r0l
+	mov.b	r0l, @mb_edit_state:24
+	mov.b	r5l, @mb_edit_slot:24
 
 .Ledit_done:
 	ldm.l	@er7+, er4-er6
@@ -631,6 +696,7 @@ _mb_reset_default:
 	bsr	mb_nth_slot:16
 	mov.l	er0, er4
 	beq	.Lreset_done:16
+	mov.b	r1l, r5l		; physical slot_k (0..95)
 
 	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
 	btst	#4, r0l			; MB_FLAG_READ_ONLY
@@ -640,6 +706,10 @@ _mb_reset_default:
 	mov.b	@(MB_OFF_DEFAULT:16, er4), r0h
 	mov.l	er4, er1
 	bsr	mb_call_op:16
+
+	mov.b	#MB_EDIT_CLAR_RESET, r0l
+	mov.b	r0l, @mb_edit_state:24
+	mov.b	r5l, @mb_edit_slot:24
 
 .Lreset_done:
 	ldm.l	@er7+, er4-er6
@@ -672,17 +742,44 @@ _mb_exit_edit_mode:
 	add.b	#(256 - MENU_BUS_STOCK_COUNT), r0l
 	bsr	mb_nth_slot:16
 	mov.l	er0, er4
-	beq	.Lexit_done:16
+	beq	.Lexit_clear:16
+	mov.b	r1l, r5l		; physical slot_k (0..95)
 
 	mov.b	#MB_OP_COMMIT, r0l
 	sub.b	r0h, r0h
 	mov.l	er4, er1
 	bsr	mb_call_op:16
 
+	; Persist accept-defaults bitmap transition for committed edit or CLAR reset
+	mov.b	@mb_edit_state:24, r0l
+	mov.b	@mb_edit_slot:24, r1l
+	sub.b	r2l, r2l
+	mov.b	r2l, @mb_edit_state:24
+	cmp.b	r5l, r1l
+	bne	.Lexit_vfo:16
+	cmp.b	#MB_EDIT_DIRTY, r0l
+	beq	.Lexit_pin:16
+	cmp.b	#MB_EDIT_CLAR_RESET, r0l
+	bne	.Lexit_vfo:16
+	mov.b	r5l, r0l
+	mov.b	#1, r0h			; restore bit to 1 (accept defaults)
+	bsr	mb_bitmap_update_slot:16
+	bra	.Lexit_vfo:16
+.Lexit_pin:
+	mov.b	r5l, r0l
+	sub.b	r0h, r0h		; clear bit to 0 (user-pinned)
+	bsr	mb_bitmap_update_slot:16
+
+.Lexit_vfo:
 	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
 	btst	#5, r0l			; MB_FLAG_VFO_REFRESH
 	beq	.Lexit_done:16
 	jsr	@vfo_mark_full_refresh:24
+	bra	.Lexit_done:16
+
+.Lexit_clear:
+	sub.b	r0l, r0l
+	mov.b	r0l, @mb_edit_state:24
 
 .Lexit_done:
 	ldm.l	@er7+, er4-er6
@@ -711,6 +808,9 @@ _mb_save_cursor_safe:
 	stc	ccr, r0l
 	mov.w	r0, @-er7
 	stm.l	er4-er6, @-er7
+
+	sub.b	r0l, r0l
+	mov.b	r0l, @mb_edit_state:24
 
 	mov.w	@menu_selected_index:24, r4
 	mov.w	#0x9e03, r0		; 18-03 (0x9e), row 3
@@ -754,8 +854,10 @@ _mb_cat_ex:
 	cmp.b	#9, r1l
 	bhi	.Lcat_err:16
 	add.b	r1l, r0l		; item_num = 0..99
-	beq	.Lcat_err:16		; 00 invalid
+	beq	.Lcat_ex1900:16		; 00 -> EX1900 bitmap query / reset
 	dec.b	r0l			; slot_k = 0..98 (mb_get_slot_by_k checks < 96)
+	extu.w	r0
+	mov.w	r0, e5			; save physical slot_k across parsing & consumer ops
 	bsr	mb_get_slot_by_k:16
 	mov.l	er0, er4
 	beq	.Lcat_err:16
@@ -829,6 +931,10 @@ _mb_cat_ex:
 	mov.l	er4, er1
 	bsr	mb_call_op:16
 
+	mov.w	e5, r0			; r0l = physical slot_k (0..95)
+	sub.b	r0h, r0h		; clear bit to 0 (user-pinned)
+	bsr	mb_bitmap_update_slot:16
+
 	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
 	btst	#5, r0l			; MB_FLAG_VFO_REFRESH
 	beq	.Lcat_write_done:16
@@ -887,6 +993,78 @@ _mb_cat_ex:
 	ldm.l	@er7+, er4-er6
 	ldm.l	@er7+, er0-er3
 	jmp	@cat_send_error:24
+
+; EX1900; -> EX1900<24 uppercase hex chars>; (12-byte accept-defaults bitmap)
+; EX1900R<NN>; -> set slot NN-1 (NN=01..96) bit back to 1 (accept defaults)
+.Lcat_ex1900:
+	mov.b	@cat_cmd_param_len:24, r0l
+	cmp.b	#4, r0l
+	beq	.Lcat_1900_read:16
+	cmp.b	#7, r0l			; "1900R" + 2 digits
+	bne	.Lcat_err:16
+	mov.b	@cat_cmd_buffer+6:24, r0l
+	cmp.b	#'R', r0l
+	bne	.Lcat_err:16
+	mov.b	@cat_cmd_buffer+7:24, r0l
+	add.b	#-'0', r0l
+	cmp.b	#9, r0l
+	bhi	.Lcat_err:16
+	mov.b	#10, r0h
+	mulxu.b	r0h, r0
+	mov.b	@cat_cmd_buffer+8:24, r1l
+	add.b	#-'0', r1l
+	cmp.b	#9, r1l
+	bhi	.Lcat_err:16
+	add.b	r1l, r0l		; NN = 0..99
+	beq	.Lcat_err:16		; 00 invalid
+	cmp.b	#MENU_BUS_MAX_SLOTS, r0l
+	bhi	.Lcat_err:16		; 97..99 invalid
+	dec.b	r0l			; slot_k = 0..95
+	mov.b	#1, r0h			; restore bit to 1 (accept defaults)
+	bsr	mb_bitmap_update_slot:16
+	bra	.Lcat_write_done:16
+
+.Lcat_1900_read:
+	sub.l	#MENU_BUS_BITMAP_BYTES, er7
+	mov.w	#MB_BITMAP_FRAM_ADDR, r1
+	mov.w	#MENU_BUS_BITMAP_BYTES, r2
+	mov.l	er7, er3
+	jsr	@fram_read_block:24
+
+	mov.l	er7, er1
+	mov.l	#cat_cmd_buffer+6, er2
+	mov.b	#MENU_BUS_BITMAP_BYTES, r3l
+.Lcat_1900_hex:
+	mov.b	@er1+, r0l
+	mov.b	r0l, r0h
+	shlr.b	r0h
+	shlr.b	r0h
+	shlr.b	r0h
+	shlr.b	r0h
+	cmp.b	#10, r0h
+	blo	.Lcat_hi_dig:8
+	add.b	#('A' - '0' - 10), r0h
+.Lcat_hi_dig:
+	add.b	#'0', r0h
+	mov.b	r0h, @er2+
+	and.b	#0x0f, r0l
+	cmp.b	#10, r0l
+	blo	.Lcat_lo_dig:8
+	add.b	#('A' - '0' - 10), r0l
+.Lcat_lo_dig:
+	add.b	#'0', r0l
+	mov.b	r0l, @er2+
+	dec.b	r3l
+	bne	.Lcat_1900_hex:16
+
+	mov.b	#';', r0l
+	mov.b	r0l, @er2+
+	add.l	#MENU_BUS_BITMAP_BYTES, er7
+
+	mov.b	#(6 + MENU_BUS_BITMAP_BYTES * 2 + 1), r0l
+	ldm.l	@er7+, er4-er6
+	add.l	#16, er7
+	jmp	@cat_send_reply:24
 
 .Lcat_stock:
 	ldm.l	@er7+, er0-er3
@@ -960,6 +1138,7 @@ _mb_api_get_desc:
 ; Out: r0l = 1 (Z=0) if editable & active; 0 (Z=1) if uninstalled or READ_ONLY
 _mb_api_step_and_commit:
 	stm.l	er4-er6, @-er7
+	mov.b	r0l, r5l		; physical slot_k (0..95)
 	bsr	mb_get_slot_by_k:16
 	mov.l	er0, er4
 	beq	.Lapi_sac_fail:16
@@ -969,12 +1148,16 @@ _mb_api_step_and_commit:
 	bne	.Lapi_sac_fail:16
 
 	bsr	mb_step_desc:16
-	beq	.Lapi_sac_ok:16		; already clamped -> skip COMMIT, still return 1
+	beq	.Lapi_sac_ok:16		; already clamped -> skip COMMIT & bitmap write, still return 1
 
 	mov.b	#MB_OP_COMMIT, r0l
 	sub.b	r0h, r0h
 	mov.l	er4, er1
 	bsr	mb_call_op:16
+
+	mov.b	r5l, r0l
+	sub.b	r0h, r0h		; clear bit to 0 (user-pinned)
+	bsr	mb_bitmap_update_slot:16
 
 	mov.b	@(MB_OFF_KIND_FLAGS:16, er4), r0l
 	btst	#5, r0l			; MB_FLAG_VFO_REFRESH

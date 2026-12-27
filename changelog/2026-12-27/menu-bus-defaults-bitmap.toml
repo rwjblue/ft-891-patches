@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["menu-bus"]
+summary = "Updated `menu-bus` (`1.1.0`, simulator tested; `1.0.0` radio tested) to add a 12-byte FRAM accept-defaults bitmap (`0x5ed0..0x5edc`, active-high on erased `0xFF` FRAM with zero boot writes) tracking whether each Menu `19-01`–`19-96` setting accepts future recommended defaults (`1`) or has been user-pinned (`0`), restoring `[CLAR]` + `MULTI` resets back to accept-defaults (`1`), and adding live CAT `EX1900;` bitmap read (`EX1900<24 hex>;`) and `EX1900R<NN>;` single-slot reset."
+links = []
