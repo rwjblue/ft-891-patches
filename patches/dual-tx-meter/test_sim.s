@@ -141,6 +141,12 @@ op_tx_meter2_mode:
 	.global op_tx_meter2_value
 op_tx_meter2_value:
 	.space 1
+	.global op_cw_decode_flags
+op_cw_decode_flags:
+	.space 1
+	.global op_sub_text_line
+op_sub_text_line:
+	.space 15
 
 	.align 4
 	.global lcd_page4_base
@@ -158,11 +164,21 @@ sim_sprite_w:
 	.space 1
 sim_sprite_h:
 	.space 1
+sim_text_x:
+	.space 1
+sim_text_ybit:
+	.space 1
+sim_text_count:
+	.space 1
+sim_rendered_text:
+	.space 16
 status_badge_calls:
 	.space 1
 sub_display_calls:
 	.space 1
 blit_7px_calls:
+	.space 1
+small_text_calls:
 	.space 1
 
 	.section .text
@@ -255,6 +271,56 @@ draw_sub_display_area:
 	mov.b	@sub_display_calls:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @sub_display_calls:24
+	rts
+
+; Stub: stock load_text_descriptor (matches PANEL 0x005062 exact layout)
+	.global load_text_descriptor
+load_text_descriptor:
+	mov.b	@er5+, r0l
+	mov.b	r0l, @sim_text_x:24
+	mov.b	@er5+, r0l
+	mov.b	r0l, @sim_text_ybit:24
+	mov.l	@er5+, er2
+	mov.l	@er5+, er1
+	mov.b	@er5+, r0l
+	mov.b	r0l, @sim_text_count:24
+	rts
+
+; Stub: stock render_text_small_6px (copies sim_text_count chars from er1 into
+; sim_rendered_text, paints 5 cols x 0x2a at er2 + x + 6*i for non-space chars,
+; and intentionally clobbers er4..er6 like real glyph_render_small_6px)
+	.global render_text_small_6px
+render_text_small_6px:
+	mov.b	@small_text_calls:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @small_text_calls:24
+	sub.l	er0, er0
+	mov.b	@sim_text_x:24, r0l
+	add.l	er0, er2			; er2 = page4 + x
+	mov.l	#sim_rendered_text, er3
+	mov.b	@sim_text_count:24, r4l
+.Lrts_char:
+	cmp.b	#0, r4l
+	beq	.Lrts_done:8
+	mov.b	@er1+, r0l
+	mov.b	r0l, @er3+
+	mov.b	#0x00, r0h
+	cmp.b	#0x20, r0l
+	beq	.Lrts_paint:8
+	mov.b	#0x2a, r0h			; bits 1,3,5 -> inside y=33..37
+.Lrts_paint:
+	mov.b	#5, r5l
+.Lrts_col:
+	mov.b	r0h, @er2+
+	dec.b	r5l
+	bne	.Lrts_col:8
+	inc.l	#1, er2				; 1-px inter-char gap (6-px pitch)
+	dec.b	r4l
+	bra	.Lrts_char:8
+.Lrts_done:
+	mov.l	#0x77777777, er4
+	mov.l	#0x88888888, er5
+	mov.l	#0x99999999, er6
 	rts
 
 ; Stub: stock load_sprite_descriptor (matches PANEL 0x005084 exact layout)
@@ -719,6 +785,157 @@ _main:
 	cmp.b	#0, r0l
 	bne	.Lfail_8:16
 
+	; === Test 9: Page-4 Horizontal Split with cw-decode active (byte 172 bit 0) ===
+	; Populate 15-char op_sub_text_line = "ABCDE  CQ N1RWJ" -> last 10 chars = "  CQ N1RWJ"
+	mov.l	#op_sub_text_line, er2
+	mov.b	#'A', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'B', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'C', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'D', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'E', r0l
+	mov.b	r0l, @er2+
+	mov.b	#' ', r0l
+	mov.b	r0l, @er2+
+	mov.b	#' ', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'C', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'Q', r0l
+	mov.b	r0l, @er2+
+	mov.b	#' ', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'N', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'1', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'R', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'W', r0l
+	mov.b	r0l, @er2+
+	mov.b	#'J', r0l
+	mov.b	r0l, @er2
+
+	; Upper bits of byte 172 without bit 0 (0xfe) must stay full-width (no text call)
+	mov.b	#0xfe, r0l
+	mov.b	r0l, @op_cw_decode_flags:24
+	mov.b	#0x80, r0l			; active | PO
+	mov.b	r0l, @op_tx_meter2_mode:24
+	mov.b	#0x00, r0l
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	mov.b	@small_text_calls:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+138:24, r0l
+	cmp.b	#0x7f, r0l
+	bne	.Lfail_10:16
+
+	; Split mode: byte 172 = 0xa1 (bit 0 set), SWR val=0 -> 1-col floor, ticks 8/16/24
+	mov.b	#0xa1, r0l
+	mov.b	r0l, @op_cw_decode_flags:24
+	mov.b	#0x82, r0l			; active | SWR
+	mov.b	r0l, @op_tx_meter2_mode:24
+	mov.b	#0x00, r0l
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	jsr	@check_page4_guards
+	cmp.b	#0, r0l
+	bne	.Lfail_10:16
+	mov.b	@small_text_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_text_x:24, r0l
+	cmp.b	#77, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_text_ybit:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_text_count:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_rendered_text+2:24, r0l	; 'C' from "  CQ N1RWJ"
+	cmp.b	#'C', r0l
+	bne	.Lfail_10:16
+	mov.b	@sim_rendered_text+9:24, r0l	; 'J'
+	cmp.b	#'J', r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+41:24, r0l
+	cmp.b	#0x7f, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+42:24, r0l	; SWR 1-col floor
+	cmp.b	#0x5d, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+43:24, r0l
+	cmp.b	#0x41, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+50:24, r0l	; 42 + 8
+	cmp.b	#0x63, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+58:24, r0l	; 42 + 16
+	cmp.b	#0x63, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+66:24, r0l	; 42 + 24
+	cmp.b	#0x63, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+74:24, r0l	; right border
+	cmp.b	#0x7f, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+75:24, r0l	; 2-px blank gap
+	cmp.b	#0x00, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+76:24, r0l
+	cmp.b	#0x00, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+135:24, r0l	; last painted col of 'J'
+	cmp.b	#0x2a, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+136:24, r0l	; trailing blank col
+	cmp.b	#0x00, r0l
+	bne	.Lfail_10:16
+
+	; Split mode: PO val=128 -> 16 filled cols (x=42..57), middle tick at x=58
+	mov.b	#0x01, r0l
+	mov.b	r0l, @op_cw_decode_flags:24
+	mov.b	#0x80, r0l			; active | PO
+	mov.b	r0l, @op_tx_meter2_mode:24
+	mov.b	#0x80, r0l			; 128
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	mov.b	@lcd_page4_base+57:24, r0l	; col 15 filled
+	cmp.b	#0x5d, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+58:24, r0l	; col 16 tick
+	cmp.b	#0x63, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+59:24, r0l	; col 17 empty
+	cmp.b	#0x41, r0l
+	bne	.Lfail_10:16
+
+	; Split mode: PO val=255 -> all 32 inner cols filled (x=42..73), right border x=74
+	mov.b	#0xff, r0l
+	mov.b	r0l, @op_tx_meter2_value:24
+	jsr	@seed_page4
+	jsr	@_dtm_panel_hook
+	jsr	@check_page4_guards
+	cmp.b	#0, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+73:24, r0l	; col 31 filled
+	cmp.b	#0x5d, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+74:24, r0l	; right border
+	cmp.b	#0x7f, r0l
+	bne	.Lfail_10:16
+	mov.b	@lcd_page4_base+75:24, r0l	; gap untouched
+	cmp.b	#0x00, r0l
+	bne	.Lfail_10:16
+
 	; Verify callee-saved registers er4..er6 survived every call
 	cmp.l	#0x11223344, er4
 	bne	.Lfail_9:16
@@ -728,6 +945,10 @@ _main:
 	bne	.Lfail_9:16
 
 	sub.b	r0l, r0l
+	rts
+
+.Lfail_10:
+	mov.b	#10, r0l
 	rts
 
 .Lfail_1:

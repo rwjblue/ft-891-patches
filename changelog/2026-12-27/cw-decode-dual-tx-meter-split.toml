@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["cw-decode", "dual-tx-meter"]
+summary = "Add automatic Page-4 horizontal split coexistence between CW Send Decoder (`cw-decode` 1.1.0, MAIN-only) and Dual TX Meters (`dual-tx-meter` 1.2.0, MAIN + PANEL): `cw-decode` advertises an active CW sub-line in `0x20` payload byte `172` bit `0` (`MAIN 0xFF2540` → `PANEL 0xFF2A07`), and `dual-tx-meter` PANEL renders a compact 34-column secondary meter (`x=41..74`, 32 inner columns with quarter-scale ticks) beside the last 10 CW characters in `small_6px` (`x=77..136`, `y=33..37`) during CW TX while keeping Page 5 softkeys untouched, smoothly expanding back to the full 15-character ticker on RX and keeping the full 96-column secondary meter on non-CW TX or when `cw-decode` is OFF/idle. Mixed-flash compatible with stock PANEL and earlier builds. Simulator tested."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/346"]

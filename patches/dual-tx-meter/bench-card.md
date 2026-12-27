@@ -18,7 +18,7 @@ Only the MAIN portions of this patch and `voltmeter` were installed. No PANEL or
   - `mise -E h8 run build-patch patches/menu-bus/patch.toml --image "$MAIN" --stackable --out /tmp/ft891_menu_bus.patch.json`
   - `mise -E h8 run build-patch patches/dual-tx-meter/patch.toml --image "$MAIN" --image "$PANEL" --stackable --out /tmp/ft891_dual_tx_meter.patch.json`
 - [ ] Confirmed `891flash` (`ft891patch`) accepts stacking `ft891_menu_bus.patch.json` + `ft891_dual_tx_meter.patch.json` alongside `ft891_voltmeter.patch.json` (and any `key-bus` patches) with zero region overlaps.
-- [ ] Flashed both patched MAIN (`AH065_M_V0110`) and PANEL (`AH065_P_V0101`) images via `891flash` (if upgrading from v1.0.0, PANEL is unchanged and only MAIN needs updating) and confirmed clean power-on boot.
+- [ ] Flashed both patched MAIN (`AH065_M_V0110`) and PANEL (`AH065_P_V0101`) images via `891flash` (v1.2.0 updates PANEL for `cw-decode` Page-4 horizontal split coexistence) and confirmed clean power-on boot.
 - [ ] Connected radio to a 50 Ω dummy load at low power (e.g., 10 W CW / RTTY or SSB) before keying PTT.
 
 ## Functional checks (`AUTO` default)
@@ -49,6 +49,7 @@ Only the MAIN portions of this patch and `voltmeter` were installed. No PANEL or
 
 ## Non-regression & coexistence checks
 
+- [ ] **Stack with `cw-decode` `1.1.0+`:** Enable Menu `19-10 CW DECODE = SEND` and break-in ON in CW mode. Key CW into a dummy load and confirm Page 4 splits cleanly into the compact secondary meter bar (`x=41..74`) on the left and the last 10 live CW characters (`small_6px`, `x=77..136`) on the right with Page 5 softkeys untouched; confirm returning to RX expands back to the full 15-character ticker, and confirm USB TX or `CW DECODE = OFF` uses the full 96-column bar.
 - [ ] **Stack with `voltmeter`:** Confirm `13.8V` in top-right (Page 0) remains crisp on both RX and TX with zero overlap against Page 4's secondary meter.
 - [ ] **Side badges & soft keys:** Confirm left/right Page 4 badges (`x=0..19`, `x=140..159`, e.g. `SQL`, `NAR`, `SPL`, `VOX`) and Page 5 soft-key boxes (`[A]`/`[B]`/`[C]`) have no clipped or smeared pixels on TX.
 - [ ] **Overlays during TX:** Trigger a `WAIT` or toast overlay (or high-SWR test at minimal power) and confirm overlays draw cleanly on top of Page 4.

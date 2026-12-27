@@ -1,12 +1,12 @@
 name = "FT-891 CW Send Decoder"
-version = "1.0.0"
-note = "Display the last 15 characters of live CW sending, including sidetone-only practice with stock break-in OFF. Menu 19-10 defaults to OFF; no receive decoding and no PANEL or DSP changes."
+version = "1.1.0"
+note = "Display the last 15 characters of live CW sending, including sidetone-only practice with stock break-in OFF. Menu 19-10 defaults to OFF; advertises active sub-line in 0x20 payload byte 172 bit 0 (MAIN 0xff2540 -> PANEL 0xff2a07) for Page-4 split coexistence with dual-tx-meter 1.2+; no receive decoding and no PANEL or DSP changes."
 requires = ["menu-bus", "display-bus", "function-pages", "lifecycle-bus"]
 
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "Verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26): live CW send decoding confirmed on hardware; known stack UX overlap with dual-tx-meter covering the page-4 sub-display during TX."
+note = "v1.0.0 verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26); v1.1.0 adds 0x20 payload byte 172 bit 0 (CW_DECODE_LINE_ACTIVE) for dual-tx-meter Page-4 split coexistence (simulator tested)."
 
 [[menu_items]]
 menu = "19-10"
@@ -51,7 +51,7 @@ release = "01-10"
 address = 0x52800
 sources = ["entry.s"]
 over = "erased"
-size = 1212
+size = 1232
 
 # Final CW scheduler call: observe the completed keyer decision after stock.
 [[target.main.hook]]

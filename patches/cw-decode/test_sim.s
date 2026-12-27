@@ -23,7 +23,7 @@ cat_control_flags:     .byte 0
 io_phdr:               .byte 0
 contact:               .byte 0
 calls:                 .byte 0
-frame:                 .space 57
+frame:                 .space 183
 
 	.text
 	.global _main, cw_keying_task, cw_calc_dot_ticks, fram_read_block, fram_write_block
@@ -102,17 +102,40 @@ _main:
 	jsr @_cw_observe:24
 	dec.b r4l
 	bne .Lgap
+	; Seed upper bits of payload byte 172 (@(173, er1)) to prove only bit 0 is touched.
+	put frame+173, 0xaa
 	mov.l #frame, er1
 	jsr @_cw_display:24
 	expect frame+37, 1
 	expect frame+42, 32
 	expect frame+56, 'E'
+	expect frame+173, 0xab       ; bit 0 set (CW_DECODE_LINE_ACTIVE), bits 7..1 preserved
 
-	; An occupied sub-line must not be touched.
+	; An occupied sub-line must not be touched, and byte 172 bit 0 must be cleared.
 	put frame+56, 'X'
+	put frame+173, 0xab
 	mov.l #frame, er1
 	jsr @_cw_display:24
 	expect frame+56, 'X'
+	expect frame+173, 0xaa       ; bit 0 cleared while preserving bits 7..1
+
+	; An active overlay must also yield and clear byte 172 bit 0.
+	put frame+37, 0
+	put frame+8, 0x01
+	put frame+173, 0x55
+	mov.l #frame, er1
+	jsr @_cw_display:24
+	expect frame+37, 0
+	expect frame+173, 0x54
+
+	; Inactive source (OFF / cleared) must clear byte 172 bit 0.
+	put frame+8, 0
+	put state+3, 0
+	put frame+173, 0x01
+	mov.l #frame, er1
+	jsr @_cw_display:24
+	expect frame+37, 0
+	expect frame+173, 0x00
 
 	sub.b r0l, r0l
 	rts

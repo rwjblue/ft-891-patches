@@ -34,23 +34,33 @@
 #define DTM_FRAM_MAGIC 0xabu
 
 #define DTM_MODE_ACTIVE_BIT 0x80u
+#define DTM_CW_LINE_ACTIVE_BIT 0x01u
 
 #define DTM_RADIO_ALIGN_BIT 0x80u
 #define DTM_WAIT_TX_BIT     0x80u
 #define DTM_TUNER_MUTE_BIT  0x02u
 #define DTM_IO_TX_KEY_BIT   0x04u
 
-#define DTM_LCD_WIDTH       160u
-#define DTM_BADGE_X         21u
-#define DTM_BADGE_W         19u
-#define DTM_BAR_X           41u
-#define DTM_BAR_TOTAL_W     98u
-#define DTM_BAR_INNER_W     96u
+#define DTM_LCD_WIDTH         160u
+#define DTM_BADGE_X           21u
+#define DTM_BADGE_W           19u
+#define DTM_BAR_X             41u
+#define DTM_BAR_TOTAL_W       98u
+#define DTM_BAR_INNER_W       96u
+#define DTM_SPLIT_BAR_TOTAL_W 34u
+#define DTM_SPLIT_BAR_INNER_W 32u
+#define DTM_SPLIT_TEXT_X      77u
+#define DTM_SPLIT_TEXT_YBIT   1u
+#define DTM_SPLIT_TEXT_LEN    10u
+#define DTM_SPLIT_TEXT_PITCH  6u
+#define DTM_SPLIT_GLYPH_W     5u
+#define DTM_SUB_TEXT_LEN      15u
 
 #define DTM_PIX_BORDER      0x7fu
 #define DTM_PIX_FILL        0x5du
 #define DTM_PIX_EMPTY       0x41u
 #define DTM_PIX_TICK        0x63u
+#define DTM_PIX_TEXT_MODEL  0x2au /* bits 1,3,5 -> inside y=33..37 */
 
 typedef struct {
     uint8_t radio_mode_flags;      /* 0xff2023 (bit 7 = alignment/service) */
@@ -77,14 +87,21 @@ typedef struct {
 } DualTxMainState;
 
 typedef struct {
-    uint8_t op_tx_meter2_mode;     /* 0xff2a03 (bit 7 active, bits 2..0 scale) */
-    uint8_t op_tx_meter2_value;    /* 0xff2a04 (0..255) */
+    uint8_t op_tx_meter2_mode;              /* 0xff2a03 (bit 7 active, bits 2..0 scale) */
+    uint8_t op_tx_meter2_value;             /* 0xff2a04 (0..255) */
+    uint8_t op_cw_decode_flags;             /* 0xff2a07 (bit 0 = CW_DECODE_LINE_ACTIVE) */
+    uint8_t op_sub_text_line[DTM_SUB_TEXT_LEN]; /* 0xff2984..0xff2992 */
     uint8_t badge_bitmaps[DTM_SCALE_MAX][DTM_BADGE_W];
-    uint8_t page4[DTM_LCD_WIDTH];  /* 0xff2776..0xff2815 */
+    uint8_t page4[DTM_LCD_WIDTH];           /* 0xff2776..0xff2815 */
 
     uint8_t stock_sub_display_calls;
     uint8_t badge_blit_calls;
     uint8_t last_badge_idx;
+    uint8_t small_text_calls;
+    uint8_t last_text_x;
+    uint8_t last_text_ybit;
+    uint8_t last_text_len;
+    char last_text[DTM_SPLIT_TEXT_LEN];
 } DualTxPanelState;
 
 static inline void dtm_ensure_loaded(DualTxMainState *s) {
@@ -185,8 +202,12 @@ static inline void dtm_main_hook(DualTxMainState *s) {
     s->payload_tail[7] = val;
 }
 
-static inline uint8_t dtm_panel_scale_cols(uint8_t mode_idx, uint8_t raw_val) {
-    uint16_t prod = (uint16_t)((uint16_t)raw_val * DTM_BAR_INNER_W);
+static inline uint8_t dtm_panel_scale_cols_width(
+    uint8_t mode_idx,
+    uint8_t raw_val,
+    uint8_t inner_w
+) {
+    uint16_t prod = (uint16_t)((uint16_t)raw_val * inner_w);
     uint8_t cols = (uint8_t)(prod >> 8);
     if ((prod & 0xffu) >= 0x80u) {
         cols++;
@@ -195,10 +216,14 @@ static inline uint8_t dtm_panel_scale_cols(uint8_t mode_idx, uint8_t raw_val) {
         if (mode_idx == DTM_SCALE_SWR) {
             cols = 1u;
         }
-    } else if (cols > DTM_BAR_INNER_W) {
-        cols = DTM_BAR_INNER_W;
+    } else if (cols > inner_w) {
+        cols = inner_w;
     }
     return cols;
+}
+
+static inline uint8_t dtm_panel_scale_cols(uint8_t mode_idx, uint8_t raw_val) {
+    return dtm_panel_scale_cols_width(mode_idx, raw_val, DTM_BAR_INNER_W);
 }
 
 static inline void dtm_panel_hook(DualTxPanelState *s) {
@@ -219,21 +244,43 @@ static inline void dtm_panel_hook(DualTxPanelState *s) {
     s->badge_blit_calls++;
     s->last_badge_idx = mode_idx;
 
-    /* Draw 98-column framed bar at Page 4 x=41..138 */
-    uint8_t draw_cols = dtm_panel_scale_cols(mode_idx, s->op_tx_meter2_value);
+    /* Choose full-width (96 inner cols) vs CW-split (32 inner cols) */
+    int split = (s->op_cw_decode_flags & DTM_CW_LINE_ACTIVE_BIT) != 0u;
+    uint8_t inner_w = split ? DTM_SPLIT_BAR_INNER_W : DTM_BAR_INNER_W;
+    uint8_t tick1 = (uint8_t)(inner_w / 4u);
+    uint8_t tick2 = (uint8_t)(inner_w / 2u);
+    uint8_t tick3 = (uint8_t)(tick1 + tick2);
+
+    uint8_t draw_cols = dtm_panel_scale_cols_width(mode_idx, s->op_tx_meter2_value, inner_w);
     s->page4[DTM_BAR_X] = DTM_PIX_BORDER;
-    for (uint8_t col = 0u; col < DTM_BAR_INNER_W; col++) {
+    for (uint8_t col = 0u; col < inner_w; col++) {
         uint8_t pix;
         if (col < draw_cols) {
             pix = DTM_PIX_FILL;
-        } else if (col == 24u || col == 48u || col == 72u) {
+        } else if (col == tick1 || col == tick2 || col == tick3) {
             pix = DTM_PIX_TICK;
         } else {
             pix = DTM_PIX_EMPTY;
         }
         s->page4[DTM_BAR_X + 1u + col] = pix;
     }
-    s->page4[DTM_BAR_X + DTM_BAR_TOTAL_W - 1u] = DTM_PIX_BORDER;
+    s->page4[DTM_BAR_X + 1u + inner_w] = DTM_PIX_BORDER;
+
+    if (split) {
+        s->small_text_calls++;
+        s->last_text_x = DTM_SPLIT_TEXT_X;
+        s->last_text_ybit = DTM_SPLIT_TEXT_YBIT;
+        s->last_text_len = DTM_SPLIT_TEXT_LEN;
+        memcpy(s->last_text, &s->op_sub_text_line[5], DTM_SPLIT_TEXT_LEN);
+        for (uint8_t i = 0u; i < DTM_SPLIT_TEXT_LEN; i++) {
+            uint8_t ch = s->op_sub_text_line[5u + i];
+            uint8_t pix = (ch != ' ' && ch != 0u) ? DTM_PIX_TEXT_MODEL : 0x00u;
+            uint8_t base = (uint8_t)(DTM_SPLIT_TEXT_X + i * DTM_SPLIT_TEXT_PITCH);
+            for (uint8_t g = 0u; g < DTM_SPLIT_GLYPH_W; g++) {
+                s->page4[base + g] = (uint8_t)((s->page4[base + g] & 0xc1u) | (pix & 0x3eu));
+            }
+        }
+    }
 }
 
 #endif /* FT891_DUAL_TX_METER_H */

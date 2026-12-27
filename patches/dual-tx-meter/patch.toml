@@ -1,6 +1,6 @@
 name = "FT-891 Dual TX Meters (MAIN + PANEL)"
-version = "1.1.0"
-note = "Displays two live TX meters simultaneously on the operating screen with Menu 19-14 DUAL TX MTR / CAT EX1914 (AUTO default smart auto-pairing: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO; or explicit PO, ALC, SWR, COMP, ID independent of F-LIST MTR) by carrying 2 bytes in unused 0x20 payload offsets 168..169 (MAIN 0xff253c..0xff253d -> PANEL 0xff2a03..0xff2a04) and drawing a compact 7-px framed bar with stock 19x7 badges on Page 4 (x=21..138) on TX only. Restores stock sub-VFO/Clarifier on RX. Requires menu-bus (MAIN only; PANEL stays wire-compatible with 1.0.0); uses 4 B MAIN RAM (0xff9594..0xff9597) and 2 B FRAM (0x5b7e..0x5b7f); stacks cleanly with voltmeter, key-bus, menu-favorites, shift-multi, and softkey-pages."
+version = "1.2.0"
+note = "Displays two live TX meters simultaneously on the operating screen with Menu 19-14 DUAL TX MTR / CAT EX1914 (AUTO default smart auto-pairing: PO+SWR, SWR+PO, ALC+PO, COMP+ALC, ID+PO; or explicit PO, ALC, SWR, COMP, ID independent of F-LIST MTR) by carrying 2 bytes in unused 0x20 payload offsets 168..169 (MAIN 0xff253c..0xff253d -> PANEL 0xff2a03..0xff2a04) and drawing a compact 7-px framed bar with stock 19x7 badges on Page 4 (x=21..138) on TX only. When cw-decode 1.1+ sets payload byte 172 bit 0 (MAIN 0xff2540 -> PANEL 0xff2a07), automatically splits Page 4 into a 34-col compact bar (x=41..74, 32 inner cols) and the last 10 CW characters in PANEL small_6px font (x=77..136, y=33..37) while keeping Page 5 softkeys untouched. Restores stock sub-VFO/Clarifier (or full 15-char CW ticker) on RX. Requires menu-bus (MAIN only); uses 4 B MAIN RAM (0xff9594..0xff9597) and 2 B FRAM (0x5b7e..0x5b7f); stacks cleanly with cw-decode, voltmeter, key-bus, menu-favorites, shift-multi, and softkey-pages."
 requires = ["menu-bus"]
 
 [[menu_items]]
@@ -78,7 +78,7 @@ release = "01-01"
 address = 0x10000
 sources = ["panel_entry.s"]
 over = "erased"
-size = 200
+size = 232
 
 # draw_operating_screen: jsr draw_sub_display_area (0x004e18)
 [[target.panel.hook]]
@@ -89,8 +89,12 @@ symbol = "_dtm_panel_hook"
 [target.panel.symbols]
 meter_badge_desc_ptrs = 0x001d10
 draw_sub_display_area = 0x004e18
+load_text_descriptor = 0x005062
 load_sprite_descriptor = 0x005084
+render_text_small_6px = 0x005814
 blit_sprite_7px = 0x0058e2
 lcd_page4_base = 0xff2776
+op_sub_text_line = 0xff2984
 op_tx_meter2_mode = 0xff2a03
 op_tx_meter2_value = 0xff2a04
+op_cw_decode_flags = 0xff2a07
