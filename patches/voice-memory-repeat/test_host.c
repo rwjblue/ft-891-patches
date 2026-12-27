@@ -12,7 +12,7 @@ static void init_op_frame(uint8_t frame[183], uint8_t overlay_flags, const char 
 
 static vmr_state_t idle_ssb_radio(void) {
     vmr_state_t s = {0};
-    s.menu_beacon_interval = 5u; /* 5 s */
+    memset(s.fram, 0xff, sizeof(s.fram)); /* erased FRAM */
     s.operating_mode = 1u;       /* USB */
     s.ssb_mode_option_flags = 0x02u; /* F-LIST PB (voice TX) enabled */
     s.rx_hz = 14250000u;
@@ -21,6 +21,7 @@ static vmr_state_t idle_ssb_radio(void) {
     s.io_port2 = 0xffu;          /* all active-low PTT/CW pins idle */
     s.tx_band_allowed = 1u;
     vmr_lifecycle(&s, VMR_EVENT_INIT);
+    assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_5S) == VMR_DELAY_5S);
     return s;
 }
 
@@ -68,13 +69,63 @@ static void complete_one_cycle(vmr_state_t *s, uint16_t play_ticks, uint16_t rx_
 }
 
 int main(void) {
-    /* 1. Stock 04-04 BEACON INTERVAL encoding across all 256 values */
-    assert(vmr_interval_seconds(0u) == 0u);
-    assert(vmr_interval_seconds(1u) == 1u);
-    assert(vmr_interval_seconds(5u) == 5u);
-    assert(vmr_interval_seconds(240u) == 240u);
-    assert(vmr_interval_seconds(241u) == 270u);
-    assert(vmr_interval_seconds(255u) == 690u);
+    /* 1. Menu 19-18 VMR DELAY (16 presets) & Menu 19-19 VMR REPEATS (INF + 1..10) FRAM persistence */
+    {
+        vmr_state_t s = {0};
+        memset(s.fram, 0xff, sizeof(s.fram));
+        /* Erased FRAM -> defaults to delay 10s (6) and repeats INF (0) */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+        assert(s.fram_read_calls == 1u);
+        assert(vmr_effective_interval_seconds(&s) == 10u);
+        assert(vmr_get_repeat_limit(&s) == 0u);
+        /* Subsequent GETs use RAM cache without re-reading FRAM */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+        assert(s.fram_read_calls == 1u);
+        /* Out-of-range SET rejected for both items */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_COUNT) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, VMR_REPEATS_COUNT) == VMR_REPEATS_DEFAULT);
+        /* Check all 16 delay presets */
+        const uint16_t expected_secs[VMR_DELAY_COUNT] = {
+            1u, 2u, 3u, 4u, 5u, 8u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
+        };
+        for (uint8_t p = 0u; p < VMR_DELAY_COUNT; ++p) {
+            assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, p) == p);
+            assert(vmr_effective_interval_seconds(&s) == expected_secs[p]);
+        }
+        /* Check all 11 repeat presets (0=INF, 1..10) */
+        for (uint8_t r = 0u; r < VMR_REPEATS_COUNT; ++r) {
+            assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, r) == r);
+            assert(vmr_get_repeat_limit(&s) == r);
+        }
+        /* Persist 5m (15) + 5 repeats (5) together to FRAM and reload after cold-boot RAM clear */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_5M) == VMR_DELAY_5M);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, 5u) == 5u);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_COMMIT, 0u) == 5u);
+        assert(s.fram_write_calls == 1u);
+        uint8_t expected_packed = (uint8_t)((5u << 4) | VMR_DELAY_5M);
+        assert(s.fram[0] == VMR_FRAM_TAG && s.fram[1] == VMR_FRAM_VER &&
+               s.fram[2] == expected_packed && s.fram[3] == (uint8_t)(~expected_packed));
+        s.cfg_magic = 0u;
+        s.delay_preset = 0u;
+        s.repeat_limit = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_5M);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == 5u);
+        assert(vmr_effective_interval_seconds(&s) == 300u);
+        assert(vmr_get_repeat_limit(&s) == 5u);
+        /* Invalid high nibble (>= 11) or corrupt complement -> falls back to defaults (10s, INF) */
+        s.fram[2] = 0xb6u; /* repeats = 11 (out of range) */
+        s.fram[3] = (uint8_t)(~0xb6u);
+        s.cfg_magic = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+        s.fram[2] = expected_packed;
+        s.fram[3] = (uint8_t)((~expected_packed) ^ 0x01u);
+        s.cfg_magic = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+    }
 
     /* 2. Cold boot / warm restart never armed */
     {
@@ -168,9 +219,12 @@ int main(void) {
     /* 6. Refusal conditions on initial start */
     {
         vmr_state_t base = idle_ssb_radio();
-        /* OFF interval */
-        vmr_state_t s = base; s.menu_beacon_interval = 0u;
-        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u);
+        /* Out-of-the-box erased FRAM loads default 10s (preset 6) on first arm */
+        vmr_state_t s = base;
+        s.cfg_magic = 0u;
+        memset(s.fram, 0xff, sizeof(s.fram));
+        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_REQUEST_START);
+        assert(s.delay_preset == VMR_DELAY_DEFAULT);
         /* F-LIST PB off (local monitor only, no TX) */
         s = base; s.ssb_mode_option_flags = 0x00u;
         arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u);
@@ -245,21 +299,37 @@ int main(void) {
         s = idle_ssb_radio(); arm_from_softkey(&s, 0u); vmr_turn(&s); assert(s.state == VMR_STATE_IDLE);
         s = idle_ssb_radio(); arm_from_softkey(&s, 0u); s.dsp_link_flags = 0u; vmr_lifecycle(&s, VMR_EVENT_TICK); assert(s.state == VMR_STATE_IDLE);
 
-        /* Repeat-count cap & countdown formatting: RPT 5s / RPT10s / RPT99s / RPT>99 */
+        /* Live per-second countdown formatting: R 5:00 / R 4:59 / R 1:00 / RPT59s / RPT10s / RPT 1s */
         s = idle_ssb_radio();
-        s.menu_beacon_interval = 240u; /* >99 banner check too */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_5M) == VMR_DELAY_5M);
         arm_from_softkey(&s, 4u);
         complete_one_cycle(&s, 2000u, 1u); /* full 20 s slot */
+        assert(s.listen_secs == 300u);
         {
             uint8_t frame[183];
             init_op_frame(frame, 0x00u, "      ");
             assert(vmr_display_frame(&s, frame) == 1);
-            assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT>99", 6) == 0);
+            assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "R 5:00", 6) == 0);
 
-            s.listen_secs = 99u;
+            s.listen_secs = 299u;
             init_op_frame(frame, 0x00u, "      ");
             assert(vmr_display_frame(&s, frame) == 1);
-            assert(memcmp(&frame[163], "RPT99s", 6) == 0);
+            assert(memcmp(&frame[163], "R 4:59", 6) == 0);
+
+            s.listen_secs = 90u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "R 1:30", 6) == 0);
+
+            s.listen_secs = 60u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "R 1:00", 6) == 0);
+
+            s.listen_secs = 59u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "RPT59s", 6) == 0);
 
             s.listen_secs = 10u;
             init_op_frame(frame, 0x00u, "      ");
@@ -272,32 +342,67 @@ int main(void) {
             assert(memcmp(&frame[163], "RPT 1s", 6) == 0);
         }
 
+        /* Default INF (19-19 = 0): continues past 10 repeats (12 repeats = 13 plays) until cancelled */
         s = idle_ssb_radio();
-        s.menu_beacon_interval = 30u; /* 30 s listen gap -> 5 full 20 s repeats = 270 s total */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_30S) == VMR_DELAY_30S);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_INF_OPT);
         arm_from_softkey(&s, 0u);
-        assert(s.repeats_remaining == VMR_MAX_REPEATS);
-        for (unsigned r = 0; r < VMR_MAX_REPEATS; ++r) {
+        assert(s.repeats_remaining == VMR_REPEATS_INF);
+        for (unsigned r = 0; r < 12u; ++r) {
             complete_one_cycle(&s, 2000u, 5u);
-            assert(s.state == VMR_STATE_LISTEN);
+            assert(s.state == VMR_STATE_LISTEN && s.listen_secs == 30u);
             for (unsigned t = 0; t < 3000u; ++t) {
                 vmr_lifecycle(&s, VMR_EVENT_TICK);
             }
             assert(s.state == VMR_STATE_REQUEST_START);
         }
-        assert(s.dvs_play_calls == (uint16_t)(1u + VMR_MAX_REPEATS));
-        assert(s.repeats_remaining == 0u);
-        /* Final play completes and RX recovers -> auto-disarms straight to IDLE (no trailing listen) */
+        assert(s.dvs_play_calls == 13u && s.repeats_remaining == VMR_REPEATS_INF);
+        /* Operator key press cancels cleanly */
+        assert(vmr_modal_key(&s, VMR_KEY_A, 0u) == 1u);
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
+
+        /* Finite repeat counts (19-19 = 1 and 19-19 = 3) stop cleanly after N repeats (N+1 plays) */
+        const uint8_t finite_counts[2] = { 1u, 3u };
+        for (unsigned ci = 0; ci < 2u; ++ci) {
+            uint8_t n = finite_counts[ci];
+            s = idle_ssb_radio();
+            assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_1S) == VMR_DELAY_1S);
+            assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, n) == n);
+            arm_from_softkey(&s, 0u);
+            assert(s.repeats_remaining == n);
+            for (unsigned r = 0; r < n; ++r) {
+                complete_one_cycle(&s, 50u, 2u);
+                assert(s.state == VMR_STATE_LISTEN && s.listen_secs == 1u);
+                for (unsigned t = 0; t < 100u; ++t) {
+                    vmr_lifecycle(&s, VMR_EVENT_TICK);
+                }
+                assert(s.state == VMR_STATE_REQUEST_START);
+            }
+            assert(s.dvs_play_calls == (uint16_t)(1u + n) && s.repeats_remaining == 0u);
+            /* Final play completes -> RX recovers -> auto-disarms straight to IDLE (no trailing listen) */
+            s.tx_rx_seq_state = 3u; s.wait_display_flags = 0x80u; s.io_phdr = 0x04u;
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_PLAYING);
+            s.dvs_dsp_ack_flags |= 0x01u; vmr_on_dvs_reply(&s);
+            s.dvs_dsp_ack_flags = 0u; s.dvs_channel_state = 0u; s.mox_flags &= (uint8_t)~0x10u;
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_WAIT_RX);
+            s.tx_rx_seq_state = 0u; s.wait_display_flags = 0u; s.io_phdr = 0u;
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_IDLE);
+            assert(s.dvs_play_calls == (uint16_t)(1u + n));
+        }
+
+        /* 25 s per-play DSP watchdog still aborts cleanly if EOF never arrives */
+        s = idle_ssb_radio();
+        arm_from_softkey(&s, 0u);
         s.tx_rx_seq_state = 3u; s.wait_display_flags = 0x80u; s.io_phdr = 0x04u;
         vmr_lifecycle(&s, VMR_EVENT_TICK);
         assert(s.state == VMR_STATE_PLAYING);
-        s.dvs_dsp_ack_flags |= 0x01u; vmr_on_dvs_reply(&s);
-        s.dvs_dsp_ack_flags = 0u; s.dvs_channel_state = 0u; s.mox_flags &= (uint8_t)~0x10u;
-        vmr_lifecycle(&s, VMR_EVENT_TICK);
-        assert(s.state == VMR_STATE_WAIT_RX);
-        s.tx_rx_seq_state = 0u; s.wait_display_flags = 0u; s.io_phdr = 0u;
-        vmr_lifecycle(&s, VMR_EVENT_TICK);
-        assert(s.state == VMR_STATE_IDLE);
-        assert(s.dvs_play_calls == (uint16_t)(1u + VMR_MAX_REPEATS));
+        for (uint16_t t = 0; t < VMR_PLAY_TIMEOUT_TICKS; ++t) {
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+        }
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
     }
 
     /* 9. Elecraft-style soft keys A/B/C assigned to CH1..CH5: short=once, long=repeat, tap=stop */

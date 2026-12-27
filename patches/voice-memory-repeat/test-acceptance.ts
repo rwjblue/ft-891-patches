@@ -2,12 +2,15 @@
  * Real-firmware dual-MCU acceptance tests for patches/voice-memory-repeat.
  *
  * Verifies real-firmware F-LIST stock pass-through, Elecraft-style soft-key
- * [A]/[B]/[C] short=one-shot vs long=repeat, DSP 0x47 wire commands, async
+ * [A]/[B]/[C] short=one-shot vs long=repeat, Menu 19-18 VMR DELAY / CAT EX1918
+ * (16 presets 1s..5m, default 10s) and Menu 19-19 VMR REPEATS / CAT EX1919
+ * (INF default, or 1..10) with FRAM persistence, DSP 0x47 wire commands, async
  * 0xC7 normal EOF and empty-slot replies through stock MAIN 0x0203DE/0x02046C,
- * full RX teardown before the 04-04 listen countdown, Display Bus slot 5
- * top-right PLAY status banner (RPT TX / RPT 5s..RPT99s / RPT>99) with
- * voltmeter coexistence, 5-repeat auto-disarm, safety cancellation, and
- * full-stack safety with softkey-pages P1/P2 and menu-favorites.
+ * full RX teardown before the listen countdown, Display Bus slot 5 top-right
+ * PLAY status banner (RPT TX / RPT 1s..RPT59s / R 1:00..R 5:00) with voltmeter
+ * coexistence, indefinite repeat (> 10 cycles) and finite repeat auto-disarm,
+ * safety cancellation, and full-stack safety with softkey-pages P1/P2 and
+ * menu-favorites.
  */
 
 import assert from "node:assert/strict";
@@ -24,6 +27,14 @@ const VMR_STATE = VMR_RAM + 2;
 const VMR_CH = VMR_RAM + 3;
 const VMR_PENDING_PRESS = VMR_RAM + 4;
 const VMR_REPEATS_REM = VMR_RAM + 12;
+const VMR_FRAM_ADDR = 0x5ecc;
+
+const VMR_REPEATS_INF = 0xff;
+const VMR_DELAY_1S = 0;
+const VMR_DELAY_5S = 4;
+const VMR_DELAY_10S = 6;
+const VMR_DELAY_15S = 7;
+const VMR_DELAY_5M = 15;
 
 const VMR_STATE_IDLE = 0;
 const VMR_STATE_PLAYING = 2;
@@ -123,15 +134,32 @@ class VoiceRepeatHelpers extends RadioTestCase {
     assert.ok((this.u8(0xff207a) & 0x02) !== 0, "F-LIST PB did not enable");
   }
 
-  protected setupUsbSimplex(intervalS = 5, options: { pbOn?: boolean } = {}): void {
+  protected setupUsbSimplex(
+    intervalS = 5,
+    options: { pbOn?: boolean; delayPreset?: number | null } = {},
+  ): void {
     const pbOn = options.pbOn ?? true;
-    const intervalStr = String(intervalS).padStart(3, "0");
     this.cat("FA014200000;", { waitMs: 100 });
     this.cat("MD02;", { waitMs: 100 });
     this.cat("ST0;", { waitMs: 100 });
     this.cat("EX05111;", { waitMs: 150 });
-    this.cat(`EX0404${intervalStr};`, { waitMs: 150 });
-    this.assertCat("EX0404;", `EX0404${intervalStr};`);
+    const preset =
+      options.delayPreset !== undefined
+        ? options.delayPreset
+        : intervalS === 1
+          ? VMR_DELAY_1S
+          : intervalS === 5
+            ? VMR_DELAY_5S
+            : intervalS === 10
+              ? VMR_DELAY_10S
+              : intervalS === 15
+                ? VMR_DELAY_15S
+                : VMR_DELAY_5S;
+    if (preset !== null) {
+      const presetStr = String(preset).padStart(2, "0");
+      this.cat(`EX1918${presetStr};`, { waitMs: 150 });
+      this.assertCat("EX1918;", `EX1918${presetStr};`);
+    }
     if (pbOn) this.enablePb();
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
   }
@@ -204,6 +232,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     "key-bus",
     "lifecycle-bus",
     "display-bus",
+    "menu-bus",
     "voice-memory-repeat",
   ] as const;
 
@@ -242,8 +271,8 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.assertWdtHealthy();
   }
 
-  test_long_hold_refused_when_interval_off_or_pb_off_or_wrong_mode_or_split(): void {
-    // 0. F-LIST PB OFF (local speaker monitor only, no TX)
+  test_long_hold_refused_when_pb_off_or_wrong_mode_or_split(): void {
+    // 1. F-LIST PB OFF (local speaker monitor only, no TX)
     this.setupUsbSimplex(5, { pbOn: false });
     assert.equal(this.u8(0xff207a) & 0x02, 0);
     this.assignChToSoftkey("CH1", "A");
@@ -252,18 +281,11 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.deepEqual(this.dvsCmdsSince(before), []);
 
-    // 1. Interval OFF (04-04 = 0)
-    this.setupUsbSimplex(0);
-    before = this.sim.dspSummary().cmdCount;
-    this.longHold("A", { holdMs: 1150, settleMs: 250 });
-    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
-    assert.deepEqual(this.dvsCmdsSince(before), []);
-
     // 2. CW mode (not USB/LSB -> passes straight through to stock CW memory)
+    this.setupUsbSimplex(5);
     this.cat("FA014060000;", { waitMs: 100 });
     this.cat("MD03;", { waitMs: 100 });
     this.cat("ST0;", { waitMs: 100 });
-    this.cat("EX0404005;", { waitMs: 150 });
     this.assertCat("MD0;", "MD03;");
     before = this.sim.dspSummary().cmdCount;
     this.longHold("A", { holdMs: 1150, settleMs: 250 });
@@ -275,7 +297,6 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.cat("FB014205000;", { waitMs: 100 });
     this.cat("MD02;", { waitMs: 100 });
     this.cat("ST1;", { waitMs: 100 });
-    this.cat("EX0404005;", { waitMs: 150 });
     this.assertCat("MD0;", "MD02;");
     this.assertCat("ST;", "ST1;");
     before = this.sim.dspSummary().cmdCount;
@@ -331,9 +352,8 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.advance(200);
     this.assertNoTopRightBanner();
 
-    // 3. Long hold A (~1 s) on operating screen -> arms repeat on CH1 with 5 repeats cap
+    // 3. Long hold A (~1 s) on operating screen -> arms repeat on CH1
     const cmds = this.armSoftkeyRepeat("A", 0);
-    assert.equal(this.u8(VMR_REPEATS_REM), 5);
     assert.ok(cmds.includes(0x2064));
     this.advance(250);
     this.assertTopRightBanner("RPT TX");
@@ -391,6 +411,76 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.assertWdtHealthy();
   }
 
+  test_menu_19_18_and_19_19_cat_fram_persistence_and_long_delay_banner(): void {
+    // 1. Cold-boot defaults: 19-18 = 10s (EX191806;), 19-19 = INF (EX191900;),
+    //    working out of the box even when stock 04-04 is OFF.
+    this.assertCat("EX1918;", "EX191806;");
+    this.assertCat("EX1919;", "EX191900;");
+    this.cat("EX0404000;", { waitMs: 150 });
+    this.assertCat("EX0404;", "EX0404000;");
+    this.setupUsbSimplex(10, { delayPreset: null });
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(600);
+    this.armSoftkeyRepeat("A", 0);
+    assert.equal(this.u8(VMR_REPEATS_REM), VMR_REPEATS_INF);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "default 10s/INF preset entered LISTEN even with 04-04 OFF",
+    });
+    this.advance(250);
+    const defBanner = this.topRightBanner();
+    assert.equal(defBanner.active, true);
+    assert.equal(defBanner.fiveChar, false);
+    assert.ok(
+      defBanner.text === "RPT10s" || defBanner.text === "RPT 9s",
+      `expected default 10s countdown banner, got ${JSON.stringify(defBanner.text)}`,
+    );
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+
+    // 2. Out-of-range CAT writes rejected with ?;.
+    this.assertCat("EX191816;", "?;");
+    this.assertCat("EX1918;", "EX191806;");
+    this.assertCat("EX191911;", "?;");
+    this.assertCat("EX1919;", "EX191900;");
+
+    // 3. Set 5m (EX191815;) + 5 repeats (EX191905;), verify packed FRAM record &
+    //    persistence across powerCycle(), and live per-second "R 5:00" -> "R 4:59" countdown!
+    assert.equal(this.cat("EX191815;", { waitMs: 150 }), "");
+    assert.equal(this.cat("EX191905;", { waitMs: 150 }), "");
+    this.assertCat("EX1918;", "EX191815;");
+    this.assertCat("EX1919;", "EX191905;");
+    const packed = (5 << 4) | VMR_DELAY_5M;
+    this.assertFram(VMR_FRAM_ADDR, Uint8Array.from([0x56, 0x01, packed, (~packed) & 0xff]));
+    this.powerCycle();
+    this.advance(400);
+    this.assertCat("EX1918;", "EX191815;");
+    this.assertCat("EX1919;", "EX191905;");
+    this.setupUsbSimplex(10, { delayPreset: null });
+    this.sim.setDvsPlayback(600);
+    this.armSoftkeyRepeat("A", 0);
+    assert.equal(this.u8(VMR_REPEATS_REM), 5);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "5m preset entered LISTEN",
+    });
+    this.advance(250);
+    this.assertTopRightBanner("R 5:00");
+    const lcdAt500 = Uint8Array.from(this.lcd().subarray(108, 157));
+    // Advance 1 second -> banner actively ticks down to "R 4:59" and updates PANEL pixels.
+    this.advance(1050);
+    this.assertTopRightBanner("R 4:59");
+    const lcdAt459 = Uint8Array.from(this.lcd().subarray(108, 157));
+    assert.notDeepEqual(lcdAt459, lcdAt500, "expected PANEL top-right LCD pixels to update from R 5:00 to R 4:59");
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    this.advance(250);
+    this.assertNoTopRightBanner();
+    this.assertWdtHealthy();
+  }
+
   test_cancel_on_cat_commands_during_playing_and_listen(): void {
     this.setupUsbSimplex(5);
     this.assignChToSoftkey("CH1", "A");
@@ -398,10 +488,9 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     const armedReady = this.sim.snapshot();
 
     // 1. During PLAYING: CAT commands accepted by stock firmware during DVS TX
-    //    (EX0404000; disables beacon interval, PB00; stops DVS, MX1; takes over MOX TX).
+    //    (PB00; stops DVS, MX1; takes over MOX TX).
     //    Stock CAT rejects/ignores FA/MD/ST/TX1 while DVS TX is already active.
     const playingCases: readonly (readonly [string, string, string | null, boolean])[] = [
-      ["EX0404", "EX0404000;", null, true],
       ["PB00", "PB00;", null, true],
       ["MX1", "MX1;", "MX0;", true],
     ];
@@ -454,7 +543,6 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       ["FA", "FA014210000;", null],
       ["MD", "MD03;", null],
       ["ST", "ST1;", null],
-      ["EX0404", "EX0404000;", null],
     ];
     for (const [label, cmd, releaseCmd] of listenCases) {
       this.sim.restore(listeningSnap);
@@ -478,73 +566,101 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.assertWdtHealthy();
   }
 
-  test_e2e_multicycle_eof_listen_countdown_and_5_repeat_auto_disarm(): void {
-    this.setupUsbSimplex(2);
+  test_e2e_multicycle_inf_and_finite_repeat_counts(): void {
+    // Part 1: Menu 19-18 = 1s (EX191800;) and Menu 19-19 = INF (EX191900; default).
+    // Verify > 10 consecutive repeats (12 plays total) continue cleanly until cancelled.
+    this.setupUsbSimplex(1, { delayPreset: VMR_DELAY_1S });
+    this.assertCat("EX1919;", "EX191900;");
     this.assignChToSoftkey("CH1", "A");
     this.sim.setDvsPlayback(600);
 
     let cursor = this.sim.dspSummary().cmdCount;
     this.armSoftkeyRepeat("A", 0);
-    assert.equal(this.u8(VMR_REPEATS_REM), 5);
+    assert.equal(this.u8(VMR_REPEATS_REM), VMR_REPEATS_INF);
     let playCount = this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
     cursor = this.sim.dspSummary().cmdCount;
 
-    // Play 1 (initial) + 5 repeats = 6 plays total.
-    for (const expectedRem of [5, 4, 3, 2, 1]) {
-      assert.equal(this.u8(VMR_REPEATS_REM), expectedRem);
-      // Wait for DSP 0xC7 normal EOF -> WAIT_RX -> LISTEN (RX restored).
+    for (let repeatIdx = 1; repeatIdx <= 11; repeatIdx++) {
       this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
         timeoutMs: 1500,
         pollMs: 20,
-        description: `entered LISTEN after play (rem=${expectedRem})`,
+        description: `entered LISTEN after play #${repeatIdx}`,
       });
       assert.equal(this.u8(TX_RX_SEQ), 0);
       assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
-      if (expectedRem === 5) {
-        // Verify top-right banner shows RPT 2s or RPT 1s during listen gap.
-        this.advance(250);
-        const b = this.topRightBanner();
-        assert.equal(b.active, true);
-        assert.equal(b.fiveChar, false);
-        assert.ok(
-          b.text === "RPT 2s" || b.text === "RPT 1s",
-          `expected listen countdown banner, got ${JSON.stringify(b.text)}`,
-        );
+      if (repeatIdx === 1) {
+        this.advance(150);
+        this.assertTopRightBanner("RPT 1s");
       }
-
-      // Wait for 2 s listen gap to expire and re-trigger next play.
-      this.waitUntil(
-        () => this.u8(VMR_STATE) === VMR_STATE_PLAYING && this.u8(VMR_REPEATS_REM) === expectedRem - 1,
-        {
-          timeoutMs: 3200,
-          pollMs: 20,
-          description: `re-triggered repeat (rem=${expectedRem - 1})`,
-        },
-      );
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_PLAYING, {
+        timeoutMs: 2200,
+        pollMs: 20,
+        description: `re-triggered INF repeat #${repeatIdx}`,
+      });
       assert.equal(this.u8(TX_RX_SEQ), 3);
+      assert.equal(this.u8(VMR_REPEATS_REM), VMR_REPEATS_INF);
       playCount += this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
       cursor = this.sim.dspSummary().cmdCount;
     }
 
-    // Final (6th) play finishes -> RX recovers -> auto-disarms cleanly to IDLE.
+    assert.equal(playCount, 12, `expected 12 consecutive plays in INF mode, got ${playCount}`);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "continued into LISTEN after 12th play in INF mode",
+    });
+    const beforeCancel = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
+    this.advance(250);
+    this.assertNoTopRightBanner();
+    this.advance(1500);
+    assert.deepEqual(this.dvsCmdsSince(beforeCancel), []);
+
+    // Part 2: Finite count Menu 19-19 = 2 repeats (EX191902;) -> exactly 3 plays total, auto-disarms.
+    assert.equal(this.cat("EX191902;", { waitMs: 150 }), "");
+    this.assertCat("EX1919;", "EX191902;");
+    cursor = this.sim.dspSummary().cmdCount;
+    this.armSoftkeyRepeat("A", 0);
+    assert.equal(this.u8(VMR_REPEATS_REM), 2);
+    let finitePlays = this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
+    cursor = this.sim.dspSummary().cmdCount;
+
+    for (const expectedRem of [2, 1]) {
+      assert.equal(this.u8(VMR_REPEATS_REM), expectedRem);
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+        timeoutMs: 1500,
+        pollMs: 20,
+        description: `finite entered LISTEN (rem=${expectedRem})`,
+      });
+      this.waitUntil(
+        () => this.u8(VMR_STATE) === VMR_STATE_PLAYING && this.u8(VMR_REPEATS_REM) === expectedRem - 1,
+        {
+          timeoutMs: 2200,
+          pollMs: 20,
+          description: `finite re-triggered (rem=${expectedRem - 1})`,
+        },
+      );
+      finitePlays += this.dvsCmdsSince(cursor).filter(c => c === 0x2064).length;
+      cursor = this.sim.dspSummary().cmdCount;
+    }
+
     assert.equal(this.u8(VMR_REPEATS_REM), 0);
     this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_IDLE, {
       timeoutMs: 1500,
       pollMs: 20,
-      description: "auto-disarmed to IDLE after 5th repeat",
+      description: "auto-disarmed to IDLE after 2nd finite repeat",
     });
     assert.equal(this.u8(TX_RX_SEQ), 0);
     assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
     this.advance(250);
     this.assertNoTopRightBanner();
-
-    // Confirm exactly 6 CH1 starts (1 initial + 5 repeats) and zero extra TX afterward.
     const beforeQuiet = this.sim.dspSummary().cmdCount;
-    this.advance(3000);
-    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
-    assert.equal(this.u8(TX_RX_SEQ), 0);
+    this.advance(2000);
     assert.deepEqual(this.dvsCmdsSince(beforeQuiet), []);
-    assert.equal(playCount, 6, `expected 6 plays, got ${playCount}`);
+    assert.equal(finitePlays, 3, `expected 3 plays (1 initial + 2 repeats), got ${finitePlays}`);
     this.assertWdtHealthy();
   }
 
@@ -686,6 +802,7 @@ export class VoiceMemoryRepeatTxBusGuardTests extends VoiceRepeatHelpers {
     "key-bus",
     "lifecycle-bus",
     "display-bus",
+    "menu-bus",
     "tx-bus",
     "voice-memory-repeat",
   ] as const;
@@ -831,7 +948,6 @@ export class StackedVoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
 
     const cmdsP2 = this.armSoftkeyRepeat("B", 1);
     assert.ok(cmdsP2.includes(0x2164));
-    assert.equal(this.u8(VMR_REPEATS_REM), 5);
     this.advance(250);
     this.assertTopRightBanner("RPT TX");
     this.tap("B", { holdMs: 120, settleMs: 300 });

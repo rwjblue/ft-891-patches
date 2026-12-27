@@ -1,12 +1,59 @@
 name = "FT-891 SSB Voice-Memory CQ Repeat"
-version = "1.1.0"
-note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, and Menu 04-04 BEACON INTERVAL. Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats up to 5 times with top-right PLAY banner readout (RPT TX / RPT 5s..RPT99s / RPT>99 via Display Bus slot 5); F-LIST stays 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
-requires = ["key-bus", "lifecycle-bus", "display-bus"]
+version = "1.2.0"
+note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, configurable listening-gap delay via Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m, default 10s), and configurable repeat count via Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10). Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats per 19-18/19-19 (with 25 s per-play DSP watchdog) with live per-second top-right PLAY banner readout (RPT TX / RPT 1s..RPT59s / R 1:00..R 5:00 via Display Bus slot 5); F-LIST and stock CW 04-04 stay 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
+requires = ["key-bus", "lifecycle-bus", "display-bus", "menu-bus"]
+
+[[menu_items]]
+menu = "19-18"
+descriptor = "vmr_delay_menu_desc"
+title = "VMR DELAY"
+kind = "enum"
+default = 6
+summary = "RX listening-gap delay between SSB voice-memory CQ repeats."
+options = [
+  { value = 0, label = "1s", description = "Wait 1 second on RX between voice-memory repeats." },
+  { value = 1, label = "2s", description = "Wait 2 seconds on RX between voice-memory repeats." },
+  { value = 2, label = "3s", description = "Wait 3 seconds on RX between voice-memory repeats." },
+  { value = 3, label = "4s", description = "Wait 4 seconds on RX between voice-memory repeats." },
+  { value = 4, label = "5s", description = "Wait 5 seconds on RX between voice-memory repeats." },
+  { value = 5, label = "8s", description = "Wait 8 seconds on RX between voice-memory repeats." },
+  { value = 6, label = "10s", description = "Wait 10 seconds on RX between voice-memory repeats (default)." },
+  { value = 7, label = "15s", description = "Wait 15 seconds on RX between voice-memory repeats." },
+  { value = 8, label = "20s", description = "Wait 20 seconds on RX between voice-memory repeats." },
+  { value = 9, label = "30s", description = "Wait 30 seconds on RX between voice-memory repeats." },
+  { value = 10, label = "45s", description = "Wait 45 seconds on RX between voice-memory repeats." },
+  { value = 11, label = "60s", description = "Wait 60 seconds on RX between voice-memory repeats." },
+  { value = 12, label = "90s", description = "Wait 90 seconds on RX between voice-memory repeats." },
+  { value = 13, label = "2m", description = "Wait 2 minutes (120 s) on RX between voice-memory repeats." },
+  { value = 14, label = "3m", description = "Wait 3 minutes (180 s) on RX between voice-memory repeats." },
+  { value = 15, label = "5m", description = "Wait 5 minutes (300 s) on RX between voice-memory repeats." },
+]
+
+[[menu_items]]
+menu = "19-19"
+descriptor = "vmr_repeats_menu_desc"
+title = "VMR REPEATS"
+kind = "enum"
+default = 0
+summary = "Number of SSB voice-memory CQ repeats after the initial play (INF repeats indefinitely until cancelled)."
+options = [
+  { value = 0, label = "INF", description = "Repeat indefinitely until cancelled (default)." },
+  { value = 1, label = "1", description = "Repeat 1 time after initial play (2 plays total)." },
+  { value = 2, label = "2", description = "Repeat 2 times after initial play (3 plays total)." },
+  { value = 3, label = "3", description = "Repeat 3 times after initial play (4 plays total)." },
+  { value = 4, label = "4", description = "Repeat 4 times after initial play (5 plays total)." },
+  { value = 5, label = "5", description = "Repeat 5 times after initial play (6 plays total)." },
+  { value = 6, label = "6", description = "Repeat 6 times after initial play (7 plays total)." },
+  { value = 7, label = "7", description = "Repeat 7 times after initial play (8 plays total)." },
+  { value = 8, label = "8", description = "Repeat 8 times after initial play (9 plays total)." },
+  { value = 9, label = "9", description = "Repeat 9 times after initial play (10 plays total)." },
+  { value = 10, label = "10", description = "Repeat 10 times after initial play (11 plays total)." },
+]
 
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "1.0.0 verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro; Dist 20 09KJQ1GK3M, 2026-12-26). 1.1.0 moves repeat/countdown display off Badge Bus into the top-right PLAY status banner (Display Bus slot 5, RPT TX / RPT 5s) and drops the channel number; verified in host C, H8SX CPU sim, and dual-MCU RadioSim including voltmeter coexistence."
+note = "1.0.0 verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro; Dist 20 09KJQ1GK3M, 2026-12-26). 1.2.0 adds Menu 19-18 VMR DELAY / CAT EX1918 (1s..5m, default 10s) and Menu 19-19 VMR REPEATS / CAT EX1919 (INF default, or 1..10) persisted in one 4 B FRAM record, decouples from stock 04-04, keeps the 25 s per-play DSP watchdog and all safety triggers, and displays a live per-second countdown (RPT 1s..RPT59s, R 1:00..R 5:00) in the top-right PLAY banner (Display Bus slot 5); verified in host C, H8SX CPU sim, and dual-MCU RadioSim including voltmeter coexistence."
 
 [lifecycle]
 abi = 1
@@ -16,7 +63,17 @@ slot = 1
 [[allocations.main_ram]]
 start = 0xff9070
 end = 0xff9086
-note = "Volatile SSB voice-memory repeat state, operating-context snapshot, session cap, and countdown timers"
+note = "Volatile SSB voice-memory repeat state, operating-context snapshot, repeat counter, and countdown timers"
+
+[[allocations.main_ram]]
+start = 0xff9598
+end = 0xff959c
+note = "4 B VMR Menu 19-18/19-19 cache (2 B cold-boot magic 'VD' + delay 0..15 + repeats 0..10)"
+
+[[allocations.fram]]
+start = 0x5ecc
+end = 0x5ed0
+note = "4 B versioned, tagged VMR DELAY + REPEATS setting ('V', 0x01, (repeats<<4)|delay, ~packed)"
 
 [target.main]
 release = "01-10"
@@ -25,7 +82,13 @@ release = "01-10"
 address = 0x4e400
 sources = ["entry.s"]
 over = "erased"
-size = 2172
+size = 2200
+
+[[target.main.place]]
+address = 0x58000
+sources = ["menu.s"]
+over = "erased"
+size = 760
 
 # Lifecycle Bus slot 1 (0x48200 + 1 * 4)
 [[target.main.ptr]]
@@ -51,6 +114,18 @@ address = 0x402cc
 symbol = "_vmr_turn"
 over = "erased"
 
+# Menu Bus slot 17 (Menu 19-18 VMR DELAY / CAT EX1918)
+[[target.main.ptr]]
+address = 0x51044
+symbol = "vmr_delay_menu_desc"
+over = "erased"
+
+# Menu Bus slot 18 (Menu 19-19 VMR REPEATS / CAT EX1919)
+[[target.main.ptr]]
+address = 0x51048
+symbol = "vmr_repeats_menu_desc"
+over = "erased"
+
 # Wrap stock dsp_rx_dispatch -> dsp_rx_dvs_reply_handler call to observe 0xC7 EOF/error
 [[target.main.hook]]
 address = 0x0203fe
@@ -59,9 +134,11 @@ symbol = "_vmr_dvs_reply_hook"
 
 [target.main.symbols]
 vmr_ram = 0xff9070
+vmr_cfg = 0xff9598
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
 tx_abi = 0x42500
 tx_call = 0x42504
-menu_beacon_interval = 0xff8dc2
 operating_mode = 0xff2070
 ssb_mode_option_flags = 0xff207a
 proc_eq_and_split_flags = 0xff8cd3

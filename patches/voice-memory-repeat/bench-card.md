@@ -1,16 +1,19 @@
 # Bench Card — SSB Voice-Memory CQ Repeat (`voice-memory-repeat`)
 
-> **Status:** Simulator tested (`1.1.0`; `1.0.0` radio tested on 2026-12-23 Dist 15 `072NWC6KEF` Nallo_pro — see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md) — and 2026-12-26 Dist 20 `09KJQ1GK3M`). `1.1.0` moves the repeat/countdown readout into the top-right `PLAY` status banner (`RPT TX` / `RPT 5s`) and drops the channel number. Always verify TX into a rated 50 Ω dummy load or matched antenna.
+> **Status:** Simulator tested (`1.2.0`; `1.0.0` radio tested on 2026-12-23 Dist 15 `072NWC6KEF` Nallo_pro — see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md) — and 2026-12-26 Dist 20 `09KJQ1GK3M`). `1.2.0` adds Menu `19-18 VMR DELAY` (`1s`–`5m`, default `10s`) and Menu `19-19 VMR REPEATS` (`INF` default, or `1`–`10`), decouples from `04-04`, and displays a live per-second top-right countdown (`RPT TX` / `RPT 1s`–`RPT59s` / `R 1:00`–`R 5:00`). Always verify TX into a rated 50 Ω dummy load or matched antenna.
 
 ## Pre-bench checks (50 Ω dummy load, low SSB power)
 
-1. Confirm cold boot and warm restart never arm repeat and produce zero RF.
-2. Assign `CH1` to soft key `[A]` from F-LIST (`MESSAGE` page via Menu `05-11`). Confirm F-LIST itself stays 100% stock (`A`/`B`/`C` programming and `MULTI` press). Verify short press `[A]` plays once and stops (both with `04-04` OFF and `04-04 = 5 s`), and verify long hold `[A]` refuses with an error tone and zero RF when F-LIST **`PB`** is OFF (local review mode).
-3. With Menu `05-11` enabled, F-LIST **`PB`** ON, and `04-04 = 5 s` on 20 m USB simplex, long-hold **`[A]`** (on Page 1 or Page 2 if `softkey-pages` is installed) on a recorded `CH1` slot:
-   - Verify confirmation beep, top-right **`RPT TX`** banner (hiding `voltmeter` cleanly if installed, with no `RP1` side badge), clean RF envelope, normal RX recovery, top-right **`RPT 5s`**..**`RPT 1s`** countdown, repeat after 5 s of RX, stopping automatically after 5 repeats (6 total plays), and clean banner clear / `voltmeter` restore on idle.
+1. Confirm cold boot and warm restart never arm repeat and produce zero RF. Confirm Menu `19-18 VMR DELAY` defaults to `10s` (`EX1918;` -> `EX191806;`) and Menu `19-19 VMR REPEATS` defaults to `INF` (`EX1919;` -> `EX191900;`), even with stock `04-04` set to `OFF`.
+2. Assign `CH1` to soft key `[A]` from F-LIST (`MESSAGE` page via Menu `05-11`). Confirm F-LIST itself stays 100% stock (`A`/`B`/`C` programming and `MULTI` press). Verify short press `[A]` plays once and stops, and verify long hold `[A]` refuses with an error tone and zero RF when F-LIST **`PB`** is OFF (local review mode).
+3. With Menu `05-11` enabled, F-LIST **`PB`** ON, `19-18 = 5s`, and `19-19 = INF` on 20 m USB simplex, long-hold **`[A]`** (on Page 1 or Page 2 if `softkey-pages` is installed) on a recorded `CH1` slot:
+   - Verify confirmation beep, top-right **`RPT TX`** banner (hiding `voltmeter` cleanly if installed, with no `RP1` side badge), clean RF envelope, normal RX recovery, top-right **`RPT 5s`**..**`RPT 1s`** countdown, repeating continuously past 6 plays until cancelled, and clean banner clear / `voltmeter` restore on idle.
    - Verify short-press one-shot still shows stock **` PLAY `** (not `RPT TX`).
-4. Verify immediate abort during both playback and the RX gap on:
+4. Set Menu `19-18 = 5m` (`EX191815;`) and Menu `19-19 = 2` (`EX191902;`), power-cycle, and confirm both persist via FRAM (`EX1918;` -> `EX191815;`, `EX1919;` -> `EX191902;`):
+   - Long-hold `[A]` and verify the top-right banner counts down every second (`R 5:00` -> `R 4:59` -> ...).
+   - Switch `19-18` to `2s` (`EX191801;`) with `19-19 = 2` and verify it stops automatically after 2 repeats (3 total plays).
+5. Verify immediate abort during both playback and the RX gap on:
    - Tapping `[A]` (or `MULTI`) again — stops cleanly without re-triggering one-shot; another front-panel key, VFO dial move, `MULTI` turn
    - Mic PTT (confirm manual PTT immediately keys voice cleanly without fighting DVS teardown)
    - Empty voice slot (confirm error tone and immediate disarm)
-5. Confirm voice memory NOR contents and stock CW `04-04` beacon behavior remain unchanged.
+6. Confirm voice memory NOR contents and stock CW `04-04` beacon behavior remain unchanged.
