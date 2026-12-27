@@ -7,18 +7,28 @@ This opt-in patch ([#252](https://github.com/rwjblue/ft-891-patches/issues/252))
 changes only MAIN `01-10`. Stock PANEL `01-01` draws the text. It adds no
 receive audio processing and does not change DSP firmware.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-10` — `CW DECODE` (CAT `EX1910`)
+
+Choose a CW decode direction. Only live sending can be decoded; this does not change break-in.
+
+- **Kind:** `enum` · **Default:** `OFF` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Disable the CW send decoder and keep the normal display (default). |
+| `1` | `SEND` | Scroll your live sent CW characters across the sub-frequency row. |
+| `2` | `RECEIVE` | Receive decoding is unavailable; no sent text. |
+| `3` | `BOTH` | Decodes sending only; receive decoding is unavailable. |
+
+<!-- menu-settings:end -->
+
 ## Controls
 
-In CW or CW-R, choose **Menu 19-10 → CW DECODE**. CLAR in edit mode
-restores **OFF**, the default on first install. Only live sending can be
-decoded in this version.
-
-| Setting | CAT write | What appears now |
-| --- | --- | --- |
-| OFF | `EX19100;` | Normal display. |
-| SEND | `EX19101;` | Your own CW. |
-| RECEIVE | `EX19102;` | `RX UNAVAILABLE` briefly, then the normal display. No sent text. |
-| BOTH | `EX19103;` | `BOTH: SEND ONLY` briefly, then your own CW. |
+In CW or CW-R, choose **Menu 19-10 → CW DECODE** (`EX19100;`–`EX19103;`). CLAR in edit mode restores **OFF**, the default on first install. Only live sending can be decoded in this version (`RECEIVE` briefly shows `RX UNAVAILABLE` and `BOTH` briefly shows `BOTH: SEND ONLY`).
 
 - The MODS grid's **CWDEC** cell (or a hotkey bound to `TOOL:CWDEC` on plain
   `A`/`B`/`C`, `F + A/B/C`, or `F + push MULTI`) toggles just sending: OFF ↔ SEND or

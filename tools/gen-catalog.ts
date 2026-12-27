@@ -1,10 +1,23 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  menuItemCat,
+  parseMenuItem,
+  parseStockMenuItem,
+  validateMenuItems,
+  validateStockMenuItems,
+  type MenuItem,
+  type StockMenuItem,
+} from "./patchbuild.ts";
 import { parseToml } from "./toml.ts";
 
 export const ROOT = resolve(import.meta.dirname, "..");
 export const PATCHES_DIR = join(ROOT, "patches");
 export const CATALOG_PATH = join(PATCHES_DIR, "README.md");
+
+export const MENU_SETTINGS_START = "<!-- menu-settings:start -->";
+export const MENU_SETTINGS_END = "<!-- menu-settings:end -->";
 
 const PTR_SIZE = 4;
 const MAJOR_MINOR_RE = /^(\d+\.\d+)(?:\.\d+)?$/;
@@ -63,25 +76,6 @@ interface WorkspaceInfo {
   size: number;
 }
 
-interface MenuOptionInfo {
-  value: number;
-  label: string;
-}
-
-interface MenuItemInfo {
-  menu: string;
-  cat: string;
-  title: string;
-  kind: string;
-  default: number;
-  min: number;
-  max: number;
-  step: number;
-  unit: string | null;
-  readOnly: boolean;
-  options: MenuOptionInfo[];
-}
-
 export interface CatalogSpec {
   version: string;
   requires: string[];
@@ -91,11 +85,16 @@ export interface CatalogSpec {
   workspace: WorkspaceInfo | null;
   allocations: AllocationsInfo;
   targets: Record<string, TargetInfo>;
-  menuItems: MenuItemInfo[];
+  menuItems: readonly MenuItem[];
+  stockMenuItems: readonly StockMenuItem[];
 }
 
 function cmpAscii(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function escapeCell(text: string): string {
+  return text.replaceAll("|", "\\|");
 }
 
 function asTable(value: unknown, where: string): Record<string, unknown> {
@@ -175,55 +174,25 @@ function parseTarget(board: string, value: unknown): TargetInfo {
   return { release, hardwareGuardCodec, places, ptrs, symbols };
 }
 
-function parseMenuItems(value: unknown): MenuItemInfo[] {
+function parseCatalogMenuItems(value: unknown, specPath: string): MenuItem[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("menu_items: expected an array");
-  return value.map((item, idx) => {
-    const where = `menu_items[${idx}]`;
-    const tbl = asTable(item, where);
-    const menu = asString(tbl.menu, `${where}.menu`);
-    const title = asString(tbl.title, `${where}.title`);
-    const kind = asString(tbl.kind, `${where}.kind`);
-    const def = asInt(tbl.default, `${where}.default`);
-    const readOnly = tbl.read_only === undefined ? false : Boolean(tbl.read_only);
-    const unit = tbl.unit === undefined ? null : asString(tbl.unit, `${where}.unit`);
-    const rawOpts = tbl.options === undefined ? [] : tbl.options;
-    if (!Array.isArray(rawOpts)) throw new Error(`${where}.options: expected an array`);
-    const options: MenuOptionInfo[] = rawOpts.map((opt, oi) => {
-      const o = asTable(opt, `${where}.options[${oi}]`);
-      return {
-        value: asInt(o.value, `${where}.options[${oi}].value`),
-        label: asString(o.label, `${where}.options[${oi}].label`),
-      };
-    });
-    const min =
-      kind === "bool" || kind === "enum"
-        ? (tbl.min === undefined ? 0 : asInt(tbl.min, `${where}.min`))
-        : asInt(tbl.min, `${where}.min`);
-    const max =
-      kind === "bool"
-        ? (tbl.max === undefined ? 1 : asInt(tbl.max, `${where}.max`))
-        : kind === "enum"
-          ? (tbl.max === undefined ? options.length - 1 : asInt(tbl.max, `${where}.max`))
-          : asInt(tbl.max, `${where}.max`);
-    const step = tbl.step === undefined ? 1 : asInt(tbl.step, `${where}.step`);
-    return {
-      menu,
-      cat: `EX19${menu.slice(3)}`,
-      title,
-      kind,
-      default: def,
-      min,
-      max,
-      step,
-      unit,
-      readOnly,
-      options,
-    };
-  });
+  if (!Array.isArray(value)) throw new Error(`${specPath}: menu_items: expected an array`);
+  const items = value.map((item, idx) => parseMenuItem(item, `${specPath}: menu_items[${idx}]`));
+  validateMenuItems(items);
+  return items;
 }
 
-function readCatalogSpec(specPath: string): CatalogSpec {
+function parseCatalogStockMenuItems(value: unknown, specPath: string): StockMenuItem[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`${specPath}: stock_menu_items: expected an array`);
+  const items = value.map((item, idx) =>
+    parseStockMenuItem(item, `${specPath}: stock_menu_items[${idx}]`),
+  );
+  validateStockMenuItems(items);
+  return items;
+}
+
+export function readCatalogSpec(specPath: string): CatalogSpec {
   const raw = parseToml(readFileSync(specPath, "utf8"));
   const version = asString(raw.version, `${specPath}: version`);
   const requires = asStringArray(raw.requires, `${specPath}: requires`);
@@ -235,7 +204,9 @@ function readCatalogSpec(specPath: string): CatalogSpec {
     testing = {
       status: asString(t.status, `${specPath}: testing.status`),
       testedVersion:
-        t.tested_version === undefined ? null : asString(t.tested_version, `${specPath}: testing.tested_version`),
+        t.tested_version === undefined
+          ? null
+          : asString(t.tested_version, `${specPath}: testing.tested_version`),
       note: t.note === undefined ? null : asString(t.note, `${specPath}: testing.note`),
     };
   }
@@ -259,7 +230,8 @@ function readCatalogSpec(specPath: string): CatalogSpec {
     };
   }
 
-  const allocTbl = raw.allocations === undefined ? {} : asTable(raw.allocations, `${specPath}: allocations`);
+  const allocTbl =
+    raw.allocations === undefined ? {} : asTable(raw.allocations, `${specPath}: allocations`);
   const allocations: AllocationsInfo = {
     mainRam: parseSpans(allocTbl.main_ram, `${specPath}: allocations.main_ram`),
     dspL2Ram: parseSpans(allocTbl.dsp_l2_ram, `${specPath}: allocations.dsp_l2_ram`),
@@ -282,7 +254,8 @@ function readCatalogSpec(specPath: string): CatalogSpec {
     workspace,
     allocations,
     targets,
-    menuItems: parseMenuItems(raw.menu_items),
+    menuItems: parseCatalogMenuItems(raw.menu_items, specPath),
+    stockMenuItems: parseCatalogStockMenuItems(raw.stock_menu_items, specPath),
   };
 }
 
@@ -292,6 +265,14 @@ export function discoverPatchDirs(patchesDir: string = PATCHES_DIR): string[] {
     .filter(entry => entry.isDirectory() && !entry.name.startsWith("."))
     .map(entry => entry.name)
     .sort(cmpAscii);
+}
+
+function loadSpecs(patchesDir: string = PATCHES_DIR): Map<string, CatalogSpec> {
+  const specs = new Map<string, CatalogSpec>();
+  for (const name of discoverPatchDirs(patchesDir)) {
+    specs.set(name, readCatalogSpec(join(patchesDir, name, "patch.toml")));
+  }
+  return specs;
 }
 
 function majorMinor(version: string): string | null {
@@ -399,7 +380,7 @@ export function keyBusTable(specs: ReadonlyMap<string, CatalogSpec>): string {
 }
 
 export function menuBusTable(specs: ReadonlyMap<string, CatalogSpec>): string {
-  const entries: [string, string, MenuItemInfo][] = [];
+  const entries: [string, string, MenuItem][] = [];
   for (const [slug, spec] of specs) {
     for (const item of spec.menuItems) {
       entries.push([item.menu, slug, item]);
@@ -421,12 +402,12 @@ export function menuBusTable(specs: ReadonlyMap<string, CatalogSpec>): string {
       valuesStr = "OFF, ON";
     } else if (item.kind === "enum") {
       defaultStr = item.options[item.default].label;
-      valuesStr = item.options.map(o => o.label).join(", ");
+      valuesStr = item.options.map(o => escapeCell(o.label)).join(", ");
     } else {
       const suffix = item.unit ? ` ${item.unit}` : "";
       defaultStr = `${item.default}${suffix}`;
       if (item.options.length > 0) {
-        valuesStr = item.options.map(o => `${o.value}=${o.label}`).join(", ");
+        valuesStr = item.options.map(o => `${o.value}=${escapeCell(o.label)}`).join(", ");
       } else {
         const stepNote = item.step > 1 ? ` (step ${item.step})` : "";
         valuesStr = `${item.min}–${item.max}${suffix}${stepNote}`;
@@ -434,17 +415,194 @@ export function menuBusTable(specs: ReadonlyMap<string, CatalogSpec>): string {
     }
     const kindStr = item.readOnly ? `${item.kind} (ro)` : item.kind;
     rows.push(
-      `| \`${menu}\` | \`${item.cat}\` | [\`${slug}\`](${slug}/patch.toml) | \`${item.title}\` | \`${kindStr}\` | \`${defaultStr}\` | ${valuesStr} |`,
+      `| \`${menu}\` | \`${menuItemCat(item)}\` | [\`${slug}\`](${slug}/patch.toml) | \`${escapeCell(item.title)}\` | \`${kindStr}\` | \`${escapeCell(defaultStr)}\` | ${valuesStr} |`,
     );
   }
   return rows.join("\n");
 }
 
-export function renderCatalog(text: string, patchesDir: string = PATCHES_DIR): string {
-  const specs = new Map<string, CatalogSpec>();
-  for (const name of discoverPatchDirs(patchesDir)) {
-    specs.set(name, readCatalogSpec(join(patchesDir, name, "patch.toml")));
+export function stockMenuTable(specs: ReadonlyMap<string, CatalogSpec>): string {
+  const entries: [string, string, StockMenuItem][] = [];
+  for (const [slug, spec] of specs) {
+    for (const item of spec.stockMenuItems) {
+      entries.push([item.menu, slug, item]);
+    }
   }
+  entries.sort((a, b) => cmpAscii(a[0], b[0]) || cmpAscii(a[1], b[1]));
+  if (entries.length === 0) {
+    return "_No shipping patches modify stock menu items._";
+  }
+  const rows = [
+    "| Menu | CAT | Patch | Title | Default | Values / Change |",
+    "| --- | --- | --- | --- | --- | --- |",
+  ];
+  for (const [menu, slug, item] of entries) {
+    const catStr = item.cat !== null ? `\`${escapeCell(item.cat)}\`` : "—";
+    const defaultStr = item.default !== null ? `\`${escapeCell(item.default)}\`` : "—";
+    let valuesStr: string;
+    if (item.kind === "enum") {
+      valuesStr = item.options.map(o => escapeCell(o.label)).join(", ");
+    } else if (item.kind === "bool") {
+      valuesStr =
+        item.options.length > 0
+          ? item.options.map(o => escapeCell(o.label)).join(", ")
+          : "OFF, ON";
+    } else if (item.kind === "int") {
+      if (item.range !== null) {
+        valuesStr = `\`${escapeCell(item.range)}\` — ${escapeCell(item.summary)}`;
+      } else {
+        valuesStr = item.options
+          .map(o =>
+            o.value !== null
+              ? `${escapeCell(String(o.value))}=${escapeCell(o.label)}`
+              : escapeCell(o.label),
+          )
+          .join(", ");
+      }
+    } else {
+      valuesStr = escapeCell(item.summary);
+    }
+    rows.push(
+      `| \`${menu}\` | ${catStr} | [\`${slug}\`](${slug}/patch.toml) | \`${escapeCell(item.title)}\` | ${defaultStr} | ${valuesStr} |`,
+    );
+  }
+  return rows.join("\n");
+}
+
+function renderMenuBusItemBlock(item: MenuItem): string {
+  const lines: string[] = [
+    `### Menu \`${item.menu}\` — \`${item.title}\` (CAT \`${menuItemCat(item)}\`)`,
+    "",
+    item.summary,
+    "",
+  ];
+  const metaParts: string[] = [`**Kind:** \`${item.kind}\``];
+  if (item.kind === "bool") {
+    const defLabel = item.default ? "ON" : "OFF";
+    metaParts.push(`**Default:** \`${defLabel}\` (\`${item.default}\`)`);
+  } else if (item.kind === "enum") {
+    const defLabel = item.options[item.default].label;
+    metaParts.push(`**Default:** \`${defLabel}\` (\`${item.default}\`)`);
+  } else {
+    const suffix = item.unit ? ` ${item.unit}` : "";
+    const stepNote = item.step > 1 ? ` (step ${item.step})` : "";
+    metaParts.push(`**Range:** \`${item.min}–${item.max}${suffix}${stepNote}\``);
+    metaParts.push(`**Default:** \`${item.default}${suffix}\``);
+  }
+  if (item.readOnly) {
+    metaParts.push("**Read-only**");
+  }
+  lines.push(`- ${metaParts.join(" · ")}`);
+
+  const opts =
+    item.kind === "bool" && item.options.length === 0
+      ? [
+          { value: 0, label: "OFF", description: "" },
+          { value: 1, label: "ON", description: "" },
+        ]
+      : item.options;
+
+  if (opts.length > 0) {
+    lines.push("", "| Value | Label | Description |", "| :---: | --- | --- |");
+    for (const opt of opts) {
+      const desc = opt.description ? escapeCell(opt.description) : "—";
+      lines.push(`| \`${opt.value}\` | \`${escapeCell(opt.label)}\` | ${desc} |`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function renderStockMenuItemBlock(item: StockMenuItem): string {
+  const catSuffix = item.cat !== null ? ` (CAT \`${item.cat}\`)` : "";
+  const lines: string[] = [
+    `### Stock Menu \`${item.menu}\` — \`${item.title}\`${catSuffix}`,
+    "",
+    item.summary,
+    "",
+  ];
+  const metaParts: string[] = [`**Kind:** \`${item.kind}\``];
+  if (item.range !== null) {
+    metaParts.push(`**Range:** \`${item.range}\``);
+  }
+  if (item.default !== null) {
+    metaParts.push(`**Default:** \`${item.default}\``);
+  }
+  lines.push(`- ${metaParts.join(" · ")}`);
+
+  if (item.options.length > 0) {
+    const hasValues = item.options.some(o => o.value !== null);
+    if (hasValues) {
+      lines.push("", "| Value | Label | Description |", "| :---: | --- | --- |");
+      for (const opt of item.options) {
+        const valCell = opt.value !== null ? `\`${escapeCell(String(opt.value))}\`` : "—";
+        const desc = opt.description ? escapeCell(opt.description) : "—";
+        lines.push(`| ${valCell} | \`${escapeCell(opt.label)}\` | ${desc} |`);
+      }
+    } else {
+      lines.push("", "| Label | Description |", "| --- | --- |");
+      for (const opt of item.options) {
+        const desc = opt.description ? escapeCell(opt.description) : "—";
+        lines.push(`| \`${escapeCell(opt.label)}\` | ${desc} |`);
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
+export function renderPatchMenuSettings(
+  spec: Pick<CatalogSpec, "menuItems" | "stockMenuItems">,
+): string {
+  const sections: string[] = [];
+  const menuItems = [...spec.menuItems].sort((a, b) => cmpAscii(a.menu, b.menu));
+  for (const item of menuItems) {
+    sections.push(renderMenuBusItemBlock(item));
+  }
+  const stockItems = [...spec.stockMenuItems].sort((a, b) => cmpAscii(a.menu, b.menu));
+  for (const item of stockItems) {
+    sections.push(renderStockMenuItemBlock(item));
+  }
+  if (sections.length === 0) {
+    return "";
+  }
+  return `## Menu Settings\n\n${sections.join("\n\n")}`;
+}
+
+export function renderPatchReadme(
+  text: string,
+  spec: Pick<CatalogSpec, "menuItems" | "stockMenuItems">,
+  slug: string,
+): string {
+  const hasMenus = spec.menuItems.length > 0 || spec.stockMenuItems.length > 0;
+  const startParts = text.split(MENU_SETTINGS_START);
+  const endParts = text.split(MENU_SETTINGS_END);
+
+  if (!hasMenus) {
+    if (startParts.length > 1 || endParts.length > 1) {
+      throw new Error(
+        `patches/${slug}/README.md: unexpected menu-settings marker (patch declares no menu_items or stock_menu_items)`,
+      );
+    }
+    return text;
+  }
+
+  if (startParts.length !== 2) {
+    throw new Error(
+      `patches/${slug}/README.md: expected exactly one ${MENU_SETTINGS_START} marker`,
+    );
+  }
+  const [before, rest] = startParts;
+  const restEndParts = rest.split(MENU_SETTINGS_END);
+  if (restEndParts.length !== 2) {
+    throw new Error(
+      `patches/${slug}/README.md: expected exactly one ${MENU_SETTINGS_END} marker after ${MENU_SETTINGS_START}`,
+    );
+  }
+  const [, after] = restEndParts;
+  return `${before}${MENU_SETTINGS_START}\n\n${renderPatchMenuSettings(spec)}\n\n${MENU_SETTINGS_END}${after}`;
+}
+
+export function renderCatalog(text: string, patchesDir: string = PATCHES_DIR): string {
+  const specs = loadSpecs(patchesDir);
   const start = "<!-- catalog:start -->";
   const end = "<!-- catalog:end -->";
   const startParts = text.split(start);
@@ -459,12 +617,119 @@ export function renderCatalog(text: string, patchesDir: string = PATCHES_DIR): s
     `### Menu bus items\n\n` +
     `Stable Group \`19\` (\`MODS\`) entries and CAT \`EX19XX\` bindings ([spec](../docs/menu-bus.md)).\n\n` +
     `${menuBusTable(specs)}\n\n` +
+    `### Modified stock menu items\n\n` +
+    `Stock FT-891 menus (\`01-01\`–\`18-03\`) whose options, ranges, or readouts are extended by a patch.\n\n` +
+    `${stockMenuTable(specs)}\n\n` +
     `### Key bus consumers\n\n` +
     `Zero-based indexes in each [key table](key-bus/README.md).\n\n` +
     `${keyBusTable(specs)}\n\n${end}${after}`
   );
 }
 
+export interface SyncResult {
+  readonly stale: readonly string[];
+  readonly patchCount: number;
+  readonly menuPatchCount: number;
+}
+
+export function syncAllDocs(options?: {
+  readonly patchesDir?: string;
+  readonly catalogPath?: string;
+  readonly check?: boolean;
+}): SyncResult {
+  const patchesDir = options?.patchesDir ?? PATCHES_DIR;
+  const catalogPath = options?.catalogPath ?? join(patchesDir, "README.md");
+  const check = options?.check ?? false;
+  const specs = loadSpecs(patchesDir);
+  const stale: string[] = [];
+
+  const currentCatalog = readFileSync(catalogPath, "utf8");
+  const expectedCatalog = renderCatalog(currentCatalog, patchesDir);
+  if (currentCatalog !== expectedCatalog) {
+    stale.push(catalogPath);
+    if (!check) {
+      writeFileSync(catalogPath, expectedCatalog, "utf8");
+    }
+  }
+
+  let menuPatchCount = 0;
+  for (const [slug, spec] of specs) {
+    if (spec.menuItems.length > 0 || spec.stockMenuItems.length > 0) {
+      menuPatchCount++;
+    }
+    const readmePath = join(patchesDir, slug, "README.md");
+    if (!existsSync(readmePath)) continue;
+    const currentReadme = readFileSync(readmePath, "utf8");
+    const expectedReadme = renderPatchReadme(currentReadme, spec, slug);
+    if (currentReadme !== expectedReadme) {
+      stale.push(readmePath);
+      if (!check) {
+        writeFileSync(readmePath, expectedReadme, "utf8");
+      }
+    }
+  }
+
+  return { stale, patchCount: specs.size, menuPatchCount };
+}
+
+function displayRel(filePath: string): string {
+  return relative(ROOT, filePath).split("\\").join("/");
+}
+
+export function main(argv: readonly string[] = process.argv.slice(2)): number {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...argv],
+      options: {
+        check: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false },
+      },
+      strict: true,
+      allowPositionals: false,
+    });
+  } catch (err) {
+    process.stderr.write(`gen-catalog: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 2;
+  }
+
+  if (parsed.values.help) {
+    process.stdout.write("Usage: node tools/gen-catalog.ts [--check]\n");
+    return 0;
+  }
+
+  let result: SyncResult;
+  try {
+    result = syncAllDocs({ check: parsed.values.check });
+  } catch (err) {
+    process.stderr.write(`gen-catalog: ${err instanceof Error ? err.message : String(err)}\n`);
+    return 1;
+  }
+
+  if (parsed.values.check) {
+    if (result.stale.length > 0) {
+      const files = result.stale.map(displayRel).join(", ");
+      process.stderr.write(
+        `gen-catalog: generated catalog/menu docs out of date (run \`mise exec -- node tools/gen-catalog.ts\`): ${files}\n`,
+      );
+      return 1;
+    }
+    process.stdout.write(
+      `Catalog & menu docs check passed (${result.patchCount} patches, ${result.menuPatchCount} menu-declaring READMEs in sync)\n`,
+    );
+    return 0;
+  }
+
+  if (result.stale.length === 0) {
+    process.stdout.write("Catalog & menu docs already up to date.\n");
+  } else {
+    for (const file of result.stale) {
+      process.stdout.write(`wrote ${displayRel(file)}\n`);
+    }
+  }
+  return 0;
+}
+
 if (import.meta.main) {
-  writeFileSync(CATALOG_PATH, renderCatalog(readFileSync(CATALOG_PATH, "utf8")), "utf8");
+  process.exitCode = main();
 }

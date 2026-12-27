@@ -75,6 +75,28 @@ export const MENU_BUS_MAX_SLOTS = 96;
 export const MENU_BUS_SLOTS_END = MENU_BUS_SLOTS_START + MENU_BUS_MAX_SLOTS * PTR_SIZE;
 export const MENU_BUS_KINDS = ["bool", "enum", "int", "callback"] as const;
 export const MENU_NUMBER = /^19-(0[1-9]|[1-8][0-9]|9[0-6])$/;
+export const STOCK_MENU_KINDS = ["bool", "enum", "int", "display"] as const;
+export const STOCK_MENU_NUMBER = /^(\d{2})-(\d{2})$/;
+export const STOCK_MENU_GROUP_COUNTS: ReadonlyMap<string, number> = new Map<string, number>([
+  ["01", 3],
+  ["02", 7],
+  ["03", 2],
+  ["04", 11],
+  ["05", 20],
+  ["06", 7],
+  ["07", 13],
+  ["08", 12],
+  ["09", 6],
+  ["10", 11],
+  ["11", 9],
+  ["12", 4],
+  ["13", 2],
+  ["14", 7],
+  ["15", 18],
+  ["16", 23],
+  ["17", 1],
+  ["18", 3],
+]);
 export const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 export const ROM_SECTIONS = [".text", ".rodata"] as const;
 export const SYMBOL = /^[A-Za-z_][A-Za-z_0-9]*$/;
@@ -104,6 +126,7 @@ const WRITABLE_ARG_SET = new Set<string>(DSP_WRITABLE_ARG_REGS);
 const FRAM_ACCESS_SET = new Set<string>(FRAM_ACCESS_MODES);
 const TESTING_STATUS_SET = new Set<string>(TESTING_STATUSES);
 const MENU_BUS_KIND_SET = new Set<string>(MENU_BUS_KINDS);
+const STOCK_MENU_KIND_SET = new Set<string>(STOCK_MENU_KINDS);
 
 export function inLifecycleTable(address: number): boolean {
   return address >= LIFECYCLE_TABLE_START && address < LIFECYCLE_TABLE_END;
@@ -221,6 +244,23 @@ export interface MenuItem {
   readonly vfoRefresh: boolean;
 }
 
+export interface StockMenuOption {
+  readonly value: number | string | null;
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface StockMenuItem {
+  readonly menu: string;
+  readonly title: string;
+  readonly cat: string | null;
+  readonly kind: "bool" | "enum" | "int" | "display";
+  readonly default: string | null;
+  readonly range: string | null;
+  readonly summary: string;
+  readonly options: readonly StockMenuOption[];
+}
+
 export interface Spec {
   readonly root: string;
   readonly name: string;
@@ -237,6 +277,7 @@ export interface Spec {
   readonly actions: readonly Action[];
   readonly aliases: readonly string[];
   readonly menuItems: readonly MenuItem[];
+  readonly stockMenuItems: readonly StockMenuItem[];
 }
 
 export interface StockProfileComponent {
@@ -818,7 +859,7 @@ function parseMenuOption(entry: unknown, where: string): MenuOption {
   return { value: val, label, description: desc as string };
 }
 
-function parseMenuItem(entry: unknown, where: string): MenuItem {
+export function parseMenuItem(entry: unknown, where: string): MenuItem {
   const tbl = asTable(
     entry,
     "menu descriptor title kind default min max step unit read_only vfo_refresh summary options",
@@ -952,6 +993,138 @@ export function validateMenuItems(items: Iterable<MenuItem>): void {
   for (const item of items) {
     if (seen.has(item.menu)) {
       throw new Error(`duplicate Menu Bus item number: ${item.menu}`);
+    }
+    seen.add(item.menu);
+  }
+}
+
+function parseStockMenuOption(entry: unknown, where: string): StockMenuOption {
+  const tbl = asTable(entry, "value label description", where);
+  let value: number | string | null = null;
+  if (tbl.value !== undefined) {
+    if (typeof tbl.value === "number") {
+      if (!Number.isInteger(tbl.value) || tbl.value < 0) {
+        throw new Error(`${where}.value: expected non-negative integer or string`);
+      }
+      value = tbl.value;
+    } else if (typeof tbl.value === "string") {
+      const text = asText(tbl.value, `${where}.value`);
+      if (!PRINTABLE_ASCII.test(text)) {
+        throw new Error(`${where}.value: expected printable ASCII`);
+      }
+      value = text;
+    } else {
+      throw new Error(`${where}.value: expected non-negative integer or string`);
+    }
+  }
+  const label = asText(tbl.label, `${where}.label`);
+  if (!PRINTABLE_ASCII.test(label)) {
+    throw new Error(`${where}.label: expected printable ASCII`);
+  }
+  let desc = tbl.description === undefined ? "" : tbl.description;
+  if (desc !== "") {
+    desc = asText(desc, `${where}.description`);
+  }
+  return { value, label, description: desc as string };
+}
+
+export function parseStockMenuItem(entry: unknown, where: string): StockMenuItem {
+  const tbl = asTable(entry, "menu title cat kind default range summary options", where);
+  const menu = asText(tbl.menu, `${where}.menu`);
+  const match = STOCK_MENU_NUMBER.exec(menu);
+  if (!match) {
+    throw new Error(
+      `${where}.menu: expected stock menu '01-01'..'18-03', got ${JSON.stringify(menu)}`,
+    );
+  }
+  const [, group, itemStr] = match;
+  if (group === "19") {
+    throw new Error(
+      `${where}.menu: Group 19 Menu Bus items belong in [[menu_items]], not [[stock_menu_items]]`,
+    );
+  }
+  const maxItem = STOCK_MENU_GROUP_COUNTS.get(group);
+  const itemNum = Number.parseInt(itemStr, 10);
+  if (maxItem === undefined || itemNum < 1 || itemNum > maxItem) {
+    throw new Error(
+      `${where}.menu: ${JSON.stringify(menu)} is not a valid stock FT-891 menu ('01-01'..'18-03')`,
+    );
+  }
+
+  const title = asText(tbl.title, `${where}.title`);
+  if (!PRINTABLE_ASCII.test(title)) {
+    throw new Error(`${where}.title: expected printable ASCII`);
+  }
+
+  let cat: string | null;
+  if (tbl.cat === undefined) {
+    cat = `EX${group}${itemStr}`;
+  } else if (tbl.cat === "") {
+    cat = null;
+  } else {
+    const catText = asText(tbl.cat, `${where}.cat`);
+    if (!PRINTABLE_ASCII.test(catText)) {
+      throw new Error(`${where}.cat: expected printable ASCII`);
+    }
+    cat = catText;
+  }
+
+  const kind = tbl.kind;
+  if (typeof kind !== "string" || !STOCK_MENU_KIND_SET.has(kind)) {
+    throw new Error(
+      `${where}.kind: expected one of ${STOCK_MENU_KINDS.join(", ")}, got ${JSON.stringify(kind)}`,
+    );
+  }
+
+  let defaultVal: string | null = null;
+  if (tbl.default !== undefined) {
+    const defText = asText(tbl.default, `${where}.default`);
+    if (!PRINTABLE_ASCII.test(defText)) {
+      throw new Error(`${where}.default: expected printable ASCII`);
+    }
+    defaultVal = defText;
+  }
+
+  let range: string | null = null;
+  if (tbl.range !== undefined) {
+    const rangeText = asText(tbl.range, `${where}.range`);
+    if (!PRINTABLE_ASCII.test(rangeText)) {
+      throw new Error(`${where}.range: expected printable ASCII`);
+    }
+    range = rangeText;
+  }
+
+  const summary = asText(tbl.summary, `${where}.summary`);
+  const rawOpts = asArray(tbl.options ?? [], `${where}.options`);
+  const options = rawOpts.map((opt, i) => parseStockMenuOption(opt, `${where}.options[${i}]`));
+
+  if (kind === "enum" && options.length < 2) {
+    throw new Error(`${where}.options: enum stock_menu_items require at least 2 options`);
+  }
+  if (kind === "bool" && options.length > 0 && options.length !== 2) {
+    throw new Error(`${where}.options: bool stock_menu_items must declare 0 or 2 options`);
+  }
+  if (kind === "int" && range === null && options.length === 0) {
+    throw new Error(`${where}: int stock_menu_items require range or options`);
+  }
+
+  return {
+    menu,
+    title,
+    cat,
+    kind: kind as StockMenuItem["kind"],
+    default: defaultVal,
+    range,
+    summary,
+    options,
+  };
+}
+
+export function validateStockMenuItems(items: Iterable<StockMenuItem>): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (seen.has(item.menu)) {
+      throw new Error(`duplicate stock_menu_items entry for menu: ${item.menu}`);
     }
     seen.add(item.menu);
   }
@@ -1191,7 +1364,7 @@ export function readSpec(
   const value = parseToml(readFileSync(resolvedPath, "utf8"));
   asTable(
     value,
-    "name version note target allocations requires conflicts aliases testing lifecycle workspace bus_abi actions menu_items",
+    "name version note target allocations requires conflicts aliases testing lifecycle workspace bus_abi actions menu_items stock_menu_items",
     "spec",
   );
   const targetsRaw = value.target;
@@ -1243,6 +1416,14 @@ export function readSpec(
     throw new Error("menu_items: require MAIN");
   }
 
+  const stockMenuItems = asArray(value.stock_menu_items ?? [], "stock_menu_items").map((m, i) =>
+    parseStockMenuItem(m, `stock_menu_items[${i}]`),
+  );
+  validateStockMenuItems(stockMenuItems);
+  if (stockMenuItems.length > 0 && !Object.hasOwn(targetsRecord, "main")) {
+    throw new Error("stock_menu_items: require MAIN");
+  }
+
   const profile = options?.profile ?? loadProfile();
   const targets: Record<string, Target> = {};
   for (const [board, rawTarget] of Object.entries(targetsRecord)) {
@@ -1265,6 +1446,7 @@ export function readSpec(
     actions,
     aliases,
     menuItems,
+    stockMenuItems,
   };
 }
 

@@ -369,6 +369,21 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-16` | `EX1916` | [`cw-hang`](cw-hang/patch.toml) | `CW HANG` | `enum` | `FIXED` | FIXED, AUTO |
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 
+### Modified stock menu items
+
+Stock FT-891 menus (`01-01`–`18-03`) whose options, ranges, or readouts are extended by a patch.
+
+| Menu | CAT | Patch | Title | Default | Values / Change |
+| --- | --- | --- | --- | --- | --- |
+| `02-02` | `EX0202 / DA` | [`eco-dim`](eco-dim/patch.toml) | `KEY BACKLIGHT` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0202/DA for manual true 0% key backlight off. |
+| `02-03` | `EX0203 / DA` | [`eco-dim`](eco-dim/patch.toml) | `LCD BACKLIGHT` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0203/DA for manual true 0% LCD backlight off (zero key-swallow when awake). |
+| `02-04` | `EX0204 / DA` | [`eco-dim`](eco-dim/patch.toml) | `TX/BUSY LED` | — | `00..15` — Extends lower bound from 01 to 00 in Menu and CAT EX0204/DA for manual true 0% TX/BUSY LED off (02-01 LCD Contrast stays 01..15). |
+| `14-01` | `EX1401` | [`smart-quick-dial`](smart-quick-dial/patch.toml) | `QUICK DIAL` | `AUTO` | AUTO, 1kHz, 5kHz, 10kHz, 50kHz, 100kHz, 500kHz |
+| `14-02` | `EX1402` | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) | `SSB DIAL STEP` | `10Hz` | 2Hz, 5Hz, 10Hz, 50Hz, 100Hz, 10Hz/1kHz |
+| `14-03` | `EX1403` | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) | `AM DIAL STEP` | `10Hz` | 10Hz, 50Hz, 100Hz, 10Hz/1kHz |
+| `14-05` | `EX1405` | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) | `CW/RTTY/DATA DIAL STEP` | `5Hz` | 2Hz, 5Hz, 10Hz, 50Hz, 100Hz, 10Hz/1kHz |
+| `18-01` | — | [`build-version`](build-version/patch.toml) | `MAIN` | — | Replaces stock MAIN firmware version readout with a read-only 10-character build identity code (DDD-MMMMMM); also exposed via read-only CAT VS;. |
+
 ### Key bus consumers
 
 Zero-based indexes in each [key table](key-bus/README.md).

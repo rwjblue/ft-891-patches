@@ -5,16 +5,40 @@
 check](../../docs/bench-2026-12-13.md) covered 1.0 only. It does not qualify
 this version or the new display.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-11` — `QTUNE PWR (W)` (CAT `EX1911`)
+
+Quick Tune power ceiling in watts. Never raises a lower operating power.
+
+- **Kind:** `int` · **Range:** `5–10 W` · **Default:** `5 W`
+
+### Menu `19-12` — `QTUNE TIME` (CAT `EX1912`)
+
+AUTO stops on steady low indicated SWR or after 10 seconds. Fixed times ignore low readings. Press again to cancel.
+
+- **Kind:** `enum` · **Default:** `AUTO` (`6`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `2s` | Fixed 2-second CW carrier (ignores low SWR). |
+| `1` | `3s` | Fixed 3-second CW carrier (ignores low SWR). |
+| `2` | `5s` | Fixed 5-second CW carrier (ignores low SWR). |
+| `3` | `10s` | Fixed 10-second CW carrier (ignores low SWR). |
+| `4` | `15s` | Fixed 15-second CW carrier (ignores low SWR). |
+| `5` | `20s` | Fixed 20-second CW carrier (ignores low SWR). |
+| `6` | `AUTO` | Stop early on steady low SWR (<= 1.5:1) or time out after 10 seconds (default). |
+
+<!-- menu-settings:end -->
+
 ## Set the power ceiling and time
 
 Hold F for Menu, select a row with MULTI, press to edit, turn to choose and
 press again to save. CLAR while editing resets that row. Editing never starts
-TX. Settings are global and apply to the next request, including assigned keys.
-
-| Menu | Choices | CAT read / write example |
-| --- | --- | --- |
-| 19-11 QTUNE PWR (W) | 5–10 W in 1 W steps (default 5) | `EX1911;` / `EX191108;` sets 8 W |
-| 19-12 QTUNE TIME | 2s, 3s, 5s, 10s, 15s, 20s, AUTO (default) | `EX1912;` / `EX19126;` selects AUTO (indices 0–6) |
+TX. Settings are global and apply to the next request, including assigned keys
+(for example, CAT `EX191108;` sets 8 W and `EX19126;` selects `AUTO`).
 
 The power setting is a ceiling, not measured output. A lower operating or
 band limit still wins. Check the tuner's input limits before increasing it.

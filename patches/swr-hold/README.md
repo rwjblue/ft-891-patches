@@ -2,6 +2,26 @@
 
 See the highest valid indicated SWR for a configurable hold time (`OFF` / `3s` / `5s` / `10s` / `15s` via Menu `19-08 SWR HOLD` / CAT `EX1908`, default `10s`) after returning to receive, regardless of the selected meter. No PANEL changes. `1.1.0` simulator tested (`1.0.0` radio tested, [bench-2026-12-26.md](../../docs/bench-2026-12-26.md)).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-08` — `SWR HOLD` (CAT `EX1908`)
+
+How long the peak TX SWR badge remains visible after returning to receive.
+
+- **Kind:** `enum` · **Default:** `10s` (`3`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Disable the post-TX SWR hold badge. |
+| `1` | `3s` | Hold peak SWR badge for 3 seconds. |
+| `2` | `5s` | Hold peak SWR badge for 5 seconds. |
+| `3` | `10s` | Hold peak SWR badge for 10 seconds (default). |
+| `4` | `15s` | Hold peak SWR badge for 15 seconds. |
+
+<!-- menu-settings:end -->
+
 Build with [Badge Bus](../badge-bus/README.md), Display Bus 0.2,
 [SWR Meter](../swr-meter/README.md), and [Menu Bus](../menu-bus/README.md). Badge slot 0 requests plain non-inverted `SWR` over `1.5` (`0x80` flags, landing in the right column `R2/R3` by default)
 or just `1.5` if only one row fits. Coverage doesn't pause the timer. A new

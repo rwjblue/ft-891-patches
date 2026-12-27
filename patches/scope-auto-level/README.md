@@ -8,6 +8,23 @@ On stock firmware, the LCD scope only offers three fixed manual level shifts (**
 - **Dependencies:** [`menu-bus`](../menu-bus/README.md) (`19-03` / `0x51008`; no `key-bus` dependency; completely disjoint from upstream `ft891_scope`)
 - **Status:** Simulator tested only (requires physical radio bench verification before 1.0)
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-03` — `SCOPE AUTO LVL` (CAT `EX1903`)
+
+Enable automatic noise-floor tracking and contrast scaling (AUT) on the LCD band scope.
+
+- **Kind:** `bool` · **Default:** `ON` (`1`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Use manual LV1/LV2/LV3 scope levels. |
+| `1` | `ON` | Auto-scale scope noise floor and contrast (default). |
+
+<!-- menu-settings:end -->
+
 ## Operator Controls & Behavior
 
 - **4-way `[C]` softkey cycle** on the Band Scope screen:

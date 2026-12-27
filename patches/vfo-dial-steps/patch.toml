@@ -3,6 +3,49 @@ version = "0.1.0"
 note = "Extends Menu 14-02 (SSB), 14-03 (AM), and 14-05 (CW/RTTY/DATA) with 50 Hz, 100 Hz, and 10Hz/1kHz tuning steps (500 Hz / 1 kHz grid-snapped with [FAST]), caps Clarifier (RIT/XIT) at <= 10 Hz, preserves stock-compatible CAT EX1403 indices, and stores all extended bits inside the stock 200-byte menu block (0 B extra RAM, 0 B extra FRAM) for atomic persistence across power cycles, factory resets, Operating Profiles, and stock rollback. Standalone MAIN 01-10 mod. Simulator tested only."
 requires = []
 
+[[stock_menu_items]]
+menu = "14-02"
+title = "SSB DIAL STEP"
+kind = "enum"
+default = "10Hz"
+summary = "Extends stock SSB main VFO dial steps with 50Hz, 100Hz, and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]; Clarifier capped at <= 10 Hz)."
+options = [
+  { value = 0, label = "2Hz", description = "2 Hz normal, 100 Hz with [FAST], 2 Hz Clarifier." },
+  { value = 1, label = "5Hz", description = "5 Hz normal, 100 Hz with [FAST], 5 Hz Clarifier." },
+  { value = 2, label = "10Hz", description = "10 Hz normal, 100 Hz with [FAST], 10 Hz Clarifier (default)." },
+  { value = 3, label = "50Hz", description = "50 Hz normal, 500 Hz grid-snapped with [FAST], 10 Hz Clarifier cap." },
+  { value = 4, label = "100Hz", description = "100 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier cap." },
+  { value = 5, label = "10Hz/1kHz", description = "10 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier." },
+]
+
+[[stock_menu_items]]
+menu = "14-03"
+title = "AM DIAL STEP"
+kind = "enum"
+default = "10Hz"
+summary = "Extends stock AM main VFO dial steps with 50Hz and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]) while preserving stock CAT EX1403 indices 0 and 1."
+options = [
+  { value = 0, label = "10Hz", description = "10 Hz normal, 100 Hz with [FAST] (default)." },
+  { value = 2, label = "50Hz", description = "50 Hz normal, 500 Hz grid-snapped with [FAST] (2nd in menu scroll order)." },
+  { value = 1, label = "100Hz", description = "100 Hz normal, 1 kHz grid-snapped with [FAST] (3rd in menu scroll order)." },
+  { value = 3, label = "10Hz/1kHz", description = "10 Hz normal, 1 kHz grid-snapped with [FAST] (4th in menu scroll order)." },
+]
+
+[[stock_menu_items]]
+menu = "14-05"
+title = "CW/RTTY/DATA DIAL STEP"
+kind = "enum"
+default = "5Hz"
+summary = "Extends stock CW/RTTY/DATA main VFO dial steps with 50Hz, 100Hz, and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]; Clarifier capped at <= 10 Hz)."
+options = [
+  { value = 0, label = "2Hz", description = "2 Hz normal, 100 Hz with [FAST], 2 Hz Clarifier." },
+  { value = 1, label = "5Hz", description = "5 Hz normal, 100 Hz with [FAST], 5 Hz Clarifier (default)." },
+  { value = 2, label = "10Hz", description = "10 Hz normal, 100 Hz with [FAST], 10 Hz Clarifier." },
+  { value = 3, label = "50Hz", description = "50 Hz normal, 500 Hz grid-snapped with [FAST], 10 Hz Clarifier cap." },
+  { value = 4, label = "100Hz", description = "100 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier cap." },
+  { value = 5, label = "10Hz/1kHz", description = "10 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier." },
+]
+
 [testing]
 status = "cpu"
 note = "Simulator-verified in dual-MCU RadioSim (menu scroll/labels/reset, normal & FAST grid-snapped VFO tuning, Clarifier cap, CAT EX1402/1403/1405, power-cycle persistence, factory reset, Operating Profiles save/recall, and stacking with quickdial_fine + UPSTREAM_RECOMMENDED)."

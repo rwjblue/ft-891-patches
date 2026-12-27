@@ -14,6 +14,23 @@ Replaces the stock FT-891 pre-filter baseband speech compressor with a **Weaver-
   - **`TX EQ`, `TX BPF`, and `DVS` voice memories** → continue to work natively upstream of CESSB.
   - **Mixed-flash safe:** Flashing only DSP `cessb` defaults CESSB `ON` (`bit 14 = 0`); flashing only MAIN is completely transparent to stock `DSP 02-05` (which masks `0x56 & 0x0FFF`).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-13` — `CESSB` (CAT `EX1913`)
+
+Use Controlled-Envelope SSB (CESSB) when PROC is ON in USB/LSB; set OFF to run stock PROC for live A/B comparison.
+
+- **Kind:** `bool` · **Default:** `ON` (`1`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Run stock FT-891 speech processor when PROC is ON (sets bit 14 bypass on 0x56). |
+| `1` | `ON` | Run Weaver-folded CESSB when PROC is ON in USB/LSB (default). |
+
+<!-- menu-settings:end -->
+
 ---
 
 ## How CESSB relates to speech compression (`PROC`) and why it works on the FT-891

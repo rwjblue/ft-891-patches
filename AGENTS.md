@@ -5,6 +5,7 @@ commit-message-default: auto
 ## Verification and CI
 
 - Run `mise run check` before committing or opening a PR. Default checks and tests must pass offline without Yaesu firmware or a radio.
+- Declare Group `19` (`menu-bus`) settings in `[[menu_items]]` and modified stock FT-891 menus (`01-01`–`18-03`) in `[[stock_menu_items]]` inside `patches/<name>/patch.toml`, place `<!-- menu-settings:start -->` / `<!-- menu-settings:end -->` in the patch's `README.md`, and run `node tools/gen-catalog.ts` so `patches/README.md` and per-patch Menu Settings tables stay in sync (`node tools/gen-catalog.ts --check` enforces this in `mise run check`).
 
 ## Public-file and non-redistribution rules
 

@@ -16,8 +16,8 @@ kind = "enum"
 default = 0
 summary = "Choose a CW decode direction. Only live sending can be decoded; this does not change break-in."
 options = [
-  { value = 0, label = "OFF" },
-  { value = 1, label = "SEND" },
+  { value = 0, label = "OFF", description = "Disable the CW send decoder and keep the normal display (default)." },
+  { value = 1, label = "SEND", description = "Scroll your live sent CW characters across the sub-frequency row." },
   { value = 2, label = "RECEIVE", description = "Receive decoding is unavailable; no sent text." },
   { value = 3, label = "BOTH", description = "Decodes sending only; receive decoding is unavailable." },
 ]

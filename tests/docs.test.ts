@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
-import { CATALOG_PATH, PATCHES_DIR, renderCatalog, ROOT } from "../tools/gen-catalog.ts";
+import {
+  CATALOG_PATH,
+  MENU_SETTINGS_END,
+  MENU_SETTINGS_START,
+  PATCHES_DIR,
+  renderCatalog,
+  renderPatchMenuSettings,
+  renderPatchReadme,
+  ROOT,
+  syncAllDocs,
+} from "../tools/gen-catalog.ts";
 import { parseToml } from "../tools/toml.ts";
 
 function walkMarkdownFiles(dir: string): string[] {
@@ -27,6 +38,132 @@ function topLevelMarkdown(dir: string): string[] {
 test("catalog matches patch specs", () => {
   const current = readFileSync(CATALOG_PATH, "utf8");
   assert.equal(current, renderCatalog(current), "Run mise exec -- node tools/gen-catalog.ts");
+  const sync = syncAllDocs({ check: true });
+  assert.deepEqual(sync.stale, [], "Run mise exec -- node tools/gen-catalog.ts");
+  assert.ok(sync.menuPatchCount >= 19, `expected >= 19 menu-declaring patches, got ${sync.menuPatchCount}`);
+});
+
+test("renderPatchReadme enforces menu-settings markers and syncs generated blocks", () => {
+  const specWithMenus = {
+    menuItems: [
+      {
+        menu: "19-01",
+        descriptor: "demo_desc",
+        title: "DEMO OPT",
+        kind: "enum" as const,
+        default: 0,
+        min: 0,
+        max: 1,
+        step: 1,
+        summary: "Demo enum setting.",
+        options: [
+          { value: 0, label: "OFF", description: "Disabled." },
+          { value: 1, label: "ON", description: "Enabled." },
+        ],
+        unit: null,
+        readOnly: false,
+        vfoRefresh: false,
+      },
+    ],
+    stockMenuItems: [
+      {
+        menu: "14-01",
+        title: "QUICK DIAL",
+        cat: "EX1401",
+        kind: "enum" as const,
+        default: "AUTO",
+        range: null,
+        summary: "Adds AUTO.",
+        options: [
+          { value: 6, label: "AUTO", description: "Auto step." },
+          { value: 0, label: "1kHz", description: "1 kHz step." },
+        ],
+      },
+    ],
+  };
+
+  const rendered = renderPatchMenuSettings(specWithMenus);
+  assert.ok(rendered.includes("### Menu `19-01` — `DEMO OPT` (CAT `EX1901`)"));
+  assert.ok(rendered.includes("### Stock Menu `14-01` — `QUICK DIAL` (CAT `EX1401`)"));
+  assert.ok(rendered.includes("| `6` | `AUTO` | Auto step. |"));
+
+  const readme = `# Demo\n\n${MENU_SETTINGS_START}\nstale\n${MENU_SETTINGS_END}\n`;
+  const updated = renderPatchReadme(readme, specWithMenus, "demo");
+  assert.ok(updated.includes("## Menu Settings"));
+  assert.equal(renderPatchReadme(updated, specWithMenus, "demo"), updated);
+
+  assert.throws(
+    () => renderPatchReadme("# Missing markers\n", specWithMenus, "demo"),
+    /expected exactly one <!-- menu-settings:start -->/,
+  );
+
+  const emptySpec = { menuItems: [], stockMenuItems: [] };
+  assert.throws(
+    () => renderPatchReadme(readme, emptySpec, "plain"),
+    /unexpected menu-settings marker/,
+  );
+
+  const tmp = mkdtempSync(join(tmpdir(), "ft891-docs-test-"));
+  try {
+    const patchesDir = join(tmp, "patches");
+    mkdirSync(join(patchesDir, "key-bus"), { recursive: true });
+    mkdirSync(join(patchesDir, "demo"), { recursive: true });
+    writeFileSync(
+      join(patchesDir, "key-bus", "patch.toml"),
+      `name = "Key Bus"
+version = "1.0.0"
+note = "Key bus."
+[allocations]
+[[allocations.main_slots]]
+start = 0x40000
+end = 0x40040
+note = "slots"
+[target.main]
+release = "01-10"
+[target.main.symbols]
+key_bus_press_table = 0x40000
+`,
+      "utf8",
+    );
+    writeFileSync(join(patchesDir, "key-bus", "README.md"), "# Key Bus\n", "utf8");
+    writeFileSync(
+      join(patchesDir, "demo", "patch.toml"),
+      `name = "Demo"
+version = "0.1.0"
+note = "Demo."
+[[stock_menu_items]]
+menu = "18-01"
+title = "MAIN"
+cat = ""
+kind = "display"
+summary = "Read-only demo."
+[target.main]
+release = "01-10"
+`,
+      "utf8",
+    );
+    writeFileSync(
+      join(patchesDir, "demo", "README.md"),
+      `# Demo\n\n${MENU_SETTINGS_START}\n${MENU_SETTINGS_END}\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(patchesDir, "README.md"),
+      "# Patches\n\n<!-- catalog:start -->\n<!-- catalog:end -->\n",
+      "utf8",
+    );
+
+    const before = syncAllDocs({ patchesDir, check: true });
+    assert.equal(before.stale.length, 2);
+    syncAllDocs({ patchesDir, check: false });
+    const after = syncAllDocs({ patchesDir, check: true });
+    assert.deepEqual(after.stale, []);
+    const catalogOut = readFileSync(join(patchesDir, "README.md"), "utf8");
+    assert.ok(catalogOut.includes("### Modified stock menu items"));
+    assert.ok(catalogOut.includes("| `18-01` | — | [`demo`](demo/patch.toml) | `MAIN` | — | Read-only demo. |"));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("paired radio report and changelog note remain consistent", () => {

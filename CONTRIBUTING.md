@@ -23,14 +23,16 @@ To start a new patch with automatically chosen non-overlapping cave/RAM/FRAM add
 mise run new-patch my-feature --ram-bytes 4 --fram-bytes 4
 ```
 
-Add a link to `my-feature/README.md` in the operator section of the [catalog](patches/README.md). After adding a spec or changing its footprint, dependencies or targets, regenerate the stacking table:
+Add a link to `my-feature/README.md` in the operator section of the [catalog](patches/README.md). If your patch adds a Group `19` (`menu-bus`) setting (`[[menu_items]]`, see [docs/menu-bus.md](docs/menu-bus.md)) or extends/modifies a stock FT-891 menu (`01-01`–`18-03`), declare it in `patch.toml` (`[[menu_items]]` or `[[stock_menu_items]]`) and include `<!-- menu-settings:start -->` / `<!-- menu-settings:end -->` markers in the patch's `README.md`.
+
+After adding a spec or changing its footprint, dependencies, targets, or menu declarations, regenerate the catalog and per-patch menu docs:
 
 ```sh
 mise exec -- node tools/gen-catalog.ts
 mise run check
 ```
 
-Edit the prose, not the marked table. [The docs tests](tests/docs.test.ts) check relative file links and compare the table with every `patch.toml`. Check the selected ranges against the current [upstream ledgers](https://github.com/fventuri/891flash/blob/main/docs/CAVE_ALLOCATION.md) too: the offline checker only knows the local snapshot.
+Edit the prose, not the marked generated blocks (`<!-- catalog:start -->` and `<!-- menu-settings:start -->`). `node tools/gen-catalog.ts --check` (run inside `mise run check`) and [the docs tests](tests/docs.test.ts) check relative file links and fail if `patches/README.md` or any menu-declaring patch `README.md` drifts from `patch.toml`. Check the selected ranges against the current [upstream ledgers](https://github.com/fventuri/891flash/blob/main/docs/CAVE_ALLOCATION.md) too: the offline checker only knows the local snapshot.
 
 ### Optional H8SX cross-toolchain and CPU simulator
 

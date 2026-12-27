@@ -749,6 +749,112 @@ options = [{ value = 0, label = "ZERO" }]
   });
 });
 
+test("parses and validates stock_menu_items", () => {
+  withTempDir(tmp => {
+    const specPath = writeFixture(
+      tmp,
+      `
+[[stock_menu_items]]
+menu = "14-01"
+title = "QUICK DIAL"
+kind = "enum"
+default = "AUTO"
+summary = "Adds mode-aware AUTO step."
+options = [
+  { value = 6, label = "AUTO", description = "Mode-aware step." },
+  { value = 0, label = "1kHz", description = "Fixed 1 kHz step." },
+]
+
+[[stock_menu_items]]
+menu = "02-02"
+title = "KEY BACKLIGHT"
+cat = "EX0202 / DA"
+kind = "int"
+range = "00..15"
+summary = "Allows 00 true off."
+options = [
+  { value = "00", label = "00", description = "True 0% off." },
+  { value = "01..15", label = "01-15", description = "Stock levels." },
+]
+
+[[stock_menu_items]]
+menu = "18-01"
+title = "MAIN"
+cat = ""
+kind = "display"
+summary = "Build identity readout."
+`,
+    );
+    const spec = readSpec(specPath);
+    assert.equal(spec.stockMenuItems.length, 3);
+    const [qdl, bkl, mainVer] = spec.stockMenuItems;
+    assert.equal(qdl.cat, "EX1401");
+    assert.equal(qdl.default, "AUTO");
+    assert.equal(qdl.options.length, 2);
+    assert.equal(bkl.cat, "EX0202 / DA");
+    assert.equal(bkl.range, "00..15");
+    assert.equal(mainVer.cat, null);
+    assert.equal(mainVer.kind, "display");
+  });
+
+  const badCases: Array<[string, RegExp]> = [
+    [
+      `[[stock_menu_items]]
+menu = "19-01"
+title = "BAD"
+kind = "bool"
+summary = "Wrong array."`,
+      /belong in \[\[menu_items\]\]/,
+    ],
+    [
+      `[[stock_menu_items]]
+menu = "18-04"
+title = "BAD"
+kind = "display"
+summary = "Out of range stock menu."`,
+      /not a valid stock FT-891 menu/,
+    ],
+    [
+      `[[stock_menu_items]]
+menu = "14-01"
+title = "BAD ENUM"
+kind = "enum"
+summary = "Too few options."
+options = [{ value = 0, label = "ONLY" }]`,
+      /at least 2 options/,
+    ],
+    [
+      `[[stock_menu_items]]
+menu = "02-02"
+title = "BAD INT"
+kind = "int"
+summary = "Missing range and options."`,
+      /require range or options/,
+    ],
+    [
+      `[[stock_menu_items]]
+menu = "14-01"
+title = "DUP 1"
+kind = "display"
+summary = "First."
+
+[[stock_menu_items]]
+menu = "14-01"
+title = "DUP 2"
+kind = "display"
+summary = "Second."`,
+      /duplicate stock_menu_items entry for menu: 14-01/,
+    ],
+  ];
+
+  for (const [block, pattern] of badCases) {
+    withTempDir(tmp => {
+      const specPath = writeFixture(tmp, `\n${block}\n`);
+      assert.throws(() => readSpec(specPath), pattern);
+    });
+  }
+});
+
 test("DSP target dat-l2 with synthetic image populates expect and sha", () => {
   const stockDat = serializeDspDat(0x11802000, [
     [0x11802000, new Uint8Array(32)],

@@ -4,6 +4,23 @@ Tap `[BAND]` to open Band Select by default. For one-press band stepping, choose
 
 > **Radio tested (`1.0.0`).** Confirmed `Menu 19-05 = UP-DN` on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). See [bench-card.md](bench-card.md).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-05` — `BAND KEY` (CAT `EX1905`)
+
+Choose whether tapping [BAND] opens the stock Band Select picker or steps bands Up/Down.
+
+- **Kind:** `enum` · **Default:** `PICKER` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `PICKER` | Stock [BAND] Band Select picker (enhanced if mode-select is installed). |
+| `1` | `UP-DN` | Tap [BAND] for band up, [FAST]+[BAND] for band down, hold [BAND] for Mode Select. |
+
+<!-- menu-settings:end -->
+
 ## Operator Controls & Behavior
 
 - **Menu `19-05 BAND KEY` / CAT `EX1905`:**

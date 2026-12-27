@@ -8,6 +8,55 @@ With **`[FAST]`** enabled, **`50Hz`** tunes in exact **`500 Hz`** grid-snapped s
 - **Dependencies:** None (standalone; stacks cleanly with `quickdial_fine` and every other mod)
 - **Status:** Simulator tested only (requires physical radio bench verification before 1.0)
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Stock Menu `14-02` — `SSB DIAL STEP` (CAT `EX1402`)
+
+Extends stock SSB main VFO dial steps with 50Hz, 100Hz, and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]; Clarifier capped at <= 10 Hz).
+
+- **Kind:** `enum` · **Default:** `10Hz`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `2Hz` | 2 Hz normal, 100 Hz with [FAST], 2 Hz Clarifier. |
+| `1` | `5Hz` | 5 Hz normal, 100 Hz with [FAST], 5 Hz Clarifier. |
+| `2` | `10Hz` | 10 Hz normal, 100 Hz with [FAST], 10 Hz Clarifier (default). |
+| `3` | `50Hz` | 50 Hz normal, 500 Hz grid-snapped with [FAST], 10 Hz Clarifier cap. |
+| `4` | `100Hz` | 100 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier cap. |
+| `5` | `10Hz/1kHz` | 10 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier. |
+
+### Stock Menu `14-03` — `AM DIAL STEP` (CAT `EX1403`)
+
+Extends stock AM main VFO dial steps with 50Hz and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]) while preserving stock CAT EX1403 indices 0 and 1.
+
+- **Kind:** `enum` · **Default:** `10Hz`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `10Hz` | 10 Hz normal, 100 Hz with [FAST] (default). |
+| `2` | `50Hz` | 50 Hz normal, 500 Hz grid-snapped with [FAST] (2nd in menu scroll order). |
+| `1` | `100Hz` | 100 Hz normal, 1 kHz grid-snapped with [FAST] (3rd in menu scroll order). |
+| `3` | `10Hz/1kHz` | 10 Hz normal, 1 kHz grid-snapped with [FAST] (4th in menu scroll order). |
+
+### Stock Menu `14-05` — `CW/RTTY/DATA DIAL STEP` (CAT `EX1405`)
+
+Extends stock CW/RTTY/DATA main VFO dial steps with 50Hz, 100Hz, and 10Hz/1kHz (500 Hz / 1 kHz grid-snapped with [FAST]; Clarifier capped at <= 10 Hz).
+
+- **Kind:** `enum` · **Default:** `5Hz`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `2Hz` | 2 Hz normal, 100 Hz with [FAST], 2 Hz Clarifier. |
+| `1` | `5Hz` | 5 Hz normal, 100 Hz with [FAST], 5 Hz Clarifier (default). |
+| `2` | `10Hz` | 10 Hz normal, 100 Hz with [FAST], 10 Hz Clarifier. |
+| `3` | `50Hz` | 50 Hz normal, 500 Hz grid-snapped with [FAST], 10 Hz Clarifier cap. |
+| `4` | `100Hz` | 100 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier cap. |
+| `5` | `10Hz/1kHz` | 10 Hz normal, 1 kHz grid-snapped with [FAST], 10 Hz Clarifier. |
+
+<!-- menu-settings:end -->
+
 ## Menu Options & Display Digits Per Click
 
 The FT-891 main frequency display shows `XX.XXX.XX` (down to the `10 Hz` digit; `1 Hz` is tracked internally). Starting from **`7.200.00` MHz** (SSB/AM) or **`7.030.00` MHz** (CW/RTTY/DATA), here is exactly which screen digits move per click:

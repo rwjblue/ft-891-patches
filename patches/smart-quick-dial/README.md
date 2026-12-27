@@ -2,6 +2,28 @@
 
 Turns `MULTI` into a sticky, mode-aware coarse VFO tuning knob without breaking soft-key controls or taking extra RAM or FRAM. Standalone `MAIN 01-10` mod (`PANEL` and `DSP` untouched); supersedes upstream `quickdial_fine` (`conflicts = ["quickdial_fine"]`). Simulator tested only.
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Stock Menu `14-01` — `QUICK DIAL` (CAT `EX1401`)
+
+Adds mode-aware AUTO step (500 Hz in CW/RTTY/DATA, 1 kHz in LSB/USB) alongside 1/5/10/50/100/500 kHz fixed steps, with [CLAR] reset and default indicator on AUTO (6).
+
+- **Kind:** `enum` · **Default:** `AUTO`
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `6` | `AUTO` | 500 Hz in CW/RTTY/DATA, 1 kHz in LSB/USB; 1st in menu scroll order (default). |
+| `0` | `1kHz` | 1 kHz fixed Quick Dial step. |
+| `1` | `5kHz` | 5 kHz fixed Quick Dial step. |
+| `2` | `10kHz` | 10 kHz fixed Quick Dial step. |
+| `3` | `50kHz` | 50 kHz fixed Quick Dial step. |
+| `4` | `100kHz` | 100 kHz fixed Quick Dial step. |
+| `5` | `500kHz` | 500 kHz fixed Quick Dial step. |
+
+<!-- menu-settings:end -->
+
 ## Two-knob tuning at a glance
 
 Press **`MULTI`** once on the VFO screen to enter Quick Dial, then leave **`MULTI`** for coarse grid jumps and the **Main VFO** knob for fine tuning — just like Elecraft KX2 `OFS/B` or IC-705 coarse `MULTI` tuning.

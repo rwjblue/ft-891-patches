@@ -9,6 +9,23 @@ faster across SSB and CW bands while slow turns keep the exact fine step.
 > simulator, and dual-MCU `RadioSim` acceptance tests. Not yet verified on a
 > physical FT-891; see the [bench card](bench-card.md).
 
+<!-- menu-settings:start -->
+
+## Menu Settings
+
+### Menu `19-15` — `VFO ACCEL` (CAT `EX1915`)
+
+Progressive physical main-dial speed acceleration (1x/2x/4x) in simplex plain-VFO SSB/CW RX.
+
+- **Kind:** `bool` · **Default:** `OFF` (`0`)
+
+| Value | Label | Description |
+| :---: | --- | --- |
+| `0` | `OFF` | Stock 1x physical main-dial tuning (default). |
+| `1` | `ON` | Enable progressive 1x/2x/4x physical main-dial acceleration in simplex plain-VFO SSB/CW RX. |
+
+<!-- menu-settings:end -->
+
 ## What it does
 
 - **Opt-in (`OFF` by default):** Controlled by Menu **`19-15 VFO ACCEL`**
