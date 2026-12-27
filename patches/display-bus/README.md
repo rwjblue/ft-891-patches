@@ -1,6 +1,6 @@
 # Display Bus (`display-bus`)
 
-**0.4 · Included in MAIN firmware builds for dependent mods. Tested only in
+**0.5 · Included in MAIN firmware builds for dependent mods. Tested only in
 simulation; not hardware validated.** This MAIN `01-10` provider has no
 control of its own. It lets mods share the outgoing operating screen without
 each replacing the same stock call. It needs no PANEL patch, new wire fields,
@@ -30,10 +30,11 @@ after the center toast.
 | `0x44308` | Badge Bus (since 0.2). Free side badges only, payload `56..75` and `80..99`. |
 | `0x4430C` | [CW Send Decoder](../cw-decode/README.md). Free sub-line only (payload `41..55` and byte `36` bit `0`); yields to stock and earlier overlays. |
 | `0x44310` | [Rolling Average Meter](../meter-avg/README.md). Operating payload byte `171` (`0` hidden, `1..99` = average column `0..98`); leaves all other payload bytes and overlays untouched. |
+| `0x44314` | [SSB Voice-Memory CQ Repeat](../voice-memory-repeat/README.md). Top-right status banner (payload `162..167` and byte `7` bits `2`/`4`) showing `RPT TX` during repeat playback/teardown and `RPT 5s` / `RPT15s` / `RPT>99` during the RX listening gap; yields to stock `TOT`/`APO`/`REC`/alignment and any foreign top-right status. |
 
 A client declares `requires = ["display-bus", ...]` and an erased 4-byte
 pointer at its assigned slot. Erased, odd, or out-of-arena pointers are
-skipped. Addresses `0x44314..0x4431F` are reserved and not dispatched; a
+skipped. Addresses `0x44318..0x4431F` are reserved and not dispatched; a
 future slot needs a documented field, priority and provider update. Code
 starts at `0x44320`. Build the provider and consumers together from stock;
 this hook replaces the one in legacy Menu Favorites (1.0 or older).

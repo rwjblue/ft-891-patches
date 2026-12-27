@@ -3,7 +3,7 @@
  *
  * Clean-room freestanding C99 behavioral model for patches/voice-memory-repeat.
  * Mirrors entry.s state machine, stock 04-04 BEACON INTERVAL decoding,
- * fail-closed TX/context/fault guards, and Badge Bus readout formatting.
+ * fail-closed TX/context/fault guards, and Display Bus top-right banner formatting.
  */
 #ifndef FT891_VOICE_REPEAT_H
 #define FT891_VOICE_REPEAT_H
@@ -87,6 +87,8 @@ typedef struct {
 
     uint8_t tx_rx_seq_state;         /* 0xFF23FC */
     uint8_t wait_display_flags;      /* 0xFF2011 (bit 7 = TX active) */
+    uint8_t rx_busy_flags;           /* 0xFF2017 (bit 2 = TOT warning banner) */
+    uint8_t apo_and_mem_banner_flags;/* 0xFF2025 (bit 6 = APO warning banner) */
     uint8_t io_phdr;                 /* 0xFFFBA4 (bit 2 = RF gate) */
     uint8_t io_port2;                /* 0xFFFF41 (active-low: b7 PTT, b6 TX-REQ, b4 DATA PTT, b3..2 CW) */
     uint8_t mox_flags;               /* 0xFF2018 (bit 4 = DVS TX request) */
@@ -487,34 +489,50 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
     }
 }
 
-typedef struct {
-    uint32_t row0;
-    uint32_t row1;
-    uint32_t compact;
-} vmr_badge_t;
-
-/* Badge Bus slot 2 callback: RP1..RP5 over TX / 05s..99s / >99. */
-static inline vmr_badge_t vmr_badge(const vmr_state_t *s) {
-    vmr_badge_t out = { 0u, 0u, 0u };
-    if (s->magic != VMR_MAGIC || s->state == VMR_STATE_IDLE || s->channel > 4u) {
-        return out;
+/*
+ * Display Bus slot 5 callback (0x44314): writes the 6-char top-right PLAY
+ * status banner (frame[163..168] = payload[162..167], frame[8] = payload[7]).
+ * Returns 1 if written, 0 if untouched/yielded.
+ */
+static inline int vmr_display_frame(const vmr_state_t *s, uint8_t frame[183]) {
+    if (frame[0] != 0x20u) return 0;
+    if (s->magic != VMR_MAGIC || s->state == VMR_STATE_IDLE || s->state > VMR_STATE_LISTEN) {
+        return 0;
     }
-    uint8_t ch_char = (uint8_t)('1' + s->channel);
-    out.row0 = (0xc0u << 24) | ((uint32_t)'R' << 16) | ((uint32_t)'P' << 8) | ch_char;
-    out.compact = out.row0;
+    if ((s->radio_mode_flags & 0x80u) != 0u) return 0;
+    if ((s->tuner_active_flags & 0x02u) != 0u) return 0;
+    if ((s->rx_busy_flags & 0x04u) != 0u) return 0;            /* TOT */
+    if ((s->apo_and_mem_banner_flags & 0x40u) != 0u) return 0; /* APO */
+    if ((s->dvs_status_flags & 0xc0u) != 0u) return 0;         /* REC */
+    if ((s->cw_mem_play_rec_flags & 0x60u) != 0u) return 0;    /* CW mem */
+
+    uint8_t flags = frame[8]; /* payload[7] = op_overlay_flags */
+    if ((flags & 0x10u) != 0u) return 0;
+    if (s->state >= VMR_STATE_WAIT_RX && (flags & 0x04u) != 0u) return 0;
+
+    frame[163] = 'R';
+    frame[164] = 'P';
+    frame[165] = 'T';
     if (s->state == VMR_STATE_LISTEN) {
         uint16_t secs = s->listen_secs;
         if (secs > 99u) {
-            out.row1 = (0xc0u << 24) | ((uint32_t)'>' << 16) | ((uint32_t)'9' << 8) | '9';
+            frame[166] = '>';
+            frame[167] = '9';
+            frame[168] = '9';
         } else {
-            uint8_t tens = (uint8_t)('0' + (secs / 10u));
-            uint8_t ones = (uint8_t)('0' + (secs % 10u));
-            out.row1 = (0xc0u << 24) | ((uint32_t)tens << 16) | ((uint32_t)ones << 8) | 's';
+            uint8_t tens = (uint8_t)(secs / 10u);
+            uint8_t ones = (uint8_t)(secs % 10u);
+            frame[166] = (tens == 0u) ? ' ' : (uint8_t)('0' + tens);
+            frame[167] = (uint8_t)('0' + ones);
+            frame[168] = 's';
         }
     } else {
-        out.row1 = (0xe0u << 24) | ((uint32_t)'T' << 16) | ((uint32_t)'X' << 8) | ' ';
+        frame[166] = ' ';
+        frame[167] = 'T';
+        frame[168] = 'X';
     }
-    return out;
+    frame[8] = (uint8_t)((flags & (uint8_t)~0x10u) | 0x04u);
+    return 1;
 }
 
 #endif /* FT891_VOICE_REPEAT_H */

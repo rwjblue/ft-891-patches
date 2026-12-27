@@ -32,8 +32,8 @@ const PROVIDER_CONTRACT_CONSUMERS: Readonly<Record<string, readonly string[]>> =
   "function-pages": ["quick-tune", "eco-dim", "voice-memory-repeat"],
   "menu-bus": ["menu-favorites", "shift-multi", "softkey-pages"],
   "tx-bus": ["quick-tune", "voice-memory-repeat"],
-  "display-bus": ["menu-favorites", "quick-tune"],
-  "badge-bus": ["swr-hold", "voice-memory-repeat"],
+  "display-bus": ["menu-favorites", "quick-tune", "voice-memory-repeat"],
+  "badge-bus": ["swr-hold"],
 };
 
 const PATCH_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;

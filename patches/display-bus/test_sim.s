@@ -1,7 +1,7 @@
 	.h8300sx
 	.data
 	.global display_slots
-display_slots: .long -1, -1, -1, -1, -1, client_a  ; sixth slot must not run
+display_slots: .long -1, -1, -1, -1, -1, -1, client_a  ; seventh slot must not run
 	.align 2
 client_a:
 	mov.b #1, r0l
@@ -59,11 +59,14 @@ _main:
 	mov.l #client_b, er0
 	mov.l er0, @display_slots+16:24
 	dispatch 9
+	mov.l #client_b, er0
+	mov.l er0, @display_slots+20:24
+	dispatch 11
 	mov.b #0x43, r0l
 	mov.b r0l, @frame:24
-	dispatch 9
+	dispatch 11
 	mov.b @calls:24, r0l
-	cmp.b #8, r0l
+	cmp.b #9, r0l
 	bne .Lfail
 	sub.l er0, er0
 	rts

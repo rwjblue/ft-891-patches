@@ -9,7 +9,9 @@
 ;       F-LIST PB on, and Menu 04-04 BEACON INTERVAL != OFF), waiting the full
 ;       04-04 listening gap after each RX recovery, up to 5 repeats (6 plays).
 ;   - F-LIST itself stays 100% stock (short/long MULTI and A/B/C programming).
-;   - Badge Bus slot 2 shows RP1..RP5 over TX (or countdown 05s..99s / >99).
+;   - Display Bus slot 5 shows RPT TX during repeat TX/teardown and
+;     RPT 5s..RPT99s / RPT>99 during the RX listening gap in the top-right
+;     PLAY status banner (yielding to stock TOT/APO/REC/alignment).
 ;   - Cancels immediately on any key press, MULTI turn, Mic/DATA PTT, TX-REQ,
 ;     CW key, CAT TX, MOX, dial/frequency/mode/split/PB change, menu/list/popup,
 ;     tuner/ATAS/TX-Bus/scan/fault, DSP/PANEL link drop, or empty/error slot.
@@ -76,7 +78,7 @@
 	.global _vmr_lifecycle
 	.global _vmr_modal_key
 	.global _vmr_turn
-	.global _vmr_badge
+	.global _vmr_display
 	.global _vmr_dvs_reply_hook
 
 ; ---------------------------------------------------------------------------
@@ -718,60 +720,103 @@ _vmr_lifecycle:
 	bra	.Llc_ret:16
 
 ; ---------------------------------------------------------------------------
-; Badge Bus slot 2 (0x4D008): _vmr_badge
-;   Output: ER0 = row0 (RP1..RP5 or 0), ER1 = row1 (TX  / 05s..99s / >99),
-;           ER2 = compact fallback (RP1..RP5). Preserves ER4..ER7.
+; Display Bus slot 5 (0x44314): _vmr_display
+;   Input: ER1 = pointer to 0x20 frame opcode (payload[i] at @(1+i:16, er1)).
+;   Writes the 6-char top-right PLAY status banner (payload[162..167] and
+;   payload[7] bits 2/4): "RPT TX" during repeat TX/teardown and
+;   "RPT 5s" / "RPT15s" / "RPT>99" during the RX listening gap.
+;   Yields to alignment, scope, stock TOT/APO/REC/CW-mem, and any foreign
+;   top-right overlay. Preserves ER4..ER7.
 ; ---------------------------------------------------------------------------
-_vmr_badge:
+_vmr_display:
+	mov.b	@er1, r0l
+	cmp.b	#0x20, r0l
+	bne	.Ldp_ret:16
 	mov.l	#vmr_ram, er3
 	mov.w	@(OFF_MAGIC:16, er3), r0
 	cmp.w	#VMR_MAGIC, r0
-	bne	.Lbd_none:8
-	mov.b	@(OFF_STATE:16, er3), r0l
-	beq	.Lbd_none:8
-	mov.b	@(OFF_CHANNEL:16, er3), r1l
-	cmp.b	#5, r1l
-	bhs	.Lbd_none:8
+	bne	.Ldp_ret:16
+	mov.b	@(OFF_STATE:16, er3), r2l
+	beq	.Ldp_ret:16
+	cmp.b	#VMR_STATE_LISTEN, r2l
+	bhi	.Ldp_ret:16
 
-	; row0 = 0xC0525031 + channel ('RP1'..'RP5')
-	mov.l	#0xc0525031, er2
-	extu.w	r1
-	extu.l	er1
-	add.l	er1, er2
+	; Yield to alignment, scope, and stock top-right overlays (TOT, APO, REC, CW mem).
+	btst	#7, @radio_mode_flags:24
+	bne	.Ldp_ret:16
+	btst	#1, @tuner_active_flags:24
+	bne	.Ldp_ret:16
+	btst	#2, @rx_busy_flags:24		; stock TOT (including blink-off)
+	bne	.Ldp_ret:16
+	btst	#6, @apo_and_mem_banner_flags:24 ; stock APO (including blink-off)
+	bne	.Ldp_ret:16
+	mov.b	@dvs_status_flags:24, r0l
+	and.b	#0xc0, r0l			; stock DVS REC (including blink-off)
+	bne	.Ldp_ret:16
+	mov.b	@cw_mem_play_rec_flags:24, r0l
+	and.b	#0x60, r0l			; stock CW mem PLAY/REC
+	bne	.Ldp_ret:16
 
-	cmp.b	#VMR_STATE_LISTEN, r0l
-	bne	.Lbd_tx:8
+	mov.b	@(8:16, er1), r0l		; payload[7] (op_overlay_flags)
+	btst	#4, r0l				; yield to any 5-char top-right banner
+	bne	.Ldp_ret:16
+	cmp.b	#VMR_STATE_WAIT_RX, r2l
+	blo	.Ldp_write:8			; REQ_START/PLAYING: own stock PLAY
+	btst	#2, r0l				; WAIT_RX/LISTEN: yield if top-right already set
+	bne	.Ldp_ret:16
+
+.Ldp_write:
+	mov.b	#'R', r0l
+	mov.b	r0l, @(163:16, er1)
+	mov.b	#'P', r0l
+	mov.b	r0l, @(164:16, er1)
+	mov.b	#'T', r0l
+	mov.b	r0l, @(165:16, er1)
+
+	cmp.b	#VMR_STATE_LISTEN, r2l
+	bne	.Ldp_tx:8
 
 	mov.w	@(OFF_LISTEN_SECS:16, er3), r0
 	cmp.w	#99, r0
-	bhi	.Lbd_gt99:8
-	mov.b	#10, r1l
-	divxu.b	r1l, r0			; r0l = tens (0..9), r0h = ones (0..9)
+	bhi	.Ldp_gt99:8
+	mov.b	#10, r2l
+	divxu.b	r2l, r0			; r0l = tens (0..9), r0h = ones (0..9)
+	mov.b	r0l, r0l
+	beq	.Ldp_sp:8
 	add.b	#'0', r0l
+	bra	.Ldp_ones:8
+.Ldp_sp:
+	mov.b	#' ', r0l
+.Ldp_ones:
 	add.b	#'0', r0h
-	; Build big-endian 0xC0 <tens> <ones> 's' in er1
-	mov.b	#0xc0, r1h
-	mov.b	r0l, r1l		; r1 = 0xC0 <tens>
-	mov.w	r1, e1
-	mov.b	r0h, r1h
-	mov.b	#'s', r1l		; er1 = 0xC0 <tens> <ones> 's'
-	mov.l	er2, er0
-	rts
+	mov.b	r0l, @(166:16, er1)
+	mov.b	r0h, @(167:16, er1)
+	mov.b	#'s', r0l
+	mov.b	r0l, @(168:16, er1)
+	bra	.Ldp_flag:8
 
-.Lbd_gt99:
-	mov.l	#0xc03e3939, er1	; '>99'
-	mov.l	er2, er0
-	rts
+.Ldp_gt99:
+	mov.b	#'>', r0l
+	mov.b	r0l, @(166:16, er1)
+	mov.b	#'9', r0l
+	mov.b	r0l, @(167:16, er1)
+	mov.b	r0l, @(168:16, er1)
+	bra	.Ldp_flag:8
 
-.Lbd_tx:
-	mov.l	#0xe0545820, er1	; 'TX ' (2-char + trailing space flag 0xE0)
-	mov.l	er2, er0
-	rts
+.Ldp_tx:
+	mov.b	#' ', r0l
+	mov.b	r0l, @(166:16, er1)
+	mov.b	#'T', r0l
+	mov.b	r0l, @(167:16, er1)
+	mov.b	#'X', r0l
+	mov.b	r0l, @(168:16, er1)
 
-.Lbd_none:
-	sub.l	er0, er0
-	sub.l	er1, er1
-	sub.l	er2, er2
+.Ldp_flag:
+	mov.b	@(8:16, er1), r0l
+	and.b	#0xef, r0l		; clear bit 4 -> 6-char mode
+	or.b	#0x04, r0l		; set bit 2 -> enable top-right status box
+	mov.b	r0l, @(8:16, er1)
+.Ldp_ret:
 	rts
 
 	RX_GUARD_DEFINE_WALKER vmr_rx_guard_walk

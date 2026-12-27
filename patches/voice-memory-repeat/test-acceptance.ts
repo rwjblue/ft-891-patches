@@ -4,9 +4,10 @@
  * Verifies real-firmware F-LIST stock pass-through, Elecraft-style soft-key
  * [A]/[B]/[C] short=one-shot vs long=repeat, DSP 0x47 wire commands, async
  * 0xC7 normal EOF and empty-slot replies through stock MAIN 0x0203DE/0x02046C,
- * full RX teardown before the 04-04 listen countdown, Badge Bus TX/countdown
- * readout, 5-repeat auto-disarm, safety cancellation, and full-stack safety
- * with softkey-pages P1/P2 and menu-favorites.
+ * full RX teardown before the 04-04 listen countdown, Display Bus slot 5
+ * top-right PLAY status banner (RPT TX / RPT 5s..RPT99s / RPT>99) with
+ * voltmeter coexistence, 5-repeat auto-disarm, safety cancellation, and
+ * full-stack safety with softkey-pages P1/P2 and menu-favorites.
  */
 
 import assert from "node:assert/strict";
@@ -35,8 +36,6 @@ const PANEL_GRID = 0xff2a19;
 
 const BADGE_RP1 = Uint8Array.from([0xc0, 0x52, 0x50, 0x31]); // "\xc0RP1"
 const BADGE_RP2 = Uint8Array.from([0xc0, 0x52, 0x50, 0x32]); // "\xc0RP2"
-const BADGE_02S = Uint8Array.from([0xc0, 0x30, 0x32, 0x73]); // "\xc002s"
-const BADGE_01S = Uint8Array.from([0xc0, 0x30, 0x31, 0x73]); // "\xc001s"
 
 type RadioSimWithDspLog = RadioSimLike & {
   dspLog(maxEntries?: number): DspCmd[];
@@ -146,6 +145,40 @@ class VoiceRepeatHelpers extends RadioTestCase {
     this.assertSoftkey(slot, chLabel);
   }
 
+  protected topRightBanner(): { active: boolean; fiveChar: boolean; text: string } {
+    const op = this.operatingPayload({ board: "panel" });
+    return {
+      active: (op[7] & 0x04) !== 0,
+      fiveChar: (op[7] & 0x10) !== 0,
+      text: decodeAscii(op.subarray(162, 168)),
+    };
+  }
+
+  protected assertTopRightBanner(expectedText: string, message?: string): void {
+    const op = this.operatingPayload({ board: "panel" });
+    assert.equal(op[7] & 0x14, 0x04, message ?? `expected 6-char top-right banner (${expectedText})`);
+    assert.equal(
+      decodeAscii(op.subarray(162, 168)),
+      expectedText,
+      message ?? `expected top-right banner ${JSON.stringify(expectedText)}`,
+    );
+    assert.equal(
+      containsBytes(op.subarray(56, 100), BADGE_RP1) || containsBytes(op.subarray(56, 100), BADGE_RP2),
+      false,
+      message ?? "voice-memory-repeat must not draw RP1/RP2 on side badges",
+    );
+  }
+
+  protected assertNoTopRightBanner(message?: string): void {
+    const op = this.operatingPayload({ board: "panel" });
+    assert.equal(op[7] & 0x04, 0, message ?? "expected top-right banner cleared");
+    assert.equal(
+      decodeAscii(op.subarray(162, 168)),
+      "      ",
+      message ?? "expected blank top-right banner text",
+    );
+  }
+
   /** Long-hold soft key A/B/C (already assigned to CH1..CH5) until PLAYING. */
   protected armSoftkeyRepeat(key: "A" | "B" | "C" = "A", expectedCh = 0): number[] {
     const before = this.sim.dspSummary().cmdCount;
@@ -171,7 +204,6 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     "key-bus",
     "lifecycle-bus",
     "display-bus",
-    "badge-bus",
     "voice-memory-repeat",
   ] as const;
 
@@ -260,10 +292,9 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.ok(cmds.includes(0x2064), `expected DVS CH1 start 0x2064, got ${JSON.stringify(cmds)}`);
     assert.equal(this.u8(DVS_CH_STATE), 6);
 
-    // Badge Bus should publish RP1 / TX on the operating frame.
+    // Display Bus slot 5 should publish "RPT TX" in the top-right PLAY status banner (no side badge).
     this.advance(250);
-    const op = this.operatingPayload({ board: "panel" });
-    assert.ok(containsBytes(op.subarray(56, 100), BADGE_RP1));
+    this.assertTopRightBanner("RPT TX");
 
     // Any front-panel key (MULTI tap) cancels immediately and sends DVS stop 0x0000.
     const beforeStop = this.sim.dspSummary().cmdCount;
@@ -273,12 +304,9 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(TX_RX_SEQ), 0);
     const stopCmds = this.dvsCmdsSince(beforeStop);
     assert.ok(stopCmds.includes(0x0000), `expected DVS stop 0x0000, got ${JSON.stringify(stopCmds)}`);
-    // Badge disappears once idle
+    // Top-right banner clears once idle
     this.advance(250);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-      false,
-    );
+    this.assertNoTopRightBanner();
     this.assertWdtHealthy();
   }
 
@@ -286,11 +314,13 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.setupUsbSimplex(5);
     this.assignChToSoftkey("CH1", "A");
 
-    // 1. Short tap A -> stock one-shot (0x47 0x2064, repeat stays IDLE)
+    // 1. Short tap A -> stock one-shot (0x47 0x2064, repeat stays IDLE, stock " PLAY " banner)
     const before = this.sim.dspSummary().cmdCount;
     this.tap("A", { holdMs: 120, settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.ok(this.dvsCmdsSince(before).includes(0x2064));
+    this.advance(200);
+    this.assertTopRightBanner(" PLAY ");
 
     // 2. Second tap A while stock one-shot is playing passes through to stop it immediately
     const beforeStop = this.sim.dspSummary().cmdCount;
@@ -298,15 +328,15 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.ok(this.dvsCmdsSince(beforeStop).includes(0x0000));
     assert.equal(this.u8(TX_RX_SEQ), 0);
+    this.advance(200);
+    this.assertNoTopRightBanner();
 
     // 3. Long hold A (~1 s) on operating screen -> arms repeat on CH1 with 5 repeats cap
     const cmds = this.armSoftkeyRepeat("A", 0);
     assert.equal(this.u8(VMR_REPEATS_REM), 5);
     assert.ok(cmds.includes(0x2064));
     this.advance(250);
-    assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-    );
+    this.assertTopRightBanner("RPT TX");
 
     // 4. Tap A again while repeating -> cancels cleanly without re-triggering one-shot
     const beforeCancel = this.sim.dspSummary().cmdCount;
@@ -316,6 +346,8 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     const cancelCmds = this.dvsCmdsSince(beforeCancel);
     assert.ok(cancelCmds.includes(0x0000));
     assert.equal(cancelCmds.includes(0x2064), false);
+    this.advance(200);
+    this.assertNoTopRightBanner();
     this.assertWdtHealthy();
   }
 
@@ -337,18 +369,13 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     // 3. CAT MOX (MX1;) takes over cleanly during PLAYING; MX0; returns to RX.
     this.armSoftkeyRepeat("A", 0);
     this.advance(250);
-    assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-    );
+    this.assertTopRightBanner("RPT TX");
     assert.equal(this.cat("MX1;", { waitMs: 250 }), "");
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
     assert.equal(this.u8(TX_RX_SEQ), 3);
     this.advance(250);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-      false,
-    );
+    this.assertNoTopRightBanner();
     assert.equal(this.cat("MX0;", { waitMs: 250 }), "");
     assert.equal(this.u8(TX_RX_SEQ), 0);
     assert.equal(this.dsp().txActive, false);
@@ -382,10 +409,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       this.sim.restore(armedReady);
       this.armSoftkeyRepeat("A", 0);
       this.advance(250);
-      assert.ok(
-        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-        `[PLAYING ${label}] expected RP1 badge`,
-      );
+      this.assertTopRightBanner("RPT TX", `[PLAYING ${label}] expected RPT TX banner`);
       const before = this.sim.dspSummary().cmdCount;
       const reply = this.cat(cmd, { waitMs: 250 });
       assert.equal(reply, "", `${cmd} failed during PLAYING: ${JSON.stringify(reply)}`);
@@ -395,11 +419,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
         assert.ok(this.dvsCmdsSince(before).includes(0x0000), `[PLAYING ${label}] expected 0x0000`);
       }
       this.advance(250);
-      assert.equal(
-        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-        false,
-        `[PLAYING ${label}] badge not cleared`,
-      );
+      this.assertNoTopRightBanner(`[PLAYING ${label}] banner not cleared`);
       if (releaseCmd !== null) {
         assert.equal(this.u8(TX_RX_SEQ), 3, `[PLAYING ${label}]`);
         assert.equal(this.cat(releaseCmd, { waitMs: 250 }), "", `[PLAYING ${label}]`);
@@ -409,7 +429,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     }
 
     // 2. During LISTEN (RX gap): every CAT TX / freq / mode / split / interval command
-    //    cancels immediately, clears the badge, leaves zero stuck TX, and never re-triggers.
+    //    cancels immediately, clears the banner, leaves zero stuck TX, and never re-triggers.
     this.sim.restore(armedReady);
     this.sim.setDvsPlayback(600);
     this.armSoftkeyRepeat("A", 0);
@@ -419,8 +439,12 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       description: "entered LISTEN for CAT cancel matrix",
     });
     this.advance(250);
+    const listenBanner = this.topRightBanner();
+    assert.equal(listenBanner.active, true);
+    assert.equal(listenBanner.fiveChar, false);
     assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
+      listenBanner.text === "RPT 5s" || listenBanner.text === "RPT 4s",
+      `expected RPT 5s/4s banner, got ${JSON.stringify(listenBanner.text)}`,
     );
     const listeningSnap = this.sim.snapshot();
 
@@ -439,11 +463,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[LISTEN ${label}]`);
       assert.equal(this.u8(MOX_FLAGS) & 0x10, 0, `[LISTEN ${label}]`);
       this.advance(250);
-      assert.equal(
-        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-        false,
-        `[LISTEN ${label}] badge not cleared`,
-      );
+      this.assertNoTopRightBanner(`[LISTEN ${label}] banner not cleared`);
       if (releaseCmd !== null) {
         assert.equal(this.u8(TX_RX_SEQ), 3, `[LISTEN ${label}]`);
         assert.equal(this.cat(releaseCmd, { waitMs: 250 }), "", `[LISTEN ${label}]`);
@@ -481,13 +501,14 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       assert.equal(this.u8(TX_RX_SEQ), 0);
       assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
       if (expectedRem === 5) {
-        // Verify Badge Bus shows RP1 + countdown (02s or 01s) during listen gap.
+        // Verify top-right banner shows RPT 2s or RPT 1s during listen gap.
         this.advance(250);
-        const badges = this.operatingPayload({ board: "panel" }).subarray(56, 100);
-        assert.ok(containsBytes(badges, BADGE_RP1));
+        const b = this.topRightBanner();
+        assert.equal(b.active, true);
+        assert.equal(b.fiveChar, false);
         assert.ok(
-          containsBytes(badges, BADGE_02S) || containsBytes(badges, BADGE_01S),
-          `expected listen countdown badge, got ${Buffer.from(badges).toString("hex")}`,
+          b.text === "RPT 2s" || b.text === "RPT 1s",
+          `expected listen countdown banner, got ${JSON.stringify(b.text)}`,
         );
       }
 
@@ -515,10 +536,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(TX_RX_SEQ), 0);
     assert.equal(this.u8(MOX_FLAGS) & 0x10, 0);
     this.advance(250);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-      false,
-    );
+    this.assertNoTopRightBanner();
 
     // Confirm exactly 6 CH1 starts (1 initial + 5 repeats) and zero extra TX afterward.
     const beforeQuiet = this.sim.dspSummary().cmdCount;
@@ -545,17 +563,16 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       description: "CH1 entered LISTEN",
     });
     this.advance(250);
-    const badges = this.operatingPayload({ board: "panel" }).subarray(56, 100);
-    assert.ok(containsBytes(badges, BADGE_RP1));
+    const b = this.topRightBanner();
+    assert.equal(b.active, true);
+    assert.equal(b.fiveChar, false);
+    assert.ok(b.text === "RPT 5s" || b.text === "RPT 4s");
     const beforeCancel = this.sim.dspSummary().cmdCount;
     this.tap("A", { holdMs: 120, settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.equal(this.u8(TX_RX_SEQ), 0);
     assert.deepEqual(this.dvsCmdsSince(beforeCancel), []);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-      false,
-    );
+    this.assertNoTopRightBanner();
     this.advance(5500);
     assert.deepEqual(this.dvsCmdsSince(beforeCancel), []);
 
@@ -634,17 +651,15 @@ export class VoiceMemoryRepeatTxBusAcceptance extends VoiceRepeatHelpers {
       description: "entered LISTEN before quick-tune",
     });
     this.advance(250);
-    assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-    );
+    const bQt = this.topRightBanner();
+    assert.equal(bQt.active, true);
+    assert.equal(bQt.fiveChar, false);
+    assert.ok(bQt.text === "RPT 5s" || bQt.text === "RPT 4s");
     const beforeQt = this.sim.dspSummary().cmdCount;
     this.tap("B", { settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     this.advance(250);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-      false,
-    );
+    this.assertNoTopRightBanner();
     if (this.dsp().txActive) {
       this.tap("CLAR", { settleMs: 300 });
     }
@@ -671,7 +686,6 @@ export class VoiceMemoryRepeatTxBusGuardTests extends VoiceRepeatHelpers {
     "key-bus",
     "lifecycle-bus",
     "display-bus",
-    "badge-bus",
     "tx-bus",
     "voice-memory-repeat",
   ] as const;
@@ -725,9 +739,12 @@ export class VoiceMemoryRepeatTxBusGuardTests extends VoiceRepeatHelpers {
         description: `entered LISTEN before ${owner} TX-Bus claim`,
       });
       this.advance(250);
+      const bGuard = this.topRightBanner();
+      assert.equal(bGuard.active, true, `[listen-cancelled ${owner}]`);
+      assert.equal(bGuard.fiveChar, false, `[listen-cancelled ${owner}]`);
       assert.ok(
-        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-        `[listen-cancelled ${owner}]`,
+        bGuard.text === "RPT 5s" || bGuard.text === "RPT 4s",
+        `[listen-cancelled ${owner}] expected RPT 5s/4s, got ${JSON.stringify(bGuard.text)}`,
       );
       before = this.sim.dspSummary().cmdCount;
 
@@ -741,11 +758,7 @@ export class VoiceMemoryRepeatTxBusGuardTests extends VoiceRepeatHelpers {
         description: `LISTEN cancelled by ${owner} TX-Bus guard`,
       });
       this.advance(250);
-      assert.equal(
-        containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-        false,
-        `[listen-cancelled ${owner}]`,
-      );
+      this.assertNoTopRightBanner(`[listen-cancelled ${owner}]`);
       this.advance(5500);
       assert.deepEqual(this.dvsCmdsSince(before), [], `[listen-cancelled ${owner}]`);
       assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE, `[listen-cancelled ${owner}]`);
@@ -791,9 +804,7 @@ export class StackedVoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     const cmdsP1 = this.armSoftkeyRepeat("A", 0);
     assert.ok(cmdsP1.includes(0x2064));
     this.advance(250);
-    assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP1),
-    );
+    this.assertTopRightBanner("RPT TX");
     const beforeBCancel = this.sim.dspSummary().cmdCount;
     this.tap("B", { holdMs: 120, settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
@@ -822,9 +833,7 @@ export class StackedVoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.ok(cmdsP2.includes(0x2164));
     assert.equal(this.u8(VMR_REPEATS_REM), 5);
     this.advance(250);
-    assert.ok(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), BADGE_RP2),
-    );
+    this.assertTopRightBanner("RPT TX");
     this.tap("B", { holdMs: 120, settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.equal(this.u8(TX_RX_SEQ), 0);
@@ -837,6 +846,67 @@ export class StackedVoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     this.chord("F", "A", { settleMs: 300 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     assert.ok(this.dvsCmdsSince(beforeShift).includes(0x2064));
+    this.assertWdtHealthy();
+  }
+
+  test_voltmeter_hides_during_rpt_tx_and_listen_and_restores_on_idle(): void {
+    this.setupUsbSimplex(15);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(1500);
+    this.advance(250);
+
+    // Idle RX: voltmeter 1.1 draws NN.NV at page 0 cols 140..159.
+    this.assertNoTopRightBanner();
+    const idleVoltCols = Uint8Array.from(this.lcd().subarray(140, 160));
+    assert.ok(
+      idleVoltCols.some(b => b !== 0),
+      "expected upstream voltmeter pixels in page 0 cols 140..159 on idle RX",
+    );
+
+    // Arm repeat -> PLAYING: top-right banner shows "RPT TX" (bit 2 set) and voltmeter hides cleanly.
+    this.armSoftkeyRepeat("A", 0);
+    this.advance(200);
+    this.assertTopRightBanner("RPT TX");
+    const txTopRight = Uint8Array.from(this.lcd().subarray(140, 160));
+    // Voltmeter writes cols 157..159 (outside the 49-px top-right box cols 108..156);
+    // when voltmeter yields cleanly, cols 157..159 in page 0 are blank (zero).
+    assert.deepEqual(
+      txTopRight.subarray(17, 20),
+      new Uint8Array([0, 0, 0]),
+      "voltmeter must hide during RPT TX top-right banner",
+    );
+
+    // Transition to LISTEN (15 s -> "RPT15s" or "RPT14s"): voltmeter stays cleanly hidden.
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 2500,
+      pollMs: 20,
+      description: "entered LISTEN with voltmeter stacked",
+    });
+    this.advance(250);
+    const listenB = this.topRightBanner();
+    assert.equal(listenB.active, true);
+    assert.equal(listenB.fiveChar, false);
+    assert.ok(
+      listenB.text === "RPT15s" || listenB.text === "RPT14s",
+      `expected 2-digit countdown RPT15s/RPT14s, got ${JSON.stringify(listenB.text)}`,
+    );
+    const listenTopRight = Uint8Array.from(this.lcd().subarray(140, 160));
+    assert.deepEqual(
+      listenTopRight.subarray(17, 20),
+      new Uint8Array([0, 0, 0]),
+      "voltmeter must stay hidden during RPT listen countdown",
+    );
+
+    // Cancel repeat -> idle RX: top-right banner clears and voltmeter restores identically.
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    this.advance(250);
+    this.assertNoTopRightBanner();
+    assert.deepEqual(
+      this.lcd().subarray(140, 160),
+      idleVoltCols,
+      "voltmeter must restore identically after repeat ends",
+    );
     this.assertWdtHealthy();
   }
 }

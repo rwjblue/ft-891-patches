@@ -243,7 +243,8 @@ in the client manifest, not as overlapping physical RAM allocations. The
   of `[A]`/`[B]`/`[C]` (assigned to `CH1`–`CH5`, on Page 1 or Page 2) play once
   (stock) and a long hold (~1 s) repeat up to 5 times on USB/LSB simplex using
   F-LIST **`PB`** and Menu `04-04 BEACON INTERVAL` (F-LIST stays 100% stock;
-  Badge Bus readout; instant cancel on keys/MULTI/PTT/dial/fault). **Radio tested (`1.0.0`); transmits.**
+  top-right `PLAY` banner readout `RPT TX` / `RPT 5s`; instant cancel on
+  keys/MULTI/PTT/dial/fault). **Simulator tested (`1.1.0`; `1.0.0` radio tested); transmits.**
 - [US 60 m VFO Operation](us-60m-vfo/README.md) enables simplex VFO transmit on
   unmodified US units across the 2026 US 60 m contiguous sub-band and four
   discrete 100 W channels in CW, USB, and DATA-U, with non-destructive runtime
@@ -295,7 +296,7 @@ conflict is declared, not that every combination has been tested.
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1212 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`cw-hang`](cw-hang/patch.toml) · [test](cw-hang/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1148 | 8 | 4 | menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
-| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 488, PANEL: 200 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
@@ -329,7 +330,7 @@ conflict is declared, not that every combination has been tested.
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.0.0` | Radio tested | MAIN: 2032 | 22 | 0 | key-bus, lifecycle-bus, badge-bus | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 2172 | 22 | 0 | key-bus, lifecycle-bus, display-bus | — |
 
 ### MAIN bus consumers
 
