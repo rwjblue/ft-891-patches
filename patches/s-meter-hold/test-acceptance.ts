@@ -30,7 +30,7 @@ function countBadgeLitPixels(lcd: Uint8Array, row: number, side: "left" | "right
   return lit;
 }
 
-export class ReceivePeak extends RadioTestCase {
+class ReceivePeakBase extends RadioTestCase {
   static override readonly patches: readonly string[] = BASE;
 
   protected badges(): Uint8Array {
@@ -163,7 +163,21 @@ export class ReceivePeak extends RadioTestCase {
   }
 }
 
-export class StackedReceivePeak extends ReceivePeak {
+export class ReceivePeak extends ReceivePeakBase {
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD04;NA01;FS1;", { waitMs: 200 });
+    this.setMeters({ smeter: 148, settleMs: 350 });
+    this.ptt(true);
+    const payload = this.operatingPayload({ board: "panel" });
+    assert.deepEqual(payload.subarray(88, 92), latin1Bytes("\xc0NAR"));
+    assert.deepEqual(payload.subarray(92, 96), latin1Bytes("\x80+10"));
+    assert.deepEqual(payload.subarray(96, 100), latin1Bytes("\xc0FST"));
+    this.captureScreenshot("s-meter-hold");
+    this.ptt(false);
+  }
+}
+
+export class StackedReceivePeak extends ReceivePeakBase {
   static override readonly patches: readonly string[] = [
     ...BASE,
     "key-bus",

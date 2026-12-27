@@ -45,7 +45,7 @@ function countBadgeLitPixels(lcd: Uint8Array, row: number, side: "left" | "right
   return lit;
 }
 
-export class Hold extends RadioTestCase {
+class HoldBase extends RadioTestCase {
   static override patches: readonly string[] = BASE;
 
   protected prepare(): void {
@@ -200,7 +200,21 @@ export class Hold extends RadioTestCase {
   }
 }
 
-export class StackedHold extends Hold {
+export class Hold extends HoldBase {
+  testDocScreenshot(): void {
+    this.prepare();
+    this.setMeters({ fwdPower: 128, revPower: 27 });
+    this.ptt(true);
+    this.ptt(false);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
+      rawBytes(0x80, "SWR", 0x80, "1.5"),
+    );
+    this.captureScreenshot("swr-hold");
+  }
+}
+
+export class StackedHold extends HoldBase {
   static override readonly patches: readonly string[] = [
     ...BASE,
     "key-bus",

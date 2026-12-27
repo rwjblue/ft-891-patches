@@ -1,5 +1,7 @@
 # CW Send Decoder
 
+![RadioSim FT-891 LCD showing live 15-character CW send-decode sub-line displaying CQ N1RWJ](../../docs/screenshots/cw-decode.png)
+
 **Radio tested (`1.0.0`).** Live CW send decoding confirmed on a physical FT-891 on [2026-12-26 (Dist 20 `09KJQ1GK3M`)](../../docs/bench-2026-12-26.md). Note: when paired with `dual-tx-meter`, `dual-tx-meter` currently covers the page-4 sub-display row during TX.
 
 Check your own sending, including sidetone practice with break-in disabled.

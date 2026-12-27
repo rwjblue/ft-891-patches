@@ -6,6 +6,7 @@ commit-message-default: auto
 
 - Run `mise run check` before committing or opening a PR. Default checks and tests must pass offline without Yaesu firmware or a radio.
 - Declare Group `19` (`menu-bus`) settings in `[[menu_items]]` and modified stock FT-891 menus (`01-01`–`18-03`) in `[[stock_menu_items]]` inside `patches/<name>/patch.toml`, place `<!-- menu-settings:start -->` / `<!-- menu-settings:end -->` in the patch's `README.md`, and run `node tools/gen-catalog.ts` so `patches/README.md` and per-patch Menu Settings tables stay in sync (`node tools/gen-catalog.ts --check` enforces this in `mise run check`).
+- For visual patches (or changes to LCD rendering), add or update a `testDocScreenshot*` method in `patches/<slug>/test-acceptance.ts` calling `this.captureScreenshot(...)` or `this.captureScreenshotStrip(...)` and regenerate `docs/screenshots/<slug>.png` via `FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run screenshots <slug>` (omit `<slug>` to regenerate all screenshots). Normal acceptance runs validate framebuffers without writing to disk.
 
 ## Public-file and non-redistribution rules
 

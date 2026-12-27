@@ -1,5 +1,7 @@
 # `build-version` — Build Version Identity & CAT `VS;`
 
+![RadioSim FT-891 LCD showing Menu 18-01 MAIN VERSION displaying the stamped build code alongside stock DSP and LCD versions](../../docs/screenshots/build-version.png)
+
 The [web builder](https://ft891.n1rwj.com/flash.html) can stamp the selected catalog mods and build date into MAIN. The [assembly template](slots.s) alone contains placeholders; building the patch is **not** the same as filling those slots. The simulator checks the template, while the study tests the builder's formatting. Keep the manifest and image hashes to distinguish custom uploads and exact builds. This code does not read back or verify PANEL or DSP.
 
 ## Surfaces

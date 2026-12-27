@@ -1,5 +1,7 @@
 # US 60 m VFO Operation (MAIN 01-10)
 
+![RadioSim FT-891 LCD strip showing the 60M / 9W contiguous sub-band badge at 5.35850 MHz and 60M / CH1 channel badge at 5.33200 MHz](../../docs/screenshots/us-60m-vfo.png)
+
 Enables simplex VFO transmit on an unmodified US FT-891 across the 2026 US 60 m allocation (47 CFR §§97.303, 97.307, 97.313, effective February 13, 2026), without a hardware modification or general-coverage TX unlock. No new controls, PANEL changes, scratch RAM, or FRAM. Simulator tested only; **transmits**.
 
 Build with [Badge Bus](../badge-bus/README.md) and [Display Bus 0.2](../display-bus/README.md).

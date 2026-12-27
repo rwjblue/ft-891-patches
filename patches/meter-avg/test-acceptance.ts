@@ -282,6 +282,24 @@ export class MeterAvgCore extends MeterAvgBase {
     });
     this.assertWdtHealthy();
   }
+
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD04;EX02050;EX19171;", { waitMs: 250 });
+    this.setMeters({ smeter: 192, settleMs: 1200 });
+    const steadyAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
+    assert.ok(steadyAvg > 30);
+    const insideBarFb = Uint8Array.from(this.lcd());
+
+    // Drop signal so live bar decays below the rolling average, revealing the 2x3 tick beyond the bar.
+    this.setMeters({ smeter: 0, settleMs: 320 });
+    assert.ok(this.panelRam(PANEL_CUR_COLS)[0] < this.panelRam(PANEL_OP_METER_AVG)[0] - 5);
+    const beyondBarFb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("meter-avg", [
+      { fb: insideBarFb, label: "Average notch inside live S-meter" },
+      { fb: beyondBarFb, label: "Average tick after signal drops" },
+    ]);
+  }
 }
 
 export class MeterAvgStacked extends MeterAvgBase {

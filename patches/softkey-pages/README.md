@@ -2,9 +2,7 @@
 
 Combines **per-mode Page 1 soft keys** (separate `[A]`/`[B]`/`[C]` banks for **SSB**, **CW**, **DATA/RTTY**, and **FM/AM** that switch automatically when operating mode changes) with a **universal Page 2** toggled via **`[F]` + `[CLAR]`** — **15 customizable plain soft-key slots** total, while leaving plain **`[CLAR]`** available on the operating screen for RIT/XIT (`05-18 CLAR SELECT`) and Menu default-reset.
 
-![FT-891 160x48 LCD mockup showing Page 1 soft keys, holding [F] to preview PG2 above [CLAR], and the toggled Page 2 soft keys WDH DNR MON](../../docs/mockups/softkey-pages.png)
-
-*Original 0.1 mockup. The red highlights are for illustration. Version 0.2+ shows the current page (`P1`/`P2`) on the left, and version 2.0 switches Page 1 automatically by operating mode class.*
+![RadioSim FT-891 LCD strip showing Page 1 soft keys (P1), holding [F] to preview inverted PG2 above [CLAR], and Page 2 soft keys (P2)](../../docs/screenshots/softkey-pages.png)
 
 > **Simulator-tested (`cpu`).** Version 2.1 (hybrid per-mode Page 1 + universal Page 2 from [#133](https://github.com/rwjblue/ft-891-patches/issues/133), plus `TOOL:PWR` `0xa5` registration and `16-01` → `HSP` mnemonic from [#183](https://github.com/rwjblue/ft-891-patches/issues/183)) is verified in H8SX unit/CPU simulation and full dual-MCU RadioSim only. Earlier partial radio checks on [2026-12-12](../../docs/bench-2026-12-12.md) covered 0.1–0.3 single-page toggling only and do not qualify 2.x. See the [open bench checks](bench-card.md).
 

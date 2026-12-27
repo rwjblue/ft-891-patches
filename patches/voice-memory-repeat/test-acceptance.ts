@@ -710,6 +710,36 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     this.assertWdtHealthy();
   }
+
+  testDocScreenshot(): void {
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(1200);
+
+    this.armSoftkeyRepeat("A", 0);
+    this.advance(200);
+    this.assertTopRightBanner("RPT TX");
+    const txFb = Uint8Array.from(this.lcd());
+
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 2000,
+      pollMs: 20,
+      description: "entered LISTEN for screenshot",
+    });
+    this.advance(100);
+    const listenBanner = this.topRightBanner();
+    assert.equal(listenBanner.active, true);
+    assert.ok(
+      listenBanner.text === "RPT 5s" || listenBanner.text === "RPT 4s",
+      `expected RPT 5s/4s banner, got ${JSON.stringify(listenBanner.text)}`,
+    );
+    const listenFb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("voice-memory-repeat", [
+      { fb: txFb, label: "TX (RPT TX)" },
+      { fb: listenFb, label: `Listen (${listenBanner.text})` },
+    ]);
+  }
 }
 
 /** Exercise voice-memory-repeat's TX-Bus guard alongside tx-bus + quick-tune. */

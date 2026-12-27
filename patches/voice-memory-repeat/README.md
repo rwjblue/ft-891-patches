@@ -1,5 +1,7 @@
 # SSB Voice-Memory CQ Repeat (`voice-memory-repeat`)
 
+![RadioSim FT-891 LCD strip showing RPT TX during DVS transmit and RPT 5s listen countdown in the top-right status banner](../../docs/screenshots/voice-memory-repeat.png)
+
 > **Simulator tested (`1.2.0`; `1.0.0` radio tested).** Core DVS voice memory playback and repeat were confirmed on physical FT-891 radios on 2026-12-23 (Dist 15 `072NWC6KEF`; see [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)) and 2026-12-26 (Dist 20 `09KJQ1GK3M`). `1.1.0` moved the repeat/countdown display from Badge Bus into the top-right `PLAY` status banner and dropped the channel number ([issue #349](https://github.com/rwjblue/ft-891-patches/issues/349)). `1.2.0` adds standalone Menu **`19-18 VMR DELAY`** (`EX1918`: `1s`–`5m`, default `10s`) and Menu **`19-19 VMR REPEATS`** (`EX1919`: `INF` default, or `1`–`10`), decouples voice repeat from stock CW `04-04 BEACON INTERVAL`, and displays a live per-second countdown (`RPT 1s`–`RPT59s` and `R 1:00`–`R 5:00`) in the top-right `PLAY` banner; verified in simulation including `voltmeter` coexistence. Always verify TX into a rated 50 Ω dummy load or matched antenna. See the [bench card](bench-card.md) and [tracking issue #103](https://github.com/rwjblue/ft-891-patches/issues/103).
 
 Operator-attended SSB (USB/LSB, simplex) CQ repeat using stock DVS voice memories (`CH1`–`CH5`), stock TX/RX sequencing, and dedicated Menu `19-18 VMR DELAY` / `19-19 VMR REPEATS` settings.

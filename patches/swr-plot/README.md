@@ -1,5 +1,7 @@
 # Manual SWR Plot · simulator tested only
 
+![RadioSim FT-891 LCD showing manual SWR plot with MAN header, recorded points, LOW and CUR readouts](../../docs/screenshots/swr-plot.png)
+
 **PLOT never keys the radio or changes frequency.** It records indicated SWR
 from transmissions you make independently. It isn't an analyzer, an automatic
 scan or a check of where you may transmit. No hardware measurements yet.

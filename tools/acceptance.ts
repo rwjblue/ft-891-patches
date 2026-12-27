@@ -80,10 +80,94 @@ import {
   type RadioSimLike,
   type RadioSimModule,
 } from "./radiosim.ts";
+import {
+  countLitPixels,
+  diffLcd,
+  renderLcdPng,
+  renderLcdStripPng,
+  writeLcdPng,
+  writeLcdStripPng,
+  type JsLcdPngOptions,
+  type JsLcdStripFrame,
+  type JsLcdStripOptions,
+  type LcdStripLayout,
+  type LcdTheme,
+} from "@rwjblue/ft891-sim/testing";
 import { parseToml } from "./toml.ts";
 
-export { ContractFailure, FLASH_SIZE, LCD_FB_SIZE, LCD_HEIGHT as LCD_H, LCD_WIDTH as LCD_W };
-export type { ContractOverlaySpec, DspSummary, KeyId, MetersOptions, RadioSimLike, RadioSimModule };
+export {
+  ContractFailure,
+  countLitPixels,
+  diffLcd,
+  FLASH_SIZE,
+  LCD_FB_SIZE,
+  LCD_HEIGHT as LCD_H,
+  LCD_WIDTH as LCD_W,
+  renderLcdPng,
+  renderLcdStripPng,
+  writeLcdPng,
+  writeLcdStripPng,
+};
+export type {
+  ContractOverlaySpec,
+  DspSummary,
+  JsLcdPngOptions,
+  JsLcdStripFrame,
+  JsLcdStripOptions,
+  KeyId,
+  LcdStripLayout,
+  LcdTheme,
+  MetersOptions,
+  RadioSimLike,
+  RadioSimModule,
+};
+
+export const SCREENSHOTS_DIR = join(ROOT, "docs", "screenshots");
+const SCREENSHOT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export interface CaptureScreenshotOptions {
+  readonly fb?: Uint8Array;
+  readonly theme?: LcdTheme;
+  readonly scale?: number;
+  readonly bezel?: boolean;
+  readonly label?: string;
+  readonly outDir?: string;
+  readonly forceWrite?: boolean;
+}
+
+export interface ScreenshotStripFrame {
+  readonly fb: Uint8Array;
+  readonly label?: string;
+  readonly theme?: LcdTheme;
+}
+
+export interface CaptureScreenshotStripOptions {
+  readonly theme?: LcdTheme;
+  readonly scale?: number;
+  readonly bezel?: boolean;
+  readonly layout?: LcdStripLayout;
+  readonly gap?: number;
+  readonly outDir?: string;
+  readonly forceWrite?: boolean;
+}
+
+function resolveScreenshotPath(name: string, outDir: string): string {
+  const trimmed = name.trim();
+  const stem = trimmed.endsWith(".png") ? trimmed.slice(0, -4) : trimmed;
+  if (!stem || !SCREENSHOT_NAME_RE.test(stem) || stem.includes("..")) {
+    throw new Error(`invalid screenshot name ${JSON.stringify(name)}`);
+  }
+  return join(outDir, `${stem}.png`);
+}
+
+function assertValidScreenshotFramebuffer(fb: Uint8Array, context: string): void {
+  assert.ok(
+    fb instanceof Uint8Array && fb.length === LCD_FB_SIZE,
+    `${context}: expected ${LCD_FB_SIZE}-byte LCD framebuffer, got ${fb instanceof Uint8Array ? fb.length : typeof fb}`,
+  );
+  const lit = countLitPixels(fb);
+  assert.ok(lit > 0, `${context}: expected non-empty LCD framebuffer (0 lit pixels)`);
+}
 
 export const FLASH_PIN_PATH = join(ROOT, "data", "891flash.toml");
 const FLASH_PIN_REPO = "rwjblue/891flash";
@@ -814,21 +898,7 @@ export function lcdRegionDiffCount(
   if (fbA.length !== LCD_FB_SIZE || fbB.length !== LCD_FB_SIZE) {
     throw new Error(`expected ${LCD_FB_SIZE}-byte LCD framebuffers`);
   }
-  const [x0, y0, w, h] = options.region ?? [0, 0, LCD_WIDTH, LCD_HEIGHT];
-  const xStart = Math.max(0, x0);
-  const yStart = Math.max(0, y0);
-  const xEnd = Math.min(LCD_WIDTH, x0 + w);
-  const yEnd = Math.min(LCD_HEIGHT, y0 + h);
-  let diff = 0;
-  for (let y = yStart; y < yEnd; y++) {
-    const page = y >> 3;
-    const bit = 1 << (y & 7);
-    const base = page * LCD_WIDTH;
-    for (let x = xStart; x < xEnd; x++) {
-      if ((fbA[base + x] ^ fbB[base + x]) & bit) diff += 1;
-    }
-  }
-  return diff;
+  return diffLcd(fbA, fbB, options.region ?? null);
 }
 
 // --- Companion repo discovery & upstream patch verification ---
@@ -1401,6 +1471,8 @@ export interface AcceptanceSessionOptions {
   compiledPatches?: Record<string, Record<string, Region[]>> | null;
   assertContracts?: readonly string[];
   stockDsp?: Uint8Array | null;
+  captureScreenshots?: boolean;
+  screenshotOutDir?: string | null;
 }
 
 export class AcceptanceSession {
@@ -1415,6 +1487,8 @@ export class AcceptanceSession {
   readonly wdtTimeoutMs: number;
   readonly snapshotCacheDir: string | null;
   readonly assertContracts: readonly AcceptanceContractName[];
+  readonly captureScreenshots: boolean;
+  readonly screenshotOutDir: string | null;
   contractsVerifiedCount = 0;
 
   readonly menuIdToIndex: Map<string, number>;
@@ -1443,6 +1517,9 @@ export class AcceptanceSession {
     }
     this.wdtTimeoutMs = wdtTimeoutMs;
     this.snapshotCacheDir = options.snapshotCacheDir ?? null;
+    this.captureScreenshots =
+      options.captureScreenshots ?? process.env.FT891_CAPTURE_SCREENSHOTS === "1";
+    this.screenshotOutDir = options.screenshotOutDir ?? null;
     this.assertContracts =
       options.assertContracts && options.assertContracts.length > 0
         ? parseAssertContracts(options.assertContracts)
@@ -2801,6 +2878,81 @@ export class RadioTestCase extends AcceptanceTestCase {
     );
     return diff;
   }
+
+  // --- Documentation screenshot capture ---
+
+  #shouldCaptureScreenshots(forceWrite = false): boolean {
+    if (forceWrite) return true;
+    return this.session.captureScreenshots || process.env.FT891_CAPTURE_SCREENSHOTS === "1";
+  }
+
+  /**
+   * Capture the current (or provided) 160x48 FT-891 LCD framebuffer as a crisp monochrome PNG.
+   *
+   * During normal acceptance tests (`test-acceptance`, CI), validates that the framebuffer
+   * is 960 bytes and non-empty without writing to disk. When `FT891_CAPTURE_SCREENSHOTS=1`
+   * or `--screenshots` is active, writes `docs/screenshots/<name>.png`.
+   */
+  captureScreenshot(name: string, options: CaptureScreenshotOptions = {}): string | null {
+    const fb = options.fb ?? this.lcd();
+    assertValidScreenshotFramebuffer(fb, `captureScreenshot(${JSON.stringify(name)})`);
+    const outDir = options.outDir ?? this.session.screenshotOutDir ?? SCREENSHOTS_DIR;
+    const outPath = resolveScreenshotPath(name, outDir);
+    if (!this.#shouldCaptureScreenshots(options.forceWrite)) {
+      return null;
+    }
+    const pngOptions: JsLcdPngOptions = {
+      theme: options.theme ?? "monochrome",
+      scale: options.scale ?? 4,
+      bezel: options.bezel ?? true,
+      ...(options.label !== undefined ? { label: options.label } : {}),
+    };
+    writeLcdPng(outPath, fb, pngOptions);
+    return outPath;
+  }
+
+  /**
+   * Capture a multi-frame comparison strip of 160x48 FT-891 LCD framebuffers as a monochrome PNG.
+   *
+   * During normal acceptance tests (`test-acceptance`, CI), validates that every frame has a
+   * non-empty 960-byte framebuffer without writing to disk. When `FT891_CAPTURE_SCREENSHOTS=1`
+   * or `--screenshots` is active, writes `docs/screenshots/<name>.png`.
+   */
+  captureScreenshotStrip(
+    name: string,
+    frames: readonly ScreenshotStripFrame[],
+    options: CaptureScreenshotStripOptions = {},
+  ): string | null {
+    assert.ok(
+      frames.length > 0,
+      `captureScreenshotStrip(${JSON.stringify(name)}): requires at least one frame`,
+    );
+    for (let idx = 0; idx < frames.length; idx++) {
+      assertValidScreenshotFramebuffer(
+        frames[idx].fb,
+        `captureScreenshotStrip(${JSON.stringify(name)})[${idx}]`,
+      );
+    }
+    const outDir = options.outDir ?? this.session.screenshotOutDir ?? SCREENSHOTS_DIR;
+    const outPath = resolveScreenshotPath(name, outDir);
+    if (!this.#shouldCaptureScreenshots(options.forceWrite)) {
+      return null;
+    }
+    const stripFrames: JsLcdStripFrame[] = frames.map(frame => ({
+      fb: frame.fb,
+      ...(frame.label !== undefined ? { label: frame.label } : {}),
+      ...(frame.theme !== undefined ? { theme: frame.theme } : {}),
+    }));
+    const stripOptions: JsLcdStripOptions = {
+      theme: options.theme ?? "monochrome",
+      scale: options.scale ?? 4,
+      bezel: options.bezel ?? true,
+      ...(options.layout !== undefined ? { layout: options.layout } : {}),
+      ...(options.gap !== undefined ? { gap: options.gap } : {}),
+    };
+    writeLcdStripPng(outPath, stripFrames, stripOptions);
+    return outPath;
+  }
 }
 
 /** Base class resolving its patch stack from the latest firmware distribution snapshot. */
@@ -2976,10 +3128,14 @@ function matchesAnyFilter(path: string, patchesDir: string, filters: readonly st
   return filters.some(f => f === patchName || rel.includes(f));
 }
 
+const SCREENSHOT_FILTER_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "swr-replay": ["test-swr-session"],
+};
+
 /** Find per-patch `patches/<slug>/test-acceptance.ts` and `tests/acceptance/test-*.ts`. */
 export function discoverAcceptanceModules(
   filters: readonly string[] = [],
-  options: { allowEmpty?: boolean } = {},
+  options: { allowEmpty?: boolean; screenshotsOnly?: boolean } = {},
 ): string[] {
   const found: string[] = [];
   const patchesDir = join(ROOT, "patches");
@@ -3005,7 +3161,12 @@ export function discoverAcceptanceModules(
   }
 
   if (filters.length === 0) return found;
-  const selected = found.filter(p => matchesAnyFilter(p, patchesDir, filters));
+  const effectiveFilters = options.screenshotsOnly
+    ? filters.flatMap(f =>
+        Object.hasOwn(SCREENSHOT_FILTER_ALIASES, f) ? [f, ...SCREENSHOT_FILTER_ALIASES[f]] : [f],
+      )
+    : filters;
+  const selected = found.filter(p => matchesAnyFilter(p, patchesDir, effectiveFilters));
   if (selected.length === 0 && !options.allowEmpty) {
     throw new Error(`no acceptance test modules matched filter(s): ${filters.join(", ")}`);
   }
@@ -3148,9 +3309,9 @@ async function loadTestClassesFromModule(
 /** Split acceptance modules into balanced class/method chunks for parallel execution. */
 export async function buildWorkItems(
   modules: readonly string[],
-  options: { pattern?: string | null; maxClassChunk?: number } = {},
+  options: { pattern?: string | null; maxClassChunk?: number; screenshotsOnly?: boolean } = {},
 ): Promise<WorkItem[]> {
-  const { pattern = null, maxClassChunk = 4 } = options;
+  const { pattern = null, maxClassChunk = 4, screenshotsOnly = false } = options;
   if (maxClassChunk < 1) {
     throw new Error(`maxClassChunk must be >= 1, got ${maxClassChunk}`);
   }
@@ -3167,9 +3328,12 @@ export async function buildWorkItems(
     for (const clsName of Object.keys(classes).sort(cmpAscii)) {
       const cls = classes[clsName];
       const allMethods = collectTestMethods(cls);
-      const methods = pattern
-        ? allMethods.filter(m => `${rel}.${clsName}.${m}`.includes(pattern))
+      const screenshotFiltered = screenshotsOnly
+        ? allMethods.filter(m => m.startsWith("testDocScreenshot"))
         : allMethods;
+      const methods = pattern
+        ? screenshotFiltered.filter(m => `${rel}.${clsName}.${m}`.includes(pattern))
+        : screenshotFiltered;
       if (methods.length === 0) continue;
       const totalChunks = Math.ceil(methods.length / chunkLimit);
       for (let chunkIdx = 0; chunkIdx < totalChunks; chunkIdx++) {
@@ -3474,6 +3638,7 @@ interface WorkerInitPayload {
   readonly compiledPath: string;
   readonly assertContracts: readonly string[];
   readonly verbosity: number;
+  readonly captureScreenshots: boolean;
 }
 
 type WorkerInboundMsg =
@@ -3505,6 +3670,7 @@ async function runWorkerMain(initFile: string): Promise<number> {
     compiledPatches,
     assertContracts: cfg.assertContracts,
     stockDsp,
+    captureScreenshots: cfg.captureScreenshots,
   });
   setActiveSession(session);
 
@@ -3576,6 +3742,7 @@ async function runWorkItemsParallel(
     assertContracts: readonly AcceptanceContractName[];
     stockDsp: Uint8Array | null;
     allowZeroContracts?: boolean;
+    captureScreenshots?: boolean;
   },
 ): Promise<SuiteRunSummary> {
   const {
@@ -3589,6 +3756,7 @@ async function runWorkItemsParallel(
     assertContracts,
     stockDsp,
     allowZeroContracts = false,
+    captureScreenshots = false,
   } = options;
 
   if (items.length === 0) {
@@ -3652,6 +3820,7 @@ async function runWorkItemsParallel(
     compiledPath,
     assertContracts,
     verbosity,
+    captureScreenshots,
   };
   writeFileSync(initPath, JSON.stringify(initPayload), "utf8");
 
@@ -3806,6 +3975,7 @@ export interface ParsedAcceptanceCliArgs {
   pattern: string | null;
   assertContracts: boolean;
   contracts: string[] | null;
+  screenshots: boolean;
   jsonReport: string | null;
   workerInit: string | null;
   filters: string[];
@@ -3815,7 +3985,7 @@ export interface ParsedAcceptanceCliArgs {
 const USAGE = `usage: test-acceptance [-h] [--zip ZIP] [--main MAIN] [--panel PANEL] [--dsp DSP]
                        [--study-dir STUDY_DIR] [--flash-dir FLASH_DIR] [--verify-flash-pin]
                        [--gcc-image GCC_IMAGE] [-j JOBS] [--shard K/N] [-q] [-k PATTERN]
-                       [--assert-contracts] [--contract NAME] [--suite FILTER]
+                       [--assert-contracts] [--contract NAME] [--screenshots] [--suite FILTER]
                        [--json-report PATH]
                        [filters ...]
 
@@ -3837,6 +4007,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
   let pattern: string | null = null;
   let assertContracts = false;
   let contracts: string[] | null = null;
+  let screenshots = false;
   let jsonReport: string | null = null;
   let workerInit: string | null = null;
   const filters: string[] = [];
@@ -3873,6 +4044,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
         pattern,
         assertContracts,
         contracts,
+        screenshots,
         jsonReport,
         workerInit,
         filters,
@@ -3889,6 +4061,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
     }
     if (arg === "--assert-contracts") {
       assertContracts = true;
+      continue;
+    }
+    if (arg === "--screenshots") {
+      screenshots = true;
       continue;
     }
 
@@ -3953,6 +4129,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedAcceptanceCliArgs {
     pattern,
     assertContracts,
     contracts,
+    screenshots,
     jsonReport,
     workerInit,
     filters,
@@ -4037,7 +4214,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     }
     jobs = parseJobs(args.jobs);
     [shardIndex, shardTotal] = parseShard(args.shard);
-    tsModules = discoverAcceptanceModules(args.filters);
+    tsModules = discoverAcceptanceModules(args.filters, { screenshotsOnly: args.screenshots });
   } catch (err) {
     process.stderr.write(`test-acceptance: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
@@ -4063,7 +4240,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       verifyRadioSimObserverSupport(radiosimMod);
     }
     flashPatchesDir = discoverFlashPatchesDir(args.flashDir);
-    const allItems = await buildWorkItems(tsModules, { pattern: args.pattern });
+    const allItems = await buildWorkItems(tsModules, {
+      pattern: args.pattern,
+      screenshotsOnly: args.screenshots,
+    });
     workItems = selectShard(allItems, shardIndex, shardTotal);
   } catch (err) {
     process.stderr.write(
@@ -4077,6 +4257,8 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     radiosimMod.buildNapiAddon();
   }
 
+  const captureScreenshots = args.screenshots || process.env.FT891_CAPTURE_SCREENSHOTS === "1";
+
   if (jobs > 1 && workItems.length > 1) {
     tsSummary = await runWorkItemsParallel(workItems, {
       jobs,
@@ -4088,6 +4270,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       verbosity,
       assertContracts,
       stockDsp,
+      captureScreenshots,
     });
   } else {
     const tAll = performance.now();
@@ -4100,6 +4283,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       flashPatchesDir,
       assertContracts,
       stockDsp,
+      captureScreenshots,
     });
     setActiveSession(session);
     const results: WorkItemResult[] = [];

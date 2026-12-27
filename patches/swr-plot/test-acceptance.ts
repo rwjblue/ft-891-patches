@@ -133,6 +133,27 @@ export class ManualPlot extends PlotStack {
     this.assertRam(TOKEN, new Uint8Array(4));
   }
 
+  testDocScreenshot(): void {
+    this.prepare();
+    const samples: readonly (readonly [number, number])[] = [
+      [14_120_000, 32],
+      [14_140_000, 24],
+      [14_160_000, 16],
+      [14_180_000, 10],
+      [14_200_000, 8],
+      [14_220_000, 12],
+      [14_240_000, 19],
+      [14_260_000, 27],
+      [14_280_000, 35],
+    ];
+    for (const [freq, rev] of samples) {
+      this.reading(freq, 100, rev);
+    }
+    this.openPlot();
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("PLT1"));
+    this.captureScreenshot("swr-plot");
+  }
+
   test_no_background_recording_or_erased_calibration(): void {
     this.reading(14_200_000, 100, 20);
     this.assertRam(TOKEN, new Uint8Array(4));

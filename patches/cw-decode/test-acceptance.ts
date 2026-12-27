@@ -295,6 +295,13 @@ export class SendDecode extends SendDecoderStack {
     this.send(`${CALL}/${CALL} -..-. ..--..`, { dit: 30, paddle: true });
     this.assertSent("1RWJ CQ N1RWJ/?");
   }
+
+  testDocScreenshot(): void {
+    this.setupCw({ paddle: true, wpm: 20 });
+    this.send(CALL, { dit: 60, paddle: true });
+    this.assertSent("CQ N1RWJ");
+    this.captureScreenshot("cw-decode");
+  }
 }
 
 export class StackedSendDecode extends SendDecoderStack {

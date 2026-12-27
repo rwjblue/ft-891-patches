@@ -75,6 +75,19 @@ For the Recommended Pack and community-patch tests, [set up the pinned `rwjblue/
 
 Each patch stack cold-boots once and restores from an in-memory board snapshot before every test method for fast, isolated runs, and multi-suite runs execute across CPU cores in parallel by default (`--jobs auto` / `-j 1` to serialize). Default `mise run check` never requires Yaesu firmware (it runs offline harness tests in `tests/acceptance-harness.test.ts` instead).
 
+### Rendering documentation screenshots for visual patches
+
+Visual patch READMEs embed deterministic monochrome FT-891 LCD PNGs under `docs/screenshots/<slug>.png` rendered directly from real `RadioSim` framebuffers (`@rwjblue/ft891-sim/testing`). Add a `testDocScreenshot*` method to the patch's `test-acceptance.ts` using `this.captureScreenshot("<slug>")` or `this.captureScreenshotStrip("<slug>", frames)`, then regenerate with your local stock firmware archive:
+
+```sh
+# Regenerate all visual patch screenshots:
+FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run screenshots
+# Or regenerate a single patch:
+FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run screenshots swr-hold
+```
+
+During normal acceptance runs (`test-acceptance` and CI), `captureScreenshot` / `captureScreenshotStrip` validate that every framebuffer is a non-empty 960-byte LCD capture without writing any files to disk.
+
 CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci-acceptance-scope.ts). If the `FT891_STOCK_TOKEN` Actions secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
 
 ### Run acceptance on a reviewed fork PR

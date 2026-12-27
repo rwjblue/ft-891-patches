@@ -727,6 +727,32 @@ export class AutomaticScan extends ScanStack {
     this.sweep(14_200_370, 2);
   }
 
+  testDocScreenshot(): void {
+    this.selectSweep("FA014200000;MD02;PC050;");
+    this.start();
+    let idx = 0;
+    let wasGate = false;
+    for (let ms = 0; ms < 12_000; ms += 5) {
+      this.advance(5);
+      const gate = this.gate();
+      if (gate && !wasGate) {
+        const d = idx - 17;
+        const rev = Math.min(55, 8 + Math.round(d * d * 0.14));
+        this.setMeters({ fwdPower: 100, revPower: rev, settleMs: 0 });
+        idx += 1;
+      }
+      wasGate = gate;
+      if (this.phaseByte() === RESULT) break;
+    }
+    assert.equal(idx, 41);
+    this.advance(350);
+    assert.deepEqual(
+      this.panelRam(GRID + 2, 6),
+      new Uint8Array([...Buffer.from("SPLT1", "ascii"), 0]),
+    );
+    this.captureScreenshot("swr-sweep");
+  }
+
   test_repeat_renews_after_complete_passes_beyond_old_lease(): void {
     this.selectSweep();
     this.start({ repeat: true });

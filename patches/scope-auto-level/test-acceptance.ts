@@ -357,6 +357,48 @@ export class ScopeAutoLevelAcceptance extends RadioTestCase {
     this.assertRam(MAIN_SAL_ENABLED, new Uint8Array([0x00]));
     this.assertWdtHealthy();
   }
+
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD02;", { waitMs: 150 });
+    this.#enterScope();
+    // Narrow span via [A] (SPN) so all 151 visible bins stay in-band without band-edge blanking.
+    this.tap("A", { settleMs: 300 });
+    // Synthetic noisy band with a realistic noise floor (~100) and weak/medium/strong signals.
+    const raw = new Uint8Array(151);
+    for (let i = 0; i < 151; i++) {
+      raw[i] = 96 + ((i * 13) % 9);
+    }
+    const peaks: readonly (readonly [number, number, number])[] = [
+      [24, 134, 3],
+      [52, 162, 4],
+      [75, 126, 3],
+      [104, 184, 4],
+      [130, 146, 3],
+    ];
+    for (const [center, peak, halfW] of peaks) {
+      for (let d = -halfW; d <= halfW; d++) {
+        const idx = center + d;
+        if (idx >= 0 && idx < 151) {
+          const val = Math.round(100 + ((peak - 100) * (halfW + 1 - Math.abs(d))) / (halfW + 1));
+          if (val > raw[idx]) raw[idx] = val;
+        }
+      }
+    }
+    this.#injectFrozenSweep(raw);
+    assert.deepEqual(this.panelRam(PANEL_SCOPE_SOFTKEY_C, 6), SOFTKEY_AUT);
+    const autFb = Uint8Array.from(this.lcd());
+
+    // Step AUT -> LV1 -> LV2 on the exact same frozen trace.
+    this.tap("C", { settleMs: 300 });
+    this.tap("C", { settleMs: 350 });
+    assert.deepEqual(this.panelRam(PANEL_SCOPE_SOFTKEY_C, 6), SOFTKEY_LV2);
+    const lv2Fb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("scope-auto-level", [
+      { fb: lv2Fb, label: "Stock manual LV2" },
+      { fb: autFb, label: "Auto Level (AUT)" },
+    ]);
+  }
 }
 
 export class ScopeAutoLevelStackingAcceptance extends RadioTestCase {

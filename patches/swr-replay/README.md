@@ -12,10 +12,9 @@ to 0x53 for frozen AUT, 0x54 for RUN, 0x55 for RPT, 0x56 for
 RPT during RX rest or 0x57 for PAU (partial review). RUN and RPT suppress LOW while the marker moves.
 Only the replay sends SIM1, with its fixed example below.
 
-![Synthetic 200 kHz sweep: indicated minimum 1.2 at 14.130 MHz, cursor 1.9 at 14.200 MHz](../../docs/mockups/swr-replay.png)
+![RadioSim FT-891 LCD showing synthetic 200 kHz SWR sweep: indicated minimum 1.2 at 14.130 MHz, cursor 1.9 at 14.200 MHz](../../docs/screenshots/swr-replay.png)
 
-The LCD pixels above come from the H8SX renderer. The surrounding caption
-and legend are not part of the 160 × 48 screen. The sample grid is fixed:
+The LCD pixels above come directly from the H8SX PANEL renderer in RadioSim. The sample grid is fixed:
 41 points from 14.050 to 14.250 MHz, 5 kHz apart. This is **not** a proposed
 transmit range. The values say nothing about resonance or antenna efficiency.
 

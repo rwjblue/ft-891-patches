@@ -104,6 +104,18 @@ export class SelectTests extends RadioTestCase {
     this.expectSsb(0);
   }
 
+  testDocScreenshot(): void {
+    this.mode();
+    const modeFb = Uint8Array.from(this.lcd());
+    this.tap("MULTI");
+    this.side();
+    const sbFb = Uint8Array.from(this.lcd());
+    this.captureScreenshotStrip("mode-select", [
+      { fb: modeFb, label: "Mode picker" },
+      { fb: sbFb, label: "SSB Sideband (LSB / AUTO / USB)" },
+    ]);
+  }
+
   test_cat_sideband_drives_synth_and_survives_band_recall(): void {
     for (const [band, standard] of [
       [3, 0],

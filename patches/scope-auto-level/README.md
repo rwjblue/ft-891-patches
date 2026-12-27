@@ -1,5 +1,7 @@
 # Band Scope Auto Level (`scope-auto-level`)
 
+![RadioSim FT-891 LCD strip comparing stock manual LV2 vs Auto Level (AUT) on the built-in LCD band scope](../../docs/screenshots/scope-auto-level.png)
+
 Adds automatic noise-floor tracking and contrast scaling (**`AUT`**) to the FT-891's built-in LCD band scope.
 
 On stock firmware, the LCD scope only offers three fixed manual level shifts (**`LV1`**, **`LV2`**, **`LV3`** — shifting the 25-pixel bars down by 16, 8, or 0 pixels). On noisy low bands (40 m / 80 m) signals can get lost in mid-scale grass or disappear completely if you step down a full `LV` notch. `scope-auto-level` tracks each sweep's ambient noise floor automatically and stretches real signals cleanly across the full 25-pixel bar height while clamping quiet bands (10 m / 6 m) so random receiver noise is not blown up into full-height bars.

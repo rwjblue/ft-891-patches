@@ -546,6 +546,33 @@ export class SoftkeyPagesAcceptanceTests extends RadioTestCase {
     this.assertSoftkeys(page1Labels);
   }
 
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD02;");
+    this.assertOnOperatingScreen();
+    this.assertSoftkeys(["WDH", "SFT", "DNF"], { board: "panel" });
+    const p1Fb = Uint8Array.from(this.lcd());
+
+    let shiftFb!: Uint8Array;
+    this.hold(
+      "F",
+      () => {
+        this.assertSoftkey(3, "PG2", { inverted: true, board: "panel" });
+        shiftFb = Uint8Array.from(this.lcd());
+      },
+      { holdMs: 560 },
+    );
+
+    this.chord("F", "CLAR");
+    this.assertSoftkeys(["SPL", "SCP", "NAR"], { board: "panel" });
+    const p2Fb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("softkey-pages", [
+      { fb: p1Fb, label: "Page 1 (P1)" },
+      { fb: shiftFb, label: "Hold [F] (PG2 preview)" },
+      { fb: p2Fb, label: "Page 2 (P2)" },
+    ]);
+  }
+
   test_status_and_scope_do_not_accumulate_page_badges(): void {
     this.chord("F", "CLAR");
     this.assertSoftkey(1, "SCP");

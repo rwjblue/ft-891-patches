@@ -175,6 +175,14 @@ export class BandBadgeTests extends RadioTestCase {
     assert.equal(topCenterRaw(this), "   20M    ");
     this.assertWdtHealthy();
   }
+
+  testDocScreenshot(): void {
+    this.cat("BU0;", { waitMs: 150 }); // 40M -> 30M
+    this.cat("BU0;", { waitMs: 150 }); // 30M -> 20M
+    assert.equal(this.cat("FA;"), "FA014000000;");
+    assert.equal(topCenterRaw(this), "   20M    ");
+    this.captureScreenshot("band-badge");
+  }
 }
 
 export class BandKeyAndBadgeStackTests extends RadioTestCase {

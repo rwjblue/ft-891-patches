@@ -168,6 +168,22 @@ export class Us60mVfoAcceptance extends RadioTestCase {
     this.assertWdtHealthy();
   }
 
+  testDocScreenshot(): void {
+    this.cat("PC050;MD03;", { waitMs: 150 });
+    this.cat("FA005358500;", { waitMs: 150 });
+    assert.ok(bytesContains(this.badges(), BADGE_9W));
+    const subbandFb = Uint8Array.from(this.lcd());
+
+    this.cat("FA005332000;", { waitMs: 150 });
+    assert.ok(bytesContains(this.badges(), BADGE_CH1));
+    const ch1Fb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("us-60m-vfo", [
+      { fb: subbandFb, label: "Contiguous sub-band (60M / 9W)" },
+      { fb: ch1Fb, label: "Discrete channel 1 (60M / CH1)" },
+    ]);
+  }
+
   test_usb_and_data_u_channels_edges_and_badges(): void {
     this.cat("PC050;");
     const discrete: readonly (readonly [string, Uint8Array, string])[] = [

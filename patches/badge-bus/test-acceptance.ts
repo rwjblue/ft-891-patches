@@ -64,7 +64,7 @@ export class EmptyBadgeBus extends RadioTestCase {
   }
 }
 
-export class BadgeProbe extends RadioTestCase {
+class BadgeProbeBase extends RadioTestCase {
   static override readonly patches: readonly string[] = [...BUS, "lifecycle-bus"];
   static override readonly contractOverlays: readonly ContractOverlaySpec[] = [
     {
@@ -77,7 +77,7 @@ export class BadgeProbe extends RadioTestCase {
   ];
 
   static override stackImages(
-    this: typeof BadgeProbe,
+    this: typeof BadgeProbeBase,
     session: AcceptanceSession,
   ): readonly [Uint8Array, Uint8Array] {
     const [main, panel] = session.buildStack(this.patches, this.upstreamPatches);
@@ -204,9 +204,24 @@ export class BadgeProbe extends RadioTestCase {
   }
 }
 
-export class StackedBadgeProbe extends BadgeProbe {
+export class BadgeProbe extends BadgeProbeBase {
+  testDocScreenshot(): void {
+    this.cat("FA014200000;MD02;FS1;", { waitMs: 300 });
+    this.ptt(true, { settleMs: 350 });
+    this.ptt(false, { settleMs: 450 });
+    const shown = this.operatingPayload({ board: "panel" });
+    assert.deepEqual(shown.subarray(84, 88), badgeBytes(0xc0, "TST"));
+    assert.deepEqual(
+      shown.subarray(88, 100),
+      concatBytes(badgeBytes(0xc0, "SWR"), badgeBytes(0xc0, "1.5"), badgeBytes(0xc0, "FST")),
+    );
+    this.captureScreenshot("badge-bus");
+  }
+}
+
+export class StackedBadgeProbe extends BadgeProbeBase {
   static override readonly patches = [
-    ...BadgeProbe.patches,
+    ...BadgeProbeBase.patches,
     "key-bus",
     "softkey-pages",
     "menu-bus",

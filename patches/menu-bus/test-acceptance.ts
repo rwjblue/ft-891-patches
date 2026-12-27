@@ -90,7 +90,7 @@ export class EmptyMenuBus extends RadioTestCase {
   }
 }
 
-export class MenuBusProbe extends RadioTestCase {
+class MenuBusProbeBase extends RadioTestCase {
   static override readonly patches: readonly string[] = ["menu-bus"];
   protected menuHoldMs = 1250;
   // softkey-pages temporarily flashes its 1 s bank hint over the selected
@@ -109,7 +109,7 @@ export class MenuBusProbe extends RadioTestCase {
   ];
 
   static override stackImages(
-    this: typeof MenuBusProbe,
+    this: typeof MenuBusProbeBase,
     session: AcceptanceSession,
   ): readonly [Uint8Array, Uint8Array] {
     const [main, panel] = session.buildStack(this.patches, this.upstreamPatches);
@@ -222,7 +222,7 @@ export class MenuBusProbe extends RadioTestCase {
   }
 
   test_mbh1_abi_marker_and_trampolines_placed_at_fixed_addresses(): void {
-    const cls = this.constructor as typeof MenuBusProbe;
+    const cls = this.constructor as typeof MenuBusProbeBase;
     const [main] = cls.stackImages(this.session);
     assert.deepEqual(main.subarray(0x51180, 0x51184), asciiBytes("MBB1"));
     assert.deepEqual(main.subarray(0x51184, 0x51188), asciiBytes("MBH1"));
@@ -273,7 +273,19 @@ export class MenuBusProbe extends RadioTestCase {
   }
 }
 
-export class StackedMenuBusProbe extends MenuBusProbe {
+export class MenuBusProbe extends MenuBusProbeBase {
+  testDocScreenshot(): void {
+    this.openMenuAt(0x9e, 3); // 18-03 LCD VERSION
+    // Step into the 4 custom 19-xx MODS rows so all 4 rows show 19-xx MODS items.
+    for (let i = 0; i < 4; i++) {
+      this.turnMulti(1);
+    }
+    assert.deepEqual(readPanelMenuRow(this, 0)[1], asciiBytes("MODS      "));
+    this.captureScreenshot("menu-bus");
+  }
+}
+
+export class StackedMenuBusProbe extends MenuBusProbeBase {
   static override readonly patches = [
     "key-bus",
     "display-bus",
