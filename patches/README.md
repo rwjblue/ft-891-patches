@@ -117,10 +117,10 @@ in the client manifest, not as overlapping physical RAM allocations. The
 ## Change what the radio remembers or shows
 
 - [Band Badge](band-badge/README.md) briefly shows the active meter band
-  (`160`, `80M`…`10M`, `6M`, `MW`, `GEN`) in an unoccupied side badge for
-  ~2 seconds after changing bands on RX (suppressing redundant badges after
-  stock `BAND SELECT`). Companion to `bandupdown`; requires `lifecycle-bus` and
-  `badge-bus` 0.2.
+  (`160M`, `80M`…`10M`, `6M`, `MW`, `GEN`) as a centered top-center toast for
+  ~2 seconds on every band change on RX (`PICKER`, `UP-DN`, `bandupdown`, VFO
+  crossing, or CAT), freeing side-badge slots. Requires `lifecycle-bus` and
+  `display-bus` 0.6.
 - [Band Scope Auto Level](scope-auto-level/README.md) adds automatic noise-floor
   tracking and contrast scaling (**`AUT`**, inverted) as a 4th `[C]` softkey
   mode on the built-in LCD band scope (`LV1 → LV2 → LV3 → AUT → LV1`). Defaults
@@ -283,7 +283,7 @@ conflict is declared, not that every combination has been tested.
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
 | [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 1296 | 10 | 2 | menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
-| [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.0.0` | Radio tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
+| [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 428 | 4 | 0 | lifecycle-bus, display-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Radio tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
 | [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `1.0.0` | Radio tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
@@ -296,7 +296,7 @@ conflict is declared, not that every combination has been tested.
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1212 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`cw-hang`](cw-hang/patch.toml) · [test](cw-hang/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1148 | 8 | 4 | menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
-| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 488, PANEL: 200 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |

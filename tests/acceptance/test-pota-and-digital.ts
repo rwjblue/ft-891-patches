@@ -164,16 +164,13 @@ export class DigitalCatPollingJourneys extends RecommendedLayeredTestCase {
     const rxPoll = this.#pollHamlibCycle();
     // DATA-U applies the stock 700 Hz display offset in IF; (14.074.700).
     assert.ok(rxPoll["IF;"].includes("014074"), rxPoll["IF;"]);
-    // Distribution 10+ includes momentary band-badge (~2 s on 40m->20m);
-    // confirm swr-hold never false-triggers and the badge slots clear cleanly.
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(88, 96), "SWR"),
-      false,
-    );
+    // Distribution 10+ includes momentary band-badge (~2 s centered toast on
+    // 40m->20m); confirm side badges stay free of SWR and the toast clears cleanly.
     const zero8 = new Uint8Array(8);
+    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), zero8);
     this.waitUntil(
-      () => bytesEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), zero8),
-      { timeoutMs: 2500, description: "momentary band badge to clear" },
+      () => (this.operatingPayload({ board: "panel" })[7] & 2) === 0,
+      { timeoutMs: 2500, description: "momentary band toast to clear" },
     );
     this.#pollHamlibCycle();
     assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), zero8);

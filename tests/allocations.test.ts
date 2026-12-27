@@ -139,7 +139,9 @@ test("radio patches leave room for acceptance fixtures", () => {
   }
 
   const badgeProbe = join(acceptanceDir, "badge-probe", "fixture.toml");
-  const nonBadgeClients = patchPaths.filter(p => !readSpec(p).requires.includes("badge-bus"));
+  const nonBadgeClients = patchPaths.filter(
+    p => !readSpec(p).requires.includes("badge-bus") && basename(dirname(p)) !== "band-badge",
+  );
   validateAllocations([...nonBadgeClients, badgeProbe]);
 });
 

@@ -1,12 +1,12 @@
 name = "FT-891 Momentary Band Badge"
-version = "1.0.0"
-note = "Briefly shows the active meter band (160, 80M..10M, 6M, MW, GEN) in a free side badge for ~2 seconds after changing bands on RX, then clears automatically. Suppresses redundant badges when using the stock BAND SELECT grid. Requires Lifecycle Bus and Badge Bus. No new controls, stock hooks, PANEL changes, or FRAM."
-requires = ["lifecycle-bus", "badge-bus"]
+version = "1.1.0"
+note = "Briefly shows the active meter band (160M, 80M..10M, 6M, MW, GEN) as a centered top-center toast for ~2 seconds on every band change on RX (PICKER, UP-DN, bandupdown, VFO crossing, or CAT), then clears automatically. Yields to stock overlays, Menu Favorites, Quick Tune, and TX. Requires Lifecycle Bus and Display Bus 0.6. No new controls, stock hooks, PANEL changes, or FRAM."
+requires = ["lifecycle-bus", "display-bus"]
 
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "Verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26): momentary band badge confirmed in UP-DN band-key mode; UX follow-up to always show as a centered toast."
+note = "1.0 verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26); 1.1.0 centered toast simulator-verified in dual-MCU RadioSim (all 13 band labels, stock BAND SELECT picker + UP-DN/bandupdown/CAT/VFO crossing triggers, overlay yielding, TX/menu/popup clear, and stationary expiry)."
 
 [lifecycle]
 abi = 1
@@ -24,7 +24,7 @@ release = "01-10"
 address = 0x50600
 sources = ["entry.s"]
 over = "erased"
-size = 348
+size = 428
 
 # Lifecycle Bus slot 7 (0x48200 + 7 * 4)
 [[target.main.ptr]]
@@ -32,9 +32,9 @@ address = 0x4821c
 symbol = "_band_badge_lifecycle"
 over = "erased"
 
-# Badge Bus slot 4 (0x4D000 + 4 * 4)
+# Display Bus slot 6 (0x44300 + 6 * 4)
 [[target.main.ptr]]
-address = 0x4d010
+address = 0x44318
 symbol = "_band_badge_draw"
 over = "erased"
 
@@ -44,6 +44,7 @@ vfo_band_indices = 0xff8cda
 vfo_mem_flags = 0xff8cd0
 qmb_flags = 0xff8ce4
 wait_flags = 0xff2011
+swr_display_flags = 0xff2013
 radio_mode = 0xff2023
 scan_flags = 0xff2026
 tuner_flags = 0xff202b

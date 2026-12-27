@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["band-badge", "display-bus"]
+summary = "Render Momentary Band Badge (`band-badge` 1.1.0) as a centered 10-character top-center toast (`160M`, `80M`…`10M`, `6M`, `MW`, `GEN`, matching Quick Tune's `STABLE` banner) on **all** RX band changes — including stock `BAND SELECT` (`PICKER`), `band-key` `UP-DN`, `bandupdown`, VFO boundary crossings, and CAT — freeing side-badge slots and removing the `badge-bus` dependency; extends `display-bus` 0.6.0 to dispatch slot 6 (`0x44318`)."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/348"]

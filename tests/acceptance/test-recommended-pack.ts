@@ -294,16 +294,12 @@ export class RecommendedPackAcceptanceTests extends RecommendedDistTestCase {
     assert.equal(this.menuState().open, false);
     assert.equal(this.menuState().editing, false);
 
-    // Band Up/Down + Momentary Band Badge
+    // Band Up/Down + Momentary Band Badge (centered top-center toast)
     this.tap("BAND");
     this.advance(150);
     this.assertCat("FA;", "FA010100000;");
-    assert.ok(
-      containsBytes(
-        this.operatingPayload({ board: "panel" }).subarray(56, 100),
-        Uint8Array.from([0xc0, ...Buffer.from("30M", "ascii")]),
-      ),
-    );
+    assert.equal(this.panelRam(0xff2962, 1)[0] & 2, 2);
+    assert.equal(Buffer.from(this.panelRam(0xff29f3, 10)).toString("ascii"), "   30M    ");
 
     // Mode & Sideband Select
     this.cat("BS03;", { waitMs: 150 });
@@ -375,12 +371,8 @@ export class RecommendedPackAcceptanceTests extends RecommendedDistTestCase {
     // Recommended mods still work cleanly with radio_mode_flags == 0x06.
     this.tap("BAND");
     this.advance(150);
-    assert.ok(
-      containsBytes(
-        this.operatingPayload({ board: "panel" }).subarray(56, 100),
-        Uint8Array.from([0xc0, ...Buffer.from("GEN", "ascii")]),
-      ),
-    );
+    assert.equal(this.panelRam(0xff2962, 1)[0] & 2, 2);
+    assert.equal(Buffer.from(this.panelRam(0xff29f3, 10)).toString("ascii"), "   GEN    ");
 
     this.cat("BS03;", { waitMs: 150 });
     this.longHold("BAND");
