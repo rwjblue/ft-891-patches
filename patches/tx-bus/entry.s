@@ -196,9 +196,15 @@ _txb_seq_poll:
 	cmp.b	r1l, r0l
 	bne	.Lsp_cancel:16
 
-	; Abort on Hi-SWR (bit 4) or hardware SWR/PLL alarm (bit 6).
+	; Abort on hardware PLL/SWR alarm (bit 6); also abort Quick Tune on Hi-SWR (bit 4).
+	; Owner 2 (5 W SWR Sweep) plots >= 5.0:1 points rather than aborting on bit 4.
+	mov.b	#0x50, r1l
+	btst	#2, @txb_active:24
+	beq	.Lsp_swr_mask:8
+	mov.b	#0x40, r1l
+.Lsp_swr_mask:
 	mov.b	@swr_display_flags:24, r0l
-	and.b	#0x50, r0l
+	and.b	r1l, r0l
 	bne	.Lsp_abort:8
 
 	; Abort if ATAS (queued/active/TX, not bit 6 selected), FC-50, or Service Alignment Mode becomes active.

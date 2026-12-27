@@ -1,7 +1,7 @@
 # SWR Sweep · experimental bench candidate
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.7.0 has been tested only in simulation;
+not a receive-only analyzer. Version 0.8.0 has been tested only in simulation;
 its relay-held, RF-gate-blanked stepping requires physical oscilloscope
 RF-envelope, spectrum-analyzer spur, and thermal verification on hardware.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
@@ -69,9 +69,21 @@ On a refusal screen press MULTI or tap F to go back, not to transmit.
 - **SWEEP BUSY**: another tool owns the shared scratch workspace.
   Finish the other operation first.
 
-Stock warnings or competing inputs take priority. A beep or return to RX
-without a graph can also mean a release timeout, a lost link or a safety
-stop. Do not assume that no RF was produced.
+If a genuine hardware or safety fault aborts a pass in progress, SWEEP
+restores RX and the starting frequency, releases its lease, and shows a
+centered notice with `[BACK]` (pressing `MULTI` or `F` returns to `MODS`
+without restarting TX):
+
+- **DETECTOR CLIP**: the reflected ADC hit full scale (`255`) during a point.
+- **PLL UNLOCKED**: raw PLL lock (`io_porti` bit 0) or the hardware PLL alarm
+  (`swr_display_flags` bit 6) tripped.
+- **CHECK SWR CAL**: the band detector scale became invalid mid-pass.
+- **SWEEP ABORTED**: TX Bus or pass/step watchdog stopped the sweep without a
+  competing user input.
+
+Stock warnings or competing inputs take priority. A beep or silent return to
+RX without a graph can still mean a deliberate cancel, release timeout,
+competing PTT/key, or lost PANEL link. Do not assume that no RF was produced.
 
 ## Stepping and RF blanking
 
@@ -79,7 +91,7 @@ Within a single RF hardware segment (constant TX LPF, VCO band, PA band group,
 and TX power calibration index — true across every supported HF and 6 m band),
 SWEEP closes the mechanical TX/RX relay (`io_phdr` bit 1) **once** at pass start
 and opens it **once** at pass end instead of cycling the relay 41 times. Between
-every frequency step, TX Bus 0.8 blanks the RF carrier gate (`io_phdr` bit 2)
+every frequency step, TX Bus 0.8.1 blanks the RF carrier gate (`io_phdr` bit 2)
 via stock's carrier-blanking path (`cw_spot_flags` bit 6 + blanking timer),
 waits for confirmed `io_phdr` bit 2 == 0 and PANEL ACK before updating the VFO,
 holds RF blanked through `vfo_frequency_synth_task` and a 20 ms settle window,
@@ -107,14 +119,16 @@ so it never fabricates a `LOW = 1.0` minimum) still leave gaps (`---`). If the
 reflected detector hits full scale (`255`) during a point, SWEEP stops and
 discards the trace even during settling rather than treating it as a gap.
 
-Displayed tenths use floor truncation to align with stock MAIN's truncation
-behavior and remove strict ceiling bias, while the `>= 3.0` safety abort stays
-conservative on the ceiling. Because SWEEP transmits at a 5 W cap, the
-directional-coupler diode detectors operate lower on their transfer curve with
-coarser ADC quantization than during higher-power CW or SSB transmit; displayed
-5 W sweep tenths can still read a few tenths higher than the stock CW SWR bar
-at higher power. TNR ? means the antenna path is unknown. No tuner or antenna
-commands.
+Displayed tenths use floor truncation across the full `1.0`–`9.9` range
+(`SWR Plot Display` auto-scales to `1–3`, `1–5`, or `1–11`). Off-resonance
+points above `3.0:1` — including `>= 5.0:1` where stock sets `swr_display_flags`
+bits 3–4 — are plotted rather than aborting the pass, and valid unclipped
+overrange readings (`> 9.9:1`, `SWR_HIGH`) clamp cleanly to `9.9`. Because
+SWEEP transmits at a 5 W cap, the directional-coupler diode detectors operate
+lower on their transfer curve with coarser ADC quantization than during
+higher-power CW or SSB transmit; displayed 5 W sweep tenths can still read a
+few tenths higher than the stock CW SWR bar at higher power. TNR ? means the
+antenna path is unknown. No tuner or antenna commands.
 
 Factory checks still apply to each point. The 5 W limit is a setting,
 not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
@@ -132,7 +146,7 @@ Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
 provider versions. Not part of Recommended.
 
-MAIN uses 4,372 bytes at 0x4BE00, four dispatch pointers and one display
+MAIN uses 4,576 bytes at 0x4BE00, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

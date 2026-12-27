@@ -1105,17 +1105,21 @@ export class AutomaticScan extends ScanStack {
     this.waitUntil(() => this.phaseByte() === 0x04, { pollMs: 2 });
     this.snapshotRam([0xff957b, new Uint8Array([0x01])]); // txb_burst_ticks -> imminent expiry
     this.stopped();
+    this.assertCenteredNotice("SWEEP ABORTED");
+    this.tap("MULTI");
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
 
-    this.selectSweep("FA014200000;MD02;");
     this.setMeters({ fwdPower: 100, revPower: 20, settleMs: 0 });
     this.start();
     this.waitUntil(() => this.phaseByte() === BLANK, { pollMs: 1, timeoutMs: 500 });
     this.snapshotRam([0xff9032, new Uint8Array([0x00, 0x01])]); // txb_ticks -> imminent pass expiry
     this.stopped();
+    this.assertCenteredNotice("SWEEP ABORTED");
+    this.tap("MULTI");
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
 
     // 3. Simulated RF segment boundary during STEP_SETTLE forces full RX teardown
     //    (DRAIN -> QUIET) and re-keys cleanly without hot-switching.
-    this.selectSweep("FA014200000;MD02;");
     this.setMeters({ fwdPower: 100, revPower: 20, settleMs: 0 });
     this.start();
     this.waitUntil(() => this.phaseByte() === STEP_SETTLE, { pollMs: 1, timeoutMs: 500 });
@@ -1146,20 +1150,42 @@ export class AutomaticScan extends ScanStack {
     this.start();
     this.waitUntil(() => this.phaseByte() === 0x04, { pollMs: 2 });
     const saved = this.sim.snapshot();
-    const faults: readonly (readonly [number, Uint8Array])[] = [
+    const silentFaults: readonly (readonly [number, Uint8Array])[] = [
       [0xff9091, new Uint8Array([0x07])], // lifecycle cancellation
       [SB_TTL, new Uint8Array([0x00, 0x01])], // lease expiry
-      [TRACE + 58, new Uint8Array([0x00, 0x01])], // scan deadline
       [0xff202f, new Uint8Array([0x00])], // lost PANEL ready
     ];
-    for (const [addr, value] of faults) {
+    for (const [addr, value] of silentFaults) {
       this.sim.restore(saved);
       this.snapshotRam([addr, value]);
       this.stopped();
+      this.assertRam(0xff9050, new Uint8Array([0]));
     }
+    // Pass deadline expiry surfaces SWEEP ABORTED notice after clean RX restore.
     this.sim.restore(saved);
-    this.setMeters({ fwdPower: 100, revPower: 60, settleMs: 0 });
+    this.snapshotRam([TRACE + 58, new Uint8Array([0x00, 0x01])]);
     this.stopped();
+    this.assertCenteredNotice("SWEEP ABORTED");
+    // Hardware PLL unlock alarm (swr_display_flags bit 6, held across stock
+    // state-6's 4-ms swr_alarm_clear_flags until the 10-ms lifecycle tick
+    // observes it) drops TX, recovers home VFO, and shows PLL UNLOCKED.
+    this.sim.restore(saved);
+    for (let i = 0; i < 20; i++) {
+      const swrFlagsNow = this.ram(0xff2013, 1)[0];
+      this.snapshotRam(
+        [0xff2013, new Uint8Array([swrFlagsNow | 0x40])],
+        [0xff23ce, new Uint8Array([0xfa])],
+      );
+      this.advance(1);
+      if (this.phaseByte() === 0x09) break;
+    }
+    this.stopped();
+    this.assertCenteredNotice("PLL UNLOCKED");
+    // Full-scale reflected detector clip (255) surfaces DETECTOR CLIP.
+    this.sim.restore(saved);
+    this.setMeters({ fwdPower: 100, revPower: 255, settleMs: 0 });
+    this.stopped();
+    this.assertCenteredNotice("DETECTOR CLIP");
   }
 
   test_refuse_erased_scale(): void {
@@ -1248,15 +1274,17 @@ export class AutomaticScan extends ScanStack {
     this.tap("F");
     this.advance(200);
 
-    // Pass 4: high-SWR abort -> re-enter MODS -> SWEEP -> Pass 5 succeeds.
-    this.setMeters({ fwdPower: 100, revPower: 60, settleMs: 0 });
+    // Pass 4: reflected detector clip fault -> DETECTOR CLIP notice -> dismiss -> Pass 5 succeeds.
+    this.setMeters({ fwdPower: 100, revPower: 255, settleMs: 0 });
     this.start();
     this.stopped();
+    this.assertCenteredNotice("DETECTOR CLIP");
     this.assertRam(SB_PHASE, new Uint8Array([0x01]));
     const gen4 = readU32Be(this.ram(SB_TOKEN, 4));
     assert.equal(gen4, gen3 + 256);
+    this.tap("MULTI");
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
     this.setMeters({ fwdPower: 100, revPower: 20, settleMs: 0 });
-    this.highlightMod("SWEEP");
     this.start();
     this.waitUntil(() => this.phaseByte() === RESULT, { pollMs: 10, timeoutMs: 12_000 });
     this.assertRam(SB_PHASE, new Uint8Array([0x01]));
@@ -1344,15 +1372,108 @@ export class AutomaticScan extends ScanStack {
     this.stopped(28_070_000);
   }
 
-  test_ceiling_trip_at_291_still_aborts(): void {
-    // F=100, R=49 (scale=128) gives exact 2.9216: floor=29, ceiling=30.
-    // Display switched to floor, but the >= 3.0 trip must stay conservative.
+  test_high_swr_and_overrange_plot_without_aborting(): void {
+    // Issue #345: narrow-Q mobile antenna (e.g. ATAS-120A on 40 m) has high SWR
+    // (>= 3.0:1, >= 5.0:1 setting stock swr_display_flags bits 3..4, and > 9.9:1
+    // overrange) on the off-resonance edges and a dip near center. SWEEP must
+    // complete and plot every point (clamping > 9.9:1 to 9.9) instead of aborting.
+    this.selectSweep("FA007150000;MD01;");
+    const original = this.operatingState();
+    const writes = this.sim.status().framWriteCount;
+    const before = this.sim.framBytes();
+    this.start();
+    let point = -1;
+    let wasOn = false;
+    let sawStockHiSwrBit3 = false;
+    let sawStockHiSwrBit4 = false;
+    const revForPoint = (idx: number): number => {
+      if (idx < 10) return 95; // > 9.9:1 (SWR_HIGH) -> clamps to 99
+      if (idx < 15) return 72; // 6.14:1 -> 61 (triggers stock HI-SWR bits 3 & 4)
+      if (idx < 17) return 56; // 3.54:1 -> 35
+      if (idx === 17) return 49; // 2.92:1 (floor=29, ceiling=30) -> 29
+      if (idx <= 22) return 10; // 1.22:1 -> 12 (resonance dip)
+      if (idx === 23) return 49; // 2.92:1 -> 29
+      if (idx < 26) return 60; // 4.00:1 -> 40
+      if (idx < 31) return 72; // 6.14:1 -> 61
+      return 100; // R >= F (SWR_HIGH) -> clamps to 99
+    };
+    const expected = Array.from({ length: 41 }, (_, idx) => {
+      if (idx < 10 || idx >= 31) return 99;
+      if (idx < 15 || idx >= 26) return 61;
+      if (idx < 17) return 35;
+      if (idx === 17 || idx === 23) return 29;
+      if (idx <= 22) return 12;
+      return 40;
+    });
+    for (let i = 0; i < 2600; i++) {
+      this.advance(5);
+      const swrFlags = this.ram(0xff2013, 1)[0];
+      if ((swrFlags & 0x08) !== 0) sawStockHiSwrBit3 = true;
+      if ((swrFlags & 0x10) !== 0) sawStockHiSwrBit4 = true;
+      const gate = this.gate();
+      if (gate && !wasOn) {
+        point += 1;
+        this.setMeters({ fwdPower: 100, revPower: revForPoint(point), settleMs: 0 });
+      }
+      wasOn = gate;
+      if (this.phaseByte() === RESULT) break;
+    }
+    assert.equal(point, 40);
+    assert.equal(sawStockHiSwrBit3, true, "expected stock swr_display_flags bit 3 during >=5.0:1 points");
+    assert.equal(sawStockHiSwrBit4, true, "expected stock swr_display_flags bit 4 during >=5.0:1 points");
+    this.assertRam(PHASE, new Uint8Array([RESULT]));
+    this.advance(350);
+    assert.equal(this.hz(), 7_150_000);
+    assert.deepEqual(this.operatingState(), original);
+    assert.equal(this.sim.status().framWriteCount, writes);
+    assert.deepEqual(this.sim.framBytes(), before);
+    const trace = Array.from(this.panelRam(GRID + 65, 41));
+    assert.deepEqual(trace, expected);
+    this.tap("F");
+    this.stopped(7_150_000);
+  }
+}
+
+export class DetectorClip extends ScanStack {
+  // #101: stock's corrected byte wraps at this synthetic scale when R = 255.
+  static override scale = 129;
+
+  protected assertClipAbortedWithNotice(options: { checkTailZero?: boolean } = {}): void {
+    this.stopped();
+    this.assertCenteredNotice("DETECTOR CLIP");
+    if (options.checkTailZero ?? false) {
+      const frozenTail: readonly (readonly [number, number])[] = [
+        [0xff9040, 16],
+        [0xff9064, 12],
+      ];
+      for (const [addr, size] of frozenTail) {
+        this.assertRam(addr, new Uint8Array(size));
+      }
+    }
+    this.tap("MULTI"); // BACK returns to MODS without starting TX
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+    this.assertReleased();
+  }
+
+  test_reflected_254_clamps_to_99_while_255_aborts_with_notice(): void {
+    // R = 254 is unclipped overrange (> 9.9:1): completes sweep plotting 9.9 (99).
     this.selectSweep();
-    this.setMeters({ fwdPower: 100, revPower: 49, settleMs: 0 });
+    this.setMeters({ fwdPower: 100, revPower: 254, settleMs: 0 });
+    this.start();
+    this.waitUntil(() => this.phaseByte() === RESULT, { pollMs: 10, timeoutMs: 12_000 });
+    this.advance(350);
+    assert.deepEqual(this.panelRam(GRID + 65, 41), new Uint8Array(41).fill(99));
+    this.tap("F");
+    this.stopped();
+    this.longHold("F");
+
+    // R = 255 is full-scale reflected ADC saturation: aborts on point 0 with DETECTOR CLIP.
+    this.selectSweep();
+    this.setMeters({ fwdPower: 100, revPower: 255, settleMs: 0 });
     this.start();
     const points: number[] = [];
     let wasOn = false;
-    for (let i = 0; i < 1200; i++) {
+    for (let i = 0; i < 2200; i++) {
       this.advance(5);
       const gate = this.gate();
       if (gate && !wasOn) points.push(this.hz());
@@ -1361,46 +1482,7 @@ export class AutomaticScan extends ScanStack {
       if (p === 0 || p === RESULT) break;
     }
     assert.deepEqual(points, [14_100_000]);
-    this.stopped();
-    this.assertRam(0xff9050, new Uint8Array([0]));
-  }
-}
-
-export class DetectorClip extends ScanStack {
-  // #101: stock's corrected byte wraps at this synthetic scale when R = 255.
-  static override scale = 129;
-
-  protected assertAbortedWithoutLow(): void {
-    const frozen: readonly (readonly [number, number])[] = [
-      [0xff9020, 16],
-      [0xff9040, 16],
-      [0xff9064, 12],
-    ];
-    this.stopped();
-    this.assertRam(0xff9050, new Uint8Array([0])); // not a frozen result tool
-    for (const [addr, size] of frozen) {
-      this.assertRam(addr, new Uint8Array(size));
-    }
-  }
-
-  test_reflected_full_scale_stops_like_the_adjacent_high_reading(): void {
-    for (const reflected of [254, 255] as const) {
-      this.selectSweep();
-      this.setMeters({ fwdPower: 100, revPower: reflected, settleMs: 0 });
-      this.start();
-      const points: number[] = [];
-      let wasOn = false;
-      for (let i = 0; i < 2200; i++) {
-        this.advance(5);
-        const gate = this.gate();
-        if (gate && !wasOn) points.push(this.hz());
-        wasOn = gate;
-        const p = this.phaseByte();
-        if (p === 0 || p === RESULT) break;
-      }
-      assert.deepEqual(points, [14_100_000], `reflected=${reflected}`);
-      this.assertAbortedWithoutLow();
-    }
+    this.assertClipAbortedWithNotice();
   }
 
   test_transient_clip_after_renewal_aborts_without_a_stale_low(): void {
@@ -1420,7 +1502,7 @@ export class DetectorClip extends ScanStack {
       if (this.gate()) assert.equal(this.hz(), 14_105_000);
       assert.notEqual(this.phaseByte(), RESULT);
     }
-    this.assertAbortedWithoutLow();
+    this.assertClipAbortedWithNotice({ checkTailZero: true });
     this.assertRam(SB_PHASE, new Uint8Array([0x01]));
   }
 }

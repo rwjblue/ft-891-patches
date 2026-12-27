@@ -393,6 +393,58 @@ _main:
 	mov.b r0l, @tx_rx_seq_state:24
 	mov.b r0l, @io_phdr:24
 	jsr @_txb_seq_poll:24
+	; Owner 1 (Quick Tune) still aborts on swr_display_flags bit 4 (Hi-SWR);
+	; Owner 2 (5 W SWR Sweep) survives bits 4..3 (0x18) and aborts on bit 6 (0x40).
+	mov.b #1, r0l
+	mov.b r0l, @stub_band_ok:24
+	mov.b r0l, @held_keys:24
+	mov.w #0x0101, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b #0x10, r0l
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.w #0x0103, r0
+	jsr @tx_call:24
+	cmp.w #-4, r0
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b r0l, @held_keys:24
+	mov.b #0xfd, r0l
+	mov.b r0l, @io_porti:24
+	mov.w #0x0208, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b #3, r0l
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b #0x06, r0l
+	mov.b r0l, @io_phdr:24
+	mov.b #0x18, r0l           ; stock >= 5.0:1 Hi-SWR bits 4..3
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0200, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad:16
+	mov.b #0x40, r0l           ; hardware PLL/SWR alarm bit 6
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0200, r0
+	jsr @tx_call:24
+	cmp.b #2, r0l
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b r0l, @io_phdr:24
+	jsr @_txb_seq_poll:24
 	sub.l er0, er0
 	rts
 .Lbad:

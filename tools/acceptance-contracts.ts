@@ -1035,6 +1035,17 @@ export function defaultContractExceptions(
         rationale: "swr-sweep _scan_event sets popup bit 7 (0xFF2031) when entering MODS review view.",
         testRef: "tests/acceptance-contracts.test.ts",
       }),
+      new ContractException({
+        id: "swr-sweep.beep_error_call",
+        actor: "swr-sweep",
+        entryOrPhase: "TICK",
+        accessKind: "call",
+        lo: 0x01e86c,
+        hi: 0x01e86e,
+        rationale:
+          "swr-sweep _scan_event (.Lcheck_fault_notice -> .Lreason) calls stock beep_error (0x01E86C) after releasing its lease to alert on a mid-pass hardware/safety fault notice.",
+        testRef: "tests/acceptance-contracts.test.ts",
+      }),
     );
   }
 

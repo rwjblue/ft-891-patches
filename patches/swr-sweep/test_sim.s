@@ -634,24 +634,36 @@ _main:
 	mov.b @record+8:24, r0l
 	cmp.b #21, r0l
 	bne .Lbad:16
-	; Point 9: conservative ceiling >= 3.0 trip even when floor == 29 (F=100, R=49).
-	bsr .Lenter_sample:16
-	mov.b #100, r0l
-	mov.b r0l, @forward:24
-	mov.b #20, r0l
-	mov.b r0l, @reflected:24
-	bsr .Lsample_tick:16
-	bsr .Lsample_tick:16
-	bsr .Lsample_tick:16
-	mov.b #49, r0l
-	mov.b r0l, @reflected:24
-	bsr .Lsample_tick:16
-	mov.b @phase:24, r0l
-	cmp.b #9, r0l               ; STOP
+	; Point 9: 2.92:1 (F=100, R=49, floor=29, ceiling=30) plots 29 without aborting.
+	mov.l #.Lseq_high_29, er5
+	bsr .Lrun_point:16
+	mov.b @record+9:24, r0l
+	cmp.b #29, r0l
 	bne .Lbad:16
-	btst #0, @abort_scan:24
-	beq .Lbad:16
-	; Reflected == 255 during first settle tick aborts immediately.
+	; Point 10: 4.0:1 (F=100, R=60) plots 40 without aborting.
+	mov.l #.Lseq_high_40, er5
+	bsr .Lrun_point:16
+	mov.b @record+10:24, r0l
+	cmp.b #40, r0l
+	bne .Lbad:16
+	; Point 11: >= 5.0:1 (F=100, R=72 -> 61) with stock swr_flags bits 4..3 (0x18)
+	; set does NOT abort and plots 61 cleanly.
+	mov.b #0x18, r0l
+	mov.b r0l, @swr_flags:24
+	mov.l #.Lseq_high_61, er5
+	bsr .Lrun_point:16
+	mov.b @record+11:24, r0l
+	cmp.b #61, r0l
+	bne .Lbad:16
+	; Point 12: overrange > 9.9:1 (F=100, R=95 -> SWR_HIGH=254) clamps to 99.
+	mov.l #.Lseq_overrange, er5
+	bsr .Lrun_point:16
+	mov.b @record+12:24, r0l
+	cmp.b #99, r0l
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_flags:24
+	; Reflected == 255 during first settle tick aborts immediately with DETECTOR CLIP code.
 	sub.b r0l, r0l
 	mov.b r0l, @abort_scan:24
 	bsr .Lenter_sample:16
@@ -661,10 +673,11 @@ _main:
 	mov.b @phase:24, r0l
 	cmp.b #9, r0l               ; STOP
 	bne .Lbad:16
-	btst #0, @abort_scan:24
-	beq .Lbad:16
+	mov.b @abort_scan:24, r0l
+	cmp.b #0x05, r0l            ; code 1 (DETECTOR CLIP) | abort
+	bne .Lbad:16
 
-	; Raw PLL unlock (io_porti bit 0 == 0) during SAMPLE aborts immediately.
+	; Raw PLL unlock (io_porti bit 0 == 0) during SAMPLE aborts with PLL UNLOCKED code.
 	sub.b r0l, r0l
 	mov.b r0l, @abort_scan:24
 	bsr .Lenter_sample:16
@@ -674,8 +687,27 @@ _main:
 	mov.b @phase:24, r0l
 	cmp.b #9, r0l               ; STOP
 	bne .Lbad:16
+	mov.b @abort_scan:24, r0l
+	cmp.b #0x09, r0l            ; code 2 (PLL UNLOCKED) | abort
+	bne .Lbad:16
 	mov.b #0xfd, r0l
 	mov.b r0l, @io_porti:24
+
+	; Debounced hardware PLL alarm (swr_flags bit 6 = 0x40) aborts with PLL UNLOCKED code.
+	sub.b r0l, r0l
+	mov.b r0l, @abort_scan:24
+	bsr .Lenter_sample:16
+	mov.b #0x40, r0l
+	mov.b r0l, @swr_flags:24
+	bsr .Lsample_tick:16
+	mov.b @phase:24, r0l
+	cmp.b #9, r0l               ; STOP
+	bne .Lbad:16
+	mov.b @abort_scan:24, r0l
+	cmp.b #0x09, r0l            ; code 2 (PLL UNLOCKED) | abort
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_flags:24
 
 	; Option C relay-held blanked step: BLANK -> confirm gate=0 -> VFO step ->
 	; STEP_SETTLE -> segment invariant & PLL lock -> unblank (0x020a) -> KEYING.
@@ -759,7 +791,9 @@ _main:
 	mov.b #4, r0l
 	mov.b r0l, @lpf_band:24
 
-	; Raw PLL unlock before unblanking in STEP_SETTLE aborts immediately.
+	; Raw PLL unlock before unblanking in STEP_SETTLE aborts with PLL UNLOCKED notice.
+	sub.b r0l, r0l
+	mov.b r0l, @abort_scan:24
 	mov.b #13, r0l              ; STEP_SETTLE
 	mov.b r0l, @phase:24
 	mov.b #1, r0l
@@ -772,8 +806,41 @@ _main:
 	mov.b @phase:24, r0l
 	cmp.b #9, r0l               ; STOP
 	bne .Lbad:16
+	mov.b @abort_scan:24, r0l
+	cmp.b #0x09, r0l            ; code 2 (PLL UNLOCKED) | abort
+	bne .Lbad:16
+	; Recover cleanly to RX at home VFO and verify PLL UNLOCKED notice renders.
 	mov.b #0xfd, r0l
 	mov.b r0l, @io_porti:24
+	sub.b r0l, r0l
+	mov.b r0l, @seq:24
+	mov.b r0l, @wait_flags:24
+	mov.b r0l, @phdr:24
+	mov.b r0l, @tx_owned:24
+	bsr .Lsample_tick:16        ; ticks 4->3
+	bsr .Lsample_tick:16        ; ticks 3->2
+	bsr .Lsample_tick:16        ; ticks 2->1
+	bsr .Lsample_tick:16        ; ticks 1->0 -> restores vfo to home 14,200,370
+	mov.l #14200370, er0
+	mov.l er0, @rx_hz:24
+	mov.l er0, @tx_hz:24
+	bsr .Lsample_tick:16        ; ticks 4->3
+	bsr .Lsample_tick:16        ; ticks 3->2
+	bsr .Lsample_tick:16        ; ticks 2->1
+	bsr .Lsample_tick:16        ; ticks 1->0 -> verify -> .Ldiscard + .Lreason("PLL UNLOCKED    ")
+	mov.b @phase:24, r0l
+	bne .Lbad:16
+	mov.b @provider_phase:24, r0l
+	bne .Lbad:16                ; lease released
+	mov.b @fp_active:24, r0l
+	cmp.b #4, r0l
+	bne .Lbad:16
+	btst #7, @popup:24
+	beq .Lbad:16
+	mov.l @frozen_a:24, er0
+	cmp.l #0x504c4c20, er0      ; "PLL "
+	bne .Lbad:16
+	bsr .Ldismiss_busy:16
 
 	cmp.l er6, er7
 	bne .Lbad
@@ -893,3 +960,11 @@ _main:
 	.byte 100,36, 100,36, 100,36, 100,36, 100,38, 100,36, 100,34, 100,36
 .Lseq_shift_up:
 	.byte 100,36, 100,36, 100,36, 100,36, 100,34, 100,36, 100,38, 100,36
+.Lseq_high_29:
+	.byte 100,49, 100,49, 100,49, 100,49, 100,49, 100,49, 100,49, 100,49
+.Lseq_high_40:
+	.byte 100,60, 100,60, 100,60, 100,60, 100,60, 100,60, 100,60, 100,60
+.Lseq_high_61:
+	.byte 100,72, 100,72, 100,72, 100,72, 100,72, 100,72, 100,72, 100,72
+.Lseq_overrange:
+	.byte 100,95, 100,95, 100,95, 100,95, 100,95, 100,95, 100,95, 100,95

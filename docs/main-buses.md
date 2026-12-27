@@ -172,7 +172,7 @@ calibration and detector inputs, not the answers or the next frequency.
   hold step, initial cursor and lower kHz. For each of 41 slots calculate
   the frequency from the base and index, not a running sum. Within a single
   RF hardware segment (invariant TX LPF, VCO band, PA band group, and cal band
-  index), TX Bus 0.8 holds the mechanical TX/RX relay (`io_phdr` bit 1) closed
+  index), TX Bus 0.8.1 holds the mechanical TX/RX relay (`io_phdr` bit 1) closed
   across the pass (1 relay cycle per pass) while blanking the RF carrier gate
   (`io_phdr` bit 2) via stock carrier blanking (`cw_spot_flags` bit 6 + blank
   timer) before every frequency step. SWEEP waits for confirmed `io_phdr`
@@ -197,11 +197,15 @@ calibration and detector inputs, not the answers or the next frequency.
   (`max - min <= 1`), recording the majority/rounded tenth. Weak forward, wild
   swings, drifting ramps, or zero reflected input leave a gap (zero reflected
   is indistinguishable from detector floor). A full-scale raw reflected byte
-  while the gate is observed aborts and discards the trace, even before
-  settling. It is not a usable SWR reading. A conservative ceiling indication
-  of 3.0 or above, including overrange, also stops the experiment. This is a
-  test threshold, not a protection rating. Settled readings do not prove
-  freshness, settling, calibration or lack of foldback.
+  (`255`) while the gate is observed aborts and discards the trace, even before
+  settling, and surfaces a centered `DETECTOR CLIP` notice after restoring RX.
+  Valid unclipped high-SWR points (`3.0`–`9.9:1`, including `>= 5.0:1` where
+  stock sets `swr_display_flags` bits 3–4) plot normally on the auto-scaled
+  graph rather than aborting, with overrange (`> 9.9:1`, `SWR_HIGH`) clamped to
+  `9.9`. Hardware PLL unlock (`io_porti` bit 0 or `swr_display_flags` bit 6),
+  invalid cal scale, and watchdog/TX-Bus stops surface `PLL UNLOCKED`,
+  `CHECK SWR CAL`, or `SWEEP ABORTED` notices after clean RX restore. Settled
+  readings do not prove freshness, settling, calibration or lack of foldback.
 - **Repeat:** clear the old curve before the next pass so the moving
   cursor never shows a previous reading. Hide LOW while refreshing.
   Return to the exact starting Hz and show LOW between passes. After all 41
@@ -223,12 +227,13 @@ calibration and detector inputs, not the answers or the next frequency.
 Run `mise -E h8 run test-acceptance swr-sweep` with the
 [local prerequisites](../CONTRIBUTING.md). The [tests](../patches/swr-sweep/test-acceptance.ts)
 now exercise the actual patch manifests without substituting a test build.
-TX Bus 0.8 owns Owner 2 relay-held sweep operations (`0x0208` start pass,
+TX Bus 0.8.1 owns Owner 2 relay-held sweep operations (`0x0208` start pass,
 `0x0209` blank RF gate, `0x020a` unblank RF gate) alongside legacy `0x0201`
 point requests, enforcing dual watchdogs: a 750-pulse (7.5 s) whole-pass
 ceiling, a 25-pulse (250 ms) per-point RF-on burst cap, a 60-pulse (600 ms)
 blanked step cap, and sub-millisecond raw `io_porti` bit 0 PLL-lock supervision
-while unblanked. Lifecycle slot 6 supervises a
+while unblanked (tolerating stock `swr_display_flags` bit 4 `HI-SWR` for 5 W
+Sweep while keeping bit 4 abort for Quick Tune and bit 6 PLL alarm for both). Lifecycle slot 6 supervises a
 64-byte lease (owner 5). The consumer keeps the 1,000-pulse pass budget,
 400-pulse rest budget and 4,000-pulse lease watchdog. It does not refresh
 an active lease or retry a denied grant. These are foreground limits, not

@@ -241,17 +241,17 @@ _scan_key:
 	bne .Llatch
 	cmp.b #STOP, r1l
 	beq .Leat
-	bset #1, @abort_scan:24    ; deliberate pause, unlike a fault
-	bra .Lstop_key
+	mov.b #3, r0l               ; deliberate pause (clears any fault code)
+	mov.b r0l, @abort_scan:24
+	bra .Leat
 _scan_turn:
 	mov.b @phase:24, r1l
 	beq .Lpass
 	cmp.b #RESULT, r1l
 	beq .Lpass:16
 .Llatch:
-	bclr #1, @abort_scan:24    ; a competing input overrides a pending pause
-.Lstop_key:
-	bset #0, @abort_scan:24
+	mov.b #1, r0l               ; competing input overrides pause or fault notice
+	mov.b r0l, @abort_scan:24
 .Leat:
 	mov.b #1, r0l
 	rts
@@ -481,10 +481,21 @@ _scan_turn:
 	cmp.b #2, r0l
 	blo .Lunsafe:16
 .Llink_ok:
-	RX_GUARD_CALL_PRESERVE_ER23 sweep_common_guards, sweep_rx_guard_walk
-	rts
+	mov.l #sweep_common_guards, er0
+	bra .Lguard_walk:8
+.Lnotice_env:
+	btst #7, @link_flags:24
+	beq .Lunsafe:16
+	mov.l #sweep_ui_guards, er0
+	bra .Lguard_walk:8
 .Lrx:
-	RX_GUARD_CALL_PRESERVE_ER23 sweep_rx_guards, sweep_rx_guard_walk
+	mov.l #sweep_rx_guards, er0
+.Lguard_walk:
+	stm.l er2-er3, @-er7
+	mov.l er0, er2
+	bsr sweep_rx_guard_walk:16
+	ldm.l @er7+, er2-er3
+	mov.b r0l, r0l
 	rts
 .Lunsafe:
 	sub.b r0l, r0l
@@ -523,12 +534,12 @@ _scan_event:
 	mov.b @ticks:24, r0l
 	beq .Labort:16
 	mov.w @(58,er4), r0
-	beq .Labort:16
+	beq .Labort_gen:16
 	dec.w #1, r0
 	mov.w r0, @(58,er4)
-	beq .Labort:16
+	beq .Labort_gen:16
 	bsr .Lcommon:16
-	beq .Labort:16
+	beq .Lcommon_abort:16
 	mov.b @encoder:24, r0l
 	mov.b @dial:24, r1l
 	cmp.b r0l, r1l
@@ -698,30 +709,32 @@ _scan_event:
 	bra .Ltimer:16
 .Lstart:
 	btst #0, @io_porti:24
-	beq .Labort:16
+	beq .Labort_pll:16
 	mov.w #0x0208, r0           ; start relay-held pass (dual watchdogs)
 	jsr @tx_call:24
 	mov.w #0x0200, r0
 	jsr @tx_call:24
 	cmp.b #3, r0l
-	bne .Labort:16
+	bne .Labort_gen:16
 	mov.b #KEYING, r0l
 	mov.b r0l, @phase:24
 	mov.b #12, r0l             ; abort on missing gate, never retry
 	bra .Ltimer:16
 .Lkeying:
+	btst #0, @io_porti:24
+	beq .Labort_pll:16
 	bsr .Lowned:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	bsr .Lgate:16
 	bne .Lfirst_tick
 	bsr .Lcount:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	bra .Ldone:16
 .Lfirst_tick:
 	btst #0, @io_porti:24
-	beq .Labort:16
+	beq .Labort_pll:16
 	bsr .Lread_reflected:16
-	beq .Labort:16
+	beq .Labort_clip:16
 	mov.b #SAMPLE, r0l
 	mov.b r0l, @phase:24
 	sub.w r0, r0
@@ -730,14 +743,14 @@ _scan_event:
 	mov.b #8, r0l              ; nominal 80 ms after observing the gate
 	bra .Ltimer:16
 .Lsample:
-	bsr .Lowned:16
-	beq .Labort:16
-	bsr .Lgate:16
-	beq .Labort:16
 	btst #0, @io_porti:24
-	beq .Labort:16
+	beq .Labort_pll:16
+	bsr .Lowned:16
+	beq .Labort_gen:16
+	bsr .Lgate:16
+	beq .Labort_gen:16
 	bsr .Lread_reflected:16
-	beq .Labort:16
+	beq .Labort_clip:16
 	bsr .Lcount:16
 	cmp.b #4, r0l              ; skip first three full ticks (take ticks 4..0)
 	bhi .Ldone:16
@@ -750,7 +763,7 @@ _scan_event:
 	sub.l er0, er0
 	mov.b @(41,er4), r0l
 	cmp.b #POINTS, r0l
-	bhs .Labort:16
+	bhs .Labort_gen:16
 	mov.l er4, er2
 	add.l er0, er2
 	sub.b r1l, r1l
@@ -786,7 +799,7 @@ _scan_event:
 	mov.w #0x0209, r0
 	jsr @tx_call:24
 	cmp.b #1, r0l
-	bne .Labort:16
+	bne .Labort_gen:16
 	mov.b #BLANK, r0l
 	mov.b r0l, @phase:24
 	mov.b #4, r0l              ; wait for confirmed RF-gate-low before stepping
@@ -800,13 +813,13 @@ _scan_event:
 	bra .Ltimer:16
 .Lblank_step:
 	bsr .Lowned:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	bsr .Lrelay_held:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	btst #2, @phdr:24
 	beq .Lblank_ready
 	bsr .Lcount:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	bra .Ldone:16
 .Lblank_ready:
 	mov.b @retries:24, r0l
@@ -816,7 +829,7 @@ _scan_event:
 	and.b #0x58, r0l
 	bne .Ldone:16
 	bsr .Lnext_freq:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	mov.b #STEP_SETTLE, r1l
 	mov.b r1l, @phase:24
 	mov.l er0, @(52,er4)
@@ -829,11 +842,11 @@ _scan_event:
 	mov.w #0x0200, r0
 	jsr @tx_call:24
 	cmp.b #3, r0l
-	bne .Labort:16
+	bne .Labort_gen:16
 	bsr .Lrelay_held:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	btst #2, @phdr:24          ; RF gate must remain low across VFO step
-	bne .Labort:16
+	bne .Labort_gen:16
 	mov.b @retries:24, r0l
 	cmp.b #1, r0l
 	blo .Labort:16
@@ -844,11 +857,11 @@ _scan_event:
 	bne .Ldone:16
 	mov.b @synth:24, r0l
 	and.b #0xa0, r0l
-	bne .Labort:16
+	bne .Labort_gen:16
 	mov.l @(52,er4), er1
 	mov.l @tx_hz:24, er0
 	cmp.l er1, er0
-	bne .Labort:16
+	bne .Labort_gen:16
 	; Confirm TX LPF, VCO, PA band group, and cal band stayed invariant.
 	; Any segment change triggers full RX teardown instead of unblanking.
 	mov.b @lpf_band:24, r0l
@@ -868,11 +881,11 @@ _scan_event:
 	cmp.b r1l, r0l
 	bne .Lend_pass:16
 	btst #0, @io_porti:24
-	beq .Labort:16
+	beq .Labort_pll:16
 	mov.w #0x020a, r0
 	jsr @tx_call:24
 	cmp.b #1, r0l
-	bne .Labort:16
+	bne .Labort_gen:16
 	mov.b #KEYING, r0l
 	mov.b r0l, @phase:24
 	mov.b #12, r0l
@@ -884,7 +897,7 @@ _scan_event:
 	bsr .Lrx:16
 	bne .Ldrained
 	bsr .Lcount:16
-	beq .Labort:16
+	beq .Labort_gen:16
 	bra .Ldone:16
 .Ldrained:
 	mov.b #QUIET, r0l
@@ -933,11 +946,12 @@ _scan_event:
 	rts
 
 ; Require at least three consecutive settled floor readings within a 1-tenth
-; span (max - min <= 1). Keep the 3.0 safety trip on the conservative ceiling.
+; span (max - min <= 1). High SWR (>= 3.0:1) plots normally on the auto-scaled
+; graph; overrange (> 9.9:1, SWR_HIGH = 254) clamps to 9.9 (99).
 ; Zero reflected remains a gap: indistinguishable from detector floor.
 .Lreading:
 	bsr .Lscale:16
-	beq .Ltrip
+	beq .Lcal_trip:16
 	cmp.b #0, r1l
 	beq .Linvalid:16
 	mov.b @forward:24, r0l
@@ -945,13 +959,11 @@ _scan_event:
 	jsr @swr_sample:24
 	cmp.b #255, r0h
 	beq .Linvalid:16
-	cmp.b #30, r0h              ; conservative simulated trip, including overrange
-	blo .Lcandidate
-.Ltrip:
-	bset #0, @abort_scan:24
-	rts
+	cmp.b #254, r0l             ; overrange (> 9.9:1): clamp to 9.9 on graph
+	bne .Lcandidate:8
+	mov.b #99, r0l
 .Lcandidate:
-	; r0l = floor swr10 (10..29).
+	; r0l = floor swr10 (10..99).
 	; Scratch 46 = min, 47 = count (0..5),
 	; 63 = [bit 7: last_is_hi | bits 6..4: hi_count (0..5) | bits 2..0: tail_len].
 	mov.b @(47,er4), r1h
@@ -1032,6 +1044,10 @@ _scan_event:
 	sub.w r0, r0
 	mov.w r0, @(46,er4)
 	mov.b r0l, @(63,er4)
+	rts
+.Lcal_trip:
+	mov.b #0x0d, r0l            ; code 3 (CHECK SWR CAL) | abort
+	mov.b r0l, @abort_scan:24
 	rts
 
 ; Only reached after checking the sequencer, PANEL, synth and both frequencies.
@@ -1129,6 +1145,27 @@ _scan_event:
 	mov.b r0l, @fp_active:24
 	bset #7, @popup:24
 	bra .Ldone:16
+.Lcommon_abort:
+	btst #6, @swr_flags:24
+	bne .Labort_pll
+	bsr .Lscale:16
+	beq .Labort_cal
+	bra .Labort
+.Labort_clip:
+	mov.b #0x05, r0l            ; code 1 (DETECTOR CLIP) | abort
+	bra .Labort_set
+.Labort_pll:
+	mov.b #0x09, r0l            ; code 2 (PLL UNLOCKED) | abort
+	bra .Labort_set
+.Labort_cal:
+	mov.b #0x0d, r0l            ; code 3 (CHECK SWR CAL) | abort
+	bra .Labort_set
+.Labort_gen:
+	mov.b #0x11, r0l            ; code 4 (SWEEP ABORTED) | abort
+.Labort_set:
+	mov.b @abort_scan:24, r0h
+	bne .Labort                 ; never overwrite an earlier user cancel/pause/fault
+	mov.b r0l, @abort_scan:24
 .Labort:
 	mov.b @phase:24, r0l
 .Lstop:
@@ -1140,18 +1177,27 @@ _scan_event:
 	mov.b r0l, @phase:24
 	bset #0, @abort_scan:24
 .Lwithdraw:
-	; A pause is not a successful review if an independent PTT or warning
-	; intervenes while waiting for RX. Never shorten withdrawal or recovery.
-	btst #1, @abort_scan:24
+	; A pause or fault notice is discarded if an independent PTT or competing
+	; control intervenes while waiting for RX. Never shorten withdrawal or recovery.
+	mov.b @abort_scan:24, r0l
+	and.b #0x1e, r0l            ; bit 1 (pause) or bits 4..2 (fault code)
 	beq .Lstop_tx
+	btst #1, r0l
+	beq .Lcheck_fault_env
 	bsr .Lcommon:16
 	beq .Lcancel_pause
+	bra .Lcheck_competing_tx
+.Lcheck_fault_env:
+	bsr .Lnotice_env:16
+	beq .Lcancel_pause
+.Lcheck_competing_tx:
 	btst #0, @txb_active:24     ; allow our own request until withdrawn
 	bne .Lstop_tx
 	btst #1, @spot:24
 	beq .Lstop_tx
 .Lcancel_pause:
-	bclr #1, @abort_scan:24
+	mov.b #1, r0l               ; clear pause and fault code, keep abort bit
+	mov.b r0l, @abort_scan:24
 .Lstop_tx:
 	mov.w #0x0202, r0
 	jsr @tx_call:24
@@ -1192,13 +1238,17 @@ _scan_event:
 	mov.l @tx_hz:24, er0
 	cmp.l er1, er0
 	bne .Lwait_rx
-	btst #1, @abort_scan:24
+	mov.b @abort_scan:24, r0l
+	and.b #0x1e, r0l
 	beq .Ldrop
-	; Never present the unrefreshed tail as part of a paused pass.
 	mov.l @lease:24, er0
 	jsr @inspect:24
 	cmp.l #2, er0
 	bne .Ldrop
+	mov.b @abort_scan:24, r0l
+	btst #1, r0l
+	beq .Lcheck_fault_notice:16
+	; Never present the unrefreshed tail as part of a paused pass.
 	bsr .Lcommon:16
 	beq .Ldrop
 	sub.l er0, er0
@@ -1217,11 +1267,37 @@ _scan_event:
 	mov.b #4, r0l
 	mov.b r0l, @ticks:24
 	bra .Ldone
+.Ldrop_pop:
+	adds #2, er7
 .Ldrop:
 	bsr .Ldiscard:16
 .Ldone:
 	mov.l @er7+, er4
 	rts
+.Lcheck_fault_notice:
+	and.b #0x1c, r0l
+	beq .Ldrop
+	cmp.b #0x10, r0l
+	bhi .Ldrop
+	mov.w r0, @-er7             ; save fault code across .Lnotice_env / .Ldiscard
+	bsr .Lnotice_env:16
+	beq .Ldrop_pop
+	mov.b @fp_active:24, r0l
+	bne .Ldrop_pop
+	mov.b @(57,er4), r0l
+	mov.b @fp_cursor:24, r1l
+	cmp.b r0l, r1l
+	bne .Ldrop_pop
+	bsr .Ldiscard:16
+	mov.w @er7+, r0
+	add.b #-4, r0l              ; code 1..4 -> 0, 4, 8, 12
+	extu.w r0
+	shll.w #2, r0               ; -> 0, 16, 32, 48
+	extu.l er0
+	add.l #.Lfault_msgs, er0
+	mov.l er0, er1
+	bsr .Lreason:16
+	bra .Ldone
 .Ldiscard:
 	bsr .Lclose_lease:16
 	bra .Lreset
@@ -1377,10 +1453,11 @@ _scan_plan:
 	.section .rodata
 	.align 2
 sweep_common_guards:
+	RX_GUARD_ENTRY swr_flags, 0x40
+sweep_ui_guards:
 	RX_GUARD_ENTRY panel_test, 0x08
 	RX_GUARD_ENTRY trigger, 0x80
 	RX_GUARD_ENTRY mode_flags, 0x89
-	RX_GUARD_ENTRY swr_flags, 0x58
 	RX_GUARD_ENTRY atas, 0xb0
 	RX_GUARD_ENTRY tuner, 0x80
 	RX_GUARD_ENTRY scope_state, 0xff
@@ -1412,9 +1489,13 @@ sweep_rx_guards:
 	.word 1800,2000, 3500,4000, 7000,7300, 10100,10150, 14000,14350
 	.word 18068,18168, 21000,21450, 24890,24990, 28000,29700, 50000,54000
 .Lsimplex_msg: .ascii "USE SIMPLEX VFO "
-.Lcal_msg:     .ascii "CHECK SWR CAL   "
 .Lrange_msg:   .ascii "NO SWEEP RANGE  "
 .Lbusy_msg:    .ascii "SWEEP BUSY      "
+.Lfault_msgs:
+.Lclip_msg:    .ascii "DETECTOR CLIP   "
+.Lpll_msg:     .ascii "PLL UNLOCKED    "
+.Lcal_msg:     .ascii "CHECK SWR CAL   "
+.Labort_msg:   .ascii "SWEEP ABORTED   "
 .Lback_cell:   .byte 4
 	.ascii "BACK "
 .Lname:

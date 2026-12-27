@@ -1,6 +1,6 @@
 name = "FT-891 SWR Sweep"
-version = "0.7.0"
-note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window using a relay-held, RF-gate-blanked step sweep (1 TX/RX relay cycle per in-band pass). Pair with SWR Plot Display 0.4. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Simulator only; requires hardware RF-envelope, spur, and thermal verification."
+version = "0.8.0"
+note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window using a relay-held, RF-gate-blanked step sweep (1 TX/RX relay cycle per in-band pass), plotting high SWR points (3.0–9.9:1, clamping >9.9:1 to 9.9) instead of aborting at 3.0:1 and surfacing on-screen fault notices on real safety stops. Pair with SWR Plot Display 0.4 and TX Bus 0.8.1+. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Simulator only; requires hardware RF-envelope, spur, and thermal verification."
 requires = ["key-bus", "function-pages", "lifecycle-bus", "scratch-bus", "swr-meter", "swr-replay", "tx-bus"]
 
 [[actions]]
@@ -13,7 +13,7 @@ callback = "_scan_tool"
 
 [testing]
 status = "cpu"
-note = "Partial physical field run (Dist 20 09KJQ1GK3M, 2026-12-26): entry guards passed and TX relay keyed, then immediately aborted/discarded trace on >= 3.0:1 edge SWR on 40 m ATAS; tracked in #345."
+note = "0.7.0 partial physical field run (Dist 20 09KJQ1GK3M, 2026-12-26) hit #345 (>= 3.0:1 edge-SWR abort on 40 m ATAS); 0.8.0 fixes #345 in simulation and requires hardware re-verification."
 
 [lifecycle]
 abi = 1
@@ -68,7 +68,7 @@ release = "01-10"
 address = 0x4be00
 sources = ["entry.s"]
 over = "erased"
-size = 4372
+size = 4576
 
 [[target.main.hook]]
 address = 0x021ffc

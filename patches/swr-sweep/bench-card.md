@@ -1,6 +1,6 @@
 # SWR Sweep · verification
 
-**Version 0.7.0 has no hardware results.** Do not use it on-air. SWEEP
+**Version 0.8.0 has no hardware results.** Do not use it on-air. SWEEP
 changes frequency and requests TX automatically on release of MULTI, holding
 the TX/RX relay closed across in-band points while blanking the RF carrier
 gate (`io_phdr` bit 2) during every frequency step. Repeat does not stop
@@ -35,12 +35,15 @@ new tokens only after RX rest at the original frequency. Check pause,
 cursor, explicit restart, F exit, busy scratch, release timeout, competing
 keys and PTT, lost PANEL ready, lease expiry, generation exhaustion,
 reset, power targets, accessory state and FRAM write count. Check that
-full-scale reflected input stops and discards the trace in single-pass
-and repeat, even if it clears before the settled sample window. Check that
-±1 LSB 5 W ADC jitter toggling adjacent tenths completes without spurious
-gaps, while wild swings, drifting ramps, weak forward and zero reflected
-still leave gaps, displayed readings use floor truncation, and ceiling
-`>= 3.0` (including 2.92:1) still aborts conservatively. Verify
+full-scale reflected input (`255`) stops and discards the trace in single-pass
+and repeat, even if it clears before the settled sample window, and surfaces the
+centered `DETECTOR CLIP` notice (and `PLL UNLOCKED` / `SWEEP ABORTED` for
+PLL-unlock and watchdog stops) rather than silently vanishing. Check that
+high-SWR off-resonance points (`3.0`–`9.9:1`, including `>= 5.0:1` with stock
+`swr_display_flags` bits 3–4 set, and unclipped `> 9.9:1` clamped to `9.9`) plot
+cleanly on the auto-scaled graph without aborting, while ±1 LSB 5 W ADC jitter
+toggling adjacent tenths completes without spurious gaps and wild swings,
+drifting ramps, weak forward and zero reflected still leave gaps. Verify
 ordinary PTT and Quick Tune after the sweep. Never infer continuous RF
 timing from sampled simulator flags.
 

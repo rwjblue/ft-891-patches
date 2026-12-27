@@ -1,6 +1,6 @@
 # MAIN TX Bus (simulator only)
 
-TX Bus 0.8 owns the two time-sensitive TX hooks. It adds no control,
+TX Bus 0.8.1 owns the two time-sensitive TX hooks. It adds no control,
 changes no mode and initiates nothing by itself. [Quick Tune 2.5](../quick-tune/README.md)
 and [SWR Sweep](../swr-sweep/README.md) share the timed CW request. ATAS and ordinary TX sources remain
 stock. This isn't an RF cutoff or permission to change frequency.
@@ -37,7 +37,9 @@ Keep the current state until the next sequencer poll evaluates teardown.
 ## Ordering and storage
 
 - 0x02E670 calls stock DATA PTT polling first. Only an active request can
-  add the carrier bit. Check competing inputs, warnings, lockout and the
+  add the carrier bit. Check competing inputs, warnings (hardware PLL/fault bit 6
+  for both owners, plus stock Hi-SWR bit 4 for Quick Tune; 5 W SWR Sweep tolerates
+  stock Hi-SWR bit 4 so off-resonance points plot cleanly), lockout and the
   timeout every pass (100 pulses per second for Quick Tune, 25 per legacy Sweep point, or dual 750-pulse pass / 25-pulse RF-on / 60-pulse blanked caps plus raw `io_porti` bit 0 PLL-lock supervision for relay-held Sweep). A pulse isn't a
   watchdog. The next start is refused until stock sequencer, TX/RX relay, carrier gate
   and TX indication all clear.
@@ -45,7 +47,7 @@ Keep the current state until the next sequencer poll evaluates teardown.
   request to the lower of the result and the latched ceiling.
   Legacy starts and Sweep always latch 5 W; legacy Quick Tune runs for 10 s. This is a setting, not a
   guarantee of actual output. Another TX source may keep the gate high.
-- MAIN 01-10, 996 bytes at `0x42500` plus 648 at `0x4DF60`, ceiling, pending
+- MAIN 01-10, 1,012 bytes at `0x42500` plus 648 at `0x4DF60`, ceiling, pending
   flag, and Sweep hold/burst state at `0xFF9578..0xFF957B` and the original six bytes at `0xFF9030`. While requesting, the counter and snapshot hold the timeout and
   starting dial position. After a Quick Tune stop, the counter holds a tagged
   notice lifetime and the snapshot holds its reason; neither feeds the TX
