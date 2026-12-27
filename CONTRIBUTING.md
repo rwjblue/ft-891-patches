@@ -88,7 +88,7 @@ FT891_STOCK_ZIP=/path/to/FT-891_Firmware_Update_2022_12.zip mise -E h8 run scree
 
 During normal acceptance runs (`test-acceptance` and CI), `captureScreenshot` / `captureScreenshotStrip` validate that every framebuffer is a non-empty 960-byte LCD capture without writing any files to disk.
 
-CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci-acceptance-scope.ts). If the `FT891_STOCK_TOKEN` Actions secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
+CI requires Dual-MCU Acceptance on pushes to `main`, manual runs, and same-repository PRs outside the [docs and changelog allowlist](tools/ci-acceptance-scope.ts). If the `FT891_APP_CLIENT_ID` variable or `FT891_APP_PRIVATE_KEY` secret is unavailable, those runs fail. Fork PRs skip acceptance because the stock firmware is private. The offline checks and H8SX simulator still run on all PRs.
 
 ### Run acceptance on a reviewed fork PR
 

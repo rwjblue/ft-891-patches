@@ -53,7 +53,7 @@ jobs:
     with:
       reviewed_sha: ${{ inputs.sha }}
     secrets:
-      FT891_STOCK_TOKEN: ${{ secrets.FT891_STOCK_TOKEN }}
+      FT891_APP_PRIVATE_KEY: ${{ secrets.FT891_APP_PRIVATE_KEY }}
 
   report:
     needs: [request, acceptance]
