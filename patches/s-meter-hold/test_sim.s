@@ -62,16 +62,14 @@ stock_task:
 	put elapsed_ms, \ms
 	call _observe
 	.endm
-	.macro expect tx, top, bottom=0
+	.macro expect tx, row
 	inc.b r4l
 	mov.b #\tx, r0l
 	jsr @_badge:24
-	cmp.l #\top, er0
+	cmp.l #\row, er0
 	bne .Lfail:16
-	.if \top
-	cmp.l #\bottom, er1
-	bne .Lfail:16
-	cmp.l er1, er2
+	.if \row
+	mov.l er1, er1
 	bne .Lfail:16
 	.endif
 	.endm
@@ -93,7 +91,7 @@ _main:
 	expect 0, 0
 	put wait_flags, 128
 	tick 1
-	expect 16, 0xe0533920, 0xc02b3130
+	expect 16, 0x802b3130
 	put rx_bar, 255
 	call _meter
 	put seq, 6                   ; brief carrier gap, display still TX
@@ -106,7 +104,7 @@ _main:
 	dec.b r5l
 	bne .Lkeyed
 	tick 99
-	expect 16, 0xe0533920, 0xc02b3130
+	expect 16, 0x802b3130
 	tick 1
 	expect 16, 0
 	tick 250
@@ -125,7 +123,7 @@ _main:
 	call _meter
 	put wait_flags, 128
 	tick 1
-	expect 16, 0xe0504b20, 0xe0533020
+	expect 16, 0xa0533020
 	put wait_flags, 0
 	tick 1
 	tick 99

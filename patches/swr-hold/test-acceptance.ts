@@ -31,6 +31,20 @@ function bytesIncludes(haystack: Uint8Array, needle: Uint8Array): boolean {
   return false;
 }
 
+function countBadgeLitPixels(lcd: Uint8Array, row: number, side: "left" | "right"): number {
+  const x0 = side === "left" ? 0 : 141;
+  const base = row * 160 + x0;
+  let lit = 0;
+  for (let dx = 0; dx < 19; dx++) {
+    let b = lcd[base + dx] & 0x7f;
+    while (b !== 0) {
+      lit += b & 1;
+      b >>>= 1;
+    }
+  }
+  return lit;
+}
+
 export class Hold extends RadioTestCase {
   static override patches: readonly string[] = BASE;
 
@@ -75,15 +89,29 @@ export class Hold extends RadioTestCase {
       this.setMeters({ fwdPower: 128, revPower: 15 });
       this.assertRam(STATE, new Uint8Array([0x01, 0x0f]));
       this.ptt(false);
-      assert.equal(
-        bytesIncludes(this.badges(), rawBytes(0xc0, "SWR", 0xc0, "1.5")),
-        true,
+      assert.deepEqual(
+        this.operatingPayload({ board: "panel" }).subarray(88, 96),
+        rawBytes(0x80, "SWR", 0x80, "1.5"),
         `mode=${mode}`,
       );
     }
     this.ptt(true);
     this.ptt(false);
-    assert.equal(bytesIncludes(this.badges(), rawBytes(0xc0, "SWR", 0xc0, "1.2")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
+      rawBytes(0x80, "SWR", 0x80, "1.2"),
+    );
+    // Verify PANEL renders plain non-inverted text in R2/R3 (far fewer lit pixels
+    // than stock inverted FST box in R4, and clearly non-empty).
+    this.cat("FS1;", { waitMs: 150 });
+    const lcd = this.lcd();
+    const swrLit = countBadgeLitPixels(lcd, 2, "right");
+    const valLit = countBadgeLitPixels(lcd, 3, "right");
+    const fstLit = countBadgeLitPixels(lcd, 4, "right");
+    assert.ok(swrLit >= 15 && swrLit < 65, `expected plain non-inverted SWR pixels, got ${swrLit}`);
+    assert.ok(valLit >= 10 && valLit < 65, `expected plain non-inverted 1.2 pixels, got ${valLit}`);
+    assert.ok(fstLit > 75, `expected inverted FST box pixels, got ${fstLit}`);
+    this.cat("FS0;", { waitMs: 150 });
     this.setMeters({ fwdPower: 9, revPower: 0 });
     this.ptt(true);
     this.ptt(false);
@@ -97,7 +125,10 @@ export class Hold extends RadioTestCase {
     this.setMeters({ fwdPower: 128, revPower: 0 });
     this.ptt(true);
     this.ptt(false);
-    assert.equal(bytesIncludes(this.badges(), rawBytes(0xc0, "SWR", 0xc0, "1.0")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
+      rawBytes(0x80, "SWR", 0x80, "1.0"),
+    );
     assert.equal(bytesIncludes(this.badges(), rawBytes("SPL")), true);
     this.advance(9600);
     assert.equal(bytesIncludes(this.badges(), rawBytes("1.0")), true);
@@ -116,10 +147,13 @@ export class Hold extends RadioTestCase {
     this.setMeters({ fwdPower: 128, revPower: 128 });
     this.ptt(true, { settleMs: 500 });
     assert.notEqual(this.ram(0xff2013, 1)[0] & 0x10, 0);
-    assert.equal(bytesIncludes(this.badges(), rawBytes(0xc0, "SWR")), false);
+    assert.equal(bytesIncludes(this.badges(), rawBytes(0x80, "SWR")), false);
     this.assertRam(STATE, new Uint8Array([1, 99]));
     this.ptt(false, { settleMs: 500 });
-    assert.equal(bytesIncludes(this.badges(), rawBytes(0xc0, "SWR", 0xc0, "9.9")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
+      rawBytes(0x80, "SWR", 0x80, "9.9"),
+    );
     this.assertWdtHealthy();
   }
 
@@ -148,7 +182,10 @@ export class Hold extends RadioTestCase {
     this.setMeters({ fwdPower: 128, revPower: 0 });
     this.ptt(true);
     this.ptt(false);
-    assert.equal(bytesIncludes(this.badges(), rawBytes(0xc0, "SWR", 0xc0, "1.0")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
+      rawBytes(0x80, "SWR", 0x80, "1.0"),
+    );
     this.advance(2500);
     assert.equal(bytesIncludes(this.badges(), rawBytes("1.0")), true);
     this.advance(600);

@@ -16,6 +16,20 @@ function bytesContains(haystack: Uint8Array, needle: Uint8Array): boolean {
   );
 }
 
+function countBadgeLitPixels(lcd: Uint8Array, row: number, side: "left" | "right"): number {
+  const x0 = side === "left" ? 0 : 141;
+  const base = row * 160 + x0;
+  let lit = 0;
+  for (let dx = 0; dx < 19; dx++) {
+    let b = lcd[base + dx] & 0x7f;
+    while (b !== 0) {
+      lit += b & 1;
+      b >>>= 1;
+    }
+  }
+  return lit;
+}
+
 export class ReceivePeak extends RadioTestCase {
   static override readonly patches: readonly string[] = BASE;
 
@@ -30,18 +44,30 @@ export class ReceivePeak extends RadioTestCase {
     this.setMeters({ smeter: 100, settleMs: 4800 });
     assert.equal(bytesContains(this.badges(), latin1Bytes("PK ")), false);
     this.ptt(true);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0S9 \xc0+10")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\x80+10"),
+    );
+    assert.equal(bytesContains(this.badges(), latin1Bytes("PK ")), false);
+    assert.equal(bytesContains(this.badges(), latin1Bytes("S9 ")), false);
     this.setMeters({ smeter: 0, settleMs: 4600 });
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0S9 \xc0+10")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\x80+10"),
+    );
     this.advance(400);
     assert.equal(bytesContains(this.badges(), latin1Bytes("+10")), false);
     this.ptt(false);
     this.setMeters({ smeter: 148, settleMs: 250 });
     this.setMeters({ smeter: 100, settleMs: 5200 });
     this.ptt(true);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0PK \xe0S7 ")), true);
-    this.ptt(false);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\xa0S7 "),
+    );
     assert.equal(bytesContains(this.badges(), latin1Bytes("PK ")), false);
+    this.ptt(false);
+    assert.equal(bytesContains(this.badges(), latin1Bytes("S7 ")), false);
     this.assertWdtHealthy();
   }
 
@@ -50,13 +76,38 @@ export class ReceivePeak extends RadioTestCase {
     this.setMeters({ smeter: 32, settleMs: 300 });
     this.assertRam(0xff2446, new Uint8Array([0xff]));
     this.ptt(true);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0S9 \xc0+60")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\x80+60"),
+    );
     assert.equal(bytesContains(this.badges(), latin1Bytes("SPL")), true);
     this.ptt(false, { settleMs: 60 });
     this.ptt(true);
     assert.equal(bytesContains(this.badges(), latin1Bytes("+60")), false);
     this.assertRam(STATE + 10, new Uint8Array([0]));
     this.ptt(false);
+    this.assertWdtHealthy();
+  }
+
+  test_nar_and_fst_leave_r3_for_plain_single_row_badge(): void {
+    this.cat("FA014200000;MD02;NA01;FS1;", { waitMs: 200 });
+    this.setMeters({ smeter: 32, settleMs: 300 });
+    this.ptt(true);
+    // NAR occupies R2 (88..92) and FST occupies R4 (96..100); single-row s-meter-hold
+    // cleanly lands between them at R3 (92..96) as plain non-inverted text.
+    const payload = this.operatingPayload({ board: "panel" });
+    assert.deepEqual(payload.subarray(88, 92), latin1Bytes("\xc0NAR"));
+    assert.deepEqual(payload.subarray(92, 96), latin1Bytes("\x80+60"));
+    assert.deepEqual(payload.subarray(96, 100), latin1Bytes("\xc0FST"));
+    const lcd = this.lcd();
+    const narLit = countBadgeLitPixels(lcd, 2, "right");
+    const holdLit = countBadgeLitPixels(lcd, 3, "right");
+    const fstLit = countBadgeLitPixels(lcd, 4, "right");
+    assert.ok(narLit > 75, `expected inverted NAR box pixels, got ${narLit}`);
+    assert.ok(holdLit >= 15 && holdLit < 65, `expected plain non-inverted +60 pixels, got ${holdLit}`);
+    assert.ok(fstLit > 75, `expected inverted FST box pixels, got ${fstLit}`);
+    this.ptt(false);
+    this.cat("NA00;FS0;", { waitMs: 150 });
     this.assertWdtHealthy();
   }
 
@@ -67,7 +118,11 @@ export class ReceivePeak extends RadioTestCase {
     this.setMeters({ smeter: 0, settleMs: 300 });
     this.turnVfo(5, { settleMs: 350 });
     this.ptt(true);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0PK \xe0S0 ")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\xa0S0 "),
+    );
+    assert.equal(bytesContains(this.badges(), latin1Bytes("PK ")), false);
     assert.equal(bytesContains(this.badges(), latin1Bytes("+60")), false);
     this.assertWdtHealthy();
   }
@@ -84,9 +139,15 @@ export class ReceivePeak extends RadioTestCase {
     this.cat("FA014200000;MD02;", { waitMs: 150 });
     this.setMeters({ smeter: 32, settleMs: 300 });
     this.ptt(true);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0S9 \xc0+60")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\x80+60"),
+    );
     this.advance(2500);
-    assert.equal(bytesContains(this.badges(), latin1Bytes("\xe0S9 \xc0+60")), true);
+    assert.deepEqual(
+      this.operatingPayload({ board: "panel" }).subarray(88, 92),
+      latin1Bytes("\x80+60"),
+    );
     this.advance(600);
     assert.equal(bytesContains(this.badges(), latin1Bytes("+60")), false);
     this.ptt(false);

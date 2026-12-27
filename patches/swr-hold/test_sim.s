@@ -118,14 +118,14 @@ _main:
 	put wait_flags, 0
 	put seq, 0
 	tick 1
-	expect 0, 0xc0535752, 0xc0312e35
+	expect 0, 0x80535752, 0x80312e35
 	mov.b #99, r5l
 .Lage_hold:
 	tick 100
 	dec.b r5l
 	bne .Lage_hold
 	tick 99
-	expect 0, 0xc0535752, 0xc0312e35
+	expect 0, 0x80535752, 0x80312e35
 	tick 1
 	expect 0, 0
 	put wait_flags, 128
@@ -157,7 +157,7 @@ _main:
 	put wait_flags, 0
 	put seq, 0
 	tick 1
-	expect 0, 0xc0535752, 0xc0312e35
+	expect 0, 0x80535752, 0x80312e35
 	put atas, 128
 	put wait_flags, 128
 	put seq, 3

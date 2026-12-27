@@ -4,8 +4,8 @@
 #include <stdint.h>
 
 static unsigned choose(unsigned occupied, unsigned hint, bool compact) {
-    static const unsigned pairs[] = {1, 7, 2, 6, 3, 8, 0, 5};
-    static const unsigned singles[] = {2, 7, 3, 8, 1, 6, 4, 9, 0, 5};
+    static const unsigned pairs[] = {7, 6, 8, 5, 1, 2, 3, 0};
+    static const unsigned singles[] = {7, 8, 6, 9, 5, 2, 3, 1, 4, 0};
     unsigned best = 0;
     for (unsigned i = 0; i < sizeof pairs / sizeof *pairs; i++) {
         unsigned mask = 3u << pairs[i];
@@ -24,10 +24,11 @@ static unsigned choose(unsigned occupied, unsigned hint, bool compact) {
 }
 
 int main(void) {
-    assert(choose(0, 0, true) == 6);
-    assert(choose(6, 0, true) == (3u << 7));
-    assert(choose(0, 3u << 7, true) == (3u << 7));
-    assert(choose(0, 1, true) == 6); /* upgrade compact */
+    assert(choose(0, 0, true) == (3u << 7));               /* R2/R3 first */
+    assert(choose(3u << 7, 0, true) == (3u << 5));         /* R0/R1 next if R0 free */
+    assert(choose((3u << 7) | (1u << 5), 0, true) == 6);   /* L1/L2 when right full (voltmeter in R0) */
+    assert(choose(0, 6, true) == 6);                       /* keep sticky prior pair */
+    assert(choose(0, 1, true) == (3u << 7));               /* upgrade compact to R2/R3 */
     for (unsigned mask = 0; mask < 1024; ++mask) {
         for (unsigned reserve = 0; reserve < 4; ++reserve) {
             unsigned used = mask | (reserve << 5);

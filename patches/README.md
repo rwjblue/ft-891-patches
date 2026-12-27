@@ -281,7 +281,7 @@ conflict is declared, not that every combination has been tested.
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
 | [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 1296 | 10 | 2 | menu-bus | — |
-| [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 340 | 8 | 0 | display-bus | — |
+| [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.0.0` | Radio tested | MAIN: 348 | 4 | 0 | lifecycle-bus, badge-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Radio tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
 | [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `1.0.0` | Radio tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
@@ -311,14 +311,14 @@ conflict is declared, not that every combination has been tested.
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
-| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.0.0` | Radio tested | MAIN: 932 | 68 | 2 | badge-bus, menu-bus | — |
+| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 920 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `1.0.0` | Radio tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5734 | 92 | 112 | key-bus | modekeys |
-| [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.0.0` | Radio tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
+| [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 786 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
 | [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.4.0` | Simulator tested | PANEL: 1930 | 0 | 0 | — | — |

@@ -40,35 +40,43 @@ second:
 _main:
 	mov.l er7, er6
 	call
-	check 60, 0xc0535752
-	check 64, 0xc0312e35
-	; VOX occupies L1 and the second client competes for L2.
-	set 60, 0xc0564f58
-	set 64, 0
+	; Default placement prefers right column R2/R3 (88, 92).
+	check 88, 0xc0535752
+	check 92, 0xc0312e35
+	; NAR occupies R2, FST occupies R4, and voltmeter reserves R0: no right pair fits,
+	; so first falls back to left column L1/L2 (60, 64) while single-row second takes R3 (92).
+	set 88, 0xc04e4152
+	set 92, 0
+	set 96, 0xc0465354
+	mov.w #0xf130, r0
+	mov.w r0, @volt_hook_target:24
 	mov.l #second, er0
 	mov.l er0, @badge_slots+4:24
 	call
-	check 60, 0xc0564f58
-	check 64, 0xe0533720
-	check 88, 0xc0535752
-	check 92, 0xc0312e35
-	; A higher-ranked pair opens, but the previous pair still fits.
+	check 88, 0xc04e4152
+	check 92, 0xe0533720
+	check 96, 0xc0465354
+	check 60, 0xc0535752
+	check 64, 0xc0312e35
+	; Right column opens again, but sticky prior placements L1/L2 and R3 still fit.
 	set 60, 0
 	set 64, 0
 	set 88, 0
 	set 92, 0
+	set 96, 0
 	call
-	check 88, 0xc0535752
-	check 92, 0xc0312e35
+	check 60, 0xc0535752
+	check 64, 0xc0312e35
+	check 92, 0xe0533720
 	; Fill all except R0 and R1. A voltage call leaves only R1.
 	set 56, -1
 	set 60, -1
 	set 64, -1
 	set 68, -1
 	set 72, -1
+	set 88, -1
+	set 92, -1
 	set 96, -1
-	mov.w #0xf130, r0
-	mov.w r0, @volt_hook_target:24
 	call
 	check 80, 0
 	check 84, 0xc0312e35
@@ -80,29 +88,29 @@ _main:
 	mov.b r0l, @payload+7:24
 	call
 	check 84, 0
-	set 60, 0
-	set 64, 0
+	set 88, 0
+	set 92, 0
 	mov.b #2, r0l
 	mov.b r0l, @payload+7:24
 	call
-	check 60, 0
-	check 64, 0
+	check 88, 0
+	check 92, 0
 	; Popup gone: scope reuse and alignment must still be left alone.
 	sub.b r0l, r0l
 	mov.b r0l, @payload+7:24
 	mov.b #2, r0l
 	mov.b r0l, @tuner_flags:24
 	call
-	check 60, 0
-	check 64, 0
+	check 88, 0
+	check 92, 0
 	sub.b r0l, r0l
 	mov.b r0l, @tuner_flags:24
 	mov.b #0x80, r0l
 	mov.b r0l, @radio_mode:24
 	call
-	check 60, 0
-	check 64, 0
-	; Slot 4 (index 4, offset +16) dispatches on an open operating frame.
+	check 88, 0
+	check 92, 0
+	; Slot 4 (index 4, offset +16) dispatches on an open operating frame -> R2 (88).
 	sub.b r0l, r0l
 	mov.b r0l, @radio_mode:24
 	mov.l #-1, er0
@@ -115,7 +123,7 @@ _main:
 	set 88, 0
 	set 92, 0
 	call
-	check 64, 0xe0533720
+	check 88, 0xe0533720
 	sub.l er0, er0
 	rts
 .Lbad:

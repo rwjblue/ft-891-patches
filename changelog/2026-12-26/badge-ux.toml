@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["badge-bus", "swr-hold", "s-meter-hold"]
+summary = "Prefer the right side-badge column (`R2/R3` above `FST` and below voltmeter) in `badge-bus` 1.1.0, switch `swr-hold` 1.1.0 and `s-meter-hold` 1.1.0 to plain non-inverted text (`0x80`/`0xA0`) instead of solid black boxes, and simplify `s-meter-hold` to a single row (`S0`–`S9` or `+10`–`+60`, dropping `PK`) so it fits cleanly beside `NAR`."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/347"]

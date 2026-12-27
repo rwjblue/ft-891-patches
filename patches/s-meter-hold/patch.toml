@@ -1,5 +1,5 @@
 name = "FT-891 S-Meter Hold"
-version = "1.0.0"
+version = "1.1.0"
 note = "When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (OFF / 3s / 5s / 10s via Menu 19-09 / CAT EX1909, default 5s)."
 requires = ["badge-bus", "menu-bus"]
 
@@ -44,7 +44,7 @@ release = "01-10"
 address = 0x4d500
 sources = ["entry.s"]
 over = "erased"
-size = 932
+size = 920
 
 [[target.main.hook]]
 address = 0x2b3da
