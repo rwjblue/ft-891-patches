@@ -187,11 +187,12 @@ export class TxArbitrationAndDisplayCoexistenceJourneys extends RecommendedLayer
     this.setMeters({ smeter: 32, fwdPower: 128, revPower: 27, settleMs: 400 });
     // Long-hold [A] (CH1) to arm voice-memory-repeat -> PLAYING with s-meter-hold + RP1!
     this.longHold("A", { holdMs: 1100, settleMs: 300 });
-    // Verify Voltmeter (Page 0) stays rendered and BOTH s-meter-hold (L1/L2) and
-    // voice-memory-repeat RP1 (R1/R2) coexist simultaneously on PANEL!
+    // Verify Voltmeter (Page 0) stays rendered and BOTH s-meter-hold (R2 single-row) and
+    // voice-memory-repeat RP1 (L1/L2 pair fallback) coexist simultaneously on PANEL!
     const rp1Tag = Uint8Array.from([0xc0, ...Buffer.from("RP1", "ascii")]);
+    const sMeterTag = Uint8Array.from([0x80, ...Buffer.from("+60", "ascii")]);
     const payloadPlay = this.operatingPayload({ board: "panel" });
-    assert.ok(containsBytes(payloadPlay.subarray(56, 100), "S9"));
+    assert.ok(containsBytes(payloadPlay.subarray(56, 100), sMeterTag));
     assert.ok(containsBytes(payloadPlay.subarray(56, 100), rp1Tag));
 
     // Cancel repeat cleanly and verify RP1 clears.
@@ -202,23 +203,23 @@ export class TxArbitrationAndDisplayCoexistenceJourneys extends RecommendedLayer
       false,
     );
 
-    // Verify swr-hold appears after PTT and survives cleanly when a live Shift favorite
-    // toast opens over it and is dismissed.
+    // Verify swr-hold appears on right column R2/R3 after PTT and survives cleanly when
+    // a live Shift favorite toast opens over it and is dismissed.
     const swrBadge = Uint8Array.from([
-      0xc0,
+      0x80,
       ...Buffer.from("SWR", "ascii"),
-      0xc0,
+      0x80,
       ...Buffer.from("1.5", "ascii"),
     ]);
     this.ptt(true, { settleMs: 400 });
     this.ptt(false, { settleMs: 450 });
-    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(60, 68), swrBadge);
+    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), swrBadge);
     this.chord("F", "B");
     this.assertToast("HF SSB PWR", { board: "panel" });
     this.tap("MULTI");
     this.assertNoToast({ board: "panel" });
     // Badge restores after live overlay dismisses (still within 10 s hold window).
-    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(60, 68), swrBadge);
+    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), swrBadge);
     this.assertWdtHealthy();
   }
 }

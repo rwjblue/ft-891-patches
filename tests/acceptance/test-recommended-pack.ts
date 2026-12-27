@@ -453,14 +453,14 @@ export class RecommendedWithBadges extends RecommendedLayeredTestCase {
       }
       this.setMeters({ smeter: 32, fwdPower: 128, revPower: 27, settleMs: 450 });
       const steps: readonly (readonly [boolean, string, Uint8Array])[] = [
-        [true, "s-meter-hold", Uint8Array.from([0xe0, ...Buffer.from("S9 ", "ascii"), 0xc0, ...Buffer.from("+60", "ascii")])],
-        [false, "swr-hold", Uint8Array.from([0xc0, ...Buffer.from("SWR", "ascii"), 0xc0, ...Buffer.from("1.5", "ascii")])],
+        [true, "s-meter-hold", Uint8Array.from([0x80, ...Buffer.from("+60", "ascii"), 0, 0, 0, 0])],
+        [false, "swr-hold", Uint8Array.from([0x80, ...Buffer.from("SWR", "ascii"), 0x80, ...Buffer.from("1.5", "ascii")])],
       ];
       for (const [tx, client, badge] of steps) {
         this.ptt(tx, { settleMs: 500 });
         const frame = this.operatingPayload({ board: "panel" });
         assert.deepEqual(
-          frame.subarray(60, 68),
+          frame.subarray(88, 96),
           mods.includes(client) ? badge : new Uint8Array(8),
         );
         assert.deepEqual(
@@ -470,10 +470,10 @@ export class RecommendedWithBadges extends RecommendedLayeredTestCase {
         assert.equal(Boolean(frame[168] & 0x80), tx);
         assert.equal(Boolean(this.sim.mainIoShadow(0xfffba4) & 4), tx);
         const lcd = this.lcd();
-        // Exclude L1/L2 only: 19 columns at the start of pages 1/2.
+        // Exclude R2/R3 only: 19 columns at the right edge (x=141..159) of pages 2/3.
         out.push([
-          concatBytes(frame.subarray(0, 60), frame.subarray(68, 182)),
-          concatBytes(lcd.subarray(0, 160), lcd.subarray(179, 320), lcd.subarray(339)),
+          concatBytes(frame.subarray(0, 88), frame.subarray(96, 182)),
+          concatBytes(lcd.subarray(0, 461), lcd.subarray(480, 621), lcd.subarray(640)),
         ]);
         for (const query of ["TX;", "MS;", "ST;", "SM0;", "RM6;"]) {
           const reply = this.cat(query, { waitMs: 150 });

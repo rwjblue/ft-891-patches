@@ -1,5 +1,5 @@
 name = "FT-891 MAIN Badge Bus"
-version = "1.0.0"
+version = "1.1.0"
 bus_abi = 1
 requires = ["display-bus"]
 note = "Fits temporary readouts into unoccupied side badges on normal operating frames (8 client slots). Requires Display Bus 0.2 or later. No new controls or PANEL changes."

@@ -1,5 +1,5 @@
 name = "FT-891 SWR Hold"
-version = "1.0.0"
+version = "1.1.0"
 note = "See the highest valid indicated SWR for a configurable hold time (OFF / 3s / 5s / 10s / 15s via Menu 19-08 / CAT EX1908, default 10s) after returning to receive, regardless of the selected meter."
 requires = ["badge-bus", "swr-meter", "menu-bus"]
 

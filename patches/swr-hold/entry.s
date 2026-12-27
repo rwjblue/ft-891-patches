@@ -153,13 +153,13 @@ _badge:
 	extu.w r0
 	mov.b #10, r1l
 	divxu.b r1l, r0
-	mov.l #0xc0302e30, er1
+	mov.l #0x80302e30, er1
 	add.b r0h, r1l
 	mov.w e1, r2
 	add.b r0l, r2l
 	mov.w r2, e1
 	mov.l er1, er2
-	mov.l #0xc0535752, er0
+	mov.l #0x80535752, er0
 	rts
 .Loff:
 	sub.l er0, er0

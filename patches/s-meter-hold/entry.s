@@ -231,6 +231,7 @@ sm_save_fram:
 
 ; S1, S3, S5, S7, S9 centers at 2,14,26,38,50 columns, then
 ; 6 columns per 10 dB. Round midpoint ties up, cap at +60.
+; Single-row non-inverted badge: 0xA0 "S0 ".."S9 " or 0x80 "+10".."+60".
 _badge:
 	mov.b r0l, r0l
 	beq .Loff
@@ -252,18 +253,17 @@ _badge:
 	mov.b #15, r0l
 .Lover:
 	add.b #-9, r0l
-	mov.l #0xc02b3030, er1
+	mov.l #0x802b3030, er1
 	add.b r0l, r1h
-	mov.l #0xe0533920, er0
-	bra .Lcompact
+	bra .Lsingle
 .Lzero:
 	sub.b r0l, r0l
 .Lunit:
-	mov.l #0xe0533020, er1
+	mov.l #0xa0533020, er1
 	add.b r0l, r1h
-	mov.l #0xe0504b20, er0
-.Lcompact:
-	mov.l er1, er2
+.Lsingle:
+	mov.l er1, er0
+	sub.l er1, er1
 	rts
 .Loff:
 	sub.l er0, er0

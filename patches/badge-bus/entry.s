@@ -135,5 +135,5 @@ _badge_frame:
 	rts
 
 	.section .rodata
-.Lpairs:   .byte 60,88,64,84,68,92,56,80,0
-.Lsingles: .byte 64,88,68,92,60,84,72,96,56,80,0
+.Lpairs:   .byte 88,84,92,80,60,64,68,56,0
+.Lsingles: .byte 88,92,84,96,80,64,68,60,72,56,0

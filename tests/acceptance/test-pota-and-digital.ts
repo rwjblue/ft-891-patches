@@ -167,16 +167,16 @@ export class DigitalCatPollingJourneys extends RecommendedLayeredTestCase {
     // Distribution 10+ includes momentary band-badge (~2 s on 40m->20m);
     // confirm swr-hold never false-triggers and the badge slots clear cleanly.
     assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(60, 68), "SWR"),
+      containsBytes(this.operatingPayload({ board: "panel" }).subarray(88, 96), "SWR"),
       false,
     );
     const zero8 = new Uint8Array(8);
     this.waitUntil(
-      () => bytesEqual(this.operatingPayload({ board: "panel" }).subarray(60, 68), zero8),
+      () => bytesEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), zero8),
       { timeoutMs: 2500, description: "momentary band badge to clear" },
     );
     this.#pollHamlibCycle();
-    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(60, 68), zero8);
+    assert.deepEqual(this.operatingPayload({ board: "panel" }).subarray(88, 96), zero8);
 
     // 2. Key DATA PTT while polling IF;, RM1;, RM6;, AC; continuously.
     this.setMeters({ smeter: 40, fwdPower: 128, revPower: 27, settleMs: 250 });
@@ -189,11 +189,11 @@ export class DigitalCatPollingJourneys extends RecommendedLayeredTestCase {
     assert.equal(this.dsp().txActive, false);
     // swr-hold badge appeared from real TX, and post-TX CAT polling remains clean.
     assert.deepEqual(
-      this.operatingPayload({ board: "panel" }).subarray(60, 68),
+      this.operatingPayload({ board: "panel" }).subarray(88, 96),
       Uint8Array.from([
-        0xc0,
+        0x80,
         ...Buffer.from("SWR", "ascii"),
-        0xc0,
+        0x80,
         ...Buffer.from("1.5", "ascii"),
       ]),
     );

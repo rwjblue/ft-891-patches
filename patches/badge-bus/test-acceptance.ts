@@ -177,26 +177,23 @@ export class BadgeProbe extends RadioTestCase {
     const shown = this.operatingPayload({ board: "panel" });
     const pixels = this.lcd();
     assert.deepEqual(
-      shown.subarray(60, 68),
+      shown.subarray(88, 96),
       concatBytes(badgeBytes(0xc0, "SWR"), badgeBytes(0xc0, "1.5")),
     );
-    assert.deepEqual(shown.subarray(88, 92), badgeBytes(0xc0, "TST"));
+    assert.deepEqual(shown.subarray(84, 88), badgeBytes(0xc0, "TST"));
     this.advance(900);
     const cleared = this.operatingPayload({ board: "panel" });
+    assert.deepEqual(cleared.subarray(84, 96), new Uint8Array(12));
     assert.deepEqual(
-      concatBytes(cleared.subarray(60, 68), cleared.subarray(88, 92)),
-      new Uint8Array(12),
-    );
-    assert.deepEqual(
-      concatBytes(shown.subarray(0, 60), shown.subarray(68, 88), shown.subarray(92, 182)),
-      concatBytes(cleared.subarray(0, 60), cleared.subarray(68, 88), cleared.subarray(92, 182)),
+      concatBytes(shown.subarray(0, 84), shown.subarray(96, 182)),
+      concatBytes(cleared.subarray(0, 84), cleared.subarray(96, 182)),
     );
     const after = this.lcd();
     const delta = lcdRegionDiffCount(pixels, after);
     assert.ok(delta > 0);
     const boxes: readonly (readonly [number, number, number, number])[] = [
-      [0, 8, 19, 15],
-      [141, 16, 19, 7],
+      [141, 8, 19, 7],
+      [141, 16, 19, 15],
     ];
     const boxDelta = boxes.reduce(
       (sum, box) => sum + lcdRegionDiffCount(pixels, after, { region: box }),
