@@ -3,8 +3,9 @@
  *
  * Tests cross-mod TX interruptions (including bandupdown BAND/FAST, MOX, CAT TX1;,
  * CW paddle, DATA PTT, VFO spin), all five dual-tx-meter scales (MS0..MS4) with
- * Page 4 RX restoration over Split VFO-B, and all three Badge Bus clients
- * (swr-hold, s-meter-hold, voice-memory-repeat) alongside Display Bus overlays.
+ * Page 4 RX restoration over Split VFO-B, and Badge Bus clients (swr-hold,
+ * s-meter-hold) alongside Display Bus overlays (voice-memory-repeat top-right
+ * banner, menu-favorites toast, and voltmeter).
  */
 
 import assert from "node:assert/strict";
@@ -182,26 +183,27 @@ export class TxArbitrationAndDisplayCoexistenceJourneys extends RecommendedLayer
     this.chord("F", "C");
     this.assertOnOperatingScreen();
 
-    // Enable a stock badge (IPO) and seed S-meter + FWD/REV meters so ALL 3 Badge Bus
-    // clients (s-meter-hold, swr-hold, voice-memory-repeat) compete with P1 + Voltmeter!
+    // Enable S-meter + FWD/REV meters so Badge Bus clients (s-meter-hold, swr-hold)
+    // coexist with P1, Voltmeter, and voice-memory-repeat's top-right PLAY banner!
     this.setMeters({ smeter: 32, fwdPower: 128, revPower: 27, settleMs: 400 });
-    // Long-hold [A] (CH1) to arm voice-memory-repeat -> PLAYING with s-meter-hold + RP1!
+    // Long-hold [A] (CH1) to arm voice-memory-repeat -> PLAYING with s-meter-hold + RPT TX!
     this.longHold("A", { holdMs: 1100, settleMs: 300 });
-    // Verify Voltmeter (Page 0) stays rendered and BOTH s-meter-hold (R2 single-row) and
-    // voice-memory-repeat RP1 (L1/L2 pair fallback) coexist simultaneously on PANEL!
+    // Verify BOTH s-meter-hold (R2 single-row side badge) and voice-memory-repeat RPT TX
+    // (top-right PLAY status banner, no RP1 side badge) coexist simultaneously on PANEL!
     const rp1Tag = Uint8Array.from([0xc0, ...Buffer.from("RP1", "ascii")]);
     const sMeterTag = Uint8Array.from([0x80, ...Buffer.from("+60", "ascii")]);
     const payloadPlay = this.operatingPayload({ board: "panel" });
     assert.ok(containsBytes(payloadPlay.subarray(56, 100), sMeterTag));
-    assert.ok(containsBytes(payloadPlay.subarray(56, 100), rp1Tag));
+    assert.equal(containsBytes(payloadPlay.subarray(56, 100), rp1Tag), false);
+    assert.equal(payloadPlay[7] & 0x14, 0x04);
+    assert.equal(Buffer.from(payloadPlay.subarray(162, 168)).toString("ascii"), "RPT TX");
 
-    // Cancel repeat cleanly and verify RP1 clears.
+    // Cancel repeat cleanly and verify RPT TX clears from the top-right banner.
     this.tap("MULTI");
     this.advance(300);
-    assert.equal(
-      containsBytes(this.operatingPayload({ board: "panel" }).subarray(56, 100), rp1Tag),
-      false,
-    );
+    const payloadIdle = this.operatingPayload({ board: "panel" });
+    assert.equal(payloadIdle[7] & 0x04, 0);
+    assert.equal(Buffer.from(payloadIdle.subarray(162, 168)).toString("ascii"), "      ");
 
     // Verify swr-hold appears on right column R2/R3 after PTT and survives cleanly when
     // a live Shift favorite toast opens over it and is dismissed.

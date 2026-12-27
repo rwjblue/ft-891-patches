@@ -143,10 +143,17 @@ export class MeterAvgCore extends MeterAvgBase {
     this.setMeters({ smeter: 192, settleMs: 500 }); // 500 ms @ high
     const hiMeter = this.ram(0xff2444)[0];
     const wantSplitByte = Math.min(98, Math.round((((lowMeter + hiMeter) / 2) * 98) / 256)) + 1;
+    const mainSplitAvg = this.ram(MA_STATE + 21)[0];
     const splitAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
     assert.ok(
-      Math.abs(splitAvg - wantSplitByte) <= 2,
-      `500ms@${lowMeter} + 500ms@${hiMeter} should be ~${wantSplitByte}, got ${splitAvg}`,
+      Math.abs(mainSplitAvg - wantSplitByte) <= 2,
+      `MAIN 500ms@${lowMeter} + 500ms@${hiMeter} should be ~${wantSplitByte}, got ${mainSplitAvg}`,
+    );
+    // PANEL lags MAIN by up to one 50 ms operating-frame period + ~18 ms UART transfer
+    // (~3.5 columns during a 59->195 step), so allow 0..4 columns of delivery lag behind MAIN.
+    assert.ok(
+      splitAvg <= mainSplitAvg && mainSplitAvg - splitAvg <= 4,
+      `PANEL avg ${splitAvg} should track MAIN avg ${mainSplitAvg} within 1 frame (want ~${wantSplitByte})`,
     );
 
     // Steady reading must not emit extra MAIN->PANEL operating frames once converged.

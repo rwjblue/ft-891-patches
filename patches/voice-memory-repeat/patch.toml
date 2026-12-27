@@ -1,12 +1,12 @@
 name = "FT-891 SSB Voice-Memory CQ Repeat"
-version = "1.0.0"
-note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, and Menu 04-04 BEACON INTERVAL. Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats up to 5 times with Badge Bus readout; F-LIST stays 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
-requires = ["key-bus", "lifecycle-bus", "badge-bus"]
+version = "1.1.0"
+note = "Operator-attended SSB (USB/LSB, simplex) voice-memory CQ repeat using stock DVS playback, F-LIST PB voice-TX enable, and Menu 04-04 BEACON INTERVAL. Assign CH1..CH5 to A/B/C: short press plays once (stock), long hold repeats up to 5 times with top-right PLAY banner readout (RPT TX / RPT 5s..RPT99s / RPT>99 via Display Bus slot 5); F-LIST stays 100% stock. Cancels immediately on any key, MULTI turn, PTT, dial/frequency/mode/split/PB change, fault, or empty slot."
+requires = ["key-bus", "lifecycle-bus", "display-bus"]
 
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "Verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro): DVS voice memory playback and repeat confirmed on real radio."
+note = "1.0.0 verified on physical FT-891 (Dist 15 072NWC6KEF, 2026-12-23, Nallo_pro; Dist 20 09KJQ1GK3M, 2026-12-26). 1.1.0 moves repeat/countdown display off Badge Bus into the top-right PLAY status banner (Display Bus slot 5, RPT TX / RPT 5s) and drops the channel number; verified in host C, H8SX CPU sim, and dual-MCU RadioSim including voltmeter coexistence."
 
 [lifecycle]
 abi = 1
@@ -25,7 +25,7 @@ release = "01-10"
 address = 0x4e400
 sources = ["entry.s"]
 over = "erased"
-size = 2032
+size = 2172
 
 # Lifecycle Bus slot 1 (0x48200 + 1 * 4)
 [[target.main.ptr]]
@@ -33,10 +33,10 @@ address = 0x48204
 symbol = "_vmr_lifecycle"
 over = "erased"
 
-# Badge Bus slot 2 (0x4D000 + 2 * 4)
+# Display Bus slot 5 (0x44300 + 5 * 4)
 [[target.main.ptr]]
-address = 0x4d008
-symbol = "_vmr_badge"
+address = 0x44314
+symbol = "_vmr_display"
 over = "erased"
 
 # Key Bus modal_key[6] (0x402A0 + 6 * 4) — receives all phases 0..5
@@ -84,6 +84,8 @@ vfo_temp_and_tx_flags = 0xff201a
 soft_key_assignments = 0xff8cee
 tx_rx_seq_state = 0xff23fc
 wait_display_flags = 0xff2011
+rx_busy_flags = 0xff2017
+apo_and_mem_banner_flags = 0xff2025
 io_phdr = 0xfffba4
 io_port2 = 0xffff41
 mox_flags = 0xff2018

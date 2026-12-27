@@ -1,6 +1,14 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "voice_repeat.h"
+
+static void init_op_frame(uint8_t frame[183], uint8_t overlay_flags, const char *top_right) {
+    memset(frame, 0, 183);
+    frame[0] = 0x20u;
+    frame[8] = overlay_flags;
+    memcpy(&frame[163], top_right, 6);
+}
 
 static vmr_state_t idle_ssb_radio(void) {
     vmr_state_t s = {0};
@@ -71,10 +79,14 @@ int main(void) {
     /* 2. Cold boot / warm restart never armed */
     {
         vmr_state_t s = idle_ssb_radio();
+        uint8_t frame[183];
+        init_op_frame(frame, 0x00u, "      ");
         assert(s.state == VMR_STATE_IDLE);
-        assert(vmr_badge(&s).row0 == 0u);
+        assert(vmr_display_frame(&s, frame) == 0);
+        assert(frame[8] == 0x00u && memcmp(&frame[163], "      ", 6) == 0);
         s.magic = 0x1234u;
         s.state = VMR_STATE_LISTEN;
+        assert(vmr_display_frame(&s, frame) == 0);
         vmr_lifecycle(&s, VMR_EVENT_TICK);
         assert(s.state == VMR_STATE_IDLE && s.magic == VMR_MAGIC);
     }
@@ -100,14 +112,18 @@ int main(void) {
         assert(s.dvs_play_calls == 1u && s.last_play_ch == 2u);
         assert(s.confirm_beeps == 1u);
 
-        vmr_badge_t b = vmr_badge(&s);
-        assert(b.row0 == 0xc0525033u && b.row1 == 0xe0545820u); /* RP3 / TX  */
+        /* Top-right banner replaces stock PLAY with RPT TX (6-char, bit 2 set, bit 4 clear) */
+        uint8_t frame[183];
+        init_op_frame(frame, 0x04u, " PLAY ");
+        assert(vmr_display_frame(&s, frame) == 1);
+        assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT TX", 6) == 0);
 
         for (unsigned cycle = 0; cycle < 3; ++cycle) {
             complete_one_cycle(&s, 100u, 15u);
             assert(s.listen_secs == 5u && s.listen_sub == 100u);
-            b = vmr_badge(&s);
-            assert(b.row0 == 0xc0525033u && b.row1 == 0xc0303573u); /* RP3 / 05s */
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT 5s", 6) == 0);
 
             for (unsigned tick = 0; tick < 499u; ++tick) {
                 vmr_lifecycle(&s, VMR_EVENT_TICK);
@@ -229,12 +245,32 @@ int main(void) {
         s = idle_ssb_radio(); arm_from_softkey(&s, 0u); vmr_turn(&s); assert(s.state == VMR_STATE_IDLE);
         s = idle_ssb_radio(); arm_from_softkey(&s, 0u); s.dsp_link_flags = 0u; vmr_lifecycle(&s, VMR_EVENT_TICK); assert(s.state == VMR_STATE_IDLE);
 
-        /* Repeat-count cap: 1 initial + 5 repeats = 6 full-length 20 s plays at 30 s gap (>250 s total) */
+        /* Repeat-count cap & countdown formatting: RPT 5s / RPT10s / RPT99s / RPT>99 */
         s = idle_ssb_radio();
-        s.menu_beacon_interval = 240u; /* >99 badge check too */
+        s.menu_beacon_interval = 240u; /* >99 banner check too */
         arm_from_softkey(&s, 4u);
         complete_one_cycle(&s, 2000u, 1u); /* full 20 s slot */
-        assert(vmr_badge(&s).row1 == 0xc03e3939u); /* >99 */
+        {
+            uint8_t frame[183];
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT>99", 6) == 0);
+
+            s.listen_secs = 99u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "RPT99s", 6) == 0);
+
+            s.listen_secs = 10u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "RPT10s", 6) == 0);
+
+            s.listen_secs = 1u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert(memcmp(&frame[163], "RPT 1s", 6) == 0);
+        }
 
         s = idle_ssb_radio();
         s.menu_beacon_interval = 30u; /* 30 s listen gap -> 5 full 20 s repeats = 270 s total */
@@ -339,6 +375,67 @@ int main(void) {
         assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
     }
 
-    puts("voice-memory-repeat host C tests: 10/10 passed");
+    /* 11. Display Bus top-right banner yields to TOT/APO/REC/CW/alignment/scope/foreign */
+    {
+        vmr_state_t base = idle_ssb_radio();
+        arm_from_softkey(&base, 0u);
+        uint8_t frame[183];
+
+        /* Non-0x20 opcode untouched */
+        init_op_frame(frame, 0x00u, "      ");
+        frame[0] = 0x43u;
+        assert(vmr_display_frame(&base, frame) == 0);
+        assert(frame[8] == 0x00u && memcmp(&frame[163], "      ", 6) == 0);
+
+        /* TOT blink-off (bit 2 set, bit 4 clear, spaces) must not be overwritten */
+        vmr_state_t s = base;
+        s.rx_busy_flags = 0x04u;
+        init_op_frame(frame, 0x04u, "      ");
+        assert(vmr_display_frame(&s, frame) == 0);
+        assert(memcmp(&frame[163], "      ", 6) == 0);
+
+        /* APO blink-off must not be overwritten */
+        s = base;
+        s.apo_and_mem_banner_flags = 0x40u;
+        init_op_frame(frame, 0x04u, "      ");
+        assert(vmr_display_frame(&s, frame) == 0);
+        assert(memcmp(&frame[163], "      ", 6) == 0);
+
+        /* REC / CW mem / alignment / scope / 5-char bit 4 all yield */
+        s = base; s.dvs_status_flags = 0x80u;
+        init_op_frame(frame, 0x14u, " REC  ");
+        assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " REC  ", 6) == 0);
+
+        s = base; s.cw_mem_play_rec_flags = 0x20u;
+        init_op_frame(frame, 0x04u, " PLAY ");
+        assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " PLAY ", 6) == 0);
+
+        s = base; s.radio_mode_flags = 0x80u;
+        init_op_frame(frame, 0x04u, " 13.8V");
+        assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " 13.8V", 6) == 0);
+
+        s = base; s.tuner_active_flags = 0x02u;
+        init_op_frame(frame, 0x00u, "      ");
+        assert(vmr_display_frame(&s, frame) == 0 && frame[8] == 0x00u);
+
+        init_op_frame(frame, 0x14u, " TOT  ");
+        assert(vmr_display_frame(&base, frame) == 0 && memcmp(&frame[163], " TOT  ", 6) == 0);
+
+        /* WAIT_RX and LISTEN yield to any pre-existing top-right status (bit 2 set) */
+        s = base;
+        complete_one_cycle(&s, 10u, 2u);
+        assert(s.state == VMR_STATE_LISTEN);
+        init_op_frame(frame, 0x04u, " 13.8V");
+        assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " 13.8V", 6) == 0);
+        s.state = VMR_STATE_WAIT_RX;
+        init_op_frame(frame, 0x04u, " OTHER");
+        assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " OTHER", 6) == 0);
+        /* WAIT_RX with free top-right shows RPT TX (flicker-free teardown) */
+        init_op_frame(frame, 0x00u, "      ");
+        assert(vmr_display_frame(&s, frame) == 1);
+        assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT TX", 6) == 0);
+    }
+
+    puts("voice-memory-repeat host C tests: 11/11 passed");
     return 0;
 }

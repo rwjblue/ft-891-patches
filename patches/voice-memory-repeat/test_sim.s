@@ -1,7 +1,8 @@
 ; H8SX CPU simulator test for patches/voice-memory-repeat (entry.s).
 ; Exercises cold-boot safety, stock F-LIST pass-through, soft-key short-release
 ; one-shot vs long-hold repeat, 3 complete playback->EOF->WAIT_RX->LISTEN cycles
-; at 5 s interval, Badge Bus readout formatting, ATAS bit 6 idle vs bit 7 queued,
+; at 5 s interval, Display Bus slot 5 top-right banner formatting and yield
+; guards (RPT TX / RPT 5s / RPT15s / RPT>99), ATAS bit 6 idle vs bit 7 queued,
 ; empty-slot error (bit 1), manual PTT handoff without clobbering PTT, context
 ; drift, and 5-repeat count cap.
 
@@ -19,7 +20,7 @@
 	.global dvs_channel_state, keyer_or_dvs_sel_ch, atas_active_and_tx_flags
 	.global wait_tuner_flags, scan_status_flags, swr_display_flags
 	.global tuner_active_flags, vfo_temp_and_tx_flags, soft_key_assignments
-	.global debounced_key_matrix
+	.global debounced_key_matrix, rx_busy_flags, apo_and_mem_banner_flags
 
 vmr_ram:                 .space 22
 tx_abi:                  .space 4
@@ -59,7 +60,10 @@ scan_status_flags:       .space 1
 swr_display_flags:       .space 1
 tuner_active_flags:      .space 1
 vfo_temp_and_tx_flags:   .space 1
+rx_busy_flags:           .space 1
+apo_and_mem_banner_flags:.space 1
 soft_key_assignments:    .space 3
+op_frame:                .space 184
 
 stub_band_ok:            .space 1
 stub_vfo_load_rx_calls:  .space 1
@@ -189,6 +193,8 @@ setup_idle:
 	mov.b	r0l, @atas_active_and_tx_flags:24
 	mov.b	r0l, @tuner_active_flags:24
 	mov.b	r0l, @vfo_temp_and_tx_flags:24
+	mov.b	r0l, @rx_busy_flags:24
+	mov.b	r0l, @apo_and_mem_banner_flags:24
 	mov.b	r0l, @soft_key_assignments:24
 	mov.b	r0l, @soft_key_assignments+1:24
 	mov.b	r0l, @soft_key_assignments+2:24
@@ -204,15 +210,36 @@ setup_idle:
 	mov.l	er0, @debounced_key_matrix:24
 	rts
 
+; Helper: initialize op_frame with opcode=0x20, payload[7]=r0l, payload[162..167]=spaces
+reset_frame:
+	mov.l	#op_frame, er1
+	mov.b	#0x20, r0h
+	mov.b	r0h, @er1
+	mov.b	r0l, @(8:16, er1)
+	mov.b	#' ', r0l
+	mov.b	r0l, @(163:16, er1)
+	mov.b	r0l, @(164:16, er1)
+	mov.b	r0l, @(165:16, er1)
+	mov.b	r0l, @(166:16, er1)
+	mov.b	r0l, @(167:16, er1)
+	mov.b	r0l, @(168:16, er1)
+	rts
+
 _main:
 	mov.l	er7, er6
 	mov.l	#0x11223344, er4
 	mov.l	#0x55667788, er5
 
-	; 1. Cold boot idle + zero badge
+	; 1. Cold boot idle -> Display Bus callback leaves frame untouched
 	jsr	@setup_idle:24
-	jsr	@_vmr_badge:24
-	cmp.l	#0, er0
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+8:24), r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#' ', r0l
 	bne	.Lfail:16
 
 	; 2. F-LIST stays 100% stock: MULTI and A inside F-LIST pass straight through
@@ -258,12 +285,59 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail:16
 
-	; Check TX badge: RP3 / TX
-	jsr	@_vmr_badge:24
-	cmp.l	#0xc0525033, er0
+	; Check TX banner: replaces stock PLAY (bit 2 set, bit 4 clear) with "RPT TX"
+	mov.b	#0x04, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+8:24), r0l
+	and.b	#0x14, r0l
+	cmp.b	#0x04, r0l
 	bne	.Lfail:16
-	cmp.l	#0xe0545820, er1
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#'R', r0l
 	bne	.Lfail:16
+	mov.b	@(op_frame+164:24), r0l
+	cmp.b	#'P', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+165:24), r0l
+	cmp.b	#'T', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'T', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'X', r0l
+	bne	.Lfail:16
+
+	; Yield check: TOT blink-off (rx_busy_flags bit 2) leaves frame untouched
+	mov.b	#0x04, r0l
+	mov.b	r0l, @rx_busy_flags:24
+	mov.b	#0x04, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @rx_busy_flags:24
+
+	; Yield check: APO blink-off (apo_and_mem_banner_flags bit 6) leaves frame untouched
+	mov.b	#0x40, r0l
+	mov.b	r0l, @apo_and_mem_banner_flags:24
+	mov.b	#0x04, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @apo_and_mem_banner_flags:24
 
 	; Run 2 full cycles (confirm TX -> DSP EOF -> WAIT_RX -> 5 s LISTEN -> retrigger)
 	mov.b	#2, r0l
@@ -307,12 +381,78 @@ _main:
 	cmp.b	#4, r0l
 	bne	.Lfail:16
 
-	; Check LISTEN badge: RP3 / 05s
-	jsr	@_vmr_badge:24
-	cmp.l	#0xc0525033, er0
+	; Check LISTEN banner: "RPT 5s" (bit 2 set, bit 4 clear)
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+8:24), r0l
+	and.b	#0x14, r0l
+	cmp.b	#0x04, r0l
 	bne	.Lfail:16
-	cmp.l	#0xc0303573, er1
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#'R', r0l
 	bne	.Lfail:16
+	mov.b	@(op_frame+164:24), r0l
+	cmp.b	#'P', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+165:24), r0l
+	cmp.b	#'T', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'5', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'s', r0l
+	bne	.Lfail:16
+
+	; Check LISTEN yield on foreign top-right bit 2
+	mov.b	#0x04, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+
+	; Check 2-digit ("RPT15s") and >99 ("RPT>99") formatting, then restore 5
+	mov.w	#15, r0
+	mov.w	r0, @(vmr_ram+16:24)
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#'1', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'5', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'s', r0l
+	bne	.Lfail:16
+
+	mov.w	#240, r0
+	mov.w	r0, @(vmr_ram+16:24)
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#'>', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'9', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'9', r0l
+	bne	.Lfail:16
+
+	mov.w	#5, r0
+	mov.w	r0, @(vmr_ram+16:24)
 
 	; Step 500 ticks (5.00 s) -> triggers next cycle
 	mov.w	#500, r0

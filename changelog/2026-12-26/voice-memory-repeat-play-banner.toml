@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["voice-memory-repeat", "display-bus"]
+summary = "Updated `voice-memory-repeat` (`1.1.0`, simulator tested; `1.0.0` radio tested) to move repeat and listening-gap countdown display off Badge Bus into the stock top-right `PLAY` status banner (`RPT TX` during repeat transmission/teardown and `RPT 5s` / `RPT15s` / `RPT>99` during the RX gap via Display Bus slot 5, `0x44314`), drop the ambiguous channel number, remove the `badge-bus` dependency, yield to stock `TOT`/`APO`/`REC`/alignment overlays, and cleanly hide/restore `voltmeter` (`1.1+`); extends `display-bus` to `0.5.0` (6 dispatched slots)."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/349"]
