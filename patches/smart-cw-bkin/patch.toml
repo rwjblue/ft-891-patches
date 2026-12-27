@@ -1,0 +1,166 @@
+name = "FT-891 Smart CW Break-In Delay"
+version = "0.2.0"
+aliases = ["cw-hang"]
+note = "Unifies speed-tracking CW semi-break-in hang directly into stock Menu 07-09 CW BK-IN DELAY (CAT EX0709) with six AUTO dit-length presets (4d, 7d, 8d default, 10d, 14d, 21d; clamped 120..1500 ms, showing live ms at current WPM) ahead of stock 30msec..3000msec fixed delays. Stores the 3-bit mode in unused bits 2..0 of stock menu_cw_qsk_delay (0xff8d6b / FRAM 0x01eb) while keeping cw_bkin_delay_setting_ms valid (30..3000 ms, default 200 ms) for rollback safety, CAT SD compatibility, and non-paddle fallback. Standalone MAIN 01-10 mod (0 B extra FRAM, 3 B volatile RAM, zero requires). Simulator tested only."
+
+[[stock_menu_items]]
+menu = "07-09"
+title = "CW BK-IN DELAY"
+cat = "EX0709"
+kind = "enum"
+default = "AUTO 8d"
+summary = "Adds six speed-tracking AUTO dit-length presets (4d–21d, clamped 120–1500 ms, displaying live ms at current WPM) ahead of stock 30msec–3000msec fixed delays for live electronic-keyer paddles in simplex CW/CW-R."
+options = [
+  { value = "0004", label = "AUTO 4d", description = "4 dit lengths (snappy contest, > 3-dit letter gap; clamped 120–1500 ms)." },
+  { value = "0007", label = "AUTO 7d", description = "7 dit lengths (1 word space; clamped 120–1500 ms)." },
+  { value = "0008", label = "AUTO 8d", description = "8 dit lengths (1 dit longer than a 7-dit word pause; default; clamped 120–1500 ms)." },
+  { value = "0010", label = "AUTO 10d", description = "10 dit lengths (~1.5 word spaces; clamped 120–1500 ms)." },
+  { value = "0014", label = "AUTO 14d", description = "14 dit lengths (2 word spaces; clamped 120–1500 ms)." },
+  { value = "0021", label = "AUTO 21d", description = "21 dit lengths (3 word spaces; clamped 120–1500 ms)." },
+  { value = "0030..3000", label = "30msec..3000msec", description = "Fixed break-in delay in 10 ms steps (stock range; also selected by CAT SDxxxx;)." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified in host C, H8SX CPU sim, and dual-MCU RadioSim (default AUTO 8d, all 6 AUTO presets with live ms LCD display, monotonic scroll continuity AUTO 4d..AUTO 21d <-> 30msec..3000msec, [CLAR] reset and default indicator on AUTO 8d, EX0709 read/write, SD read safety and write-to-FIXED persistence, 07-13 QSK delay bit isolation, FRAM persistence, stock rollback safety, Operating Profiles save/recall, speed scaling 15/20/30/45/60 WPM with 120 ms floor and 1500 ms cap, non-paddle/overlap exclusions, and stacking). No physical radio testing."
+
+[allocations]
+fram = []
+
+[[allocations.main_ram]]
+start = 0xff9660
+end = 0xff9663
+note = "3 B Smart CW Break-In Delay volatile episode ownership state (live, veto, pre)"
+
+[[allocations.fram_access]]
+start = 0x01eb
+end = 0x01ec
+access = "write"
+note = "Persist menu_cw_qsk_delay (07-09 AUTO/FIXED bits 2..0) when CAT SDxxxx; switches to FIXED"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x56000
+sources = ["entry.s"]
+over = "erased"
+size = 1604
+
+# Menu 07-09 (index 0x3a) 7-table jump pointers
+[[target.main.ptr]]
+address = 0x00ff46
+symbol = "_scb_menu_inc"
+over = "stock"
+expect = "0001048c"
+
+[[target.main.ptr]]
+address = 0x010b30
+symbol = "_scb_menu_dec"
+over = "stock"
+expect = "00011052"
+
+[[target.main.ptr]]
+address = 0x011686
+symbol = "_scb_menu_is_default"
+over = "stock"
+expect = "00011b26"
+
+[[target.main.ptr]]
+address = 0x0120da
+symbol = "_scb_menu_reset_default"
+over = "stock"
+expect = "0001255c"
+
+[[target.main.ptr]]
+address = 0x012aec
+symbol = "_scb_menu_format_value"
+over = "stock"
+expect = "0001315e"
+
+[[target.main.ptr]]
+address = 0x015b8c
+symbol = "_scb_cat_ex_write"
+over = "stock"
+expect = "00016682"
+
+[[target.main.ptr]]
+address = 0x017124
+symbol = "_scb_cat_ex_read"
+over = "stock"
+expect = "00017686"
+
+# CAT SD handler table entry (index 96)
+[[target.main.ptr]]
+address = 0x019534
+symbol = "_scb_cat_cmd_sd"
+over = "stock"
+expect = "0001ca0e"
+
+# scheduler_and_timers_task: observe live electronic-keyer paddle start around cw_paddle_keyer_task
+[[target.main.hook]]
+address = 0x02a90e
+insn = "jsr"
+symbol = "_scb_keyer_hook"
+
+# tx_rx_sequencer_task: latch competing TX sources and clean-RX episode reset
+[[target.main.hook]]
+address = 0x02e674
+insn = "jsr"
+symbol = "_scb_tx_poll_hook"
+
+# tx_rx_sequencer_task state 3 -> 5: supply speed-scaled hang delay for proven live paddle episodes
+[[target.main.hook]]
+address = 0x02ea7c
+insn = "jsr"
+symbol = "_scb_hang_hook"
+
+[target.main.symbols]
+scb_state = 0xff9660
+fram_write_byte = 0x0037e2
+stock_0709_inc = 0x01048c
+stock_0709_dec = 0x011052
+stock_0709_format = 0x01315e
+stock_0709_cat_read = 0x017686
+cat_send_response = 0x01936a
+cat_cmd_sd = 0x01ca0e
+cw_get_bkin_delay = 0x020ab6
+cw_paddle_keyer_task = 0x020aee
+tx_poll_tx_req = 0x02f0e0
+tx_abi = 0x042500
+tx_call = 0x042504
+wait_display_flags = 0xff2011
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+tx_band_and_1750_flags = 0xff201b
+cw_breakin_timer_flags = 0xff201f
+cw_keyer_ctrl_flags = 0xff2020
+cw_paddle_state_flags = 0xff2021
+wait_tuner_flags = 0xff2027
+cw_mem_play_rec_flags = 0xff202e
+cat_control_flags = 0xff2034
+dvs_status_flags = 0xff2040
+key_dial_action_flags = 0xff2049
+atas_active_and_tx_flags = 0xff2054
+operating_mode = 0xff2070
+cw_bkin_and_apf_flags = 0xff2084
+tx_rx_seq_state = 0xff23fc
+cat_cmd_param_sd = 0xff81ca
+cat_cmd_param_0 = 0xff81ce
+cw_keying_state = 0xff895f
+cw_breakin_state = 0xff8960
+cw_keyer_state = 0xff8974
+cw_text_play_state = 0xff8975
+cw_paddle_play_state = 0xff8980
+cw_paddle_rec_state = 0xff8982
+active_cw_speed_wpm = 0xff8a28
+proc_eq_and_split_flags = 0xff8cd3
+vox_and_keyer_flags = 0xff8cd4
+menu_cw_qsk_delay = 0xff8d6b
+menu_cw_keyer_type = 0xff8d6d
+menu_cw_weight_bkin_disp = 0xff8d6f
+menu_cw_data_rtty_ssb_ptt = 0xff8d9f
+cw_bkin_delay_setting_ms = 0xff8dfc
+io_phdr = 0xfffba4
+io_port2 = 0xffff41

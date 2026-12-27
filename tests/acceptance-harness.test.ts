@@ -1152,7 +1152,7 @@ test("--screenshots CLI flag and buildWorkItems screenshotsOnly filter", async (
   assert.equal(parsedShots.screenshots, true);
   assert.deepEqual(parsedShots.filters, ["swr-hold", "band-badge"]);
 
-  const modules = discoverAcceptanceModules(["swr-hold", "band-badge", "cw-hang"]);
+  const modules = discoverAcceptanceModules(["swr-hold", "band-badge", "smart-quick-dial"]);
   const allItems = await buildWorkItems(modules);
   const shotItems = await buildWorkItems(modules, { screenshotsOnly: true });
   assert.ok(allItems.length > shotItems.length);
@@ -1164,7 +1164,7 @@ test("--screenshots CLI flag and buildWorkItems screenshotsOnly filter", async (
     }
   }
   assert.equal(
-    shotItems.some(item => item.rel.includes("cw-hang")),
+    shotItems.some(item => item.rel.includes("smart-quick-dial")),
     false,
     "non-visual patch without testDocScreenshot* should be excluded",
   );
