@@ -2,6 +2,15 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-27
+
+### Changed
+
+- Add automatic Page-4 horizontal split coexistence between CW Send Decoder (`cw-decode` 1.1.0, MAIN-only) and Dual TX Meters (`dual-tx-meter` 1.2.0, MAIN + PANEL): `cw-decode` advertises an active CW sub-line in `0x20` payload byte `172` bit `0` (`MAIN 0xFF2540` → `PANEL 0xFF2A07`), and `dual-tx-meter` PANEL renders a compact 34-column secondary meter (`x=41..74`, 32 inner columns with quarter-scale ticks) beside the last 10 CW characters in `small_6px` (`x=77..136`, `y=33..37`) during CW TX while keeping Page 5 softkeys untouched, smoothly expanding back to the full 15-character ticker on RX and keeping the full 96-column secondary meter on non-CW TX or when `cw-decode` is OFF/idle. Mixed-flash compatible with stock PANEL and earlier builds. Simulator tested. [#346](https://github.com/rwjblue/ft-891-patches/issues/346)
+- Updated `menu-bus` (`1.1.0`, simulator tested; `1.0.0` radio tested) to add a 12-byte FRAM accept-defaults bitmap (`0x5ed0..0x5edc`, active-high on erased `0xFF` FRAM with zero boot writes) tracking whether each Menu `19-01`–`19-96` setting accepts future recommended defaults (`1`) or has been user-pinned (`0`), restoring `[CLAR]` + `MULTI` resets back to accept-defaults (`1`), and adding live CAT `EX1900;` bitmap read (`EX1900<24 hex>;`) and `EX1900R<NN>;` single-slot reset.
+- Rename `cw-hang` to Smart CW Break-In Delay (`smart-cw-bkin` v0.2.0, `aliases = ["cw-hang"]`) and unify it directly into stock Menu `07-09 CW BK-IN DELAY` (CAT `EX0709`) with six speed-tracking `AUTO` dit-length presets (`4d`, `7d`, `8d` default, `10d`, `14d`, `21d`; clamped `120–1500 ms` with live ms display) ahead of stock `30msec–3000msec` fixed delays, dropping the `menu-bus` dependency and extra FRAM allocation while preserving CAT `SD` compatibility, `07-13` QSK delay isolation, Operating Profiles persistence, and stock rollback safety. Simulator tested only. [#336](https://github.com/rwjblue/ft-891-patches/issues/336)
+- Changed the default `voice-memory-repeat` (`1.3.0`, simulator tested; `1.0.0` radio tested) Menu `19-18 VMR DELAY` (`EX1918`) listening gap from `10s` to `5s` (preset `4`). Existing saved FRAM values are preserved. [#103](https://github.com/rwjblue/ft-891-patches/issues/103)
+
 ## 2026-12-26
 
 ### Added
