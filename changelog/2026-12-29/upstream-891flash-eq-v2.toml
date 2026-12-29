@@ -1,0 +1,9 @@
+audience = "operator"
+section = "Changed"
+summary = "Updated upstream `891flash` patch pins (`rwjblue/891flash@9498fd8`): upgraded `eq` to `2.0` (on-radio 3-band parametric EQ + unified presets), `bandupdown` to `3.0` (silent-band rewrite with chord window), and `keyhook-chain` to `1.2` (3-slot head relocated to `0x2F480`, clear of `modekeys` `1.1`)."
+mods = ["bandupdown", "keyhook-chain", "eq"]
+links = [
+  "https://github.com/fventuri/891flash/pull/20",
+  "https://github.com/fventuri/891flash/pull/26",
+  "https://github.com/fventuri/891flash/pull/27",
+]

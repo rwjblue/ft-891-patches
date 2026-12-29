@@ -797,7 +797,7 @@ export class ShiftMultiMenuBusTests extends RadioTestCase {
       name: "shift-multi:menu-probe",
       codeRanges: [[0x52000, 0x521b8]],
       ramRanges: [[0xff8ffc, 0xff9000]],
-      framRanges: [[0x5f00, 0x5f04]],
+      framRanges: [[0x5f80, 0x5f84]],
     },
   ];
 
