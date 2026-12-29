@@ -126,6 +126,11 @@ end = 0x223bc
 patch = "eq"
 
 [[main_hooks]]
+start = 0x2628c
+end = 0x26290
+patch = "eq"
+
+[[main_hooks]]
 start = 0x26294
 end = 0x26298
 patch = "eq"
@@ -187,13 +192,13 @@ patch = "FT-891 WAIT Defer (FC-50 scanning)"
 
 [[main_cave]]
 start = 0x2F380
-end = 0x2F3D4
-patch = "FT-891 Front-Panel Key-Hook Chain (relocated v1.1)"
+end = 0x2F454
+patch = "FT-891 Band Up/Down (v3.0)"
 
 [[main_cave]]
 start = 0x2F480
-end = 0x2F532
-patch = "FT-891 Band Up/Down"
+end = 0x2F4F6
+patch = "FT-891 Front-Panel Key-Hook Chain (relocated v1.2)"
 
 [[main_cave]]
 start = 0x2F540
@@ -207,7 +212,7 @@ patch = "FT-891 Per-Mode Soft Keys"
 
 [[main_cave]]
 start = 0x2F7F0
-end = 0x2F7F8
+end = 0x2F7FC
 patch = "FT-891 Front-Panel Key-Hook Chain (handler table)"
 
 [[main_cave]]
@@ -232,18 +237,23 @@ patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 
 [[main_cave]]
 start = 0x2FE00
-end = 0x303A6
+end = 0x30358
 patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
 
 [[main_cave]]
 start = 0x30400
-end = 0x30A40
-patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
+end = 0x30A88
+patch = "FT-891 RX Audio Equalizer (16-band graphic + 3-band parametric)"
 
 [[main_cave]]
 start = 0x30B00
 end = 0x30B56
-patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
+patch = "FT-891 RX Audio Equalizer (16-band graphic + 3-band parametric)"
+
+[[main_cave]]
+start = 0x30C00
+end = 0x312C2
+patch = "FT-891 RX Audio Equalizer (peq_ui v2.0)"
 
 [[panel_cave]]
 start = 0x0C640
@@ -252,8 +262,8 @@ patch = "FT-891 Live Supply-Voltage Mod"
 
 [[panel_cave]]
 start = 0x0C800
-end = 0x0CD8C
-patch = "FT-891 RX Audio Equalizer (16-band graphic EQ)"
+end = 0x0D2DB
+patch = "FT-891 RX Audio Equalizer (16-band graphic + 3-band parametric)"
 
 [[main_ram]]
 start = 0xFF2EA0
@@ -300,11 +310,11 @@ start = 0xFF6404
 end = 0xFF6408
 patch = "FT-891 DSP-FFT Scope (ZS CAT)"
 
-# Conservatively reserve the relocated scope workspace, including alignment gaps.
+# Conservatively reserve the relocated scope workspace (which also covers EQ v2.0's 0xFF9100..0xFF9200), including alignment gaps.
 [[main_ram]]
 start = 0xFF9100
 end = 0xFF9548
-patch = "FT-891 DSP-FFT Scope (combined-fixes)"
+patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer (combined-fixes)"
 
 [[main_ram]]
 start = 0xFF8F00
@@ -313,11 +323,11 @@ patch = "FT-891 WAIT Defer (FC-50 scanning)"
 
 [[main_ram]]
 start = 0xFF8F02
-end = 0xFF8F03
+end = 0xFF8F04
 patch = "FT-891 Band Up/Down"
 
 [[main_ram]]
-start = 0xFF8F06
+start = 0xFF8F05
 end = 0xFF8F08
 patch = "FT-891 Front-Panel Key-Hook Chain"
 
@@ -357,9 +367,9 @@ end = 0x57A2
 patch = "FT-891 RX Audio Equalizer (graphic presets)"
 
 [[fram]]
-start = 0x5C00
-end = 0x5EC0
-patch = "FT-891 RX Audio Equalizer (parametric presets)"
+start = 0x5F00
+end = 0x5F7A
+patch = "FT-891 RX Audio Equalizer (unified parametric presets v2.0)"
 
 [[dsp_hooks]]
 start = 0x11804580
@@ -373,8 +383,18 @@ patch = "scope"
 
 [[dsp_l2_cave]]
 start = 0x1183C400
-end = 0x1183E3A0
+end = 0x1183DF60
 patch = "FT-891 RX Audio Equalizer (rec0 above scope FFT RAM)"
+
+[[dsp_l2_cave]]
+start = 0x1183E000
+end = 0x1183E208
+patch = "FT-891 RX Audio Equalizer (GAINI8/PARAM v2.0)"
+
+[[dsp_l2_cave]]
+start = 0x1183E220
+end = 0x1183E620
+patch = "FT-891 RX Audio Equalizer (GAINTAB v2.0)"
 
 [[dsp_l2_cave]]
 start = 0x1183E640
@@ -388,8 +408,18 @@ patch = "FT-891 RX Audio Equalizer (MODE)"
 
 [[dsp_l2_cave]]
 start = 0x1183E800
-end = 0x1183EE08
-patch = "FT-891 RX Audio Equalizer (PARAM/GAINTAB)"
+end = 0x1183EAA0
+patch = "FT-891 RX Audio Equalizer (eqpar design/tables v2.0)"
+
+[[dsp_l2_cave]]
+start = 0x1183EC00
+end = 0x1183EEA4
+patch = "FT-891 RX Audio Equalizer (eqpar kernel v2.0)"
+
+[[dsp_l2_cave]]
+start = 0x1183EF00
+end = 0x1183EF08
+patch = "FT-891 RX Audio Equalizer (coeff mailbox v2.0)"
 
 [[dsp_l2_cave]]
 start = 0x1183F000

@@ -110,7 +110,7 @@ class MenuBusProbeBase extends RadioTestCase {
       name: "menu-bus:probe",
       codeRanges: [[0x52000, 0x521b8]],
       ramRanges: [[0xff8ffc, 0xff9000]],
-      framRanges: [[0x5f00, 0x5f04]],
+      framRanges: [[0x5f80, 0x5f84]],
     },
   ];
 
@@ -219,7 +219,7 @@ class MenuBusProbeBase extends RadioTestCase {
     this.assertOnOperatingScreen();
     const fram = this.sim.framBytes();
     assert.ok(fram[0x0156] <= 0x9e);
-    assert.deepEqual(fram.subarray(0x5f00, 0x5f04), new Uint8Array([0x4d, 0x00, 0x02, 0x00]));
+    assert.deepEqual(fram.subarray(0x5f80, 0x5f84), new Uint8Array([0x4d, 0x00, 0x02, 0x00]));
 
     // Power cycle and confirm persisted HYBRID value & pinned bitmap bit (slot 92 = byte 11 bit 4 -> 0xEF)
     this.powerCycle();
@@ -431,7 +431,13 @@ export class StackedMenuBusProbe extends MenuBusProbeBase {
     assert.equal(this.cat("EX1904;"), "EX19040;");
     assert.equal(this.cat("EX1900;"), "EX1900F7FFFFFFFFFFFFFFFFFFFFFF;");
 
-    this.longHold("BAND", { holdMs: 1200 });
+    // bandupdown v3.0 suppresses stock key processing while BAND is held, so open MODE SELECT via MODS -> MODE.
+    this.tap("F");
+    for (let i = 0; i < 10 && this.ram(0xff9050)[0] !== 1; i++) {
+      this.tap("F");
+    }
+    assert.equal(this.ram(0xff9050)[0], 1, "MODS page did not appear when cycling F-LIST");
+    this.tap("MULTI");
     assert.equal(Boolean(this.ram(0xff2031)[0] & 0x20), true); // MODE SELECT open
     this.tap("F");
     this.assertOnOperatingScreen();

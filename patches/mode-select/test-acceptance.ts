@@ -541,42 +541,53 @@ export class SelectTests extends RadioTestCase {
   }
 }
 
-/** An accepting BAND press must not also step the band on release. */
+/** Verify mode-select via MODS -> MODE coexists cleanly with bandupdown v3.0 (silent-band). */
 export class SelectWithBandUpDownTests extends RadioTestCase {
-  static override readonly patches = ["key-bus", "mode-select"] as const;
+  static override readonly patches = ["key-bus", "lifecycle-bus", "function-pages", "mode-select"] as const;
   static override readonly upstreamPatches = ["ft891_keyhook_chain", "ft891_bandupdown"] as const;
 
-  test_band_accept_does_not_step_band(): void {
+  openMods(): void {
+    this.tap("F");
+    for (let i = 0; i < 10; i++) {
+      if (this.ram(0xff9050)[0] === 1) return;
+      this.tap("F");
+    }
+    assert.fail("MODS page did not appear when cycling F-LIST");
+  }
+
+  test_mode_select_via_mods_with_bandupdown(): void {
     this.tap("BAND");
     this.assertOnOperatingScreen();
-    this.assertCat("FA;", "FA010100000;"); // Band Up/Down is active
-    for (const holdMs of [100, 1500]) {
-      this.cat("BS03;");
-      this.cat("MD01;");
-      const frequency = this.cat("FA;");
+    this.assertCat("FA;", "FA010100000;"); // Band Up/Down v3.0 is active
 
-      this.longHold("BAND");
-      this.assertRam(MODE, new Uint8Array([0]));
-      this.tap("BAND", { holdMs }); // SSB opens SSB SIDEBAND
-      assert.deepEqual(this.panelRam(GRID + 3, 12), asciiBytes("SSB SIDEBAND"), `holdMs=${holdMs}`);
-      this.assertCat("FA;", frequency);
-      this.turnMulti(1);
-      this.tap("BAND", { holdMs });
-      this.assertOnOperatingScreen();
-      this.assertCat("MD0;", "MD02;");
-      this.assertCat("FA;", frequency);
+    this.cat("BS03;");
+    this.cat("MD01;");
+    const frequency = this.cat("FA;");
 
-      this.longHold("BAND");
-      this.turnMulti(-2);
-      this.assertRam(MODE, new Uint8Array([0x04]));
-      this.tap("BAND", { holdMs });
-      this.assertOnOperatingScreen();
-      this.assertCat("MD0;", "MD0D;");
-      this.assertCat("FA;", "FA006999300;"); // pitch offset, not a band step
-    }
+    // bandupdown v3.0 suppresses stock key processing while BAND is held, so open MODE SELECT via MODS -> MODE.
+    this.openMods();
+    this.tap("MULTI");
+    this.assertRam(MODE, new Uint8Array([0]));
+    this.tap("MULTI"); // SSB opens SSB SIDEBAND
+    assert.deepEqual(this.panelRam(GRID + 3, 12), asciiBytes("SSB SIDEBAND"));
+    this.assertCat("FA;", frequency);
+    this.turnMulti(1);
+    this.tap("MULTI");
+    this.assertOnOperatingScreen();
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", frequency);
+
+    this.openMods();
+    this.tap("MULTI");
+    this.turnMulti(-2);
+    this.assertRam(MODE, new Uint8Array([0x04]));
+    this.tap("MULTI");
+    this.assertOnOperatingScreen();
+    this.assertCat("MD0;", "MD0D;");
+    this.assertCat("FA;", "FA006999300;"); // pitch offset, not a band step
 
     const before = this.cat("FA;");
-    this.tap("BAND"); // the next tap steps the band again
+    this.tap("BAND"); // the next tap steps the band cleanly
     this.assertOnOperatingScreen();
     assert.notEqual(this.cat("FA;"), before);
     this.assertWdtHealthy();
@@ -588,7 +599,8 @@ export class SelectWithBandUpDownTests extends RadioTestCase {
     this.cat("MD01;");
     const frequency = this.cat("FA;");
 
-    this.longHold("BAND");
+    this.openMods();
+    this.tap("MULTI");
     assert.deepEqual(this.panelRam(GRID + 3, 11), asciiBytes("MODE SELECT"));
     this.advance(250);
     assert.deepEqual(this.panelRam(GRID + 3, 11), asciiBytes("MODE SELECT"));

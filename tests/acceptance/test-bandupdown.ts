@@ -12,9 +12,6 @@ import {
 import { bytesEqual } from "../../tools/c674x/index.ts";
 
 const BAND_MODE = 0x60; // BAND SELECT / MODE SELECT
-const MODE = 0x20;
-const MODE_CURSOR = 0xff8cf8;
-const HOLD_TIMER = 0xff240b;
 
 export class BandUpDownTests extends RadioTestCase {
   static override upstreamPatches: readonly string[] = ["ft891_keyhook_chain", "ft891_bandupdown"];
@@ -23,35 +20,17 @@ export class BandUpDownTests extends RadioTestCase {
     return this.ram(MAIN_PANEL_POPUP_FLAGS)[0] & BAND_MODE;
   }
 
-  test_mode_while_held_then_main_dial_commit(): void {
-    this.assertCat("FA007100000;", "");
-    this.assertCat("MD0;", "MD01;");
-    // SSB -> CW -> SSB on VFO A. Stock accounts for the CW pitch offset.
-    const transitions: readonly (readonly [number, number, string, string, string])[] = [
-      [80, 1, "MD03;", "FA007100000;", "FA007099300;"],
-      [-80, 0, "MD01;", "FA007099300;", "FA007100000;"],
-    ];
-    for (const [steps, cursor, mode, before, after] of transitions) {
-      this.press("BAND", { settleMs: 1000 });
-      assert.equal(this.popup(), 0);
-      const timer = this.ram(HOLD_TIMER)[0];
-      assert.ok(timer >= 1 && timer < 16, `expected HOLD_TIMER in 1..15, got ${timer}`);
-      this.advance(80);
-      assert.equal(this.popup(), MODE);
-      this.assertRam(HOLD_TIMER, new Uint8Array([0x00]));
-      this.advance(920); // Physical report: two seconds, still held.
-      assert.equal(this.popup(), MODE);
-      this.release("BAND");
-      assert.equal(this.popup(), MODE);
-      this.assertCat("FA;", before);
-      this.turnVfo(steps);
-      assert.equal(this.ram(MODE_CURSOR)[0], cursor);
-      this.advance(900);
-      this.assertOnOperatingScreen();
-      this.assertCat("MD0;", mode);
-      this.assertCat("FA;", after);
-      this.assertCat("FB;", "FB007000000;");
-    }
+  test_long_hold_stays_silent_and_steps_on_release(): void {
+    // v3.0 ("silent-band") suppresses stock key processing the entire time BAND is held
+    // (no MODE SELECT popup) and steps UP on release.
+    this.assertCat("FA;", "FA007000000;");
+    this.press("BAND", { settleMs: 1200 });
+    assert.equal(this.popup(), 0);
+    this.assertCat("FA;", "FA007000000;");
+    this.release("BAND");
+    this.assertOnOperatingScreen();
+    assert.equal(this.popup(), 0);
+    this.assertCat("FA;", "FA010100000;");
     this.assertWdtHealthy();
   }
 
@@ -117,17 +96,21 @@ export class BandUpDownTests extends RadioTestCase {
     this.assertCat("FA;", "FA005354000;");
   }
 
-  test_late_fast_cannot_reclaim_a_long_hold(): void {
-    this.press("BAND", { settleMs: 1200 });
-    assert.equal(this.popup(), MODE);
-    this.press("FAST");
-    this.release("BAND");
-    this.release("FAST");
-    assert.equal(this.popup(), MODE);
-    this.advance(3500);
-    this.assertOnOperatingScreen();
-    this.assertCat("FA;", "FA007000000;");
-    this.assertCat("FS;", "FS0;");
+  test_softkey_cohold_suppresses_band_step(): void {
+    // v3.0 skips the band step when A/B or V/M is co-held with BAND, leaving a silent
+    // chord window for EQ BAND+A/B and BAND+V/M quick-recall.
+    for (const softkey of ["AB", "VM"]) {
+      this.assertCat("FA;", "FA007000000;");
+      this.press("BAND", { settleMs: 120 });
+      assert.equal(this.popup(), 0);
+      this.press(softkey, { settleMs: 120 });
+      this.release(softkey);
+      this.release("BAND");
+      this.assertOnOperatingScreen();
+      assert.equal(this.popup(), 0);
+      this.assertCat("FA;", "FA007000000;");
+      this.assertCat("FS;", "FS0;");
+    }
   }
 
   test_tx_blocks_both_directions_and_mode_popup(): void {
@@ -160,7 +143,6 @@ export class ReportedStackTests extends BandUpDownTests {
     this.tap("BAND");
     this.hold("F", () => {
       this.assertSoftkey(3, "PG2", { inverted: true });
-      this.tap("BAND");
     });
     this.assertCat("FA;", "FA010100000;");
     this.chord("F", "CLAR");
