@@ -2,6 +2,16 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-29
+
+### Changed
+
+- Updated upstream `891flash` patch pins (`rwjblue/891flash@9498fd8`): upgraded `eq` to `2.0` (on-radio 3-band parametric EQ + unified presets), `bandupdown` to `3.0` (silent-band rewrite with chord window), and `keyhook-chain` to `1.2` (3-slot head relocated to `0x2F480`, clear of `modekeys` `1.1`). [891flash#20](https://github.com/fventuri/891flash/pull/20) [891flash#26](https://github.com/fventuri/891flash/pull/26) [891flash#27](https://github.com/fventuri/891flash/pull/27)
+
+### Fixed
+
+- Add quiet-RX fast paths to `smart-cw-bkin`, `softkey-pages`, and `swr-tone` to cut idle MAIN loop overhead by ~610 instructions/pass so `idle-sleep` (`22.12 MHz`) enters CPU `SLEEP` cleanly on the full Recommended Pack.
+
 ## 2026-12-27
 
 ### Changed
