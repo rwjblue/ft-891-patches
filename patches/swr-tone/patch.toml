@@ -37,7 +37,7 @@ release = "01-10"
 address = 0x50000
 sources = ["entry.s"]
 over = "erased"
-size = 1188
+size = 1236
 
 # main_task_loop: jsr af_rf_sql_control_task (0x0295e0), right after tx_rx_sequencer_task
 [[target.main.hook]]

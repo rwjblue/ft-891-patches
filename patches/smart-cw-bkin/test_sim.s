@@ -22,6 +22,7 @@
 	.global menu_cw_data_rtty_ssb_ptt, cw_bkin_delay_setting_ms
 	.global io_phdr, io_port2, tx_abi
 
+	.align 2
 scb_state:                 .space 3
 wait_display_flags:        .byte 0
 mox_flags:                 .byte 0
@@ -465,6 +466,26 @@ _main:
 	putb	stub_tx_bus_qt, 0
 	check_hang 20,  200, 47
 
+	; Clean RX clears veto; fast-path idle RX non-paddle keyer start still latches veto
+	putb	tx_rx_seq_state, 0
+	putb	cw_spot_flags, 0
+	putb	mox_flags, 0
+	putb	cw_keyer_state, 0
+	putb	cw_keyer_ctrl_flags, 0x20
+	jsr	@_scb_tx_poll_hook:24
+	mov.w	@scb_state:24, r0
+	bne	.Lf48:16
+
+	putb	io_port2, 0xff		; paddles released -> enters quiet-RX fast path
+	putb	stub_keyer_next_state, 1
+	putb	stub_keyer_next_ctrl, 0x01
+	jsr	@_scb_keyer_hook:24
+	mov.b	@scb_state+1:24, r0l	; veto must be latched
+	cmp.b	#1, r0l
+	bne	.Lf48:16
+	mov.b	@scb_state:24, r0l	; live must stay 0
+	bne	.Lf48:16
+
 	sub.b	r0l, r0l
 	rts
 
@@ -503,3 +524,4 @@ _main:
 .Lf38: fail 38
 .Lf39: fail 39
 .Lf40: fail 40
+.Lf48: fail 48

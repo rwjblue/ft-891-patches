@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+mods = ["idle-sleep", "smart-cw-bkin", "softkey-pages", "swr-tone"]
+summary = "Add quiet-RX fast paths to `smart-cw-bkin`, `softkey-pages`, and `swr-tone` to cut idle MAIN loop overhead by ~610 instructions/pass so `idle-sleep` (`22.12 MHz`) enters CPU `SLEEP` cleanly on the full Recommended Pack."
+links = []

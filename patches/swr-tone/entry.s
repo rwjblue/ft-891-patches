@@ -220,15 +220,32 @@ st_query_owner:
 ; ---------------------------------------------------------------------------
 _st_tick:
 	jsr	@af_rf_sql_control_task:24
-	stm.l	er0-er3, @-er7
+	; Fast path: once loaded and IDLE, stay dormant while disabled or outside
+	; steady carrier TX (tx_rx_seq_state != 3).
+	stm.l	er0-er1, @-er7
 	stc	ccr, r0l
 	mov.w	r0, @-er7
+	mov.w	@st_ram_magic:24, r0
+	cmp.w	#ST_RAM_MAGIC, r0
+	bne	.Lst_slow:8
+	mov.b	@st_state:24, r0l
+	bne	.Lst_slow:8
+	mov.b	@st_enabled:24, r0l
+	beq	.Lst_fast_ret:8
+	mov.b	@tx_rx_seq_state:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lst_fast_ret:8
+
+.Lst_slow:
+	stm.l	er2-er3, @-er7
 	stm.l	er4-er6, @-er7
 	bsr	st_tick_body:16
 	ldm.l	@er7+, er4-er6
+	ldm.l	@er7+, er2-er3
+.Lst_fast_ret:
 	mov.w	@er7+, r0
 	ldc	r0l, ccr
-	ldm.l	@er7+, er0-er3
+	ldm.l	@er7+, er0-er1
 	rts
 
 ; ---------------------------------------------------------------------------
