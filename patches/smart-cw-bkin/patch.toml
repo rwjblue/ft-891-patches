@@ -45,7 +45,7 @@ release = "01-10"
 address = 0x56000
 sources = ["entry.s"]
 over = "erased"
-size = 1604
+size = 1664
 
 # Menu 07-09 (index 0x3a) 7-table jump pointers
 [[target.main.ptr]]

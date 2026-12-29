@@ -530,12 +530,11 @@ scb_is_eligible_config:
 	sub.b	r0l, r0l
 	rts
 
-; Returns r0l = 1 (Z=0) iff sequencer is idle, relay & carrier gate off,
-; physical KEY contacts released, no pending keyer state, no competing src.
+; Returns r0l = 1 (Z=0) iff relay & carrier gate off, physical KEY contacts
+; released, and no pending keyer state remain. Caller (_scb_tx_poll_hook) has
+; already verified tx_rx_seq_state == 0 and scb_has_competing == 0.
 ; Preserves er1..er6, clobbers r0.
 scb_is_clean_rx:
-	mov.b	@tx_rx_seq_state:24, r0l
-	bne	.Lcrx_no:16
 	mov.b	@wait_display_flags:24, r0l
 	and.b	#0xc0, r0l		; TX active (7) / DSP TX (6)
 	bne	.Lcrx_no:16
@@ -563,8 +562,6 @@ scb_is_clean_rx:
 	bne	.Lcrx_no:16
 	btst	#5, @mox_flags:24	; CW derived TX request
 	bne	.Lcrx_no:16
-	bsr	scb_has_competing:16
-	bne	.Lcrx_no:16
 	mov.b	#1, r0l
 	rts
 .Lcrx_no:
@@ -586,10 +583,38 @@ scb_latch_veto:
 ;   idle-to-first-keyed-element live electronic-keyer paddle start.
 ; ---------------------------------------------------------------------------
 _scb_keyer_hook:
-	stm.l	er0-er3, @-er7
+	stm.l	er0-er1, @-er7
 	stc	ccr, r0l
 	mov.w	r0, @-er7
 
+	; Fast path on quiet RX: idle sequencer, idle keyer, clean episode state,
+	; and physical paddles released -> avoid per-pass competing-source scan.
+	mov.b	@tx_rx_seq_state:24, r0l
+	bne	.Lkh_full:8
+	mov.b	@cw_keyer_state:24, r0l
+	bne	.Lkh_full:8
+	mov.w	@scb_state:24, r0
+	bne	.Lkh_full:8
+	mov.b	@io_port2:24, r0l
+	and.b	#0x0c, r0l
+	cmp.b	#0x0c, r0l
+	bne	.Lkh_full:8
+
+	mov.w	@er7+, r0
+	ldc	r0l, ccr
+	ldm.l	@er7+, er0-er1
+
+	jsr	@cw_paddle_keyer_task:24
+
+	stm.l	er0-er1, @-er7
+	stc	ccr, r0l
+	mov.w	r0, @-er7
+	mov.b	@cw_keyer_state:24, r0l
+	beq	.Lkh_done:16		; stayed idle -> nothing to do
+	; Non-paddle transition from idle (straight key, BUG, or memory play).
+	bra	.Lkh_post_veto:16
+
+.Lkh_full:
 	sub.b	r0l, r0l
 	mov.b	r0l, @scb_state+SCB_OFF_PRE:24
 
@@ -626,18 +651,18 @@ _scb_keyer_hook:
 .Lkh_call:
 	mov.w	@er7+, r0
 	ldc	r0l, ccr
-	ldm.l	@er7+, er0-er3
+	ldm.l	@er7+, er0-er1
 
 	jsr	@cw_paddle_keyer_task:24
 
-	stm.l	er0-er3, @-er7
+	stm.l	er0-er1, @-er7
 	stc	ccr, r0l
 	mov.w	r0, @-er7
 
-	mov.b	@scb_state+SCB_OFF_PRE:24, r1l
+	mov.b	@scb_state+SCB_OFF_PRE:24, r0h
 	sub.b	r0l, r0l
 	mov.b	r0l, @scb_state+SCB_OFF_PRE:24
-	btst	#7, r1l
+	btst	#7, r0h
 	beq	.Lkh_done:8
 
 	mov.b	@cw_keyer_state:24, r0l
@@ -650,7 +675,7 @@ _scb_keyer_hook:
 	bsr	scb_is_eligible_config:16
 	beq	.Lkh_post_veto:8
 
-	btst	#0, r1l			; fresh physical paddle start?
+	btst	#0, r0h			; fresh physical paddle start?
 	beq	.Lkh_done:8		; iambic continuation leaves live intact
 	mov.b	@scb_state+SCB_OFF_VETO:24, r0l
 	bne	.Lkh_done:8
@@ -664,7 +689,7 @@ _scb_keyer_hook:
 .Lkh_done:
 	mov.w	@er7+, r0
 	ldc	r0l, ccr
-	ldm.l	@er7+, er0-er3
+	ldm.l	@er7+, er0-er1
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -675,10 +700,17 @@ _scb_keyer_hook:
 _scb_tx_poll_hook:
 	jsr	@tx_poll_tx_req:24
 
-	stm.l	er0-er3, @-er7
+	stm.l	er0-er1, @-er7
 	stc	ccr, r0l
 	mov.w	r0, @-er7
 
+	; Fast path on quiet RX: idle sequencer and clean episode state (live=0, veto=0).
+	mov.b	@tx_rx_seq_state:24, r0l
+	bne	.Ltp_full:8
+	mov.w	@scb_state:24, r0
+	beq	.Ltp_done:8
+
+.Ltp_full:
 	bsr	scb_has_competing:16
 	bne	.Ltp_veto:8
 	mov.b	@tx_rx_seq_state:24, r0l
@@ -698,14 +730,13 @@ _scb_tx_poll_hook:
 .Ltp_check_rx:
 	bsr	scb_is_clean_rx:16
 	beq	.Ltp_done:8
-	sub.b	r0l, r0l
-	mov.b	r0l, @scb_state+SCB_OFF_LIVE:24
-	mov.b	r0l, @scb_state+SCB_OFF_VETO:24
+	sub.w	r0, r0
+	mov.w	r0, @scb_state:24
 
 .Ltp_done:
 	mov.w	@er7+, r0
 	ldc	r0l, ccr
-	ldm.l	@er7+, er0-er3
+	ldm.l	@er7+, er0-er1
 	rts
 
 ; ---------------------------------------------------------------------------

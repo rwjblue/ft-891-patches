@@ -396,25 +396,33 @@ snapshot_live:
 ; ---------------------------------------------------------------------------
 _skp_mode_poll:
 	jsr	@task_mode_change:24
-	stm.l	er0-er3, @-er7
+	; Fast path: once loaded, an unchanged mode class never modifies state.
+	mov.l	er0, @-er7
+	mov.w	@skp_ram_magic:24, r0
+	cmp.w	#0x4832, r0
+	bne	.Lmp_unloaded:8
+	bsr	skp_mode_class:16	; r0l = new_class (preserves er1..er6)
+	mov.b	@skp_class:24, r0h	; r0h = old_class
+	cmp.b	r0l, r0h
+	beq	.Lmp_fast_ret:16
+
+	stm.l	er1-er3, @-er7
+	mov.w	r0, r1			; r1l = new_class, r1h = old_class
 	; Never swap classes during TX, CW-in-SSB temp TX, alignment or test mode.
 	mov.l	#skp_mode_poll_guards, er2
 	bsr	skp_entry_guard_walk:16
 	beq	.Lmp_done:16
+	bra	.Lmp_swap:8
 
-	mov.w	@skp_ram_magic:24, r0
-	cmp.w	#0x4832, r0
-	beq	.Lmp_loaded:8
+.Lmp_unloaded:
+	stm.l	er1-er3, @-er7
+	mov.l	#skp_mode_poll_guards, er2
+	bsr	skp_entry_guard_walk:16
+	beq	.Lmp_done:16
 	bsr	ensure_loaded:16
 	bra	.Lmp_done:16
 
-.Lmp_loaded:
-	bsr	skp_mode_class:16	; r0l = new_class
-	mov.b	@skp_class:24, r0h	; r0h = old_class
-	cmp.b	r0l, r0h
-	beq	.Lmp_done:16
-
-	mov.w	r0, r1			; r1l = new_class, r1h = old_class
+.Lmp_swap:
 	mov.b	r1l, @skp_class:24
 	mov.b	@skp_ram_buf+1:24, r0l
 	bne	.Lmp_done:16		; Page 2 is universal: leave live keys alone
@@ -497,7 +505,9 @@ _skp_mode_poll:
 	mov.b	r0l, @skp_ticks:24
 	ldm.l	@er7+, er4-er6
 .Lmp_done:
-	ldm.l	@er7+, er0-er3
+	ldm.l	@er7+, er1-er3
+.Lmp_fast_ret:
+	mov.l	@er7+, er0
 	rts
 
 ; ---------------------------------------------------------------------------

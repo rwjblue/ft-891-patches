@@ -31,10 +31,17 @@ class SmartCwBkinBase extends RadioTestCase {
 
   /** Return [label_35, value_15, isDefault] for row 0..3 of the 0x40 menu frame. */
   protected menuRowAndDefault(row: number): readonly [string, string, boolean] {
+    const base = 1 + 182 + 2 + row * 50;
+    this.waitUntil(
+      () => {
+        const s = this.ram(MAIN_PANEL_SCREEN_STAGE_BUF, 385);
+        return s[0] === 0x40 && s[base] !== 0;
+      },
+      { timeoutMs: 100, pollMs: 2, description: `populated 0x40 menu frame row ${row}` },
+    );
     const stage = this.ram(MAIN_PANEL_SCREEN_STAGE_BUF, 385);
     assert.equal(stage[0], 0x40, `expected 0x40 menu frame, got 0x${stage[0].toString(16)}`);
     const defaultMask = stage[1 + 182 + 1];
-    const base = 1 + 182 + 2 + row * 50;
     const label = decodeAsciiReplace(stage.subarray(base, base + 35));
     const value = decodeAsciiReplace(stage.subarray(base + 35, base + 50));
     return [label, value, Boolean(defaultMask & (1 << row))];
