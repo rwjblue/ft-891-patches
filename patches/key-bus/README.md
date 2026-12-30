@@ -12,14 +12,15 @@ Base patch for MAIN `01-10` that adds a comfortable **`[F]`-Shift layer with liv
 
 ## How it works on the radio
 
-On the normal receive operating screen (no menu, pop-up, list, or TX active), `key-bus` turns **`[F]`** into a clean shift key while keeping quick-tap `F-LIST` and long-hold Menu intact:
+On the normal receive operating screen (no menu, pop-up, list, or TX active), `key-bus` automatically adapts **`[F]`** timing based on whether any `[F]`-Shift mod (`menu-favorites`, `softkey-pages`, `shift-multi`, or another `f_chord`/`f_preview` consumer) is installed:
 
-- **Quick tap `[F]` (`< 250 ms`):** 100% stock — immediately opens **`F-LIST`**, and rapid-tapping `[F]` continues cycling through `F-LIST` pages as usual.
-- **Hold `[F]` (`250 ms` – `2.0 s`):** Switches the operating screen into **live Shift preview** (for example, showing your `menu-favorites` codes on `[A]`/`[B]`/`[C]`, `PG1`/`PG2` above `[CLAR]`, and `MLT:<binding>` on Page 4). While holding `[F]`, tap any chord key or turn **MULTI** to run its shifted action.
-- **Peek and cancel (release between `250 ms` and `2.0 s`):** If you hold `[F]` just to check what is bound and let go without pressing another key, the radio quietly returns to the normal screen **without** popping open `F-LIST`.
-- **Hold `[F]` for `2.0 s`:** Opens the numbered **Menu** as usual (extended from stock's 1.0 s so you have a relaxed 1.75 s window to read the preview and tap a chord key).
-
-Installed by itself (with no plugins), `key-bus` only applies the `[F]` hold/preview timing and passes every other front-panel and microphone button straight through to stock firmware.
+- **With at least one `[F]`-Shift mod installed:**
+  - **Quick tap `[F]` (`< 250 ms`):** 100% stock — immediately opens **`F-LIST`**, and rapid-tapping `[F]` continues cycling through `F-LIST` pages as usual.
+  - **Hold `[F]` (`250 ms` – `2.0 s`):** Switches the operating screen into **live Shift preview** (for example, showing your `menu-favorites` codes on `[A]`/`[B]`/`[C]`, `PG1`/`PG2` above `[CLAR]`, and `MLT:<binding>` on Page 4). While holding `[F]`, tap any chord key or turn **MULTI** to run its shifted action.
+  - **Peek and cancel (release between `250 ms` and `2.0 s`):** If you hold `[F]` just to check what is bound and let go without pressing another key, the radio quietly returns to the normal screen **without** popping open `F-LIST`.
+  - **Hold `[F]` for `2.0 s`:** Opens the numbered **Menu** as usual (extended from stock's 1.0 s so you have a relaxed 1.75 s window to read the preview and tap a chord key).
+- **Without any `[F]`-Shift mod installed** (for example standalone `key-bus`, or builds where `key-bus` is pulled in only by non-Shift mods like `voice-memory-repeat`, `swr-sweep`, `quick-tune`, `band-key`, `clar-xit`, or `eco-dim`):
+  - **`[F]` stays 100% stock** — holding `[F]` for **`1.0 s`** opens the numbered **Menu** immediately, releasing `[F]` anywhere under `1.0 s` opens **`F-LIST`**, and Shift preview is skipped.
 
 ## Stacking & compatibility
 
@@ -65,7 +66,7 @@ Dependent patches declare `requires = ["key-bus"]` and populate their slots via 
 | Resource | Usage | Notes |
 | --- | --- | --- |
 | MAIN reserved erased slots | `0x40000`–`0x402DF` (736 B) | Left erased (`0xFF`) for dependent plugins. |
-| MAIN flash cave | `0x41900`–`0x41D6F` (1136 B) | High erased arena; clear of all published `891flash` caves. |
+| MAIN flash cave | `0x41900`–`0x41D9F` (1184 B) | High erased arena; clear of all published `891flash` caves. |
 | Turn and extended phase ABI marker | `0x41DFC` (4 B) | `KBT1` lets optional clients skip activation on older builds. |
 | MAIN flash hooks | `0x00B932`, `0x00CF28`, `0x00CF72`, `0x00CF76`, `0x00CF8C`, `0x00CFA2`, `0x00CFCE`, `0x022F62` (8 × 4 B) | MULTI steps, six key phases and soft-key formatter. |
 | MAIN scratch RAM | `0xFF9016` (1 B) | `[F]` 2-second hold extension state (`0` = first 1 s, `1` = second 1 s). |

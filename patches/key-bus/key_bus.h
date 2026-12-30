@@ -83,6 +83,20 @@ static inline bool key_bus_is_normal_screen(const KeyBusState *s) {
            ((s->wait_display_flags & FT891_GUARD_WAIT_TX) == 0u);
 }
 
+static inline bool key_bus_has_f_shift_consumers(const KeyBusState *s) {
+    for (uint8_t i = 0u; i < KEY_BUS_NUM_KEYS; i++) {
+        if (s->f_chord[i] != 0) {
+            return true;
+        }
+    }
+    for (uint8_t i = 0u; i < KEY_BUS_NUM_PREVIEW; i++) {
+        if (s->f_preview[i] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline bool key_bus_f_past_preview(const KeyBusState *s) {
     return (s->f_hold_flags != 0u) ||
            (s->key_hold_timer <= KEY_BUS_PREVIEW_THRESHOLD);
@@ -182,7 +196,8 @@ static inline bool key_bus_short_release(KeyBusState *s, void *ctx) {
         return true;
     }
     if (s->active_key_code == KEY_BUS_KEY_F) {
-        if (key_bus_is_normal_screen(s) && key_bus_f_past_preview(s)) {
+        if (key_bus_has_f_shift_consumers(s) && key_bus_is_normal_screen(s) &&
+            key_bus_f_past_preview(s)) {
             s->f_hold_flags = 0u;
             s->key_event_flags = (uint8_t)(s->key_event_flags | 0x01u);
             return true;
@@ -198,7 +213,8 @@ static inline bool key_bus_long_hold(KeyBusState *s, void *ctx) {
         return true;
     }
     if (s->active_key_code == KEY_BUS_KEY_F) {
-        if (key_bus_is_normal_screen(s) && s->f_hold_flags == 0u) {
+        if (key_bus_has_f_shift_consumers(s) && key_bus_is_normal_screen(s) &&
+            s->f_hold_flags == 0u) {
             s->f_hold_flags = 1u;
             s->key_hold_timer = KEY_BUS_HOLD_RELOAD;
             return true;

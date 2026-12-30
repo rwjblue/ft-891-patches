@@ -157,6 +157,70 @@ static void test_f_chord_priority_and_fallback_to_multi_press(void) {
            s.stock_multi_press_calls == 1u);
 }
 
+static void test_f_stock_timing_without_shift_consumers(void) {
+    KeyBusState s = {0};
+    Spy spy = {0, 0xffu, 0xffu, false, 0, 0, false};
+    uint8_t payload[128];
+
+    /* Non-Shift consumers (press/modal/turn) must NOT activate 2.0 s [F] hold. */
+    s.press[2] = spy_handler;
+    s.short_release[3] = spy_handler;
+    s.long_hold[5] = spy_handler;
+    s.multi_press[4] = spy_handler;
+    s.modal_key[0] = spy_modal;
+    s.turn[0] = spy_modal;
+
+    assert(!key_bus_has_f_shift_consumers(&s));
+
+    /* Holding [F] 400..800 ms (timer=100 <= 150) and releasing opens stock F-LIST. */
+    memset(payload, 0, sizeof(payload));
+    s.key_dispatch_state = 1u;
+    s.active_key_code = KEY_BUS_KEY_F;
+    s.key_hold_timer = 100u;
+    key_bus_press(&s, &spy);
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(s.stock_softkey_format_calls == 1u);
+    assert(!key_bus_short_release(&s, &spy));
+    assert(s.stock_short_release_calls == 1u);
+    assert((s.key_event_flags & 0x01u) == 0u);
+    assert(s.f_hold_flags == 0u);
+
+    /* Holding [F] 1.0 s opens stock Menu immediately (no 2.0 s reload). */
+    s.key_hold_timer = 0u;
+    assert(!key_bus_long_hold(&s, &spy));
+    assert(s.stock_long_hold_calls == 1u);
+    assert(s.f_hold_flags == 0u);
+    assert(s.key_hold_timer == 0u);
+
+    /* Populating ONLY f_chord[31] activates 2.0 s hold + peek-and-cancel. */
+    s.f_chord[KEY_BUS_NUM_KEYS - 1u] = spy_handler;
+    assert(key_bus_has_f_shift_consumers(&s));
+    s.key_hold_timer = 100u;
+    assert(key_bus_short_release(&s, &spy));
+    assert(s.stock_short_release_calls == 1u);
+    assert((s.key_event_flags & 0x01u) != 0u);
+    s.key_event_flags = 0u;
+    s.key_hold_timer = 0u;
+    assert(key_bus_long_hold(&s, &spy));
+    assert(s.stock_long_hold_calls == 1u);
+    assert(s.f_hold_flags == 1u);
+    assert(s.key_hold_timer == KEY_BUS_HOLD_RELOAD);
+
+    /* Populating ONLY f_preview[7] also activates 2.0 s hold + peek-and-cancel + preview. */
+    s.f_chord[KEY_BUS_NUM_KEYS - 1u] = 0;
+    s.f_hold_flags = 0u;
+    s.f_preview[KEY_BUS_NUM_PREVIEW - 1u] = spy_preview_b;
+    assert(key_bus_has_f_shift_consumers(&s));
+    s.key_hold_timer = 150u;
+    key_bus_softkey_preview(&s, &spy, payload);
+    assert(spy.preview_calls == 1u);
+    assert(payload[118] == 0x83u && payload[119] == 'P' && payload[121] == '2');
+    s.key_hold_timer = 0u;
+    assert(key_bus_long_hold(&s, &spy));
+    assert(s.f_hold_flags == 1u);
+    assert(s.key_hold_timer == KEY_BUS_HOLD_RELOAD);
+}
+
 static void test_f_2s_hold_peek_cancel_and_preview(void) {
     KeyBusState s = {0};
     Spy spy = {0, 0xffu, 0xffu, true, 0, 0, false};
@@ -259,8 +323,9 @@ int main(void) {
     test_f_chord_decode_all_32_keys();
     test_phase_dispatch_and_fallthrough();
     test_f_chord_priority_and_fallback_to_multi_press();
+    test_f_stock_timing_without_shift_consumers();
     test_f_2s_hold_peek_cancel_and_preview();
     test_modal_key_interception_and_fallthrough();
-    puts("key-bus host C tests: 6/6 passed");
+    puts("key-bus host C tests: 7/7 passed");
     return 0;
 }

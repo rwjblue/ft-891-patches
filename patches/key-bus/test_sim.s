@@ -8,8 +8,12 @@
 ;   4. [F] + key across bytes 0..3 dispatches through f_chord[second_key],
 ;      rejects 3-key holds, and falls back to multi_press[1] then stock.
 ;   5. Out-of-range key_code (>= 32) passes through cleanly to stock.
-;   6. [F] 2.0 s Menu long-hold, 250 ms peek-and-cancel release, and
-;      _kb_softkey_preview invoking f_preview[0..7] with er2 = payload_base.
+;   6. When f_chord and f_preview are empty (0xffffffff or 0x00000000), [F]
+;      preserves stock 1.0 s Menu hold and < 1.0 s F-LIST release timing
+;      even when non-Shift slots (press/short/long/modal/turn) are populated.
+;   7. When ANY f_chord or f_preview slot is populated (including boundary
+;      slots f_chord[31] and f_preview[7]), [F] activates 2.0 s Menu long-hold,
+;      250 ms peek-and-cancel release, and _kb_softkey_preview.
 
 	.h8300sx
 
@@ -327,6 +331,123 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail6:16
 
+	; 6b. Empty f_chord + f_preview (erased + null) preserves stock [F] timing
+	;     even with non-Shift slots and adjacent modal_key[0] populated!
+	sub.l	er0, er0
+	mov.l	er0, @key_bus_f_chord_table+16:24
+	mov.l	er0, @key_bus_f_preview_table+8:24
+	mov.l	#modal_spy, er0
+	mov.l	er0, @key_bus_modal_key_table:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @modal_return_val:24
+	mov.b	r0l, @key_event_flags:24
+	mov.b	r0l, @kb_f_hold_flags:24
+	mov.b	#1, r0l
+	mov.b	r0l, @key_dispatch_state:24
+	mov.b	r0l, @active_key_code:24
+
+	; Holding [F] at timer=100 (500 ms) skips preview & release opens F-LIST
+	mov.b	#100, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.l	#sim_payload+118, er2
+	jsr	@_kb_softkey_preview:24
+	cmp.l	#sim_payload+124, er2
+	bne	.Lfail17:16
+	mov.b	@preview_calls:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail17:16
+	jsr	@_kb_short_release:24
+	mov.b	@stock_short_calls:24, r0l
+	cmp.b	#1, r0l			; stock F-LIST opened (not suppressed)
+	bne	.Lfail17:16
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	bne	.Lfail17:16
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail17:16
+
+	; Holding [F] to 1.0 s opens stock Menu immediately (no 2.0 s reload)
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_long_hold:24
+	mov.b	@stock_long_calls:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail17:16
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail17:16
+	mov.b	@key_hold_timer:24, r0l
+	cmp.b	#0, r0l
+	bne	.Lfail17:16
+
+	; Restore modal_key[0] to erased and reset counters for remaining tests
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @key_bus_modal_key_table:24
+	mov.l	er0, @key_bus_f_chord_table+16:24
+	mov.l	er0, @key_bus_f_preview_table+8:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @modal_calls:24
+	mov.b	r0l, @stock_short_calls:24
+	mov.b	#1, r0l
+	mov.b	r0l, @stock_long_calls:24
+
+	; 6c. Populating ONLY boundary f_chord[31] activates 2.0 s hold & peek-cancel
+	mov.l	#spy_handler, er0
+	mov.l	er0, @key_bus_f_chord_table+124:24
+	mov.b	#100, r0l
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_short_release:24
+	mov.b	@stock_short_calls:24, r0l
+	cmp.b	#0, r0l			; suppressed by peek-and-cancel
+	bne	.Lfail18:16
+	mov.b	@key_event_flags:24, r0l
+	btst	#0, r0l
+	beq	.Lfail18:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_event_flags:24
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_long_hold:24
+	mov.b	@stock_long_calls:24, r0l
+	cmp.b	#1, r0l			; extended to 2.0 s
+	bne	.Lfail18:16
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail18:16
+	mov.b	@key_hold_timer:24, r0l
+	cmp.b	#200, r0l
+	bne	.Lfail18:16
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @key_bus_f_chord_table+124:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+
+	; 6d. Populating ONLY boundary f_preview[7] activates 2.0 s hold & preview
+	mov.l	#preview_spy, er0
+	mov.l	er0, @key_bus_f_preview_table+28:24
+	mov.b	#150, r0l
+	mov.b	r0l, @key_hold_timer:24
+	mov.l	#sim_payload+118, er2
+	jsr	@_kb_softkey_preview:24
+	mov.b	@preview_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail19:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @key_hold_timer:24
+	jsr	@_kb_long_hold:24
+	mov.b	@kb_f_hold_flags:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail19:16
+	mov.b	@key_hold_timer:24, r0l
+	cmp.b	#200, r0l
+	bne	.Lfail19:16
+	mov.l	#0xffffffff, er0
+	mov.l	er0, @key_bus_f_preview_table+28:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @kb_f_hold_flags:24
+	mov.b	r0l, @preview_calls:24
+	mov.b	r0l, @sim_payload+100:24
+
 	; 7. [F] + MULTI dispatches to f_chord[0] and clears kb_f_hold_flags
 	mov.l	#spy_handler, er0
 	mov.l	er0, @key_bus_f_chord_table:24
@@ -538,6 +659,15 @@ _main:
 	rts
 .Lfail16:
 	mov.b	#16, r0l
+	rts
+.Lfail17:
+	mov.b	#17, r0l
+	rts
+.Lfail18:
+	mov.b	#18, r0l
+	rts
+.Lfail19:
+	mov.b	#19, r0l
 	rts
 
 .Lfail1:
