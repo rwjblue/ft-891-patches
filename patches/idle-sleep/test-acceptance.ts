@@ -25,6 +25,7 @@ const MAIN_IO_SBYCR = 0xfffdc6;
 const MAIN_IO_MSTPCRA_HI = 0xfffdc8;
 const MAIN_IO_MSTPCRC_HI = 0xfffdcc;
 const MAIN_IO_MSTPCRC_LO = 0xfffdcd;
+const MAIN_IO_TIER_0 = 0xffffc4; // TPU0 interrupt enable (bit 0 = TGIEA 1 ms tick)
 const MAIN_WAIT_TIMER_FLAGS = 0xff2029; // bit 0 = external FC-50 tuner present/active
 const MAIN_PANEL_LINK_FLAGS = 0xff202f; // bit 4 = retry pending
 
@@ -412,12 +413,22 @@ export class IdleSleepAcceptanceTests extends RadioTestCase {
     this.advance(20);
     assert.equal(this.sim.mainIoShadow(MAIN_IO_SBYCR), 0x48);
     assert.equal(this.#mainSckcr(), 0x0112);
+    assert.notEqual(this.sim.mainIoShadow(MAIN_IO_TIER_0) & 0x01, 0);
 
     this.sim.keyDown("power");
     this.waitUntil(
       () => {
         const pc = this.sim.status().mainPc;
-        return 0x0012f0 <= pc && pc < 0x001344;
+        const inReleaseWait = 0x0012f0 <= pc && pc < 0x001344;
+        // At SCKCR=0x0112 (5,520 insns/ms), the tight power_button_release_wait
+        // spin loop calls watchdog_service (0x02c888..0x02c898) at a period that
+        // divides 5,520, so fixed 20 ms polls can sample inside watchdog_service
+        // after power_button_release_wait has disabled TPU0's 1 ms IRQ (TIER0.0).
+        const inWdtDuringReleaseWait =
+          0x02c888 <= pc &&
+          pc < 0x02c898 &&
+          (this.sim.mainIoShadow(MAIN_IO_TIER_0) & 0x01) === 0;
+        return inReleaseWait || inWdtDuringReleaseWait;
       },
       {
         timeoutMs: 2000,

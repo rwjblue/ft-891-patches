@@ -40,6 +40,6 @@ settling guard is a simulator policy, not evidence of detector settling.
 0x15C2 observes the sequencer and the elapsed scheduler delta, not PTT
 or frame counts. The RX identity stays unchanged across split TX.
 
-MAIN code: 552 bytes at `0x4D200` + 316 bytes at `0x52400`. Volatile state: 10 bytes at `0xFF8F44` + 4-byte Menu cache at `0xFF9554`. FRAM: 2 bytes at `0x5B70..0x5B71`. Menu slot 7 (`19-08` / `0x5101C`).
+MAIN code: 596 bytes at `0x4D200` + 316 bytes at `0x52400`. Volatile state: 10 bytes at `0xFF8F44` + 4-byte Menu cache at `0xFF9554`. FRAM: 2 bytes at `0x5B70..0x5B71`. Menu slot 7 (`19-08` / `0x5101C`).
 
 Suggested by Sebastián Delmont (KI2D). [Issue #143](https://github.com/rwjblue/ft-891-patches/issues/143) · [Checks](bench-card.md)

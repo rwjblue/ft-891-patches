@@ -6,7 +6,91 @@
 _meter:
 	OBS_WRAP stock_meter, state, .Lsample
 _observe:
-	OBS_WRAP stock_task, state, .Ltick
+	jsr @stock_task:24
+	stm.l er0-er1, @-er7
+	stc ccr, r0l
+	mov.w r0, @-er7
+
+	; Fast path on quiet RX: already loaded, enabled, listening (phase == 2),
+	; and on RX. On 1 ms ticks (elapsed_ms == 1), age TIME immediately and run
+	; the full UI-flag + RX-identity check every 8 ms (125 Hz, faster than
+	; stock's 10 ms UI/key/meter cadence) as well as on every bucket roll,
+	; multi-ms tick, non-listening phase, or TX transition.
+	mov.w @sm_cfg:24, r0
+	cmp.w #SM_RAM_MAGIC, r0
+	bne .Lobs_slow:16
+	mov.b @sm_cfg+2:24, r0l
+	beq .Lobs_slow:16
+	mov.b @state:24, r0l
+	cmp.b #2, r0l
+	bne .Lobs_slow:16
+	btst #7, @wait_flags:24
+	bne .Lobs_slow:16
+
+	mov.b @elapsed_ms:24, r1l
+	cmp.b #1, r1l
+	bne .Lobs_slow:16
+	mov.w @state+TIME:24, r0
+	dec.w #1, r0
+	ble .Lobs_slow:16
+	mov.w r0, @state+TIME:24
+	and.b #7, r0l
+	bne .Lobs_ret:16
+	; Every 8 ms (TIME = 96, 88, ..., 8): validate UI flags, RX ready, and RX ID.
+	mov.b @mode_flags:24, r0l
+	and.b #0x88, r0l
+	bne .Lobs_reset:16
+	mov.b @popup:24, r0l
+	and.b #0xf8, r0l
+	bne .Lobs_reset:16
+	mov.b @list_flags:24, r0l
+	and.b #0x90, r0l
+	bne .Lobs_reset:16
+	mov.b @special:24, r0l
+	and.b #0x82, r0l
+	bne .Lobs_reset:16
+	btst #7, @cw_list:24
+	bne .Lobs_reset:16
+	btst #1, @scope:24
+	bne .Lobs_reset:16
+	btst #7, @scan:24
+	bne .Lobs_reset:16
+	mov.w @boot_mute:24, r0
+	bne .Lobs_reset:16
+	mov.b @seq:24, r0l
+	bne .Lobs_reset:16
+	btst #2, @phdr:24
+	bne .Lobs_reset:16
+	mov.l @rx_hz:24, er0
+	mov.l @state+HZ:24, er1
+	cmp.l er1, er0
+	bne .Lobs_reset:16
+	mov.b @rx_mode:24, r0l
+	mov.b @state+MODE:24, r1l
+	cmp.b r1l, r0l
+	bne .Lobs_reset:16
+	mov.b @vfo:24, r0l
+	mov.b @state+VFO_ID:24, r1l
+	cmp.b r1l, r0l
+	bne .Lobs_reset:16
+.Lobs_ret:
+	mov.w @er7+, r0
+	ldc r0l, ccr
+	ldm.l @er7+, er0-er1
+	rts
+
+.Lobs_reset:
+	sub.l er0, er0
+	mov.l er0, @state:24
+	mov.b r0l, @state+FROZEN:24
+	bra .Lobs_ret:8
+
+.Lobs_slow:
+	stm.l er2-er3, @-er7
+	mov.l #state, er3
+	bsr .Ltick:16
+	ldm.l @er7+, er2-er3
+	bra .Lobs_ret:8
 
 ; 0 idle, 1 RX settling, 2 listening, 3 keyed (including expired).
 	.equ INDEX, 1

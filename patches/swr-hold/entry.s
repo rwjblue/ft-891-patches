@@ -6,7 +6,30 @@
 _meter:
 	OBS_WRAP stock_meter, state, .Lsample
 _observe:
-	OBS_WRAP stock_task, state, .Ltick
+	jsr @stock_task:24
+	stm.l er0-er1, @-er7
+	stc ccr, r0l
+	mov.w r0, @-er7
+
+	; Fast path on quiet RX: loaded, idle (state[0..3] == 0), and on RX.
+	mov.w @sh_cfg:24, r0
+	cmp.w #0x5348, r0
+	bne .Lobs_slow:8
+	mov.l @state:24, er0
+	bne .Lobs_slow:8
+	btst #7, @wait_flags:24
+	bne .Lobs_slow:8
+.Lobs_ret:
+	mov.w @er7+, r0
+	ldc r0l, ccr
+	ldm.l @er7+, er0-er1
+	rts
+.Lobs_slow:
+	stm.l er2-er3, @-er7
+	mov.l #state, er3
+	bsr .Ltick:16
+	ldm.l @er7+, er2-er3
+	bra .Lobs_ret:8
 
 ; Phase: 0 idle, 1 collecting, 2 excluded until RX, 3 displaying.
 	.equ PEAK, 1                  ; zero = missing, 10..99 = valid

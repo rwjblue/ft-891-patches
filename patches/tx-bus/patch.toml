@@ -32,7 +32,7 @@ size = 4
 address = 0x42504
 sources = ["entry.s"]
 over = "erased"
-size = 992
+size = 1016
 
 [[target.main.place]]
 address = 0x4df60

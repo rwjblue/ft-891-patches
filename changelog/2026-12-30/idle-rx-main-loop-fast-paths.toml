@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Fixed"
+mods = ["idle-sleep", "lifecycle-bus", "s-meter-hold", "swr-hold", "tx-bus"]
+summary = "Add quiet-RX main-loop fast paths to `s-meter-hold`, `tx-bus`, `swr-hold`, `lifecycle-bus`, and `idle-sleep` so the Distribution 25 Recommended Pack + `eco-dim` + `idle-sleep` stack enters MAIN CPU `SLEEP` reliably at 22.12 MHz with sustained headroom."
+links = []

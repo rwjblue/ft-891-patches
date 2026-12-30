@@ -17,9 +17,24 @@ _lc_cancel:
 _lc_scheduler:
 	jsr @scheduler_and_timers_task:24
 ; Save the *result* of stock. STM/LDM leave CCR alone.
-	stm.l er0-er3, @-er7
+	stm.l er0-er1, @-er7
 	stc ccr, r0l
 	mov.w r0, @-er7
+; Fast path on quiet 1 ms passes (9/10 passes): initialized, no pending
+; cancel, and no 10 ms slow tick.
+	mov.w @lc_initialized:24, r0	; r0h=lc_initialized, r0l=lc_pending
+	cmp.w #0x0100, r0
+	bne .Llc_slow:8
+	btst #0, @dial_motion_flags:24
+	bne .Llc_slow:8
+.Llc_ret:
+	mov.w @er7+, r0
+	ldc r0l, ccr
+	ldm.l @er7+, er0-er1
+	rts
+
+.Llc_slow:
+	stm.l er2-er3, @-er7
 	stm.l er4-er6, @-er7
 ; Snapshot before callbacks so a request from any phase waits one pass.
 	mov.b @lc_pending:24, r6h
@@ -45,10 +60,8 @@ _lc_scheduler:
 	bsr .Ldispatch:16
 .Lrestore:
 	ldm.l @er7+, er4-er6
-	mov.w @er7+, r0
-	ldc r0l, ccr
-	ldm.l @er7+, er0-er3
-	rts
+	ldm.l @er7+, er2-er3
+	bra .Llc_ret:8
 
 ; Immutable, ordered table. ABI clients preserve er4-er6 and SP.
 ; Build-time audit checks that a pointer targets placed code. Runtime

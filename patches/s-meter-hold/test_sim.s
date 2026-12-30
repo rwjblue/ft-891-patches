@@ -143,6 +143,22 @@ _main:
 	put wait_flags, 128
 	tick 1
 	expect 16, 0
+	; 1 ms fast path: 8 ms cadence resets on transient scope even across 1 ms ticks
+	put wait_flags, 0
+	tick 1
+	tick 100
+	put rx_bar, 255
+	call _meter
+	put scope, 2
+	mov.b #8, r5l
+.Lscope1ms:
+	tick 1
+	dec.b r5l
+	bne .Lscope1ms
+	put scope, 0
+	put wait_flags, 128
+	tick 1
+	expect 16, 0
 	sub.l er0, er0
 	rts
 .Lfail:
