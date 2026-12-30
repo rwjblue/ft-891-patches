@@ -575,14 +575,14 @@ export class CatAtasTuneWithAtasTuneTests extends AtasHelpers {
 
   test_ex1901_target_persists_through_cat_tune(): void {
     this.ready();
-    assert.equal(this.u8(AT_TARGET_IDX), 0);
-    this.assertCat("EX1901;", "EX19010;");
-    this.assertCat("EX19011;", "", { waitMs: 150 });
-    this.assertCat("EX1901;", "EX19011;");
     assert.equal(this.u8(AT_TARGET_IDX), 1);
+    this.assertCat("EX1901;", "EX19011;");
+    this.assertCat("EX19012;", "", { waitMs: 150 });
+    this.assertCat("EX1901;", "EX19012;");
+    assert.equal(this.u8(AT_TARGET_IDX), 2);
     this.assertCat("AC002;", "", { waitMs: 20 });
     this.assertStarted();
-    assert.equal(this.u8(AT_TARGET_IDX), 1);
+    assert.equal(this.u8(AT_TARGET_IDX), 2);
   }
 }
 
