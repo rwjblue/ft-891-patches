@@ -284,20 +284,38 @@ export class MeterAvgCore extends MeterAvgBase {
   }
 
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD04;EX02050;EX19171;", { waitMs: 250 });
-    this.setMeters({ smeter: 192, settleMs: 1200 });
-    const steadyAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
-    assert.ok(steadyAvg > 30);
+    // Realistic 20m USB scene with stock 02-05 PEAK HOLD (1.0 s) enabled so
+    // operators see how live level, 1-second rolling average, and peak hold complement each other.
+    this.cat("FA014230000;MD02;EX02052;EX19171;", { waitMs: 250 });
+
+    // 1. Voice surge: settle at a moderate baseline (~S5, ~35 cols), then jump to a stronger
+    //    syllable peak (~S9+30, ~82 cols) so the live bar extends well past the 1-second rolling
+    //    average (~44 cols), placing the 2x3 white notch cleanly inside the solid bar.
+    this.setMeters({ smeter: 10, settleMs: 850 });
+    this.setMeters({ smeter: 22, settleMs: 200 });
+    const surgeAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
+    const surgeCur = this.panelRam(PANEL_CUR_COLS)[0];
+    assert.ok(
+      surgeAvg > 25 && surgeCur > surgeAvg + 20,
+      `expected notch clearly inside surge bar (avg=${surgeAvg}, cur=${surgeCur})`,
+    );
     const insideBarFb = Uint8Array.from(this.lcd());
 
-    // Drop signal so live bar decays below the rolling average, revealing the 2x3 tick beyond the bar.
-    this.setMeters({ smeter: 0, settleMs: 320 });
-    assert.ok(this.panelRam(PANEL_CUR_COLS)[0] < this.panelRam(PANEL_OP_METER_AVG)[0] - 5);
+    // 2. Voice dip: drop to a lower non-zero level (~S3, ~20 cols) while 02-05 peak hold is
+    //    still active at ~82 cols, showing all three at once: live bar < 2x3 avg tick < 2x5 peak.
+    this.setMeters({ smeter: 6, settleMs: 360 });
+    const dipAvg = this.panelRam(PANEL_OP_METER_AVG)[0];
+    const dipCur = this.panelRam(PANEL_CUR_COLS)[0];
+    const dipPeak = this.panelRam(PANEL_PEAK_VAL)[0];
+    assert.ok(
+      dipCur >= 12 && dipAvg > dipCur + 10 && dipPeak > 0,
+      `expected live < avg tick < peak hold (cur=${dipCur}, avg=${dipAvg}, peak=${dipPeak})`,
+    );
     const beyondBarFb = Uint8Array.from(this.lcd());
 
     this.captureScreenshotStrip("meter-avg", [
-      { fb: insideBarFb, label: "Average notch inside live S-meter" },
-      { fb: beyondBarFb, label: "Average tick after signal drops" },
+      { fb: insideBarFb, label: "SSB surge: 2x3 avg notch inside live bar" },
+      { fb: beyondBarFb, label: "SSB dip: live bar, 2x3 avg tick, 2x5 peak" },
     ]);
   }
 }

@@ -1,6 +1,6 @@
 # Rolling Average Meter (Ghost Meter, `meter-avg`)
 
-![RadioSim FT-891 LCD strip showing the 2x3 pixel rolling average notch inside the live S-meter bar and tick after signal drops](../../docs/screenshots/meter-avg.png)
+![RadioSim FT-891 USB LCD strip showing the 2x3 pixel rolling average notch inside a surging live S-meter bar, and the shorter 2x3 average tick between a lower live bar and taller 2x5 stock peak-hold marker on a dip](../../docs/screenshots/meter-avg.png)
 
 **Version 0.1.0: simulator tested only. No physical radio evidence.**
 
