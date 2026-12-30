@@ -1,0 +1,8 @@
+audience = "operator"
+section = "Changed"
+mods = ["voice-memory-repeat"]
+summary = "Expand Voice-Memory CQ Repeat (`1.4.0`) Menu `19-18 VMR DELAY` (`EX1918`) to cover `1s`–`10s` in 1-second steps (adding `6s`, `7s`, and `9s` while keeping `5s` default and migrating saved FRAM settings on cold boot), and show a brief ~1.5 s `PB OFF` top-right banner alongside the error tone when long-holding `CH1`–`CH5` with F-LIST `PB` off so it is immediately clear why repeat did not key TX. Simulator tested only."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/372",
+  "https://www.youtube.com/watch?v=Ql-PccvRrgU",
+]

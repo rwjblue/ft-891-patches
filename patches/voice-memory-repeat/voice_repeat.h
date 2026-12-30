@@ -16,26 +16,30 @@
 
 #define VMR_MAGIC                 0x5652u /* 'VR' cold-boot guard */
 #define VMR_CFG_RAM_MAGIC         0x5644u /* 'VD' FRAM-loaded cache guard */
-#define VMR_FRAM_TAG              0x56u   /* 'V' */
-#define VMR_FRAM_VER              0x01u
+#define VMR_FRAM_TAG_V1           0x56u   /* 'V' (legacy v1) */
+#define VMR_FRAM_VER_V1           0x01u
+#define VMR_FRAM_TAG_V2           0x57u   /* 'W' (v2) */
 
 #define VMR_DELAY_1S              0u
 #define VMR_DELAY_2S              1u
 #define VMR_DELAY_3S              2u
 #define VMR_DELAY_4S              3u
 #define VMR_DELAY_5S              4u
-#define VMR_DELAY_8S              5u
-#define VMR_DELAY_10S             6u
-#define VMR_DELAY_15S             7u
-#define VMR_DELAY_20S             8u
-#define VMR_DELAY_30S             9u
-#define VMR_DELAY_45S             10u
-#define VMR_DELAY_60S             11u
-#define VMR_DELAY_90S             12u
-#define VMR_DELAY_2M              13u
-#define VMR_DELAY_3M              14u
-#define VMR_DELAY_5M              15u
-#define VMR_DELAY_COUNT           16u
+#define VMR_DELAY_6S              5u
+#define VMR_DELAY_7S              6u
+#define VMR_DELAY_8S              7u
+#define VMR_DELAY_9S              8u
+#define VMR_DELAY_10S             9u
+#define VMR_DELAY_15S             10u
+#define VMR_DELAY_20S             11u
+#define VMR_DELAY_30S             12u
+#define VMR_DELAY_45S             13u
+#define VMR_DELAY_60S             14u
+#define VMR_DELAY_90S             15u
+#define VMR_DELAY_2M              16u
+#define VMR_DELAY_3M              17u
+#define VMR_DELAY_5M              18u
+#define VMR_DELAY_COUNT           19u
 #define VMR_DELAY_DEFAULT         VMR_DELAY_5S
 
 #define VMR_REPEATS_INF_OPT       0u
@@ -65,6 +69,7 @@
 #define VMR_START_TIMEOUT_TICKS   250u   /* 2.5 s to reach confirmed TX */
 #define VMR_PLAY_TIMEOUT_TICKS    2500u  /* 25.0 s max single playback (20 s slot + margin) */
 #define VMR_WAIT_RX_TIMEOUT_TICKS 300u   /* 3.0 s max TX->RX teardown */
+#define VMR_PB_OFF_NOTICE_TICKS   150u   /* 1.5 s brief PB OFF top-right banner */
 #define VMR_SUB_TICKS_PER_SEC     100u   /* 100 x 10 ms = 1 s */
 
 #define VMR_FLIST_CH1             25u
@@ -92,12 +97,13 @@ typedef struct {
     uint8_t listen_sub;
     uint8_t eof_seen;
     uint8_t arm_hold_mask;           /* debounced_key_matrix[0] bit for held arming key */
+    uint8_t notice_ticks;            /* 150..0 x 10 ms countdown for brief PB OFF banner */
 
     /* Menu 19-18/19-19 RAM cache (0xFF9598..0xFF959C) + simulated FRAM (0x5ECC..0x5ED0) */
     uint16_t cfg_magic;
-    uint8_t delay_preset;            /* 0..15 */
+    uint8_t delay_preset;            /* 0..18 */
     uint8_t repeat_limit;            /* 0=INF, 1..10 */
-    uint8_t fram[4];                 /* persisted 4 B tagged record ('V', 0x01, packed, ~packed) */
+    uint8_t fram[4];                 /* persisted 4 B v2 record ('W', delay, repeats, csum) */
     uint16_t fram_read_calls;
     uint16_t fram_write_calls;
 
@@ -157,21 +163,41 @@ typedef struct {
 } vmr_state_t;
 
 static const uint16_t VMR_DELAY_SECS_TABLE[VMR_DELAY_COUNT] = {
-    1u, 2u, 3u, 4u, 5u, 8u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
+    1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
 };
+
+static inline uint8_t vmr_fram_v2_checksum(uint8_t delay_preset, uint8_t repeat_limit) {
+    return (uint8_t)(~(VMR_FRAM_TAG_V2 ^ delay_preset ^ repeat_limit));
+}
 
 static inline void vmr_cfg_ensure_loaded(vmr_state_t *s) {
     if (s->cfg_magic == VMR_CFG_RAM_MAGIC) return;
     s->fram_read_calls++;
     uint8_t preset = VMR_DELAY_DEFAULT;
     uint8_t repeats = VMR_REPEATS_DEFAULT;
-    if (s->fram[0] == VMR_FRAM_TAG &&
-        s->fram[1] == VMR_FRAM_VER &&
-        s->fram[3] == (uint8_t)(~s->fram[2])) {
+    if (s->fram[0] == VMR_FRAM_TAG_V2) {
+        uint8_t d = s->fram[1];
+        uint8_t r = s->fram[2];
+        if (d < VMR_DELAY_COUNT &&
+            r < VMR_REPEATS_COUNT &&
+            s->fram[3] == vmr_fram_v2_checksum(d, r)) {
+            preset = d;
+            repeats = r;
+        }
+    } else if (s->fram[0] == VMR_FRAM_TAG_V1 &&
+               s->fram[1] == VMR_FRAM_VER_V1 &&
+               s->fram[3] == (uint8_t)(~s->fram[2])) {
         uint8_t packed = s->fram[2];
         uint8_t rep = (uint8_t)(packed >> 4);
         if (rep < VMR_REPEATS_COUNT) {
-            preset = (uint8_t)(packed & 0x0fu);
+            uint8_t d1 = (uint8_t)(packed & 0x0fu);
+            if (d1 < 5u) {
+                preset = d1;
+            } else if (d1 == 5u) {
+                preset = VMR_DELAY_8S; /* 5 -> 7 (+2) */
+            } else {
+                preset = (uint8_t)(d1 + 3u); /* 6..15 -> 9..18 (+3) */
+            }
             repeats = rep;
         }
     }
@@ -183,13 +209,12 @@ static inline void vmr_cfg_ensure_loaded(vmr_state_t *s) {
 static inline void vmr_cfg_save_fram(vmr_state_t *s) {
     uint8_t preset = (s->delay_preset < VMR_DELAY_COUNT) ? s->delay_preset : VMR_DELAY_DEFAULT;
     uint8_t repeats = (s->repeat_limit < VMR_REPEATS_COUNT) ? s->repeat_limit : VMR_REPEATS_DEFAULT;
-    uint8_t packed = (uint8_t)((repeats << 4) | preset);
     s->delay_preset = preset;
     s->repeat_limit = repeats;
-    s->fram[0] = VMR_FRAM_TAG;
-    s->fram[1] = VMR_FRAM_VER;
-    s->fram[2] = packed;
-    s->fram[3] = (uint8_t)(~packed);
+    s->fram[0] = VMR_FRAM_TAG_V2;
+    s->fram[1] = preset;
+    s->fram[2] = repeats;
+    s->fram[3] = vmr_fram_v2_checksum(preset, repeats);
     s->fram_write_calls++;
 }
 
@@ -248,6 +273,7 @@ static inline void vmr_reset_ram(vmr_state_t *s) {
     s->listen_sub = 0u;
     s->eof_seen = VMR_EOF_NONE;
     s->arm_hold_mask = 0u;
+    s->notice_ticks = 0u;
 }
 
 static inline void vmr_ensure_init(vmr_state_t *s) {
@@ -256,9 +282,8 @@ static inline void vmr_ensure_init(vmr_state_t *s) {
     }
 }
 
-static inline int vmr_common_guards_ok(const vmr_state_t *s) {
+static inline int vmr_common_guards_no_pb_ok(const vmr_state_t *s) {
     if ((s->operating_mode & 0x0fu) >= 2u) return 0; /* LSB(0) / USB(1) only */
-    if ((s->ssb_mode_option_flags & 0x02u) == 0u) return 0; /* F-LIST PB must be ON */
     if ((s->proc_eq_and_split_flags & 0x10u) != 0u) return 0; /* simplex only */
     if ((s->panel_link_flags & 0x80u) == 0u) return 0; /* one frame retry (bit 4) isn't a disconnect */
     if ((s->dsp_link_flags & 0x80u) == 0u) return 0;
@@ -284,15 +309,41 @@ static inline int vmr_common_guards_ok(const vmr_state_t *s) {
     return 1;
 }
 
-static inline int vmr_can_start(const vmr_state_t *s) {
-    if (!vmr_common_guards_ok(s)) return 0;
+static inline int vmr_common_guards_ok(const vmr_state_t *s) {
+    if ((s->ssb_mode_option_flags & 0x02u) == 0u) return 0; /* F-LIST PB must be ON */
+    return vmr_common_guards_no_pb_ok(s);
+}
+
+static inline int vmr_start_guards_ok(const vmr_state_t *s) {
     if (s->tx_rx_seq_state != 0u) return 0;
     if ((s->wait_display_flags & FT891_GUARD_WAIT_TX) != 0u) return 0;
     if ((s->io_phdr & FT891_GUARD_PHDR_TX) != 0u) return 0;
     if ((s->mox_flags & FT891_GUARD_MOX) != 0u) return 0;
     if ((s->dvs_dsp_ack_flags & 0xe0u) != 0u) return 0;
+    return 1;
+}
+
+static inline int vmr_can_start(const vmr_state_t *s) {
+    if (!vmr_common_guards_ok(s)) return 0;
+    if (!vmr_start_guards_ok(s)) return 0;
     if (!s->tx_band_allowed) return 0;
     return 1;
+}
+
+static inline uint8_t vmr_key_to_hold_mask(uint8_t key) {
+    return (key == VMR_KEY_A) ? 0x04u : (key == VMR_KEY_B) ? 0x08u : 0x20u;
+}
+
+static inline uint8_t vmr_any_other_key_down(vmr_state_t *s) {
+    uint8_t k0 = s->debounced_key_matrix[0];
+    if (s->arm_hold_mask != 0u) {
+        if ((k0 & s->arm_hold_mask) == 0u) {
+            s->arm_hold_mask = 0u;
+        } else {
+            k0 &= (uint8_t)~s->arm_hold_mask;
+        }
+    }
+    return (uint8_t)(k0 | s->debounced_key_matrix[1] | s->debounced_key_matrix[2] | s->debounced_key_matrix[3]);
 }
 
 /* Cancel armed repeat immediately; stop DVS only if owned by our channel. */
@@ -306,6 +357,7 @@ static inline void vmr_abort(vmr_state_t *s) {
     s->listen_sub = 0u;
     s->repeats_remaining = 0u;
     s->arm_hold_mask = 0u;
+    s->notice_ticks = 0u;
     if (was_armed &&
         (s->dvs_dsp_ack_flags & 0x80u) != 0u &&
         s->dvs_channel_state == (uint8_t)(owned_ch + 6u)) {
@@ -319,6 +371,7 @@ static inline void vmr_abort(vmr_state_t *s) {
 
 static inline void vmr_trigger_dvs(vmr_state_t *s, uint8_t ch) {
     s->eof_seen = VMR_EOF_NONE;
+    s->notice_ticks = 0u;
     s->state = VMR_STATE_REQUEST_START;
     s->phase_ticks = VMR_START_TIMEOUT_TICKS;
     s->keyer_or_dvs_sel_ch = ch;
@@ -334,6 +387,13 @@ static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
     vmr_ensure_init(s);
     vmr_cfg_ensure_loaded(s);
     if (ch > 4u || s->state != VMR_STATE_IDLE || !vmr_can_start(s)) {
+        if (ch <= 4u && s->state == VMR_STATE_IDLE &&
+            (s->ssb_mode_option_flags & 0x02u) == 0u &&
+            vmr_common_guards_no_pb_ok(s) &&
+            vmr_start_guards_ok(s)) {
+            s->notice_ticks = VMR_PB_OFF_NOTICE_TICKS;
+            s->arm_hold_mask = vmr_key_to_hold_mask(key);
+        }
         s->error_beeps++;
         return 0;
     }
@@ -344,7 +404,7 @@ static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
     s->snap_rx_hz = s->rx_hz;
     uint8_t lim = vmr_get_repeat_limit(s);
     s->repeats_remaining = (lim == 0u) ? VMR_REPEATS_INF : lim;
-    s->arm_hold_mask = (key == VMR_KEY_A) ? 0x04u : (key == VMR_KEY_B) ? 0x08u : 0x20u;
+    s->arm_hold_mask = vmr_key_to_hold_mask(key);
     vmr_trigger_dvs(s, ch);
     s->confirm_beeps++;
     return 1;
@@ -380,6 +440,11 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
             }
         }
         return 0u;
+    }
+
+    if (phase == 0u || phase == 3u) {
+        s->notice_ticks = 0u;
+        s->arm_hold_mask = 0u;
     }
 
     int sk_slot = (key == VMR_KEY_A) ? 0 : (key == VMR_KEY_B) ? 1 : (key == VMR_KEY_C) ? 2 : -1;
@@ -440,8 +505,11 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
 /* Key Bus turn[3] callback: cancel armed repeat on MULTI rotation, fall through. */
 static inline uint8_t vmr_turn(vmr_state_t *s) {
     vmr_ensure_init(s);
+    s->notice_ticks = 0u;
     if (s->state != VMR_STATE_IDLE) {
         vmr_abort(s);
+    } else {
+        s->arm_hold_mask = 0u;
     }
     return 0u;
 }
@@ -462,26 +530,31 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
     }
     vmr_ensure_init(s);
     if (event == VMR_EVENT_CANCEL || event == VMR_EVENT_CLEANUP) {
-        if (s->state != VMR_STATE_IDLE) {
-            vmr_abort(s);
-        }
+        vmr_abort(s);
         s->pending_press = 0u;
         return;
     }
-    if (event != VMR_EVENT_TICK || s->state == VMR_STATE_IDLE) {
+    if (event != VMR_EVENT_TICK) {
+        return;
+    }
+    if (s->state == VMR_STATE_IDLE) {
+        if (s->notice_ticks == 0u) return;
+        if ((s->ssb_mode_option_flags & 0x02u) != 0u ||
+            !vmr_common_guards_no_pb_ok(s) ||
+            !vmr_start_guards_ok(s) ||
+            vmr_any_other_key_down(s) != 0u) {
+            s->notice_ticks = 0u;
+            s->arm_hold_mask = 0u;
+            return;
+        }
+        if (--s->notice_ticks == 0u) {
+            s->arm_hold_mask = 0u;
+        }
         return;
     }
 
     /* Continuous safety & context checks while armed. */
-    uint8_t k0 = s->debounced_key_matrix[0];
-    if (s->arm_hold_mask != 0u) {
-        if ((k0 & s->arm_hold_mask) == 0u) {
-            s->arm_hold_mask = 0u;
-        } else {
-            k0 &= (uint8_t)~s->arm_hold_mask;
-        }
-    }
-    if ((k0 | s->debounced_key_matrix[1] | s->debounced_key_matrix[2] | s->debounced_key_matrix[3]) != 0u) {
+    if (vmr_any_other_key_down(s) != 0u) {
         vmr_abort(s);
         return;
     }
@@ -606,7 +679,10 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
  */
 static inline int vmr_display_frame(const vmr_state_t *s, uint8_t frame[183]) {
     if (frame[0] != 0x20u) return 0;
-    if (s->magic != VMR_MAGIC || s->state == VMR_STATE_IDLE || s->state > VMR_STATE_LISTEN) {
+    if (s->magic != VMR_MAGIC || s->state > VMR_STATE_LISTEN) {
+        return 0;
+    }
+    if (s->state == VMR_STATE_IDLE && s->notice_ticks == 0u) {
         return 0;
     }
     if ((s->radio_mode_flags & 0x80u) != 0u) return 0;
@@ -618,9 +694,18 @@ static inline int vmr_display_frame(const vmr_state_t *s, uint8_t frame[183]) {
 
     uint8_t flags = frame[8]; /* payload[7] = op_overlay_flags */
     if ((flags & 0x10u) != 0u) return 0;
-    if (s->state >= VMR_STATE_WAIT_RX && (flags & 0x04u) != 0u) return 0;
+    if ((s->state == VMR_STATE_IDLE || s->state >= VMR_STATE_WAIT_RX) && (flags & 0x04u) != 0u) {
+        return 0;
+    }
 
-    if (s->state == VMR_STATE_LISTEN) {
+    if (s->state == VMR_STATE_IDLE) {
+        frame[163] = 'P';
+        frame[164] = 'B';
+        frame[165] = ' ';
+        frame[166] = 'O';
+        frame[167] = 'F';
+        frame[168] = 'F';
+    } else if (s->state == VMR_STATE_LISTEN) {
         uint16_t secs = s->listen_secs;
         if (secs >= 60u) {
             uint8_t mins = (uint8_t)(secs / 60u);
