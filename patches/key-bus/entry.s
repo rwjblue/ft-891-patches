@@ -12,15 +12,19 @@
 ;   0x402c0..0x402df  turn[0..7]            (r0l=raw magnitude, r0h=0 forward/4 reverse)
 ;
 ; Built-in [F] ergonomics on the normal operating screen (RX, no menu/popup/list):
-;   - Quick tap [F] (< 250 ms, key_hold_timer > 150) -> stock F-LIST.
-;   - Hold [F] >= 250 ms (key_hold_timer <= 150 or second 1 s phase):
-;       * Calls all populated f_preview[0..7] callbacks with er2 = payload base
-;         (0xff2494: sub_freq_flags=+36, sub_text_line=+41, softkey_0..3=+100/+106/+112/+118).
-;       * Extends Menu long-hold from 1.0 s to 2.0 s by reloading key_hold_timer = 200
-;         once on the first 1.0 s expiry (kb_f_hold_flags = 1).
-;       * Releasing [F] between 250 ms and 2.0 s without pressing another key
-;         quietly cancels the preview (suppresses accidental F-LIST).
-;       * Holding [F] to 2.0 s opens stock numbered Menu.
+;   - When NO f_chord[0..31] or f_preview[0..7] slot is populated:
+;       * Preserves stock 1.0 s [F] Menu long-hold and stock < 1.0 s F-LIST
+;         release timing (no 2.0 s reload, no 250 ms peek-and-cancel, no preview).
+;   - When ANY f_chord[0..31] or f_preview[0..7] slot is populated:
+;       * Quick tap [F] (< 250 ms, key_hold_timer > 150) -> stock F-LIST.
+;       * Hold [F] >= 250 ms (key_hold_timer <= 150 or second 1 s phase):
+;           - Calls all populated f_preview[0..7] callbacks with er2 = payload base
+;             (0xff2494: sub_freq_flags=+36, sub_text_line=+41, softkey_0..3=+100/+106/+112/+118).
+;           - Extends Menu long-hold from 1.0 s to 2.0 s by reloading key_hold_timer = 200
+;             once on the first 1.0 s expiry (kb_f_hold_flags = 1).
+;           - Releasing [F] between 250 ms and 2.0 s without pressing another key
+;             quietly cancels the preview (suppresses accidental F-LIST).
+;           - Holding [F] to 2.0 s opens stock numbered Menu.
 ;
 ; Handler ABI:
 ;   Key/chord handlers: r0l = key index (0..31; second key for f_chord).
@@ -94,6 +98,29 @@ kb_is_normal_screen:
 ; Chords can also bind in Menu or F-LIST, but never on secondary screens.
 kb_allows_shift:
 	RX_GUARD_CALL_PRESERVE_ER23 kb_shift_guards, kb_rx_guard_walk
+	rts
+
+; ---------------------------------------------------------------------------
+; Internal helper: kb_has_f_shift_consumers
+;   Scans contiguous key_bus_f_chord_table (32 slots, 0x40200..0x4027f) and
+;   key_bus_f_preview_table (8 slots, 0x40280..0x4029f). Returns r0l = 1 if
+;   any 32-bit slot is neither 0x00000000 nor 0xffffffff, else 0.
+;   Preserves er1, er2, er4..er6 (er2 holds the payload pointer in preview).
+; ---------------------------------------------------------------------------
+kb_has_f_shift_consumers:
+	mov.l	#key_bus_f_chord_table, er3
+.Lhfs_loop:
+	mov.l	@er3+, er0
+	beq	.Lhfs_next:8
+	inc.l	#1, er0
+	bne	.Lhfs_yes:8
+.Lhfs_next:
+	cmp.l	#key_bus_f_preview_table + 32, er3
+	bne	.Lhfs_loop:8
+	sub.b	r0l, r0l
+	rts
+.Lhfs_yes:
+	mov.b	#1, r0l
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -302,7 +329,10 @@ _kb_short_release:
 	bne	.Lsr_consumed:16
 
 	; Peek-and-cancel: releasing [F] after >= 250 ms on the normal screen
-	; cancels the Shift preview quietly instead of opening F-LIST.
+	; cancels the Shift preview quietly instead of opening F-LIST, only
+	; when at least one [F]-Shift consumer (f_chord or f_preview) is installed.
+	; Keep stock guard order before the table scan so quick < 250 ms [F] taps
+	; and non-normal screens pay zero scan cost.
 	mov.b	@active_key_code:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lsr_stock:16
@@ -312,6 +342,10 @@ _kb_short_release:
 	beq	.Lsr_clear_stock:16
 
 	jsr	@kb_f_past_preview:24
+	cmp.b	#0, r0l
+	beq	.Lsr_clear_stock:16
+
+	bsr	kb_has_f_shift_consumers:16
 	cmp.b	#0, r0l
 	beq	.Lsr_clear_stock:16
 
@@ -350,6 +384,7 @@ _kb_long_hold:
 	bne	.Lkb_handled:16
 
 	; Extend [F] Menu long-hold from 1.0 s to 2.0 s on the normal screen
+	; only when at least one [F]-Shift consumer (f_chord or f_preview) is installed.
 	mov.b	@active_key_code:24, r0l
 	cmp.b	#1, r0l
 	bne	.Llh_disp:16
@@ -361,6 +396,10 @@ _kb_long_hold:
 	mov.b	@kb_f_hold_flags:24, r0l
 	cmp.b	#0, r0l
 	bne	.Llh_clear_disp:16
+
+	bsr	kb_has_f_shift_consumers:16
+	cmp.b	#0, r0l
+	beq	.Llh_clear_disp:16
 
 	; First 1.0 s tick: arm second 1.0 s phase and stay in state 1
 	mov.b	#1, r0l
@@ -462,7 +501,9 @@ _kb_softkey_preview:
 	cmp.b	#0, r0l
 	beq	.Lkb_handled:16
 
-	; er2 = payload_base (er2_after_slot3 - 124)
+	; er2 = payload_base (er2_after_slot3 - 124). When no f_preview handler
+	; is installed, the 8-slot loop below skips all erased/null slots without
+	; invoking callbacks (cheaper than scanning all 40 Shift slots first).
 	sub.l	#124, er2
 	mov.l	#key_bus_f_preview_table, er3
 

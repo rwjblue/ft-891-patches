@@ -1,0 +1,8 @@
+audience = "operator"
+section = "Fixed"
+mods = ["key-bus"]
+summary = "Preserve stock 1.0 s `[F]` Menu long-hold and `< 1.0 s` `F-LIST` release timing in `key-bus` (`1.1.2`) when no `[F]`-Shift mod (`menu-favorites`, `softkey-pages`, `shift-multi`, or another `f_chord`/`f_preview` consumer) is installed; the 2.0 s `[F]` hold, 250 ms peek-and-cancel, and live Shift preview remain active whenever any `[F]`-Shift mod is present. Simulator tested only."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/376",
+  "https://www.youtube.com/watch?v=Ql-PccvRrgU",
+]

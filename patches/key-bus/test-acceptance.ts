@@ -34,6 +34,43 @@ export class PluginReleaseTests extends RadioTestCase {
     assert.equal(this.ram(0xff200f)[0] & 1, 1);
   }
 
+  test_shift_consumer_enables_peek_cancel_and_two_second_menu_hold(): void {
+    this.assertOnOperatingScreen();
+
+    // Holding [F] inside the 250 ms .. 2.0 s window shows Shift preview and
+    // quietly cancels on release without opening F-LIST or Menu.
+    this.hold(
+      "F",
+      () => {
+        this.assertOnOperatingScreen();
+        this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
+      },
+      { holdMs: 550 },
+    );
+    this.assertOnOperatingScreen();
+    assert.equal(this.inFlist(), false);
+    assert.equal(this.menuState().open, false);
+
+    // 1.2 s (stock threshold) must NOT open Menu yet; kb_f_hold_flags arms phase 2.
+    this.hold(
+      "F",
+      () => {
+        assert.equal(this.menuState().open, false);
+        assert.equal(this.ram(0xff9016)[0], 1);
+      },
+      { holdMs: 1200 },
+    );
+    this.assertOnOperatingScreen();
+    assert.equal(this.ram(0xff9016)[0], 0);
+
+    // Holding past 2.0 s opens the numbered Menu cleanly.
+    this.longHold("F", { holdMs: 2250 });
+    this.assertInMenu(null, { editing: false });
+    assert.equal(this.ram(0xff9016)[0], 0);
+    this.tap("F");
+    this.assertOnOperatingScreen();
+  }
+
   testDocScreenshot(): void {
     this.cat("FA014200000;MD02;");
     this.assertOnOperatingScreen();
@@ -59,44 +96,42 @@ export class KeyBusAcceptanceTests extends RadioTestCase {
     this.assertInFlist();
   }
 
-  test_hold_f_peek_and_cancel_returns_without_opening_flist_or_menu(): void {
+  test_mid_hold_f_opens_flist_without_peek_cancel(): void {
     this.assertOnOperatingScreen();
     const before = this.softkeys();
 
-    // Hold [F] inside the 250 ms .. 2.0 s Shift-preview window, then release.
-    this.hold("F", () => {
-      this.assertOnOperatingScreen();
-      // With no plugins installed, soft keys stay non-inverted stock labels.
-      assert.deepEqual(
-        this.softkeys().map(k => k.label),
-        before.map(k => k.label),
-      );
-      assert.ok(
-        this.softkeys()
-          .slice(0, 3)
-          .every(k => !k.inverted),
-      );
-    });
-
-    this.assertOnOperatingScreen();
-    assert.equal(this.inFlist(), false);
-    assert.equal(this.menuState().open, false);
-  }
-
-  test_long_hold_f_two_seconds_opens_numbered_menu(): void {
-    this.assertOnOperatingScreen();
-    // 1.2 s (stock hold threshold) should NOT yet open Menu because key-bus extends it to 2.0 s.
+    // Without any [F]-Shift consumers installed, holding [F] for 550 ms keeps
+    // stock labels and releasing still opens stock F-LIST (no peek-and-cancel).
     this.hold(
       "F",
       () => {
-        assert.equal(this.menuState().open, false);
+        this.assertOnOperatingScreen();
+        assert.deepEqual(
+          this.softkeys().map(k => k.label),
+          before.map(k => k.label),
+        );
+        assert.ok(
+          this.softkeys()
+            .slice(0, 3)
+            .every(k => !k.inverted),
+        );
+        assert.equal(this.ram(0xff9016)[0], 0);
       },
-      { holdMs: 1200 },
+      { holdMs: 550 },
     );
 
-    // Holding past 2.0 s opens the numbered Menu cleanly.
-    this.longHold("F", { holdMs: 2250 });
+    this.assertInFlist();
+    assert.equal(this.ram(0xff9016)[0], 0);
+  }
+
+  test_long_hold_f_preserves_stock_one_second_menu_hold(): void {
+    this.assertOnOperatingScreen();
+
+    // Without any [F]-Shift consumers installed, holding [F] past the stock
+    // 1.0 s threshold opens the numbered Menu immediately (no 2.0 s reload).
+    this.longHold("F", { holdMs: 1200 });
     this.assertInMenu(null, { editing: false });
+    assert.equal(this.ram(0xff9016)[0], 0);
 
     // Quick-tapping [F] exits Menu back to the operating screen.
     this.tap("F");
