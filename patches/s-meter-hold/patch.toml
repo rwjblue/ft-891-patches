@@ -44,7 +44,7 @@ release = "01-10"
 address = 0x4d500
 sources = ["entry.s"]
 over = "erased"
-size = 920
+size = 1208
 
 [[target.main.hook]]
 address = 0x2b3da

@@ -39,6 +39,6 @@ operating screen. The 0x15C6 observer uses the stock elapsed delta and
 freezes the peak on display TX, including split. A hidden badge still
 expires. Returning to RX starts a new history.
 
-MAIN code: 920 bytes at `0x4D500`. Volatile state: 64 bytes at `0xFF8F50` + 4-byte Menu cache at `0xFF9558`. FRAM: 2 bytes at `0x5B72..0x5B73`. Menu slot 8 (`19-09` / `0x51020`).
+MAIN code: 1208 bytes at `0x4D500`. Volatile state: 64 bytes at `0xFF8F50` + 4-byte Menu cache at `0xFF9558`. FRAM: 2 bytes at `0x5B72..0x5B73`. Menu slot 8 (`19-09` / `0x51020`).
 
 Suggested by Sebastián Delmont (KI2D). [Issue #144](https://github.com/rwjblue/ft-891-patches/issues/144) · [Checks](bench-card.md)

@@ -63,6 +63,13 @@ _sleep_main_idle:
 .Lmain_call_stock:
 	jsr	@frequency_tx_task:24
 
+	; Fast bailout if a 1 ms TGI0A tick already arrived during this pass so
+	; late/10 ms/frame-rebuild catch-up passes start the next pass immediately.
+	mov.b	@main_dial_counter:24, r0l
+	mov.b	@main_tick_prev_isr_count:24, r0h
+	cmp.b	r0h, r0l
+	bne	.Lmain_skip
+
 	; Keep active TX/RX sequencing (CW QSK, PTT, tuner) at full speed
 	mov.b	@tx_rx_seq_state:24, r0l
 	bne	.Lmain_skip
@@ -78,25 +85,15 @@ _sleep_main_idle:
 	bne	.Lmain_skip
 
 	; Transmit pending PANEL ACK immediately (panel_link_flags bit 5)
-	mov.b	@panel_link_flags:24, r0l
-	btst	#5, r0l
+	btst	#5, @panel_link_flags:24
 	bne	.Lmain_skip
 
 	; Stay awake if SCI2 (DSP), SCI4 (CAT), or SCI5 (PANEL) has RDRF set
-	mov.b	@io_ssr_2:24, r0l
-	btst	#6, r0l
+	btst	#6, @io_ssr_2:24
 	bne	.Lmain_skip
-	mov.b	@io_ssr_4:24, r0l
-	btst	#6, r0l
+	btst	#6, @io_ssr_4:24
 	bne	.Lmain_skip
-	mov.b	@io_ssr_5:24, r0l
-	btst	#6, r0l
-	bne	.Lmain_skip
-
-	; Stay awake if a 1 ms TGI0A tick arrived since scheduler_update_ticks
-	mov.b	@main_dial_counter:24, r0l
-	mov.b	@main_tick_prev_isr_count:24, r0h
-	cmp.b	r0h, r0l
+	btst	#6, @io_ssr_5:24
 	bne	.Lmain_skip
 
 	; First idle pass (post-boot): apply SCKCR = 0x0112 (Iphi = Pphi = 22.12 MHz,
@@ -115,20 +112,15 @@ _sleep_main_idle:
 .Lmain_clk_done:
 
 	; Stop idle SCI6 (FC-50 external tuner, MSTPC14) when wait_timer_flags bit 0 == 0
-	mov.b	@wait_timer_flags:24, r0l
-	btst	#0, r0l
+	btst	#0, @wait_timer_flags:24
 	bne	.Lmain_sci6_done:8
-	mov.b	@main_io_mstpcrc_hi:24, r0l
-	btst	#6, r0l
+	btst	#6, @main_io_mstpcrc_hi:24
 	bne	.Lmain_sci6_done:8
-	or.b	#0x40, r0l
-	mov.b	r0l, @main_io_mstpcrc_hi:24
+	bset	#6, @main_io_mstpcrc_hi:24
 .Lmain_sci6_done:
 
 	; Clear SBYCR.SSBY (bit 7) so SLEEP enters CPU Sleep mode (peripherals on)
-	mov.b	@main_io_sbycr:24, r0l
-	and.b	#0x7f, r0l
-	mov.b	r0l, @main_io_sbycr:24
+	bclr	#7, @main_io_sbycr:24
 
 	mov.l	@er7+, er0
 	sleep

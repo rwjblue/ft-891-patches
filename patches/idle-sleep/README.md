@@ -37,7 +37,7 @@ Both stock firmwares leave `SCKCR = 0x0010` (`Iφ = 44.24 MHz`, `Pφ = 22.12 MHz
 | Resource | Usage | Notes |
 | --- | --- | --- |
 | MAIN `01-10` hooks | `0x0015F2` (`jsr frequency_tx_task`), `0x02E3F2` (`jmp` at `tuner_sci6_init`) | Tail of `main_task_loop` + external tuner `SCI6` init prologue; clear of `eco-dim`, `lifecycle-bus`, `softkey-pages`, `modekeys`, and all meter hooks. |
-| MAIN `01-10` cave | `0x50800`–`0x508F7` (248 B) | High erased arena between `band-badge` and `eco-dim` (`0x50A00`). |
+| MAIN `01-10` cave | `0x50800`–`0x508F3` (244 B) | High erased arena between `band-badge` and `eco-dim` (`0x50A00`). |
 | PANEL `01-01` hooks | `0x007C7A` (`jsr key_input_entry`), `0x001074` (`jsr delay_40_iters`) | Idle loop tail + confirmed `vector_irq0` power-loss branch. |
 | PANEL `01-01` cave | `0x10A00`–`0x10A9B` (156 B) | High erased arena between `swr-replay` and `eco-dim` (`0x10B00`). |
 | RAM / FRAM | `0 B` MAIN RAM, `0 B` PANEL RAM, `0 B` FRAM | Completely stateless. |

@@ -17,7 +17,7 @@ release = "01-10"
 address = 0x50800
 sources = ["main_entry.s"]
 over = "erased"
-size = 248
+size = 244
 
 # main_task_loop (0x0015b6) tail: jsr frequency_tx_task (0x017bba) before bra 0x0015b6
 [[target.main.hook]]

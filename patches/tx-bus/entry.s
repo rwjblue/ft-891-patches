@@ -125,10 +125,25 @@ _txb_seq_poll:
 	jsr	@tx_poll_data_ptt:24
 
 	mov.l	er0, @-er7
-	mov.l	er1, @-er7
-
-	jsr	@txb_ensure_init:24
+	; Fast path on quiet RX: initialized, no active/draining request, and
+	; no tagged stop-notice countdown running.
+	mov.w	@txb_ram_magic:24, r0
+	cmp.w	#0x5154, r0
+	bne	.Lsp_init:8
 	mov.b	@txb_active:24, r0l
+	bne	.Lsp_slow:8
+	mov.b	@txb_ticks:24, r0h
+	bmi	.Lsp_slow:8
+.Lsp_ret0:
+	mov.l	@er7+, er0
+	rts
+
+.Lsp_init:
+	bsr	txb_ensure_init:16
+	bra	.Lsp_ret0:8
+
+.Lsp_slow:
+	mov.l	er1, @-er7
 	btst	#0, r0l
 	bne	.Lsp_active
 	; The idle/draining Quick Tune notice is tagged; a dropped request
@@ -176,8 +191,7 @@ _txb_seq_poll:
 	bne	.Lsp_interrupt:16
 
 	mov.b	@cat_control_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lsp_interrupt:16
+	bmi	.Lsp_interrupt:16
 
 	; Stock can suppress chord callbacks while a key owns the opening
 	; gesture. Catch a second key here (allowing only monotonic release of
@@ -209,12 +223,10 @@ _txb_seq_poll:
 	bne	.Lsp_abort:8
 
 	mov.b	@wait_tuner_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lsp_abort:8
+	bmi	.Lsp_abort:8
 
 	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x80, r0l
-	bne	.Lsp_abort:8
+	bmi	.Lsp_abort:8
 
 	; Abort if TX sequencer entered lockout (states 10 or 11).
 	mov.b	@tx_rx_seq_state:24, r0l
@@ -227,11 +239,9 @@ _txb_seq_poll:
 	beq	.Lsp_key:8
 
 	mov.w	@txb_ticks:24, r0
-	cmp.w	#0, r0
 	beq	.Lsp_timeout
 	dec.w	#1, r0
 	mov.w	r0, @txb_ticks:24
-	cmp.w	#0, r0
 	beq	.Lsp_timeout
 	jsr	@txb_scan_burst_tick:24
 	bne	.Lsp_timeout
@@ -257,7 +267,7 @@ _txb_seq_poll:
 .Lsp_timeout:
 	mov.b	#QT_TIMEOUT, r0l
 .Lsp_stop:
-	jsr	@txb_stop:24
+	bsr	txb_stop:8
 .Lsp_unlock:
 	; Task 2 may update the DAC before the sequencer runs again. Only
 	; release the lock after stock has finished TX (including DCS tail).
@@ -267,8 +277,7 @@ _txb_seq_poll:
 	and.b	#0x06, r0l
 	bne	.Lsp_done:8
 	mov.b	@wait_display_flags:24, r0l
-	btst	#7, r0l
-	bne	.Lsp_done:8
+	bmi	.Lsp_done:8
 	sub.b	r0l, r0l
 	mov.b	r0l, @txb_active:24
 	jsr	@txb_scan_clr_meta:24
@@ -303,7 +312,9 @@ _txb_power_cap:
 	jsr	@tx_power_cap_10w_for_tuner:24
 
 	mov.w	r0, @-er7
-	jsr	@txb_ensure_init:24
+	mov.w	@txb_ram_magic:24, r0
+	cmp.w	#0x5154, r0
+	bne	.Lpc_init:8
 	mov.b	@txb_active:24, r0l
 	btst	#1, r0l
 	beq	.Lpc_restore:8
@@ -334,6 +345,8 @@ _txb_power_cap:
 	mov.w @er7+, r1
 	rts
 
+.Lpc_init:
+	bsr	txb_ensure_init:16
 .Lpc_restore:
 	mov.w	@er7+, r0
 .Lpc_done:

@@ -45,7 +45,7 @@ release = "01-10"
 address = 0x4d200
 sources = ["entry.s"]
 over = "erased"
-size = 552
+size = 596
 
 [[target.main.place]]
 address = 0x52400

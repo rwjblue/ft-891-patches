@@ -43,7 +43,7 @@ Timer callbacks must be bounded. They run before the rest of the main loop.
 
 ## Footprint
 
-158 bytes of code at [0x48220, 0x482BE), 32 reserved slot bytes and two
+190 bytes of code at [0x48220, 0x482DE), 32 reserved slot bytes and two
 RAM bytes at [0xFF9090, 0xFF9092) for initialized and pending reason. No
 FRAM. The wrapper adds one return address during stock, then saves 30 bytes
 and uses two 4-byte calls through callback entry (38 bytes additional,
