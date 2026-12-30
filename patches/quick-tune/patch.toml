@@ -1,6 +1,6 @@
 name = "FT-891 Quick Tune Carrier"
-version = "2.5.0"
-note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: 5–10 W ceiling with AUTO (stable low SWR or 10 s) or 2–20 s fixed (Menu 19-11/12, defaults 5 W / AUTO), live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, Menu Bus, SWR Meter, TX Bus 0.6 and Display Bus 0.1. Simulator only."
+version = "2.6.0"
+note = "Press MULTI on MODS > QTUNE or an assigned plain key for a CW carrier request: 5–10 W ceiling with AUTO (stable low SWR or 30 s) or 2–30 s fixed (Menu 19-11/12, defaults 5 W / AUTO), live SWR, countdown and stop feedback. Press again to stop. Requires Function Pages 0.5, Key Bus 1.1, Menu Bus, SWR Meter, TX Bus 0.9 and Display Bus 0.1. Simulator only."
 requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
 
 [[menu_items]]
@@ -19,8 +19,8 @@ menu = "19-12"
 descriptor = "qt_time_desc"
 title = "QTUNE TIME"
 kind = "enum"
-default = 6
-summary = "AUTO stops on steady low indicated SWR or after 10 seconds. Fixed times ignore low readings. Press again to cancel."
+default = 8
+summary = "AUTO stops on steady low indicated SWR or after 30 seconds. Fixed times ignore low readings. Press again to cancel."
 options = [
   { value = 0, label = "2s", description = "Fixed 2-second CW carrier (ignores low SWR)." },
   { value = 1, label = "3s", description = "Fixed 3-second CW carrier (ignores low SWR)." },
@@ -28,7 +28,9 @@ options = [
   { value = 3, label = "10s", description = "Fixed 10-second CW carrier (ignores low SWR)." },
   { value = 4, label = "15s", description = "Fixed 15-second CW carrier (ignores low SWR)." },
   { value = 5, label = "20s", description = "Fixed 20-second CW carrier (ignores low SWR)." },
-  { value = 6, label = "AUTO", description = "Stop early on steady low SWR (<= 1.5:1) or time out after 10 seconds (default)." },
+  { value = 6, label = "25s", description = "Fixed 25-second CW carrier (ignores low SWR)." },
+  { value = 7, label = "30s", description = "Fixed 30-second CW carrier (ignores low SWR)." },
+  { value = 8, label = "AUTO", description = "Stop early on steady low SWR (<= 1.5:1) or time out after 30 seconds (default)." },
 ]
 
 [[actions]]
@@ -61,7 +63,7 @@ release = "01-10"
 address = 0x4a000
 sources = ["entry.s", "tool.s", "display.s", "menu.s", "auto.s"]
 over = "erased"
-size = 1372
+size = 1412
 
 [[target.main.ptr]]
 address = 0x51028

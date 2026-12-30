@@ -6,9 +6,11 @@
 	.global qt_settings, qt_power_desc, qt_time_desc
 	.equ CACHE_MAGIC, 0x514d
 	.equ RECORD, 0x5b78
-	.equ VERSION, 0xa6
-	.equ DEFAULT_TIME, 6
-	.equ LAST_TIME, 6
+	.equ VERSION, 0xa7
+	.equ LEGACY_VERSION, 0xa6
+	.equ LEGACY_LAST_TIME, 6
+	.equ DEFAULT_TIME, 8
+	.equ LAST_TIME, 8
 
 ; Integrity byte covers both nibbles uniquely for all legal pairs.
 ; r0h = watts, r0l = preset, result in r1l.
@@ -29,21 +31,32 @@
 	mov.w #4, r2
 	mov.l er7, er3
 	jsr @fram_read_block:24
-	mov.b @er7, r0l
-	cmp.b #VERSION, r0l
+	mov.b @er7, r1h
+	mov.b #LAST_TIME, r2l
+	cmp.b #VERSION, r1h
+	beq .Lvalidate
+	cmp.b #LEGACY_VERSION, r1h
 	bne .Ldefault
+	mov.b #LEGACY_LAST_TIME, r2l
+.Lvalidate:
 	mov.b @(1:16, er7), r0h
 	mov.b @(2:16, er7), r0l
 	cmp.b #5, r0h
 	blo .Ldefault
 	cmp.b #10, r0h
 	bhi .Ldefault
-	cmp.b #LAST_TIME, r0l
+	cmp.b r2l, r0l
 	bhi .Ldefault
 	bsr .Lcheck:16
-	mov.b @(3:16, er7), r1h
-	cmp.b r1l, r1h
-	beq .Lstore
+	mov.b @(3:16, er7), r2h
+	cmp.b r1l, r2h
+	bne .Ldefault
+	cmp.b #LEGACY_VERSION, r1h
+	bne .Lstore
+	cmp.b #LEGACY_LAST_TIME, r0l
+	bne .Lstore
+	mov.b #DEFAULT_TIME, r0l
+	bra .Lstore
 .Ldefault:
 	mov.w #0x0500+DEFAULT_TIME, r0
 .Lstore:
@@ -114,6 +127,6 @@ qt_time_ops:
 	MENU_BUS_DESC qt_power_desc, MB_KIND_INT, 5, 5, 10, 1, 0, qt_power_ops, "QTUNE PWR (W)  "
 	MENU_BUS_DESC qt_time_desc, MB_KIND_ENUM, DEFAULT_TIME, 0, LAST_TIME, 1, qt_labels, qt_time_ops, "QTUNE TIME     "
 qt_labels:
-	.ascii "2s        3s        5s        10s       15s       20s       AUTO      "
+	.ascii "2s        3s        5s        10s       15s       20s       25s       30s       AUTO      "
 qt_seconds:
-	.byte 2, 3, 5, 10, 15, 20, 10, 0  ; AUTO has a 10 s limit; pad to even size
+	.byte 2, 3, 5, 10, 15, 20, 25, 30, 30, 0  ; AUTO has a 30 s limit; pad to even size

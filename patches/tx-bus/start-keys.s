@@ -75,7 +75,7 @@ txb_start_guards:
 	RX_GUARDS_CHORD_BASE
 	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
 	RX_GUARD_ENTRY panel_tx_trigger_flags, 0x80
-	RX_GUARD_ENTRY swr_display_flags, 0x50
+	RX_GUARD_ENTRY swr_display_flags, 0x40
 	RX_GUARD_ENTRY radio_mode_flags, 0x89
 	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0

@@ -143,15 +143,23 @@ int main(void) {
     txb_on_seq_poll(&s);
     assert(!s.active);
 
-    /* Hi-SWR (bit 4) aborts Quick Tune (Owner 1), but Sweep (Owner 2 at 5 W)
-     * tolerates stock Hi-SWR bits 3..4 while still aborting on bit 6 PLL alarm. */
+    /* Both Quick Tune (Owner 1, 5-10 W) and SWR Sweep (Owner 2, 5 W) tolerate
+     * stock Hi-SWR bits 3..4 (at start and during TX) so ATU tuning hunts and
+     * high-SWR sweep points complete, while still rejecting and aborting on
+     * bit 6 hardware PLL/SWR alarm. */
     s.tx_band_allowed = 1u;
     s.held_keys = 1u;
-    s.swr_display_flags = 0u;
+    s.swr_display_flags = 0x40u; /* hardware alarm blocks start */
+    assert(txb_can_start(&s, TXB_QUICK_TUNE, 0) == 0u);
+    s.swr_display_flags = 0x10u; /* latched Hi-SWR does not block start */
+    assert(txb_can_start(&s, TXB_QUICK_TUNE, 0) == 1u);
     txb_run_rx(&s, TXB_QUICK_TUNE);
     assert(txb_status(&s, TXB_QUICK_TUNE) == 3u);
     s.tx_rx_seq_state = 3u;
-    s.swr_display_flags = 0x10u;
+    s.swr_display_flags = 0x18u; /* stock >= 5.0:1 bits 4..3 */
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_QUICK_TUNE) == 3u);
+    s.swr_display_flags = 0x40u; /* hardware PLL/SWR alarm bit 6 */
     txb_on_seq_poll(&s);
     assert(txb_status(&s, TXB_QUICK_TUNE) == 2u);
     s.tx_rx_seq_state = 0u;
@@ -161,6 +169,9 @@ int main(void) {
 
     s.held_keys = 0u;
     s.io_porti = 0xfdu;
+    s.swr_display_flags = 0x40u;
+    assert(txb_start_scan_hold(&s) == 0u);
+    s.swr_display_flags = 0x10u;
     assert(txb_start_scan_hold(&s) == 1u);
     s.tx_rx_seq_state = 3u;
     s.io_phdr = 0x06u;
@@ -173,6 +184,16 @@ int main(void) {
     s.tx_rx_seq_state = 0u;
     s.io_phdr = 0x00u;
     s.swr_display_flags = 0u;
+    txb_on_seq_poll(&s);
+    assert(!s.active);
+
+    /* Configured Quick Tune accepts 2..30 s (0.9) and rejects 31 s. */
+    s.held_keys = 1u;
+    txb_start(&s, TXB_QUICK_TUNE, 0, 10u, 31u);
+    assert(!s.active);
+    txb_start(&s, TXB_QUICK_TUNE, 0, 10u, 30u);
+    assert(txb_status(&s, TXB_QUICK_TUNE) == 3u && s.ticks == 3000u);
+    txb_cancel(&s, TXB_QUICK_TUNE);
     txb_on_seq_poll(&s);
     assert(!s.active);
     return 0;

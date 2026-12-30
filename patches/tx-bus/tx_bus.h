@@ -90,7 +90,7 @@ static inline uint8_t txb_can_start(const txb_state_t *s, uint8_t owner, int sho
         (s->panel_link & 0x90u) != 0x80u) return 0u;
     if ((s->panel_test_mode_flags & FT891_GUARD_PANEL_TEST) ||
         (s->panel_tx_trigger_flags & FT891_GUARD_PANEL_TX_TRIGGER)) return 0u;
-    if ((s->swr_display_flags & 0x50u) != 0u) return 0u;
+    if ((s->swr_display_flags & FT891_GUARD_SWR_HW_FAULT) != 0u) return 0u;
     if (!ft891_tx_idle_ok(
             s->wait_display_flags,
             s->tx_rx_seq_state,
@@ -117,7 +117,7 @@ static inline uint8_t txb_can_start(const txb_state_t *s, uint8_t owner, int sho
 /* Function Pages calls RUN_RX synchronously after closing the grid. */
 static inline void txb_start(txb_state_t *s, uint8_t owner, int shortcut,
                              uint8_t watts, uint8_t seconds) {
-    if (watts < 5 || watts > 10 || seconds < 2 || seconds > 20) return;
+    if (watts < 5 || watts > 10 || seconds < 2 || seconds > 30) return;
     if (owner != TXB_QUICK_TUNE && owner != TXB_SCAN) return;
     txb_ensure_init(s);
     if (!txb_can_start(s, owner, shortcut)) return;
@@ -209,7 +209,7 @@ static inline void txb_on_seq_poll(txb_state_t *s) {
         (s->held_keys & (s->held_keys - 1u)) ||
         (s->debounced_key_matrix_1 & 0x18u) != 0u ||
         s->panel_enc1_raw != s->enc1_snap ||
-        (s->swr_display_flags & ((s->active & TXB_SCAN_FLAG) ? 0x40u : 0x50u)) != 0u ||
+        (s->swr_display_flags & FT891_GUARD_SWR_HW_FAULT) != 0u ||
         (s->atas_active_and_tx_flags & 0xb0u) != 0u ||
         (s->wait_tuner_flags & 0x80u) != 0u ||
         (s->radio_mode_flags & 0x80u) != 0u ||

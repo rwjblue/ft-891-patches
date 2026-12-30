@@ -227,7 +227,7 @@ in the client manifest, not as overlapping physical RAM allocations. The
 - [Quick Tune](quick-tune/README.md) replaces **F + A/B** with **MODS → QTUNE**.
   Pressing MULTI once requests a timed CW carrier immediately. There is no
   confirmation screen. Set the power ceiling and duration in Menu 19-11 and
-  19-12. AUTO stops early on steady low SWR or times out after 10 seconds.
+  19-12. AUTO stops early on steady low SWR or times out after 30 seconds.
   Press MULTI again to cancel.
 - [SWR Audio Tone](swr-tone/README.md) adds an optional local falling-pitch SWR
   audio cue (`480 Hz` at `1.0:1` up to `1040 Hz` at `4.0:1+`) shared across
@@ -314,7 +314,7 @@ conflict is declared, not that every combination has been tested.
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 948 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
-| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.5.0` | Simulator tested | MAIN: 1372 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.6.0` | Simulator tested | MAIN: 1412 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 920 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `1.0.0` | Radio tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
@@ -330,7 +330,7 @@ conflict is declared, not that every combination has been tested.
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 4576 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1236 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
 | [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | — |
-| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.8.1` | Simulator tested | MAIN: 1660 | 10 | 0 | — | — |
+| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.9.0` | Simulator tested | MAIN: 1644 | 10 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
@@ -366,7 +366,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
 | `19-10` | `EX1910` | [`cw-decode`](cw-decode/patch.toml) | `CW DECODE` | `enum` | `OFF` | OFF, SEND, RECEIVE, BOTH |
 | `19-11` | `EX1911` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE PWR (W)` | `int` | `5 W` | 5–10 W |
-| `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, AUTO |
+| `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, 25s, 30s, AUTO |
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
 | `19-15` | `EX1915` | [`vfo-accel`](vfo-accel/patch.toml) | `VFO ACCEL` | `bool` | `OFF` | OFF, ON |

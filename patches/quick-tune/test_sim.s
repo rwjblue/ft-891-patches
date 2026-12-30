@@ -102,7 +102,7 @@ _main:
 	cmp.b	#1, r0l
 	bne	.Lfail2:16
 
-	; 3. In-band selection activates with 1000 ticks and enc1 snapshot
+	; 3. In-band selection activates with 3000 ticks (default AUTO 30s) and enc1 snapshot
 	mov.b	#1, r0l
 	mov.b	r0l, @stub_band_ok:24
 	mov.b	#0x37, r0l
@@ -117,7 +117,7 @@ _main:
 	cmp.b	#3, r0l
 	bne	.Lfail3:16
 	mov.w	@txb_ticks:24, r0
-	cmp.w	#1000, r0
+	cmp.w	#3000, r0
 	bne	.Lfail3:16
 	mov.b	@txb_enc1_snap:24, r0l
 	cmp.b	#0x37, r0l
@@ -255,6 +255,10 @@ _main:
 	mov.b #3, r0l
 	mov.b r0l, @qt_cfg+3:24
 	select_tool
+	countdown 3000, 0x33307320 ; "30s "
+	countdown 2901, 0x33307320 ; "30s "
+	countdown 2900, 0x32397320 ; "29s "
+	countdown 2500, 0x32357320 ; "25s "
 	countdown 2000, 0x32307320 ; "20s "
 	countdown 1900, 0x31397320 ; "19s "
 	countdown 1001, 0x31317320 ; "11s "
@@ -354,10 +358,12 @@ _main:
 	jsr @_txb_seq_poll:24
 	mov.b @txb_active:24, r0l
 	bne .Lbad_select:16
-	; Plain C starts cleanly and aborts immediately when F is added.
+	; Plain C starts cleanly with 30 s (index 7) and aborts immediately when F is added.
+	mov.w #0x0907, r0
+	mov.w r0, @qt_cfg+2:24
 	shortcut 0x20000000, 3
 	mov.w @txb_ticks:24, r0
-	cmp.w #2000, r0
+	cmp.w #3000, r0
 	bne .Lbad_select:16
 	mov.b #100, r0l
 	jsr @_txb_power_cap:24
@@ -369,9 +375,62 @@ _main:
 	mov.b @txb_active:24, r0l
 	bne .Lbad_select:16
 
+	; Transient stock Hi-SWR (0x18 = bits 4..3) during AUTO keeps TX keyed,
+	; yields top-center display to stock Hi-SWR, and blocks STABLE qualification
+	; until cleared; hardware alarm (0x40 = bit 6) still aborts immediately.
+	mov.w #0x0508, r0
+	mov.w r0, @qt_cfg+2:24
+	shortcut 0x04000000, 3
+	mov.w @txb_ticks:24, r0
+	cmp.w #3000, r0
+	bne .Lbad_auto:16
+	mov.b #3, r0l
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b #4, r0l
+	mov.b r0l, @io_phdr:24
+	mov.b #128, r0l
+	mov.b r0l, @wait_display_flags:24
+	mov.b r0l, @scale_low:24
+	mov.b #100, r0l
+	mov.b r0l, @forward:24
+	mov.b #20, r0l
+	mov.b r0l, @reflected:24
+	mov.b #0x18, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b #110, r4l
+	bsr .Lmeters:16
+	mov.b @txb_active:24, r0l
+	cmp.b #3, r0l               ; still keyed through transient Hi-SWR
+	bne .Lbad_auto:16
+	mov.b @qt_auto+8:24, r0l
+	bne .Lbad_auto:16           ; LOW cleared -> never declared STABLE
+	sub.b r0l, r0l
+	mov.b r0l, @fake_payload+7:24
+	mov.l #fake_payload-1, er1
+	jsr @_qt_operating_text:24
+	mov.b @fake_payload+7:24, r0l
+	bne .Lbad_auto:16           ; yielded to stock Hi-SWR overlay
+	; Hardware alarm bit 6 still aborts immediately -> draining (2) + STOPPED (-4).
+	mov.b #0x40, r0l
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.b @txb_active:24, r0l
+	cmp.b #2, r0l
+	bne .Lbad_auto:16
+	mov.w #0x0103, r0
+	jsr @tx_call:24
+	cmp.w #-4, r0
+	bne .Lbad_auto:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b r0l, @io_phdr:24
+	mov.b r0l, @wait_display_flags:24
+	jsr @_txb_seq_poll:24
+
 	; Synthetic meter ticks, including ISR byte wrap. A skipped meter
 	; update must discard a nearly complete window, not reuse the pair.
-	mov.w #0x0506, r0
+	mov.w #0x0508, r0
 	mov.w r0, @qt_cfg+2:24
 	shortcut 0x04000000, 3
 	mov.b #3, r0l
@@ -403,6 +462,39 @@ _main:
 	bne .Lbad_auto:16
 	mov.b @txb_active:24, r0l
 	cmp.b #2, r0l
+	bne .Lbad_auto:16
+	; Legacy 0xa6 FRAM migration: 8 W fixed 10 s (index 3) stays 3;
+	; 8 W AUTO (legacy index 6) migrates to index 8 (AUTO 30 s);
+	; legacy index 7 is invalid for 0xa6 and falls back to default (5 W / AUTO 8).
+	sub.w r0, r0
+	mov.w r0, @qt_cfg:24           ; invalidate RAM cache
+	mov.l #0xa608037c, er0         ; ~((8<<4)|3) = 0x7c
+	mov.l er0, @qt_record:24
+	jsr @qt_settings:24
+	cmp.w #0x080a, r1              ; 8 W, 10 s
+	bne .Lbad_auto:16
+	mov.b @qt_cfg+3:24, r0l
+	cmp.b #3, r0l
+	bne .Lbad_auto:16
+	sub.w r0, r0
+	mov.w r0, @qt_cfg:24
+	mov.l #0xa6080679, er0         ; ~((8<<4)|6) = 0x79 -> migrates 6 -> 8
+	mov.l er0, @qt_record:24
+	jsr @qt_settings:24
+	cmp.w #0x081e, r1              ; 8 W, 30 s (AUTO)
+	bne .Lbad_auto:16
+	mov.b @qt_cfg+3:24, r0l
+	cmp.b #8, r0l
+	bne .Lbad_auto:16
+	sub.w r0, r0
+	mov.w r0, @qt_cfg:24
+	mov.l #0xa6080778, er0         ; index 7 illegal in legacy 0xa6 -> defaults
+	mov.l er0, @qt_record:24
+	jsr @qt_settings:24
+	cmp.w #0x051e, r1              ; default 5 W, 30 s (AUTO)
+	bne .Lbad_auto:16
+	mov.b @qt_cfg+3:24, r0l
+	cmp.b #8, r0l
 	bne .Lbad_auto:16
 	sub.b r0l, r0l
 	rts
