@@ -547,7 +547,8 @@ export class SoftkeyPagesAcceptanceTests extends RadioTestCase {
   }
 
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD02;");
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, settleMs: 800 });
     this.assertOnOperatingScreen();
     this.assertSoftkeys(["WDH", "SFT", "DNF"], { board: "panel" });
     const p1Fb = Uint8Array.from(this.lcd());

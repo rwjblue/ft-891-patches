@@ -171,10 +171,12 @@ export class Us60mVfoAcceptance extends RadioTestCase {
   testDocScreenshot(): void {
     this.cat("PC050;MD03;", { waitMs: 150 });
     this.cat("FA005358500;", { waitMs: 150 });
+    this.setMeters({ smeter: 12, settleMs: 800 });
     assert.ok(bytesContains(this.badges(), BADGE_9W));
     const subbandFb = Uint8Array.from(this.lcd());
 
     this.cat("FA005332000;", { waitMs: 150 });
+    this.advance(180);
     assert.ok(bytesContains(this.badges(), BADGE_CH1));
     const ch1Fb = Uint8Array.from(this.lcd());
 

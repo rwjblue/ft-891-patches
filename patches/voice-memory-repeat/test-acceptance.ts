@@ -811,6 +811,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
 
   testDocScreenshot(): void {
     this.setupUsbSimplex(5, { pbOn: false });
+    this.setMeters({ smeter: 12, settleMs: 180 });
     this.assignChToSoftkey("CH1", "A");
     this.longHold("A", { holdMs: 1150, settleMs: 250 });
     this.assertTopRightBanner("PB OFF");

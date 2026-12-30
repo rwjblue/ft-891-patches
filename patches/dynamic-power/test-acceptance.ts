@@ -220,7 +220,8 @@ export class DynamicPowerFullStackTests extends RadioTestCase {
   }
 
   testDocScreenshot(): void {
-    this.#setBandMode("FA014200000;", "MD02;");
+    this.#setBandMode("FA014230000;", "MD02;");
+    this.setMeters({ smeter: 12, settleMs: 180 });
     this.highlightMod("PWR  ");
     this.tap("MULTI");
     this.#assertLivePower("AUTO:HF SSB", 50);

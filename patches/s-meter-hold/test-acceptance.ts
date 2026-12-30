@@ -165,8 +165,10 @@ class ReceivePeakBase extends RadioTestCase {
 
 export class ReceivePeak extends ReceivePeakBase {
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD04;NA01;FS1;", { waitMs: 200 });
-    this.setMeters({ smeter: 148, settleMs: 350 });
+    // Lower smeter before changing mode/freq so retuning clears boot's default 0x20 (+60) peak.
+    this.setMeters({ smeter: 14, fwdPower: 0xc0, revPower: 0x06, settleMs: 800 });
+    this.cat("FA014230000;MD02;NA01;FS1;", { waitMs: 200 });
+    this.advance(350);
     this.ptt(true);
     const payload = this.operatingPayload({ board: "panel" });
     assert.deepEqual(payload.subarray(88, 92), latin1Bytes("\xc0NAR"));

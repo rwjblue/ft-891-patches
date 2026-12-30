@@ -1,5 +1,7 @@
 # VFO Dial Steps (`vfo-dial-steps`)
 
+![RadioSim FT-891 LCD showing stock Menu 14-02 SSB DIAL STEP (10Hz/1kHz), 14-03 AM DIAL STEP (50Hz), and 14-05 CW/RTTY/DATA DIAL STEP (10Hz/1kHz)](../../docs/screenshots/vfo-dial-steps.png)
+
 Extends the main VFO tuning step choices in Menu **`14-02`** (`SSB DIAL STEP`), Menu **`14-03`** (`AM DIAL STEP`), and Menu **`14-05`** (`CW/RTTY/DATA DIAL STEP`) with **`50Hz`**, **`100Hz`**, and **`10Hz/1kHz`** options.
 
 With **`[FAST]`** enabled, **`50Hz`** tunes in exact **`500 Hz`** grid-snapped steps and **`100Hz`** or **`10Hz/1kHz`** tunes in exact **`1 kHz`** grid-snapped steps—making it easy to cruise SSB, AM, CW, and DATA calling frequencies without staring at the display.

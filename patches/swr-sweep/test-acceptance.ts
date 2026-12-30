@@ -736,8 +736,10 @@ export class AutomaticScan extends ScanStack {
       this.advance(5);
       const gate = this.gate();
       if (gate && !wasGate) {
+        // Resonant dipole curve on the 1-3 SWR scale (edges ~2.5-2.7:1, unique 1.1:1 minimum at idx=17).
         const d = idx - 17;
-        const rev = Math.min(55, 8 + Math.round(d * d * 0.14));
+        const slope = d < 0 ? 0.115 : 0.068;
+        const rev = d === 0 ? 6 : Math.min(46, Math.round(10 + d * d * slope));
         this.setMeters({ fwdPower: 100, revPower: rev, settleMs: 0 });
         idx += 1;
       }
@@ -746,6 +748,8 @@ export class AutomaticScan extends ScanStack {
     }
     assert.equal(idx, 41);
     this.advance(350);
+    // Move review cursor onto the right slope so LOW (14.185) and CUR (14.255) are distinct.
+    this.turnMulti(11, { stepMs: 25, settleMs: 250 });
     assert.deepEqual(
       this.panelRam(GRID + 2, 6),
       new Uint8Array([...Buffer.from("SPLT1", "ascii"), 0]),

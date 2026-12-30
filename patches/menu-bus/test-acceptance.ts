@@ -341,13 +341,33 @@ class MenuBusProbeBase extends RadioTestCase {
   }
 }
 
-export class MenuBusProbe extends MenuBusProbeBase {
+export class MenuBusProbe extends MenuBusProbeBase {}
+
+export class MenuBusDocScreenshot extends RadioTestCase {
+  static override readonly patches = [
+    "key-bus",
+    "lifecycle-bus",
+    "tx-bus",
+    "swr-meter",
+    "menu-bus",
+    "atas-tune",
+    "swr-tone",
+    "scope-auto-level",
+    "eco-dim",
+  ] as const;
+
   testDocScreenshot(): void {
-    this.openMenuAt(0x9e, 3); // 18-03 LCD VERSION
-    // Step into the 4 custom 19-xx MODS rows so all 4 rows show 19-xx MODS items.
+    seedMenuCursor(this, 0x9e, 3); // 18-03 LCD VERSION
+    this.longHold("F", { holdMs: 1250 });
+    this.assertInMenu(0x9e, { editing: false });
+    // Step into the 4 real operator 19-01..19-04 MODS rows.
     for (let i = 0; i < 4; i++) {
       this.turnMulti(1);
     }
+    assert.deepEqual(readPanelMenuRow(this, 0)[0], asciiBytes("19-01"));
+    assert.deepEqual(readPanelMenuRow(this, 1)[0], asciiBytes("19-02"));
+    assert.deepEqual(readPanelMenuRow(this, 2)[0], asciiBytes("19-03"));
+    assert.deepEqual(readPanelMenuRow(this, 3)[0], asciiBytes("19-04"));
     assert.deepEqual(readPanelMenuRow(this, 0)[1], asciiBytes("MODS      "));
     this.captureScreenshot("menu-bus");
   }

@@ -203,9 +203,10 @@ class HoldBase extends RadioTestCase {
 export class Hold extends HoldBase {
   testDocScreenshot(): void {
     this.prepare();
-    this.setMeters({ fwdPower: 128, revPower: 27 });
+    this.cat("FA014230000;MD02;", { waitMs: 200 });
+    this.setMeters({ smeter: 12, fwdPower: 128, revPower: 27, settleMs: 180 });
     this.ptt(true);
-    this.ptt(false);
+    this.ptt(false, { settleMs: 350 });
     assert.deepEqual(
       this.operatingPayload({ board: "panel" }).subarray(88, 96),
       rawBytes(0x80, "SWR", 0x80, "1.5"),

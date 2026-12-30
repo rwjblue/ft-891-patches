@@ -204,17 +204,35 @@ class BadgeProbeBase extends RadioTestCase {
   }
 }
 
-export class BadgeProbe extends BadgeProbeBase {
+export class BadgeProbe extends BadgeProbeBase {}
+
+export class BadgeBusDocScreenshot extends RadioTestCase {
+  static override readonly patches = [
+    "display-bus",
+    "badge-bus",
+    "swr-meter",
+    "menu-bus",
+    "swr-hold",
+    "us-60m-vfo",
+  ] as const;
+
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD02;FS1;", { waitMs: 300 });
-    this.ptt(true, { settleMs: 350 });
-    this.ptt(false, { settleMs: 450 });
-    const shown = this.operatingPayload({ board: "panel" });
-    assert.deepEqual(shown.subarray(84, 88), badgeBytes(0xc0, "TST"));
-    assert.deepEqual(
-      shown.subarray(88, 100),
-      concatBytes(badgeBytes(0xc0, "SWR"), badgeBytes(0xc0, "1.5"), badgeBytes(0xc0, "FST")),
-    );
+    // Unity reverse scale across band groups so fwd=128, rev=27 reads 1.5:1 on swr-hold.
+    const fram = Uint8Array.from(this.sim.framBytes());
+    fram[0xdf] = 128;
+    fram[0xe3] = 128;
+    this.sim.loadFram(fram);
+    this.powerCycle();
+    this.cat("PC050;MD03;FA005358500;FS1;", { waitMs: 300 });
+    this.setMeters({ smeter: 12, fwdPower: 128, revPower: 27, settleMs: 800 });
+    this.ptt(true, { data: true, settleMs: 300 });
+    this.ptt(false, { data: true, settleMs: 500 });
+    const shown = this.operatingPayload({ board: "panel" }).subarray(56, 100);
+    assert.ok(containsBytes(shown, badgeBytes(0x80, "SWR")));
+    assert.ok(containsBytes(shown, badgeBytes(0x80, "1.5")));
+    assert.ok(containsBytes(shown, badgeBytes(0xc0, "60M")));
+    assert.ok(containsBytes(shown, badgeBytes(0xe0, "9W ")));
+    assert.ok(containsBytes(shown, badgeBytes(0xc0, "FST")));
     this.captureScreenshot("badge-bus");
   }
 }

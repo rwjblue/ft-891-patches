@@ -1,6 +1,6 @@
 # Badge Bus (MAIN 01-10, ABI 1)
 
-![RadioSim FT-891 LCD showing Badge Bus right-column placement with TST, SWR 1.5, and stock FST stacked cleanly](../../docs/screenshots/badge-bus.png)
+![RadioSim FT-891 LCD showing Badge Bus right-column placement with 60M / 9W, plain SWR 1.5, and stock FST stacked cleanly](../../docs/screenshots/badge-bus.png)
 
 `1.1.0` simulator tested (`1.0.0` radio tested on [2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md)). No new controls. Requires [Display Bus 0.2](../display-bus/README.md)
 slot 2 at 0x44308. **Build the providers and clients together**: Display Bus

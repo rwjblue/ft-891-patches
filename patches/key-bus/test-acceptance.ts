@@ -70,16 +70,37 @@ export class PluginReleaseTests extends RadioTestCase {
     this.tap("F");
     this.assertOnOperatingScreen();
   }
+}
+
+export class KeyBusDocScreenshot extends RadioTestCase {
+  static override readonly patches = [
+    "key-bus",
+    "display-bus",
+    "menu-favorites",
+    "softkey-pages",
+    "shift-multi",
+  ] as const;
 
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD02;");
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, settleMs: 800 });
     this.assertOnOperatingScreen();
     const rxFb = Uint8Array.from(this.lcd());
     let shiftFb!: Uint8Array;
-    this.hold("F", () => {
-      this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
-      shiftFb = Uint8Array.from(this.lcd());
-    });
+    this.hold(
+      "F",
+      () => {
+        assert.ok(
+          this.softkeys({ board: "panel" })
+            .slice(0, 3)
+            .every(k => k.inverted),
+        );
+        this.assertSoftkey(3, "PG2", { inverted: true, board: "panel" });
+        this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
+        shiftFb = Uint8Array.from(this.lcd());
+      },
+      { holdMs: 560 },
+    );
     this.captureScreenshotStrip("key-bus", [
       { fb: rxFb, label: "Normal RX" },
       { fb: shiftFb, label: "Hold [F] (Shift preview)" },
