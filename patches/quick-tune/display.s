@@ -42,12 +42,12 @@ _qt_operating_text:
 	mov.b #'s', r2h
 	cmp.b #':', r2l
 	blo .Lsingle
-	mov.b #'1', r2h
-	add.b #-10, r2l
-	cmp.b #':', r2l
-	blo .Ltwo
+	mov.b #'0', r2h
+.Ltens:
 	inc.b r2h
 	add.b #-10, r2l
+	cmp.b #':', r2l
+	bhs .Ltens
 .Ltwo:
 	mov.w r2, @(TOP_CENTER+6:16, er1)
 	mov.w #0x7320, r2     ; "s "

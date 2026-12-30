@@ -196,15 +196,11 @@ _txb_seq_poll:
 	cmp.b	r1l, r0l
 	bne	.Lsp_cancel:16
 
-	; Abort on hardware PLL/SWR alarm (bit 6); also abort Quick Tune on Hi-SWR (bit 4).
-	; Owner 2 (5 W SWR Sweep) plots >= 5.0:1 points rather than aborting on bit 4.
-	mov.b	#0x50, r1l
-	btst	#2, @txb_active:24
-	beq	.Lsp_swr_mask:8
-	mov.b	#0x40, r1l
-.Lsp_swr_mask:
+	; Abort on hardware PLL/SWR alarm (bit 6). Both Quick Tune (5–10 W) and
+	; SWR Sweep (5 W) tolerate stock Hi-SWR (bit 4) so ATU tuning hunts and
+	; high-SWR sweep points complete while stock ALC protects the finals.
 	mov.b	@swr_display_flags:24, r0l
-	and.b	r1l, r0l
+	and.b	#0x40, r0l
 	bne	.Lsp_abort:8
 
 	; Abort if ATAS (queued/active/TX, not bit 6 selected), FC-50, or Service Alignment Mode becomes active.
@@ -356,7 +352,7 @@ _txb_power_cap:
 	bhi .Lno:16
 	cmp.b #2, r1l
 	blo .Lno:16
-	cmp.b #20, r1l
+	cmp.b #30, r1l
 	bhi .Lno:16
 	; Normalize to the original guarded start operations.
 	cmp.b #5, r0l

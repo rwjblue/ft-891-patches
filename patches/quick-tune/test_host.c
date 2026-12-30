@@ -170,18 +170,19 @@ static void test_modal_key_and_all_aborts(void) {
     assert(s.active == 0u);
     assert((s.cw_spot_flags & 0x02u) != 0u);
 
-    /* Hi-SWR flag (bit 4) and SWR/PLL alarm (bit 6) abort immediately. */
+    /* Transient stock Hi-SWR (bit 4) does not abort Quick Tune (allows external
+     * ATU relay hunts to finish under stock ALC); hardware SWR/PLL alarm (bit 6)
+     * still aborts immediately. */
     s = make_idle_state();
     start(&s);
-    s.swr_display_flags = 0x10u;
+    s.swr_display_flags = 0x18u;
     txb_on_seq_poll(&s);
-    assert(s.active == 0u);
-
-    s = make_idle_state();
-    start(&s);
+    assert(s.active == (TXB_REQUEST | TXB_POWER_LOCK));
+    assert((s.cw_spot_flags & 0x02u) != 0u);
     s.swr_display_flags = 0x40u;
     txb_on_seq_poll(&s);
     assert(s.active == 0u);
+    assert((s.cw_spot_flags & 0x02u) == 0u);
 
     /* Sequencer lockout (state 10) aborts cleanly. */
     s = make_idle_state();
@@ -269,7 +270,7 @@ static void test_power_lock_survives_concurrent_tx_and_teardown(void) {
 }
 
 static void test_settings(void) {
-    static const uint8_t seconds[] = {2, 3, 5, 10, 15, 20};
+    static const uint8_t seconds[] = {2, 3, 5, 10, 15, 20, 25, 30};
     for (unsigned i = 0; i < sizeof(seconds); i++) {
         for (uint8_t w = 5; w <= 10; w++) {
             txb_state_t s = make_idle_state();
@@ -278,7 +279,7 @@ static void test_settings(void) {
             assert(s.ticks == 100u * seconds[i]);
             assert(txb_power_cap(&s, 100) == w && txb_power_cap(&s, 5) == 5);
             txb_cancel(&s, TXB_QUICK_TUNE);
-            txb_start(&s, TXB_QUICK_TUNE, 1, 10, 20);
+            txb_start(&s, TXB_QUICK_TUNE, 1, 10, 30);
             assert(txb_power_cap(&s, 100) == w);
             s.held_keys = 0;
             txb_on_seq_poll(&s);

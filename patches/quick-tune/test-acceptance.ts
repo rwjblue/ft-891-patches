@@ -139,7 +139,8 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.assertOnOperatingScreen();
     this.advance(1400);
     assert.equal(this.dsp().txActive, true);
-    assert.ok(readU16BE(this.ram(MAIN_QT_TICKS, 2)) < 900);
+    assert.ok(readU16BE(this.ram(MAIN_QT_TICKS, 2)) < 2900);
+    assert.ok(readU16BE(this.ram(MAIN_QT_TICKS, 2)) > 2500);
     this.release("MULTI");
     assert.equal(this.dsp().txActive, true);
     this.tap("MULTI"); // a new press aborts instead of toggling back on
@@ -171,17 +172,17 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
   }
 
   test_settings_menu_cat_and_corrupt_record(): void {
-    this.assertCat("EX1911;EX1912;", "EX191105;EX19126;");
-    for (const invalid of ["EX19115;", "EX191104;", "EX191111;", "EX19127;"]) {
+    this.assertCat("EX1911;EX1912;", "EX191105;EX19128;");
+    for (const invalid of ["EX19115;", "EX191104;", "EX191111;", "EX19129;"]) {
       this.assertCat(invalid, "?;");
     }
-    this.assertCat("EX191110;EX19125;", "");
+    this.assertCat("EX191110;EX19127;", "");
     const fram = Uint8Array.from(this.sim.framBytes());
     fram[0x156] = 0x9e;
     fram[0x157] = 3;
     this.sim.loadFram(fram);
     this.powerCycle();
-    this.assertCat("EX1911;EX1912;", "EX191110;EX19125;");
+    this.assertCat("EX1911;EX1912;", "EX191110;EX19127;");
     this.longHold("F", { holdMs: 2250 });
     this.assertInMenu("18-03", { editing: false });
     const items: readonly (readonly [string, string, string])[] = [
@@ -204,17 +205,18 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.tap("F");
     assert.equal(this.dsp().txActive, false);
     this.powerCycle();
-    this.assertCat("EX1911;EX1912;", "EX191105;EX19126;");
+    this.assertCat("EX1911;EX1912;", "EX191105;EX19128;");
     fram[0x5b7b] ^= 1;
     this.sim.loadFram(fram);
     this.powerCycle();
-    this.assertCat("EX1911;EX1912;", "EX191105;EX19126;");
+    this.assertCat("EX1911;EX1912;", "EX191105;EX19128;");
     this.assertFram(0x5b78, fram.subarray(0x5b78, 0x5b7c));
   }
 
-  test_fixed_setting_from_previous_version_survives_upgrade(): void {
+  test_fixed_and_auto_settings_from_previous_version_survive_upgrade(): void {
+    // 1. Legacy 0xa6 fixed record (2.4/2.5: 8 W, 10 s = index 3) survives unchanged.
     const fram = Uint8Array.from(this.sim.framBytes());
-    fram.set([0xa6, 8, 3, 0x7c], 0x5b78); // 2.4: 8 W, 10 s
+    fram.set([0xa6, 8, 3, 0x7c], 0x5b78);
     fram[0xe3] = 128;
     this.sim.loadFram(fram);
     this.powerCycle();
@@ -225,22 +227,37 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.advance(1500);
     this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x03]));
     assert.ok(topCenter(this)?.startsWith("TUNE "));
-    this.tap("MULTI");
+    this.tap("MULTI", { settleMs: 400 });
+
+    // 2. Legacy 0xa6 AUTO record (2.5: 8 W, index 6) migrates to AUTO (index 8, 30 s).
+    fram.set([0xa6, 8, 6, 0x79], 0x5b78);
+    this.sim.loadFram(fram);
+    this.powerCycle();
+    this.assertCat("EX1911;EX1912;", "EX191108;EX19128;");
+    this.cat("FA014200000;MD02;");
+    this.setMeters({ fwdPower: 100, revPower: 50 });
+    this.startQuickTune();
+    assert.equal(topCenter(this), "AUTO 30s");
+    this.tap("MULTI", { settleMs: 400 });
   }
 
   test_configured_request_latches_both_limits(): void {
     this.#seedCalibration();
     const reference = this.#measureStockCwTargets(10);
-    this.assertCat("PC050;EX191110;EX19125;", "");
+    this.assertCat("PC050;EX191110;EX19127;", ""); // 10 W, fixed 30 s
     this.startQuickTune();
-    assert.equal(topCenter(this), "TUNE 20s");
-    this.assertCat("EX191105;EX19120;", "");
-    assert.ok(readU16BE(this.ram(MAIN_QT_TICKS, 2)) > 1500);
+    assert.equal(topCenter(this), "TUNE 30s");
+    this.assertCat("EX191105;EX19126;", ""); // edit to 5 W / 25 s mid-tune (latched next time)
+    assert.ok(readU16BE(this.ram(MAIN_QT_TICKS, 2)) > 2500);
     assert.deepEqual(
       [this.#mainU8(MAIN_TX_POWER_BIAS_B_TARGET), this.#mainU8(MAIN_TX_POWER_ALC_TARGET)],
       reference,
     );
     this.tap("MULTI", { settleMs: 400 });
+    this.startQuickTune();
+    assert.equal(topCenter(this), "TUNE 25s");
+    this.tap("MULTI", { settleMs: 400 });
+    this.assertCat("EX19120;", "");
     this.startQuickTune();
     assert.equal(topCenter(this), "TUNE 2s");
     this.advance(2000);
@@ -397,7 +414,7 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     assert.equal(this.panelRam(0xff2967, 1)[0] & 15, 2);
     assert.equal(this.panelRam(0xff2965, 1)[0], popup);
     this.assertDualTxMeter("PO", { minBar: 1 });
-    assert.equal(topCenter(this), "AUTO 10s");
+    assert.equal(topCenter(this), "AUTO 30s");
 
     // Tap any front-panel key ([F]) -> instant abort with NO F-LIST popup!
     this.tap("F", { settleMs: 350 });
@@ -415,7 +432,7 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.assertWdtHealthy({ maxMainGapMs: 150, maxPanelGapMs: 25 });
   }
 
-  test_aborts_on_vfo_dial_spin_ptt_and_ten_second_timeout(): void {
+  test_aborts_on_vfo_dial_spin_ptt_and_thirty_second_timeout(): void {
     this.cat("FA014200000;MD02;PC050;", { waitMs: 200 });
 
     // 1. VFO dial spin aborts immediately
@@ -437,14 +454,19 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.ptt(false, { settleMs: 350 });
     assert.equal(this.dsp().txActive, false);
 
-    // 3. Hard 10-second auto-stop timer drops TX without any user input
+    // 3. Hard 30-second AUTO ceiling drops TX without any user input
     this.startQuickTune();
     assert.equal(this.dsp().txActive, true);
-    this.advance(5000);
+    assert.equal(topCenter(this), "AUTO 30s");
+    this.advance(10000);
     assert.equal(this.#mainU8(MAIN_QT_ACTIVE), 3);
     assert.equal(this.dsp().txActive, true);
-    assert.equal(topCenter(this), "AUTO 5s");
-    this.advance(4000);
+    assert.equal(topCenter(this), "AUTO 20s");
+    this.advance(10000);
+    assert.equal(this.#mainU8(MAIN_QT_ACTIVE), 3);
+    assert.equal(this.dsp().txActive, true);
+    assert.equal(topCenter(this), "AUTO 10s");
+    this.advance(9000);
     assert.equal(topCenter(this), "AUTO 1s");
     assert.equal(this.dsp().txActive, true);
     this.advance(850);
@@ -457,24 +479,48 @@ export class QuickTuneAcceptanceTests extends RadioTestCase {
     this.assertWdtHealthy({ maxMainGapMs: 150, maxPanelGapMs: 25 });
   }
 
-  test_high_swr_abort_and_stock_warning_priority(): void {
+  test_transient_high_swr_survives_with_warning_priority_and_hw_alarm_aborts(): void {
     this.cat("FA014200000;MD02;");
     this.setMeters({ fwdPower: 100, revPower: 10 });
     this.startQuickTune();
-    this.setMeters({ fwdPower: 100, revPower: 90, settleMs: 150 });
-    this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x00]));
+    assert.equal(topCenter(this), "AUTO 30s");
+
+    // Transient stock Hi-SWR (>= 5.0:1 for > 60 ms sets swr_display_flags bit 4)
+    // must keep Quick Tune keyed while yielding top-center display to Hi-SWR.
+    this.setMeters({ fwdPower: 100, revPower: 90, settleMs: 250 });
+    const flags = 0xff2013;
+    assert.notEqual(this.#mainU8(flags) & 0x10, 0, "expected stock Hi-SWR bit 4");
+    this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x03]));
+    assert.equal(this.dsp().txActive, true);
+    assert.equal(topCenter(this), "Hi-SWR");
+
+    // Once SWR drops (e.g. external ATU finds a match), Hi-SWR clears and the
+    // AUTO countdown resumes without having dropped the carrier.
+    this.setMeters({ fwdPower: 100, revPower: 10, settleMs: 250 });
+    assert.equal(this.#mainU8(flags) & 0x10, 0, "expected stock Hi-SWR to clear");
+    this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x03]));
+    assert.equal(this.dsp().txActive, true);
+    assert.ok(topCenter(this)?.startsWith("AUTO "), `expected AUTO banner, got ${topCenter(this)}`);
+
+    // Hardware SWR/PLL fault alarm (swr_display_flags bit 6) still aborts immediately.
+    for (let i = 0; i < 20; i++) {
+      this.pokeMainRam(flags, new Uint8Array([this.#mainU8(flags) | 0x40]));
+      this.advance(1);
+      if ((this.#mainU8(MAIN_QT_ACTIVE) & 1) === 0) break;
+    }
+    this.waitUntil(() => this.#mainU8(MAIN_QT_ACTIVE) === 0 && !this.dsp().txActive, {
+      timeoutMs: 300,
+      pollMs: 10,
+      description: "Quick Tune abort on hardware alarm bit 6",
+    });
     this.waitUntil(() => topCenter(this) === "STOPPED", {
       timeoutMs: 200,
       pollMs: 10,
-      description: "Quick Tune STOPPED notice after Hi-SWR abort",
+      description: "Quick Tune STOPPED notice after hardware alarm abort",
     });
     assert.equal(topCenter(this), "STOPPED");
-    assert.equal(this.dsp().txActive, false);
 
-    // With no remaining RF, the genuine Hi-SWR flag can clear before the
-    // 50 ms screen task can sample it. Hold just that stock latch in the
-    // simulator while the stop notice is pending and let stock draw it.
-    const flags = 0xff2013;
+    // Hold stock Hi-SWR flag while the stop notice is pending and verify stock wins.
     for (let i = 0; i < 180; i++) {
       this.pokeMainRam(flags, new Uint8Array([this.#mainU8(flags) | 0x10]));
       this.advance(1);
@@ -589,7 +635,7 @@ export class QuickTuneAutoTests extends RadioTestCase {
     this.cat("FA014200000;MD02;");
     this.setMeters({ fwdPower: 100, revPower: reverse });
     this.startQuickTune();
-    assert.equal(topCenter(this), "AUTO 10s");
+    assert.equal(topCenter(this), "AUTO 30s");
     this.assertRam(0xff243b, new Uint8Array([100, reverse]));
     this.assertRam(QuickTuneAutoTests.AUTO, new Uint8Array([0x01]));
   }
@@ -657,6 +703,22 @@ export class QuickTuneAutoTests extends RadioTestCase {
     this.tap("MULTI");
   }
 
+  test_transient_hi_swr_hunt_blocks_stable_then_settles(): void {
+    this.#startAuto(50); // start at 3:1
+    // Simulate a cold ATU hunt pushing SWR > 5:1 (Hi-SWR) for 1.5 s.
+    this.setMeters({ fwdPower: 100, revPower: 90, settleMs: 1500 });
+    assert.notEqual(this.ram(0xff2013, 1)[0] & 0x10, 0, "expected Hi-SWR bit 4");
+    this.assertRam(MAIN_QT_ACTIVE, new Uint8Array([0x03]));
+    assert.equal(this.dsp().txActive, true);
+    assert.equal(topCenter(this), "Hi-SWR");
+    this.assertRam(QuickTuneAutoTests.AUTO + 8, new Uint8Array(2)); // LOW/HIGH cleared
+
+    // ATU finishes hunting and drops SWR to ~1.3:1 -> clears Hi-SWR, qualifies, stops STABLE.
+    this.setMeters({ fwdPower: 100, revPower: 15, settleMs: 700 });
+    assert.equal(this.dsp().txActive, false);
+    assert.equal(topCenter(this), "STABLE");
+  }
+
   testDocScreenshot(): void {
     this.#startAuto(20);
     const tuneFb = Uint8Array.from(this.lcd());
@@ -668,7 +730,7 @@ export class QuickTuneAutoTests extends RadioTestCase {
     assert.equal(this.dsp().txActive, false);
     const stableFb = Uint8Array.from(this.lcd());
     this.captureScreenshotStrip("quick-tune", [
-      { fb: tuneFb, label: "Active 5W CW tune (AUTO 10s)" },
+      { fb: tuneFb, label: "Active 5W CW tune (AUTO 30s)" },
       { fb: stableFb, label: "Auto-stopped (STABLE)" },
     ]);
   }
@@ -700,7 +762,7 @@ export class QuickTuneSweepStackTests extends RadioTestCase {
     assert.equal(this.cat("FA;"), "FA014200000;");
     this.setMeters({ fwdPower: 100, revPower: 18 });
     this.startQuickTune();
-    assert.equal(topCenter(this), "AUTO 10s");
+    assert.equal(topCenter(this), "AUTO 30s");
     this.assertDualTxMeter("PO", { minBar: 1 });
     this.tap("CLAR", { settleMs: 180 });
     assert.equal(topCenter(this), "CANCEL");

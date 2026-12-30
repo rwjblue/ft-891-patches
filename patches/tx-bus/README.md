@@ -1,7 +1,7 @@
 # MAIN TX Bus (simulator only)
 
-TX Bus 0.8.1 owns the two time-sensitive TX hooks. It adds no control,
-changes no mode and initiates nothing by itself. [Quick Tune 2.5](../quick-tune/README.md)
+TX Bus 0.9.0 owns the two time-sensitive TX hooks. It adds no control,
+changes no mode and initiates nothing by itself. [Quick Tune 2.6](../quick-tune/README.md)
 and [SWR Sweep](../swr-sweep/README.md) share the timed CW request. ATAS and ordinary TX sources remain
 stock. This isn't an RF cutoff or permission to change frequency.
 
@@ -21,7 +21,7 @@ no queue or retry.
 | 2 · cancel | Withdraw an active request, keeping the lock. Returns 2 on transition, otherwise 0. |
 | 3 · Quick Tune feedback (since 0.3) | Owner 1 only. Signed R0: positive = real ticks (10 ms each) remaining, 0 = no feedback, −1 = expired, −2 = control cancelled, −3 = competing TX, −4 = other stop, −5 = stable indication. Owner 2 and older TX Bus versions return 0. |
 | 4 · Quick Tune shortcut (since 0.4) | Owner 1 only. Same checks and result as start, but requires exactly A, B or C alone instead of MULTI. Older providers reject it. |
-| 5 / 6 · Configured Quick Tune (0.5) | Owner 1 only. Same guards as 1 / 4 respectively; R1H = watts (5–10), R1L = seconds (2–20). Reject invalid requests. Older providers return zero. |
+| 5 / 6 · Configured Quick Tune (0.5; 2–30 s since 0.9) | Owner 1 only. Same guards as 1 / 4 respectively; R1H = watts (5–10), R1L = seconds (2–30). Reject invalid requests. Older providers return zero. |
 | 7 · Stable indication (0.6) | Owner 1 requesting only. Queue an early stop for the next sequencer poll (1), otherwise return 0. Interlocks, competing inputs and expiry win. Every accepted start clears the pending flag. |
 | 8 · Start relay-held sweep pass (0.8) | Owner 2 only. Same guards as start plus `io_phdr` bits 1–2 clear and raw `io_porti` bit 0 locked. Arms a 750-pulse (7.5 s) pass ceiling and a 25-pulse (250 ms) per-point RF burst watchdog at 5 W. Returns 1 consumed, 0 refused. |
 | 9 · Blank RF gate (0.8) | Owner 2 relay-held requesting only. Asserts stock carrier blanking (`cw_spot_flags` bit 6 + blank timer) to drop `io_phdr` bit 2 while holding the TX/RX relay closed, with a 60-pulse (600 ms) blanked deadline. Returns 1 or 0. |
@@ -38,8 +38,9 @@ Keep the current state until the next sequencer poll evaluates teardown.
 
 - 0x02E670 calls stock DATA PTT polling first. Only an active request can
   add the carrier bit. Check competing inputs, warnings (hardware PLL/fault bit 6
-  for both owners, plus stock Hi-SWR bit 4 for Quick Tune; 5 W SWR Sweep tolerates
-  stock Hi-SWR bit 4 so off-resonance points plot cleanly), lockout and the
+  for both owners; both 5–10 W Quick Tune and 5 W SWR Sweep tolerate stock
+  Hi-SWR bit 4 so ATU tuning hunts and off-resonance sweep points complete while
+  stock ALC protects the finals), lockout and the
   timeout every pass (100 pulses per second for Quick Tune, 25 per legacy Sweep point, or dual 750-pulse pass / 25-pulse RF-on / 60-pulse blanked caps plus raw `io_porti` bit 0 PLL-lock supervision for relay-held Sweep). A pulse isn't a
   watchdog. The next start is refused until stock sequencer, TX/RX relay, carrier gate
   and TX indication all clear.
@@ -47,7 +48,7 @@ Keep the current state until the next sequencer poll evaluates teardown.
   request to the lower of the result and the latched ceiling.
   Legacy starts and Sweep always latch 5 W; legacy Quick Tune runs for 10 s. This is a setting, not a
   guarantee of actual output. Another TX source may keep the gate high.
-- MAIN 01-10, 1,012 bytes at `0x42500` plus 648 at `0x4DF60`, ceiling, pending
+- MAIN 01-10, 996 bytes at `0x42500` plus 648 at `0x4DF60`, ceiling, pending
   flag, and Sweep hold/burst state at `0xFF9578..0xFF957B` and the original six bytes at `0xFF9030`. While requesting, the counter and snapshot hold the timeout and
   starting dial position. After a Quick Tune stop, the counter holds a tagged
   notice lifetime and the snapshot holds its reason; neither feeds the TX

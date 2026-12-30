@@ -660,7 +660,7 @@ export class QuickShortcut extends AssignmentsTestCase {
     assert.equal(this.dsp().txActive, true);
     this.advance(1250);
     const timer = this.ram(0xff9032, 2);
-    assert.ok(((timer[0] << 8) | timer[1]) < 900);
+    assert.ok(((timer[0] << 8) | timer[1]) < 2900);
     this.press("F", { settleMs: 300 }); // Abort even with opening B held.
     this.watchRx(200);
     this.release("F");

@@ -52,7 +52,7 @@ _qt_tool:
 	mov.l er0, @qt_auto+4:24
 	mov.l er0, @qt_auto+8:24
 	mov.b @qt_cfg+3:24, r0l
-	cmp.b #6, r0l
+	cmp.b #8, r0l
 	bne .Lconsumed
 	mov.b #1, r0l
 	mov.b r0l, @qt_auto:24

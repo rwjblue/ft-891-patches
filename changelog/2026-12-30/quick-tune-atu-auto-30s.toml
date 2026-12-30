@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["quick-tune", "tx-bus"]
+summary = "Raise Quick Tune (`2.6.0`) Menu `19-12` `AUTO` timeout ceiling from 10 s to 30 s, add fixed `25s` and `30s` options (widening TX Bus `0.9.0` to `2–30 s` while migrating saved `0xa6` settings), and stop aborting Quick Tune on transient stock `Hi-SWR` (`swr_display_flags` bit 4) so external ATUs can finish cold hunts while stock ALC limits PA stress; hardware SWR/PLL fault alarms (bit 6), front-panel/dial/PTT cancels, stock `Hi-SWR` display priority, and `AUTO` `STABLE` gating all stay enforced. Simulator tested only."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/369"]

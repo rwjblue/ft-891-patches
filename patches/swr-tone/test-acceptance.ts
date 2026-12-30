@@ -343,13 +343,13 @@ export class SwrToneAcceptanceTests extends SwrToneBase {
     this.release("MULTI", { settleMs: 120 });
     this.assertCleanStopped({ expectedRxDac: stockRxDac });
 
-    // 8. Hold above the AUTO threshold through the 10 s timeout.
+    // 8. Hold above the AUTO threshold through the 30 s timeout.
     this.sim.restore(playing);
     this.setMeters({ fwdPower: 100, revPower: 30, settleMs: 0 });
     this.waitUntil(() => (this.u8(MAIN_TXB_ACTIVE) & 3) === 0, {
-      timeoutMs: 11_000,
+      timeoutMs: 31_000,
       pollMs: 50,
-      description: "Quick Tune 10 s timeout",
+      description: "Quick Tune 30 s timeout",
     });
     this.assertCleanStopped({ expectedRxDac: stockRxDac });
     this.assertWdtHealthy();
