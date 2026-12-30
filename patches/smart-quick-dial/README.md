@@ -2,6 +2,8 @@
 
 Turns `MULTI` into a sticky, mode-aware coarse VFO tuning knob without breaking soft-key controls or taking extra RAM or FRAM. Standalone `MAIN 01-10` mod (`PANEL` and `DSP` untouched); supersedes upstream `quickdial_fine` (`conflicts = ["quickdial_fine"]`). Simulator tested only.
 
+![RadioSim FT-891 LCD showing stock Menu 14-01 QUICK DIAL displaying the mode-aware AUTO default](../../docs/screenshots/smart-quick-dial.png)
+
 <!-- menu-settings:start -->
 
 ## Menu Settings

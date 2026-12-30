@@ -177,9 +177,15 @@ export class BandBadgeTests extends RadioTestCase {
   }
 
   testDocScreenshot(): void {
+    // Pre-seed the 20 m band register to 14.230.000 USB, step back to 30 m,
+    // then step up into 20 m so the toast overlays a realistic 20 m voice frequency.
     this.cat("BU0;", { waitMs: 150 }); // 40M -> 30M
     this.cat("BU0;", { waitMs: 150 }); // 30M -> 20M
-    assert.equal(this.cat("FA;"), "FA014000000;");
+    this.cat("FA014230000;MD02;", { waitMs: 150 });
+    this.cat("BD0;", { waitMs: 150 }); // 20M -> 30M
+    this.setMeters({ smeter: 12, settleMs: 180 });
+    this.cat("BU0;", { waitMs: 150 }); // 30M -> 20M
+    assert.equal(this.cat("FA;"), "FA014230000;");
     assert.equal(topCenterRaw(this), "   20M    ");
     this.captureScreenshot("band-badge");
   }

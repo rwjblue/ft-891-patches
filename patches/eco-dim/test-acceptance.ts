@@ -151,7 +151,8 @@ export class EcoDimAcceptanceTests extends EcoDimHelpers {
 
   testDocScreenshot(): void {
     this.assertOnOperatingScreen();
-    this.cat("FA014200000;MD02;");
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, settleMs: 180 });
     this.setActiveLevels(8, 6, 10, 7);
     assert.equal(this.cat("EX19041;", { waitMs: 150 }), "");
     assert.equal(this.u8(MAIN_ECO_STAGE), 0);

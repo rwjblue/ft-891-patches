@@ -4,7 +4,7 @@ Base patch for MAIN `01-10` that adds a comfortable **`[F]`-Shift layer with liv
 
 ![RadioSim FT-891 LCD strip showing normal RX screen vs holding [F] for at least 250 ms to reveal live Shift-layer preview](../../docs/screenshots/key-bus.png)
 
-*(With `key-bus` installed alone, all plugin slots stay empty and the screen remains stock; the capture above shows live preview with `shift-multi` installed.)*
+*(With `key-bus` installed alone, all plugin slots stay empty and the screen remains stock; the capture above shows live Shift preview with `menu-favorites`, `softkey-pages`, and `shift-multi` installed.)*
 
 > **Partial radio check.** On [one MAIN + PANEL build, `0CC-000QC7`](../../docs/bench-2026-12-12.md#paired-main-and-panel), the operator recalled three custom Shift favorites. A plain key and its Shift shortcut both worked on P2. This doesn't identify the installed file or verify every chord.
 >

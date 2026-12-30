@@ -1,7 +1,7 @@
 /** Acceptance tests for patches/build-version on the full dual-MCU simulator. */
 
 import assert from "node:assert/strict";
-import { RadioTestCase } from "../../tools/acceptance.ts";
+import { RadioTestCase, type AcceptanceSession } from "../../tools/acceptance.ts";
 
 // MAIN RAM addresses (MAIN 01-10)
 const MAIN_PANEL_SCREEN_STAGE_BUF = 0xff254a;
@@ -102,6 +102,27 @@ export class BuildVersionAcceptanceTests extends RadioTestCase {
     assert.ok(line3.includes("LCD"), `expected LCD in ${JSON.stringify(line3)}`);
     assert.ok(line3.includes("V01-01"), `expected V01-01 in ${JSON.stringify(line3)}`);
   }
+}
+
+export class BuildVersionDocScreenshot extends RadioTestCase {
+  static override readonly patches = ["build-version"] as const;
+
+  static override stackImages(session: AcceptanceSession): readonly [Uint8Array, Uint8Array] {
+    const [main, panel] = session.buildStack(BuildVersionDocScreenshot.patches);
+    const stamped = Uint8Array.from(main);
+    // Stamp realistic example build code (matching README.md) into _bv_menu_slot (0x43000, 10 B).
+    stamped.set(Buffer.from("0CB-000003", "ascii"), 0x43000);
+    return [stamped, panel];
+  }
+
+  #menuRow(row: number): readonly [string, string] {
+    const stage = this.ram(MAIN_PANEL_SCREEN_STAGE_BUF, 385);
+    assert.equal(stage[0], 0x40, `expected 0x40 menu frame, got 0x${stage[0].toString(16)}`);
+    const base = 1 + 182 + 2 + row * 50;
+    const label = decodeAsciiReplace(stage.subarray(base, base + 35));
+    const value = decodeAsciiReplace(stage.subarray(base + 35, base + 50));
+    return [label, value];
+  }
 
   testDocScreenshot(): void {
     // Seed saved menu cursor to 18-01 MAIN so opening Menu lands directly on 18-01.
@@ -115,7 +136,7 @@ export class BuildVersionAcceptanceTests extends RadioTestCase {
     const row = this.ram(MAIN_MENU_CURSOR_ROW, 1)[0];
     const [label, value] = this.#menuRow(row);
     assert.ok(label.includes("18-01"));
-    assert.equal(value, "000-000000     ");
+    assert.equal(value, "0CB-000003     ");
     this.captureScreenshot("build-version");
   }
 }

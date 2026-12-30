@@ -409,24 +409,26 @@ export class CwDecodeDualTxMeterCoexistence extends SendDecoderStack {
   }
 
   testDocScreenshot(): void {
+    // 15-character POTA string ("POTA DE N1RWJ K") fills all 15 RX columns and
+    // cleanly displays its 10-character tail ("DE N1RWJ K") alongside SWR on TX.
+    const demoCw = ".--. --- - .-/-.. ./-. .---- .-. .-- .---/-.-";
     this.setupCw({ paddle: true, wpm: 20, bkin: true });
     assert.equal(this.cat("SD0800;", { waitMs: 180 }), "");
-    this.setMeters({ smeter: 72, fwdPower: 0xc0, revPower: 0x0e, settleMs: 180 });
+    this.setMeters({ smeter: 12, fwdPower: 0xc0, revPower: 0x0e, settleMs: 180 });
 
-    // Send "CQ N1RWJ", then key a brief mark so PO + compact SWR bar deflect live
-    // right alongside the 6 px CW text on Page 4.
-    this.send(CALL, { dit: 60, paddle: true });
-    this.assertSent("CQ N1RWJ");
+    this.send(demoCw, { dit: 60, paddle: true });
+    this.assertSent("POTA DE N1RWJ K");
     this.cwKey({ dash: true, settleMs: 140 });
     assert.equal(this.sim.status().txLed, true);
     this.assertDualTxMeter("SWR", { minBar: 10 });
     const txSplitFb = Uint8Array.from(this.lcd());
 
-    // Return to RX (re-send clean "CQ N1RWJ" with break-in OFF for crisp RX frame).
+    // Return to RX (re-send clean 15-char string with break-in OFF for crisp RX frame).
     this.cwKey({ settleMs: 1100 });
     this.setupCw({ paddle: true, wpm: 20, bkin: false });
-    this.send(CALL, { dit: 60, paddle: true });
-    this.assertSent("CQ N1RWJ");
+    this.setMeters({ smeter: 12, settleMs: 180 });
+    this.send(demoCw, { dit: 60, paddle: true });
+    this.assertSent("POTA DE N1RWJ K");
     const rxFullFb = Uint8Array.from(this.lcd());
 
     this.captureScreenshotStrip("cw-decode", [

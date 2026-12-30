@@ -883,7 +883,8 @@ export class MenuFavoritesAcceptanceTests extends RadioTestCase {
 
   testDocScreenshot(): void {
     seedLiveFavorites(this);
-    this.cat("FA014200000;MD02;");
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, settleMs: 180 });
     let shiftFb!: Uint8Array;
     this.hold("F", () => {
       assert.ok(

@@ -74,6 +74,15 @@ export class SmartQuickDialAcceptance extends RadioTestCase {
     );
   }
 
+  testDocScreenshot(): void {
+    this.cat("EX14016;", { waitMs: 150 });
+    this.#openMenu1401();
+    const [val, isDef] = this.#curMenuValue();
+    assert.equal(val, "AUTO           ");
+    assert.equal(isDef, true);
+    this.captureScreenshot("smart-quick-dial");
+  }
+
   test_menu_14_01_labels_scroll_default_reset_cat_and_persistence(): void {
     // Stock factory byte is 2 -> 10kHz (not AUTO, so default indicator is clear)
     this.assertCat("EX1401;", "EX14012;");

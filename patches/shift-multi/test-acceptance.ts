@@ -256,7 +256,8 @@ export class ShiftMultiAcceptanceTests extends RadioTestCase {
   }
 
   testDocScreenshot(): void {
-    this.cat("FA014200000;MD02;");
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, settleMs: 800 });
     this.assertOnOperatingScreen();
     let previewFb!: Uint8Array;
     let liveFb!: Uint8Array;
@@ -265,8 +266,9 @@ export class ShiftMultiAcceptanceTests extends RadioTestCase {
       () => {
         this.assertSubLine("MLT:HF SSB PWR", { board: "panel" });
         previewFb = Uint8Array.from(this.lcd());
-        this.turnMulti(-1);
+        this.turnMulti(-15, { stepMs: 25, settleMs: 120 });
         this.assertToast("AUTO:HF SSB", { board: "panel" });
+        this.assertToast("35W", { board: "panel" });
         liveFb = Uint8Array.from(this.lcd());
       },
       { holdMs: 550 },

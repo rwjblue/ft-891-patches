@@ -220,8 +220,8 @@ export class DualTxMeterAcceptanceTests extends RadioTestCase {
 
   testDocScreenshot(): void {
     this.assertOnOperatingScreen();
-    this.cat("FA014200000;MD02;");
-    this.setMeters({ smeter: 110, fwdPower: 0xc0, revPower: 0x06, settleMs: 250 });
+    this.cat("FA014230000;MD02;");
+    this.setMeters({ smeter: 12, fwdPower: 0xc0, revPower: 0x06, settleMs: 800 });
     const rxFb = Uint8Array.from(this.lcd());
 
     this.ptt(true, { settleMs: 400 });

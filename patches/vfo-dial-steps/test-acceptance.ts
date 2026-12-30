@@ -78,6 +78,18 @@ export class VfoDialStepsAcceptance extends RadioTestCase {
     return [value, isDefault];
   }
 
+  testDocScreenshot(): void {
+    this.cat("EX14025;EX14032;EX14055;", { waitMs: 150 });
+    // Scroll down to 14-05 then back up to 14-02 so all three extended TUNING rows
+    // (14-02 SSB, 14-03 AM, 14-05 CW/RTTY/DATA) appear together on one menu screen.
+    this.#openMenuItem(MENU_INDEX_1405);
+    this.#openMenuItem(MENU_INDEX_1402);
+    const [val, isDef] = this.#activeMenuValue();
+    assert.equal(val, "10Hz/1kHz      ");
+    assert.equal(isDef, false);
+    this.captureScreenshot("vfo-dial-steps");
+  }
+
   test_cat_ex_read_write_rejection_and_rollback_invariants(): void {
     // Stock defaults on fresh boot: 14-02=2 (10Hz), 14-03=0 (10Hz), 14-05=1 (5Hz)
     assert.equal(this.cat("EX1402;"), "EX14022;");
