@@ -1,0 +1,8 @@
+audience = "operator"
+section = "Changed"
+mods = ["swr-replay", "swr-sweep", "swr-plot"]
+summary = "Pair bottom-row SWR plot readouts with matching triangle glyphs (`▲LOW` / `▲MIN` matching the lower upward marker and inverted `[▼CUR]` matching the upper downward cursor marker) in `swr-replay` (`0.5.0`), and populate live tuner path status in `swr-sweep` (`0.8.1`) and `swr-plot` (`0.2.1`) so the header shows `ATAS` when Menu `16-15 = ATAS`, `TNR OFF` for `OFF`/`LAMP`, `TNR BYP`/`TNR IN` for a detected FC-50, and `TNR ?` only when external tuner state is unverified. Simulator tested only."
+links = [
+  "https://github.com/rwjblue/ft-891-patches/issues/375",
+  "https://www.youtube.com/watch?v=Ql-PccvRrgU",
+]

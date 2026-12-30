@@ -51,8 +51,14 @@ _main:
 	check 1, 119, 46	; cursor over point 30
 	check 3, 70, 128	; low point at 1.2, x=70, y=31
 	check 4, 70, 112	; marker below point 16
-	check 5, 43, 65		; 14.130
-	check 5, 68, 66		; 1.2
+	check 5, 0, 16		; up-triangle next to MIN
+	check 5, 2, 28
+	check 5, 6, 127		; M in MIN
+	check 5, 46, 65		; 14.130
+	check 5, 71, 66		; 1.2
+	check 5, 79, 255	; left inverted border of [vCUR]
+	check 5, 82, 227	; inverted down-triangle in [vCUR]
+	check 5, 86, 193	; inverted C in [vCUR]
 	check 5, 121, 66	; 14.200
 	check 5, 152, 6		; 1.9
 
@@ -74,30 +80,33 @@ _main:
 	bne .Lcopy_grid
 	jsr @_swr_layout:24
 	check 0, 2, 128             ; inverted M in MAN
-	check 5, 0, 127             ; L in LOW
-	check 5, 22, 24             ; 49.980
-	check 5, 28, 6
+	check 5, 0, 16              ; up-triangle next to LOW
+	check 5, 6, 127             ; L in LOW
+	check 5, 25, 24             ; 49.980
+	check 5, 31, 6
 	check 5, 106, 79            ; 50.050
 	check 5, 112, 62
 	mov.b #0x53, r0l
 	mov.b r0l, @grid+2:24
 	jsr @_swr_layout:24
 	check 0, 2, 129              ; inverted A in AUT
-	check 5, 0, 127              ; still LOW
+	check 5, 6, 127              ; still LOW
 	mov.b #0x54, r0l
 	mov.b r0l, @grid+2:24
 	jsr @_swr_layout:24
 	check 0, 8, 192              ; inverted U in RUN
 	check 5, 0, 0                ; no provisional LOW
+	check 5, 6, 0
 	mov.b #0x55, r0l
 	mov.b r0l, @grid+2:24
 	jsr @_swr_layout:24
 	check 0, 8, 128              ; inverted P in RPT
 	check 5, 0, 0
+	check 5, 6, 0
 	mov.b #0x56, r0l
 	mov.b r0l, @grid+2:24
 	jsr @_swr_layout:24
-	check 5, 0, 127              ; LOW between passes
+	check 5, 6, 127              ; LOW between passes
 	check 0, 8, 128              ; still RPT
 	check 0, 97, 99              ; X in RX
 	mov.b #0x57, r0l
@@ -112,15 +121,15 @@ _main:
 	mov.b r0l, @grid+7:24
 	jsr @_swr_layout:24
 	check 0, 49, 24              ; 40KHZ
-	check 5, 43, 0               ; LOW 49.916
-	check 5, 50, 73
+	check 5, 46, 0               ; LOW 49.916
+	check 5, 53, 73
 	check 5, 127, 65             ; CUR 49.930
 	mov.b #4, r0l
 	mov.b r0l, @grid+7:24
 	jsr @_swr_layout:24
 	check 0, 56, 73              ; 160KHZ
-	check 5, 44, 73              ; LOW 49.964
-	check 5, 49, 24
+	check 5, 47, 73              ; LOW 49.964
+	check 5, 52, 24
 	check 5, 106, 79             ; CUR 50.020
 	check 5, 127, 66
 	; Invalid steps must delegate without drawing over the caller.
@@ -132,16 +141,25 @@ _main:
 	cmp.l er6, er7
 	bne .Lfail:16
 
-; Inspect the left edge, then hide the cursor. Neither changes the minimum.
+; Inspect the left edge, then coincident CUR == LOW, then hide the cursor.
 	sub.b r0l, r0l
 	mov.b r0l, @cursor:24
 	draw
 	check 1, 14, 238	; cursor and 2.8 dot overlap
 	check 4, 70, 112
-	check 5, 68, 66
+	check 5, 71, 66
+	mov.b #16, r0l		; coincident CUR == LOW at index 16 (x=70)
+	mov.b r0l, @cursor:24
+	draw
+	check 1, 70, 46		; top CUR down-triangle and dotted stem
+	check 3, 70, 210	; dotted stem (y=25,28) + 3x3 dot (y=30,31) in page 3
+	check 4, 70, 113	; bit 0 (dot row y=32) + bits 4..6 (bottom LOW up-triangle)
+	check 5, 2, 28		; bottom-left up-triangle next to MIN
+	check 5, 82, 227	; bottom-right inverted down-triangle in [vCUR]
 	mov.b #255, r0l
 	mov.b r0l, @cursor:24
 	draw
+	check 5, 79, 0
 	check 5, 82, 0
 	check 5, 159, 0
 	check 4, 70, 112
@@ -157,6 +175,7 @@ _main:
 	check 3, 69, 0
 	check 4, 70, 0
 	check 4, 56, 112	; first 1.3 is index 12
+	check 5, 82, 227	; [vCUR] still shows its down-triangle on a gap
 	check 5, 159, 8		; final stroke of ---
 
 ; Equal minima at both ends. First wins. Switch to the largest scale.
@@ -186,6 +205,32 @@ _main:
 	mov.b r0l, @record+16:24
 	draw
 	check 1, 2, 252		; 11
+
+; Extended tuner path encodings: ATAS (3), TNR OFF (4), and out-of-range fallback (?).
+	mov.b #3, r0l
+	mov.b r0l, @path:24
+	draw
+	check 0, 117, 0		; no TNR prefix for ATAS
+	check 0, 135, 126	; A in ATAS
+	check 0, 141, 1		; T in ATAS
+	check 0, 153, 70	; S in ATAS
+	mov.b #4, r0l
+	mov.b r0l, @path:24
+	draw
+	check 0, 117, 1		; T in TNR
+	check 0, 141, 62	; O in OFF
+	check 0, 147, 127	; F in OFF
+	check 0, 153, 127	; F in OFF
+	mov.b #5, r0l		; unknown future value falls back safely to TNR ?
+	mov.b r0l, @path:24
+	draw
+	check 0, 117, 1		; T in TNR
+	check 0, 141, 2		; ?
+	mov.b #255, r0l
+	mov.b r0l, @path:24
+	draw
+	check 0, 117, 1
+	check 0, 141, 2
 
 ; The unfilled suffix must not affect the scale or show a tentative minimum.
 	mov.b #4, r4l

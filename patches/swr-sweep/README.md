@@ -3,7 +3,7 @@
 ![RadioSim FT-891 LCD showing a completed 41-point automatic SWR sweep plot with LOW and CUR markers](../../docs/screenshots/swr-sweep.png)
 
 **SWEEP transmits automatically on 41 frequencies per pass.** This is
-not a receive-only analyzer. Version 0.8.0 has been tested only in simulation;
+not a receive-only analyzer. Version 0.8.1 has been tested only in simulation;
 its relay-held, RF-gate-blanked stepping requires physical oscilloscope
 RF-envelope, spectrum-analyzer spur, and thermal verification on hardware.
 Repeat can accumulate substantial transmit time despite the RX rests. Do
@@ -129,8 +129,15 @@ overrange readings (`> 9.9:1`, `SWR_HIGH`) clamp cleanly to `9.9`. Because
 SWEEP transmits at a 5 W cap, the directional-coupler diode detectors operate
 lower on their transfer curve with coarser ADC quantization than during
 higher-power CW or SSB transmit; displayed 5 W sweep tenths can still read a
-few tenths higher than the stock CW SWR bar at higher power. TNR ? means the
-antenna path is unknown. No tuner or antenna commands.
+few tenths higher than the stock CW SWR bar at higher power. On the plot, the
+upward triangle (`▲`) below the trace pairs with **`▲LOW`** on the bottom-left
+(lowest valid indication), while the downward triangle (`▼`) above the trace,
+vertical dotted line, and curve dot pair with the inverted **`[▼CUR]`** readout
+on the bottom-right (inspected/dial frequency). The top-right header reflects
+live Menu `16-15 TUNER SELECT` and detected FC-50 state: **`ATAS`** when
+`16-15 = ATAS`, **`TNR OFF`** when `OFF`/`LAMP`, **`TNR BYP`** or **`TNR IN`**
+for a detected FC-50, and **`TNR ?`** only when an external tuner state is
+unverified. SWEEP issues no tuner or antenna commands.
 
 Factory checks still apply to each point. The 5 W limit is a setting,
 not a measured peak. See [measurement and stopping limits](../../docs/main-buses.md#automatic-swr-sweep-in-radiosim).
@@ -144,11 +151,11 @@ save a sweep point. A new pending save interrupts the pass.
 ## Build
 
 Pair MAIN 01-10 with PANEL 01-01. Include Key Bus, Lifecycle Bus, Scratch
-Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.4. Quick Tune
+Bus, Function Pages, TX Bus, SWR Meter and SWR Plot Display 0.5. Quick Tune
 is optional. Never combine with a synthetic subscriber or overlay older
 provider versions.
 
-MAIN uses 4,576 bytes at 0x4BE00, four dispatch pointers and one display
+MAIN uses 4,592 bytes at 0x4BE00, four dispatch pointers and one display
 builder hook at 0x021FFC. It reserves 52 bytes across unused RAM gaps
 listed in [the manifest](patch.toml) and leases 64 bytes during acquisition.
 The frozen graph uses private RAM, not FRAM. No saved scan or auto-resume.

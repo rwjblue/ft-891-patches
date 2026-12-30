@@ -1,5 +1,5 @@
 name = "FT-891 SWR Plot Display"
-version = "0.4.0"
+version = "0.5.0"
 note = "Shared PANEL renderer for fixed and adaptive SWR plots (40–200 kHz). No sample data, TX, tuning, settings changes or FRAM."
 
 [testing]
@@ -17,7 +17,7 @@ release = "01-01"
 address = 0x10200
 sources = ["render.s"]
 over = "erased"
-size = 1930
+size = 1945
 
 [[target.panel.hook]]
 address = 0x28f0

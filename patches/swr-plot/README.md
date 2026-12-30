@@ -18,9 +18,13 @@ scan or a check of where you may transmit. No hardware measurements yet.
    span is not a transmit band. No particular transmit method is required.
    Quick Tune is optional and still requests TX immediately when selected.
 3. Reopen PLOT to review. **MAN** distinguishes it from synthetic SWEEP.
-   **LOW** is the lowest recorded indication, not a final minimum or a claim
-   of resonance. Turn MULTI to inspect **CUR** without tuning. Dashes and
-   gaps mean missing or rejected readings. **TNR ?** means path unknown.
+   **▲LOW** (paired with the upward triangle below the trace) is the lowest
+   recorded indication, not a final minimum or a claim of resonance. Turn MULTI
+   to inspect **[▼CUR]** (paired with the downward triangle above the trace and
+   dotted cursor line) without tuning. Dashes and gaps mean missing or rejected
+   readings. The top-right header reflects live Menu `16-15 TUNER SELECT` and
+   detected FC-50 state (**ATAS**, **TNR OFF**, **TNR BYP**, **TNR IN**, or
+   **TNR ?** when external state is unverified).
 4. **Hold MULTI inside the plot** to clear and stop. Reopen to recenter.
    Leaving the page normally doesn't reset the recording window. It expires
    after 30,000 foreground 10 ms pulses. Restart or global cleanup discards
@@ -47,7 +51,7 @@ Don't use LOW to make protection or power decisions. See [#101](https://github.c
 ## Stack
 
 MAIN 01-10 and PANEL 01-01 are both required. Use the matched set built
-from stock. MAIN uses 750 bytes at 0x4B000, Function Pages tool 2, Lifecycle
+from stock. MAIN uses 854 bytes at 0x4B000, Function Pages tool 2, Lifecycle
 slot 5, a four-byte token at 0xFF9054 and 52 leased bytes (owner 4). No FRAM,
 accessory commands or TX hooks. [PANEL](../swr-replay/README.md) uses a
 PLT1 frame with a lower-edge kHz word and the 44-byte trace. No synthetic

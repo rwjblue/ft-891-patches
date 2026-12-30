@@ -4,6 +4,7 @@
 	.h8300sx
 	.include "include/scratch_lease.inc"
 	.include "include/swr_math.inc"
+	.include "include/swr_tuner_path.inc"
 	.text
 	.global _plot_event, _plot_tool
 _plot_tool:
@@ -119,6 +120,8 @@ _plot_tool:
 	adds #4, er2
 	dec.b r0l
 	bne .Lsend
+	bsr plot_tuner_path:16
+	mov.b r0h, @(-1,er2)
 	sub.w r0, r0
 	rts
 
@@ -252,6 +255,7 @@ _plot_event:
 
 	SCRATCH_LEASE_DEFINE_CLOSE plot_lease_close, plot_lease_discard, lease, 13
 	SWR_DEFINE_LOOKUP_SCALE plot_lookup_scale
+	SWR_DEFINE_TUNER_PATH plot_tuner_path
 	.section .rodata
 label:
 	.byte 4

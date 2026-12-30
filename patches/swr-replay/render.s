@@ -97,6 +97,7 @@ _swr_render:
 	label 2, .Lsim
 .Lheader:
 	mov.l er6, er0
+	mov.b #21, r1l
 	bsr .Linvert:16
 	label 25, .Lswr
 	mov.w @(2,er7), r1
@@ -107,19 +108,26 @@ _swr_render:
 	mov.l er6, er0
 	add.l #49, er0
 	bsr .Ltext:16
-	label 117, .Ltuner
 	mov.b @(43,er5), r0l
-	cmp.b #1, r0l
-	beq .Lbypass
-	cmp.b #2, r0l
-	beq .Linline
-	label 141, .Lunknown
+	cmp.b #3, r0l
+	bne .Ltuner_prefix
+	label 135, .Latas
 	bra .Lscan
-.Lbypass:
-	label 141, .Lbyp
-	bra .Lscan
-.Linline:
-	label 141, .Lin
+.Ltuner_prefix:
+	cmp.b #4, r0l
+	bls .Lpath_ok
+	sub.b r0l, r0l
+.Lpath_ok:
+	mov.b r0l, r3l
+	label 117, .Ltuner
+	mov.b r3l, r1l
+	extu.w r1
+	shll.w #2, r1
+	extu.l er1
+	add.l #.Lpaths, er1
+	mov.l er6, er0
+	add.l #141, er0
+	bsr .Ltext:16
 
 ; Highest valid sample selects the scale. Keep the first minimum on ties.
 .Lscan:
@@ -343,7 +351,7 @@ _swr_render:
 	label 800, .Lminimum
 .Lbest:
 	mov.b r3l, r0l
-	mov.l #822, er1
+	mov.l #825, er1
 	bsr .Lreading:16
 .Lmarker:
 	mov.b @(42,er5), r4l
@@ -361,9 +369,10 @@ _swr_render:
 	cmp.b #34, r0h
 	blo .Lcursor
 .Lcursor_label:
-	label 884, .Lcur
+	label 880, .Lcur
 	mov.l er6, er0
-	add.l #882, er0
+	add.l #879, er0
+	mov.b #25, r1l
 	bsr .Linvert:16
 	mov.b r4l, r0l
 	mov.l #906, er1
@@ -495,7 +504,6 @@ _swr_render:
 	rts
 
 .Linvert:
-	mov.b #21, r1l
 .Lflip:
 	mov.b @er0, r1h
 	not.b r1h
@@ -542,7 +550,7 @@ _swr_render:
 .Lauto: .asciz "AUT"
 .Lrpt: .asciz "RPT"
 .Lmanual: .asciz "MAN"
-.Llow: .asciz "LOW"
+.Llow: .asciz "<LOW"
 .Lsim:	.asciz "SIM"
 .Lswr:	.asciz "SWR"
 .Lrx:	.asciz "RX"
@@ -554,15 +562,19 @@ _swr_render:
 	.ascii "160KHZ\0\0"
 	.ascii "200KHZ\0\0"
 .Ltuner:	.asciz "TNR"
-.Lunknown:	.asciz "?"
-.Lbyp:	.asciz "BYP"
-.Lin:	.asciz "IN"
+.Latas:	.asciz "ATAS"
+.Lpaths:                         ; 4 bytes per label (path 3 renders ATAS above)
+	.ascii "?\0\0\0"
+	.ascii "BYP\0"
+	.ascii "IN\0\0"
+	.ascii "?\0\0\0"
+	.ascii "OFF\0"
 .Lgaps:	.asciz "GAP"
 .Lties:	.asciz "TIE"
 .Lrun:	.asciz "RUN"
 .Lreplay:	.asciz "REPLAY"
-.Lminimum:	.asciz "MIN"
-.Lcur:	.asciz "CUR"
+.Lminimum:	.asciz "<MIN"
+.Lcur:	.asciz ">CUR"
 .Lnone:	.asciz "NO VALID SAMPLES"
 
 ; Original sketch font, vertical columns (bit 0 at top), ASCII '-' to 'Z'.
@@ -582,9 +594,9 @@ _swr_render:
 	.byte 6,73,73,73,62	; 9
 	.byte 0,0,0,0,0	; :
 	.byte 0,0,0,0,0	; ;
-	.byte 0,0,0,0,0	; <
+	.byte 16,24,28,24,16	; < (up triangle, matches LOW marker)
 	.byte 0,0,0,0,0	; =
-	.byte 0,0,0,0,0	; >
+	.byte 4,12,28,12,4	; > (down triangle, matches CUR marker)
 	.byte 2,1,81,9,6	; ?
 	.byte 0,0,0,0,0	; @
 	.byte 126,9,9,9,126	; A
