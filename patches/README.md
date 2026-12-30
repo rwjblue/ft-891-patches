@@ -325,9 +325,9 @@ conflict is declared, not that every combination has been tested.
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5762 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 868 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
-| [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 786 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
-| [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.4.0` | Simulator tested | PANEL: 1930 | 0 | 0 | — | — |
-| [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 4576 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
+| [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 854 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
+| [`swr-replay`](swr-replay/patch.toml) · [test](swr-replay/bench-card.md) | `0.5.0` | Simulator tested | PANEL: 1945 | 0 | 0 | — | — |
+| [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.8.1` | Simulator tested | MAIN: 4592 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1236 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
 | [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | — |
 | [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.9.0` | Simulator tested | MAIN: 1644 | 10 | 0 | — | — |

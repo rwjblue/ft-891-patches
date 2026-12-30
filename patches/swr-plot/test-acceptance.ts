@@ -93,7 +93,7 @@ export class ManualPlot extends PlotStack {
     assert.deepEqual(this.panelRam(GRID + 63, 2), u16Be(14100));
     const expectedGrid = new Uint8Array(44);
     expectedGrid.set(expected, 0);
-    expectedGrid.set([41, 22, 0], 41);
+    expectedGrid.set([41, 22, 4], 41);
     assert.deepEqual(this.panelRam(GRID + 65, 44), expectedGrid);
     const before = this.lcd();
     const settings = this.sim.framBytes();
@@ -109,6 +109,16 @@ export class ManualPlot extends PlotStack {
     this.longHold("MULTI");
     this.assertRam(TOKEN, new Uint8Array(4));
     this.assertRam(DATA, new Uint8Array(52));
+    this.assertOnOperatingScreen();
+
+    // Verify Menu 16-15 = ATAS reports ATAS (path 3) in PLOT header.
+    this.cat("EX16152;", { waitMs: 150 });
+    this.openPlot();
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 3);
+    const atasLcd = this.lcd();
+    assert.equal(atasLcd[117], 0);
+    assert.equal(atasLcd[135], 126); // A in ATAS
+    this.longHold("MULTI");
     this.assertOnOperatingScreen();
   }
 

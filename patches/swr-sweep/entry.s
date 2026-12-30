@@ -6,6 +6,7 @@
 	.h8300sx
 	.include "include/rx_guards.inc"
 	.include "include/swr_math.inc"
+	.include "include/swr_tuner_path.inc"
 	.include "include/scratch_lease.inc"
 	.text
 	.global _scan_tool, _scan_key, _scan_turn, _scan_event
@@ -66,13 +67,18 @@ _scan_tool:
 	beq .Lnotice:16
 	mov.l er1, er2
 	mov.l #.Lheader, er3
-	mov.b #63, r0l
+	mov.b #7, r0l
 .Lprefix:
 	mov.b @er3+, r0h
-	mov.b r0h, @er2
-	adds #1, er2
+	mov.b r0h, @er2+
 	dec.b r0l
 	bne .Lprefix
+	mov.b #56, r0l
+	sub.b r0h, r0h
+.Lprefix_zero:
+	mov.b r0h, @er2+
+	dec.b r0l
+	bne .Lprefix_zero
 	mov.b @phase:24, r0l
 	cmp.b #RESULT, r0l
 	beq .Lfrozen:16
@@ -140,7 +146,7 @@ _scan_tool:
 	mov.b #POINTS, r0h
 	mov.b r0h, @(1,er2)
 	mov.b r0l, @(2,er2)
-	sub.b r0h, r0h
+	bsr sweep_tuner_path:16
 	mov.b r0h, @(3,er2)
 	sub.w r0, r0
 	rts
@@ -1448,6 +1454,7 @@ _scan_plan:
 	rts
 
 	SWR_DEFINE_LOOKUP_SCALE sweep_lookup_scale
+	SWR_DEFINE_TUNER_PATH sweep_tuner_path
 	RX_GUARD_DEFINE_WALKER sweep_rx_guard_walk
 
 	.section .rodata
@@ -1504,4 +1511,3 @@ sweep_rx_guards:
 .Lheader:
 	.byte 0,10,0x53
 	.ascii "PLT1"
-	.space 56

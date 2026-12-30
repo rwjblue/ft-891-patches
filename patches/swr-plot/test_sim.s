@@ -5,7 +5,7 @@
 	.bss
 	.align 2
 	.global lease, rx_hz, tx_hz, power_group, seq, phdr, wait_flags
-	.global swr_flags, atas, tuner, mode_flags, overlays, forward, reflected
+	.global swr_flags, atas, tuner, tuner_active, tuner_select, mode_flags, overlays, forward, reflected
 	.global scale_low, scale_mid, scale_high
 lease: .space 4
 rx_hz: .space 4
@@ -17,6 +17,8 @@ wait_flags: .space 1
 swr_flags: .space 1
 atas: .space 1
 tuner: .space 1
+tuner_active: .space 1
+tuner_select: .space 1
 mode_flags: .space 1
 overlays: .space 1
 forward: .space 1
@@ -26,6 +28,7 @@ scale_mid: .space 1
 scale_high: .space 1
 	.align 2
 buffer: .space 52
+grid_buf: .space 110
 guard: .space 2
 	.text
 	.global _main, acquire, inspect, finish, confirm
@@ -114,12 +117,44 @@ _main:
 	bne .Lbad
 	sub.b r0l, r0l
 	mov.b r0l, @atas:24
+	; Verify DRAW_PAGE populates byte 43 (grid+108) from live tuner state.
+	mov.b #0, r0l               ; OFF -> 4
+	mov.b r0l, @tuner_select:24
+	bsr .Lplot_draw_path:16
+	cmp.b #4, r0l
+	bne .Lbad
+	mov.b #2, r0l               ; ATAS -> 3
+	mov.b r0l, @tuner_select:24
+	bsr .Lplot_draw_path:16
+	cmp.b #3, r0l
+	bne .Lbad
+	mov.b #1, r0l               ; EXT without FC-50 -> 0
+	mov.b r0l, @tuner_select:24
+	bsr .Lplot_draw_path:16
+	cmp.b #0, r0l
+	bne .Lbad
+	mov.b #0x10, r0l            ; FC-50 detected, bypassed -> 1
+	mov.b r0l, @tuner:24
+	bsr .Lplot_draw_path:16
+	cmp.b #1, r0l
+	bne .Lbad
+	mov.b #0x01, r0l            ; FC-50 detected, in-line -> 2
+	mov.b r0l, @tuner_active:24
+	bsr .Lplot_draw_path:16
+	cmp.b #2, r0l
+	bne .Lbad
 	mov.w @guard:24, r0
 	cmp.w #0xa55a, r0
 	bne .Lbad
 	cmp.l er6, er7
 	bne .Lbad
 	sub.l er0, er0
+	rts
+.Lplot_draw_path:
+	mov.b #2, r0l
+	mov.l #grid_buf, er1
+	jsr @_plot_tool:24
+	mov.b @grid_buf+108:24, r0l
 	rts
 .Lbad:
 	mov.b #1, r0l

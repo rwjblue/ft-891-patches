@@ -17,7 +17,7 @@ export class ReplayIsolation extends RadioTestCase {
     assert.deepEqual(main, toBytes(this.session.stockMain));
     const stock = toBytes(this.session.stockPanel);
     const start = 0x10200;
-    const end = 0x1098a;
+    const end = 0x10999;
     assert.deepEqual(stock.subarray(start, end), new Uint8Array(end - start).fill(0xff));
     assert.notDeepEqual(panel.subarray(start, end), stock.subarray(start, end));
     assert.deepEqual(panel.subarray(0, 0x28f0), stock.subarray(0, 0x28f0));

@@ -5,9 +5,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "include/swr_math.h"
+#include "include/swr_tuner_path.h"
 
 enum { POINTS = 41, NO_CURSOR = 255 };
-enum path { UNKNOWN, BYPASS, IN_LINE };
+enum path {
+    UNKNOWN = SWR_PATH_UNKNOWN,
+    BYPASS = SWR_PATH_BYPASS,
+    IN_LINE = SWR_PATH_IN_LINE,
+    ATAS = SWR_PATH_ATAS,
+    OFF = SWR_PATH_OFF
+};
 enum quality { VALID, ABSENT, STALE, UNSETTLED, WEAK, SATURATED, FOLDBACK, WRONG_FREQ };
 
 /* The 44 bytes consumed by _swr_render. A gap takes a slot, never shifts X. */

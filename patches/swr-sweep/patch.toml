@@ -1,6 +1,6 @@
 name = "FT-891 SWR Sweep"
-version = "0.8.0"
-note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window using a relay-held, RF-gate-blanked step sweep (1 TX/RX relay cycle per in-band pass), plotting high SWR points (3.0–9.9:1, clamping >9.9:1 to 9.9) instead of aborting at 3.0:1 and surfacing on-screen fault notices on real safety stops. Pair with SWR Plot Display 0.4 and TX Bus 0.8.1+. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Simulator only; requires hardware RF-envelope, spur, and thermal verification."
+version = "0.8.1"
+note = "Experimental MAIN + PANEL. SWEEP automatically transmits on 41 frequencies per pass across a 40–200 kHz window using a relay-held, RF-gate-blanked step sweep (1 TX/RX relay cycle per in-band pass), plotting high SWR points (3.0–9.9:1, clamping >9.9:1 to 9.9) instead of aborting at 3.0:1 and surfacing on-screen fault notices on real safety stops. Pair with SWR Plot Display 0.5 and TX Bus 0.8.1+. Click MULTI for one pass or hold and release to repeat until stopped. An assigned plain key requests one pass only. Simulator only; requires hardware RF-envelope, spur, and thermal verification."
 requires = ["key-bus", "function-pages", "lifecycle-bus", "scratch-bus", "swr-meter", "swr-replay", "tx-bus"]
 
 [[actions]]
@@ -68,7 +68,7 @@ release = "01-10"
 address = 0x4be00
 sources = ["entry.s"]
 over = "erased"
-size = 4576
+size = 4592
 
 [[target.main.hook]]
 address = 0x021ffc
@@ -150,6 +150,8 @@ wait_flags = 0xff2011
 swr_flags = 0xff2013
 atas = 0xff2054
 tuner = 0xff2027
+tuner_active = 0xff202b
+tuner_select = 0xff8e09
 mode_flags = 0xff2023
 mox = 0xff2018
 cat_flags = 0xff2034

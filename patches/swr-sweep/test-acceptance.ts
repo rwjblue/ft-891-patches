@@ -381,7 +381,7 @@ class ScanStack extends RadioTestCase {
     assert.deepEqual(this.panelRam(GRID + 2, 6), tag);
     assert.equal(readU16Be(this.panelRam(GRID + 63, 2)), bottom);
     const trace = this.panelRam(GRID + 65, 44);
-    assert.deepEqual(trace.subarray(41), new Uint8Array([41, cursor, 0]));
+    assert.deepEqual(trace.subarray(41), new Uint8Array([41, cursor, 4]));
     const gaps: number[] = [];
     for (let i = 0; i < 41; i++) {
       if (trace[i] === 0) gaps.push(i);
@@ -751,6 +751,117 @@ export class AutomaticScan extends ScanStack {
       new Uint8Array([...Buffer.from("SPLT1", "ascii"), 0]),
     );
     this.captureScreenshot("swr-sweep");
+  }
+
+  test_tuner_header_and_marker_clarity(): void {
+    // Issue #375: verify honest tuner path header (ATAS, OFF, EXT no-FC50 -> ?,
+    // FC-50 BYP/IN) and bottom-row legend-to-marker glyphs (▲LOW vs [▼CUR])
+    // across distinct CUR/LOW, coincident CUR == LOW, and CUR over a gap.
+    const runQuickPass = (options: { withGapAt20?: boolean } = {}): Uint8Array => {
+      const withGapAt20 = options.withGapAt20 ?? false;
+      this.highlightMod("SWEEP");
+      this.start();
+      let idx = 0;
+      let wasGate = false;
+      for (let ms = 0; ms < 12_000; ms += 5) {
+        this.advance(5);
+        const gate = this.gate();
+        if (gate && !wasGate) {
+          const rev = withGapAt20 && idx === 20 ? 0 : idx === 17 ? 8 : 20;
+          this.setMeters({ fwdPower: 100, revPower: rev, settleMs: 0 });
+          idx += 1;
+        }
+        wasGate = gate;
+        if (this.phaseByte() === RESULT) break;
+      }
+      assert.equal(idx, 41);
+      this.advance(350);
+      return this.lcd();
+    };
+
+    // 1. 16-15 = ATAS (EX16152;): path == 3, header shows ATAS at 135..157 (no TNR ?).
+    this.setupVfo("FA014200000;MD02;PC050;");
+    this.cat("EX16152;", { waitMs: 150 });
+    let lcd = runQuickPass({ withGapAt20: true });
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 3);
+    assert.equal(lcd[117], 0); // no TNR prefix when ATAS
+    assert.equal(lcd[135], 126); // A in ATAS
+    assert.equal(lcd[141], 1); // T in ATAS
+    assert.equal(lcd[153], 70); // S in ATAS
+
+    // Bottom legend glyphs: ▲ next to LOW (cols 0..4), inverted ▼ in [▼CUR] (cols 79..103).
+    assert.equal(lcd[5 * 160 + 0], 16);
+    assert.equal(lcd[5 * 160 + 2], 28);
+    assert.equal(lcd[5 * 160 + 6], 127); // L in LOW
+    assert.equal(lcd[5 * 160 + 79], 255); // left inverted edge of [▼CUR]
+    assert.equal(lcd[5 * 160 + 82], 227); // inverted ▼ tip inside [▼CUR]
+    assert.equal(lcd[5 * 160 + 86], 193); // inverted C in [▼CUR]
+    // CUR starts at index 20 (gap): dashed line + top ▼ at x=84, --- readout at col 159, no 3x3 dot.
+    assert.equal(lcd[160 + 84], 46); // top CUR ▼ + dotted line
+    assert.equal(lcd[4 * 160 + 73], 113); // curve at y=32 (bit 0) + bottom LOW ▲ (bits 4..6) at x=73
+    assert.equal(lcd[5 * 160 + 159], 8); // final stroke of ---
+
+    // Step CUR from 20 -> 17 (coincident CUR == LOW): both top ▼ and bottom ▲ at x=73, plus 3x3 dot.
+    for (let i = 0; i < 3; i++) {
+      this.turnMulti(-1);
+    }
+    this.advance(300);
+    assert.equal(this.panelRam(GRID + 65 + 42, 1)[0], 17);
+    lcd = this.lcd();
+    assert.equal(lcd[160 + 73], 46); // top CUR ▼ at x=73
+    assert.equal(lcd[4 * 160 + 73], 115); // 3x3 dot (y=32..33, bits 0..1) + bottom LOW ▲ (bits 4..6)
+    assert.equal(lcd[5 * 160 + 2], 28); // ▲LOW intact
+    assert.equal(lcd[5 * 160 + 82], 227); // [▼CUR] intact
+
+    // Step CUR to 18 (distinct CUR != LOW): top ▼ at x=77, bottom ▲ still at x=73 without dot.
+    this.turnMulti(1);
+    this.advance(300);
+    assert.equal(this.panelRam(GRID + 65 + 42, 1)[0], 18);
+    lcd = this.lcd();
+    assert.equal(lcd[160 + 77], 46); // top CUR ▼ at x=77
+    assert.equal(lcd[4 * 160 + 73], 113); // curve at y=32 + bottom LOW ▲ at x=73 (no dot)
+
+    this.tap("F");
+    this.longHold("F");
+
+    // 2. 16-15 = OFF (EX16150;): path == 4, header shows TNR OFF.
+    this.cat("EX16150;", { waitMs: 150 });
+    lcd = runQuickPass();
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 4);
+    assert.equal(lcd[117], 1); // T in TNR
+    assert.equal(lcd[141], 62); // O in OFF
+    this.tap("F");
+    this.longHold("F");
+
+    // 3. 16-15 = EXTERNAL without FC-50 (EX16151;): path == 0, header shows TNR ?.
+    this.cat("EX16151;", { waitMs: 150 });
+    lcd = runQuickPass();
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 0);
+    assert.equal(lcd[117], 1); // T in TNR
+    assert.equal(lcd[141], 2); // ?
+    this.tap("F");
+    this.longHold("F");
+
+    // 4. 16-15 = EXTERNAL with detected FC-50: AC000 -> TNR BYP (1), AC001 -> TNR IN (2).
+    this.setFc50({ attached: true });
+    this.powerCycle();
+    this.advance(400);
+    this.setupVfo("FA014200000;MD02;PC050;");
+    this.cat("AC000;", { waitMs: 250 });
+    lcd = runQuickPass();
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 1);
+    assert.equal(lcd[117], 1); // T in TNR
+    assert.equal(lcd[141], 127); // B in BYP
+    this.tap("F");
+    this.longHold("F");
+
+    this.cat("AC001;", { waitMs: 250 });
+    lcd = runQuickPass();
+    assert.equal(this.panelRam(GRID + 65 + 43, 1)[0], 2);
+    assert.equal(lcd[117], 1); // T in TNR
+    assert.equal(lcd[142], 65); // I in IN
+    this.tap("F");
+    this.stopped();
   }
 
   test_repeat_renews_after_complete_passes_beyond_old_lease(): void {

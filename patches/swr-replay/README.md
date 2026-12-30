@@ -51,19 +51,23 @@ The caller must supply both complete buffers. No state persists across calls.
 | 0–40 | Indicated SWR in tenths, 10–99. Everything else is a gap. |
 | 41 | Number of filled slots, including gaps. 0–40 shows progress, 41 allows inspection, larger values invalidate the record. |
 | 42 | Cursor index 0–40, or outside that range to hide it. |
-| 43 | Synthetic tuner path: 1 bypassed, 2 in line, otherwise unknown. |
+| 43 | Tuner path: `1` = `TNR BYP` (FC-50 bypassed), `2` = `TNR IN` (FC-50 in-line), `3` = `ATAS` (Menu `16-15 = ATAS`), `4` = `TNR OFF` (Menu `16-15 = OFF`/`LAMP`), any other value (`0` or unknown) = `TNR ?`. |
 
 The host fixture helper [replay.h](replay.h) rejects invalid readings before
 narrowing to a byte. An invalid point takes up its original slot. The graph
 never connects across it. A completed record with missing slots shows GAP;
 otherwise TIE indicates equal minima. The first lowest valid sample wins.
-The bottom triangle marks it; the top triangle follows the cursor, even over
-a gap (---). Axis limits are 1–3, 1–5 or 1–11. The dotted reference follows
-the middle label. Ratios come from the record, not rounded pixel heights.
+The bottom upward triangle (`▲`) marks it and pairs with the bottom-left
+`▲LOW` (`▲MIN` in SIM) readout; the top downward triangle (`▼`), dotted
+cursor line, and curve dot follow the inspected cursor and pair with the
+inverted bottom-right `[▼CUR]` badge, even over a gap (`---`, where the
+curve dot is omitted). Axis limits are 1–3, 1–5 or 1–11. The dotted reference
+follows the middle label. Ratios come from the record, not rounded pixel
+heights.
 
 ## Budget and limits
 
-- PANEL 01-01: 1,930 bytes at [0x10200, 0x1098A), including glyphs and
+- PANEL 01-01: 1,945 bytes at [0x10200, 0x10999), including glyphs and
   scales. One layout hook at 0x28F0. No MAIN code, private RAM or FRAM.
   The caller supplies the complete grid and display buffer.
 - There is no RF timing or power setting here. A numerical SWR meter update

@@ -81,6 +81,10 @@ swr_flags: .space 1
 atas: .space 1
 	.global tuner
 tuner: .space 1
+	.global tuner_active
+tuner_active: .space 1
+	.global tuner_select
+tuner_select: .space 1
 	.global mode_flags
 mode_flags: .space 1
 	.global mox
@@ -842,9 +846,62 @@ _main:
 	bne .Lbad:16
 	bsr .Ldismiss_busy:16
 
+	; Verify DRAW_PAGE byte 43 (tuner path) in frozen review across all 16-15 states.
+	mov.b #8, r0l               ; RESULT
+	mov.b r0l, @phase:24
+	mov.b #41, r0l
+	mov.b r0l, @dial:24
+	mov.b #5, r0l
+	mov.b r0l, @ticks:24
+	sub.b r0l, r0l              ; 0 = OFF -> path 4
+	mov.b r0l, @tuner_select:24
+	mov.b r0l, @tuner:24
+	mov.b r0l, @tuner_active:24
+	bsr .Ldraw_check_path:16
+	cmp.b #4, r0l
+	bne .Lbad:16
+	mov.b #3, r0l               ; 3 = LAMP -> path 4
+	mov.b r0l, @tuner_select:24
+	bsr .Ldraw_check_path:16
+	cmp.b #4, r0l
+	bne .Lbad:16
+	mov.b #2, r0l               ; 2 = ATAS -> path 3
+	mov.b r0l, @tuner_select:24
+	bsr .Ldraw_check_path:16
+	cmp.b #3, r0l
+	bne .Lbad:16
+	mov.b #1, r0l               ; 1 = EXT, no FC-50 (tuner bit 4 == 0) -> path 0
+	mov.b r0l, @tuner_select:24
+	bsr .Ldraw_check_path:16
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.b #0x10, r0l            ; 1 = EXT, FC-50 detected, bypassed -> path 1
+	mov.b r0l, @tuner:24
+	bsr .Ldraw_check_path:16
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b #0x01, r0l            ; 1 = EXT, FC-50 detected, in-line -> path 2
+	mov.b r0l, @tuner_active:24
+	bsr .Ldraw_check_path:16
+	cmp.b #2, r0l
+	bne .Lbad:16
+	mov.b #7, r0l               ; invalid enum -> path 0
+	mov.b r0l, @tuner_select:24
+	bsr .Ldraw_check_path:16
+	cmp.b #0, r0l
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @phase:24
+
 	cmp.l er6, er7
 	bne .Lbad
 	sub.l er0, er0
+	rts
+.Ldraw_check_path:
+	mov.b #2, r0l               ; DRAW_PAGE
+	mov.l #notice_buf, er1
+	jsr @_scan_tool:24
+	mov.b @notice_buf+108:24, r0l
 	rts
 .Lenter_sample:
 	mov.l #14100000, er0

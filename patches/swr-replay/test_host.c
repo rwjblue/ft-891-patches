@@ -45,5 +45,29 @@ int main(void)
     assert(r.tenths[3] == 10 && r.tenths[4] == 99 && r.path == IN_LINE);
     for (int i = 0; i < POINTS; i++) assert(inspect(&r, i) && r.cursor == i);
     assert(!inspect(&r, POINTS) && r.cursor == 40);
+
+    /* Extended path values (ATAS and OFF) and host tuner-path resolver. */
+    begin(&r, ATAS);
+    assert(r.path == 3 && r.path == SWR_PATH_ATAS);
+    begin(&r, OFF);
+    assert(r.path == 4 && r.path == SWR_PATH_OFF);
+
+    for (unsigned hi = 0; hi <= 0xf8u; hi += 0x08u) {
+        for (unsigned sel = 0; sel < 8u; sel++) {
+            uint8_t s = (uint8_t)(hi | sel);
+            for (unsigned w = 0; w < 2u; w++) {
+                uint8_t wait = w ? 0x10u : 0x00u;
+                for (unsigned a = 0; a < 2u; a++) {
+                    uint8_t act = a ? 0x01u : 0x00u;
+                    uint8_t got = swr_resolve_tuner_path(s, wait, act);
+                    uint8_t want = SWR_PATH_UNKNOWN;
+                    if (sel == 0u || sel == 3u) want = SWR_PATH_OFF;
+                    else if (sel == 2u) want = SWR_PATH_ATAS;
+                    else if (sel == 1u && w) want = a ? SWR_PATH_IN_LINE : SWR_PATH_BYPASS;
+                    assert(got == want);
+                }
+            }
+        }
+    }
     return 0;
 }
