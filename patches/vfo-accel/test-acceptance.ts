@@ -1,7 +1,7 @@
 /** Dual-MCU RadioSim acceptance tests for FT-891 Progressive Main VFO Dial Acceleration (vfo-accel). */
 
 import assert from "node:assert/strict";
-import { RadioTestCase, UPSTREAM_RECOMMENDED } from "../../tools/acceptance.ts";
+import { MAIN_PANEL_POPUP_FLAGS, RadioTestCase, UPSTREAM_RECOMMENDED } from "../../tools/acceptance.ts";
 
 const MAIN_VFO_A_FREQ_HZ = 0xff2114;
 const MAIN_VFO_B_FREQ_HZ = 0xff216e;
@@ -11,9 +11,16 @@ const MAIN_TICK_PREV_ISR = 0xff23c5;
 const MAIN_PANEL_ENC1_RAW = 0xff241f;
 const MAIN_PANEL_SCREEN_STAGE_BUF = 0xff254a;
 const MAIN_MENU_CURSOR_ROW = 0xff8cd7;
+const MAIN_MODE_SELECT_CURSOR = 0xff8cf8;
+const MAIN_BAND_SELECT_CURSOR = 0xff8cf9;
+const MAIN_FP_ACTIVE = 0xff9050;
+const MAIN_MODE_SELECT_PHASE = 0xff908f;
 const MAIN_TUNER_ACTIVE_FLAGS = 0xff202b;
 const MAIN_VFO_MEMORY_MODE_FLAGS = 0xff8cd0;
 const MAIN_VA_STATE = 0xff9620;
+
+const BAND_PICKER_FLAG = 0x40;
+const MODE_PICKER_FLAG = 0x20;
 
 const FRAM_VFO_ACCEL = 0x5ec0;
 
@@ -40,6 +47,19 @@ function deliverEncoderReport(tc: RadioTestCase, delta: number, waitMs: number):
   const next = (cur + delta) & 0xff;
   tc.pokeMainRam(MAIN_PANEL_ENC1_RAW, Uint8Array.from([next]));
   tc.advance(waitMs);
+}
+
+/** Return [tier, dir, hi2, hi4] from va_state + 7..10. */
+function vaHistory(tc: RadioTestCase): number[] {
+  return Array.from(tc.ram(MAIN_VA_STATE + 7, 4));
+}
+
+/** Spin fast into 4x tier (three +10 reports 20 ms apart = 500 counts/s >= 360). */
+function spinToFastTier(tc: RadioTestCase): void {
+  for (let i = 0; i < 3; i++) {
+    deliverEncoderReport(tc, 10, 20);
+  }
+  assert.equal(tc.ram(MAIN_VA_STATE + 7, 1)[0], 2, "expected 4x tier (tier=2)");
 }
 
 export class VfoAccelAcceptance extends RadioTestCase {
@@ -364,6 +384,168 @@ export class VfoAccelAcceptance extends RadioTestCase {
 
     this.assertWdtHealthy();
   }
+
+  test_band_select_popup_exclusion_and_history_reset(): void {
+    // Prepare 20 m USB (10 Hz) and 40 m LSB (10 Hz) so +2 band steps from 40 m lands on 20 m USB.
+    this.cat("BS05;MD02;EX14022;FA014200000;", { waitMs: 120 });
+    this.cat("BS03;MD01;EX14022;FS0;ST0;TS0;CF000;LK0;FA007050000;", { waitMs: 120 });
+    deliverEncoderReport(this, 1, 20); // clear any prior main_dial_signed_delta on RX
+    this.cat("FA007050000;", { waitMs: 100 });
+    this.advance(100);
+    // Snapshot clean 40 m state so OFF and ON start from the exact same saved band_select_cursor.
+    const baseline = this.sim.snapshot();
+
+    // 1. Baseline with VFO ACCEL OFF (EX19150;): 16 fast +10 bursts (160 counts -> +2 stock band steps).
+    this.cat("EX19150;", { waitMs: 100 });
+    this.tap("BAND");
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & BAND_PICKER_FLAG, 0, "expected BAND SELECT open (OFF)");
+    const offStartCursor = this.ram(MAIN_BAND_SELECT_CURSOR, 1)[0];
+    const offCursors: number[] = [];
+    for (let i = 0; i < 16; i++) {
+      deliverEncoderReport(this, 10, 20);
+      offCursors.push(this.ram(MAIN_BAND_SELECT_CURSOR, 1)[0]);
+    }
+    this.waitUntil(() => this.onOperatingScreen(), {
+      timeoutMs: 4000,
+      description: "stock BAND SELECT commit (OFF)",
+    });
+    const offFinalFreq = this.cat("FA;", { waitMs: 100 });
+    assert.ok(new Set([offStartCursor, ...offCursors]).size >= 3, "expected >=2 band cursor steps in stock baseline");
+
+    // 2. Same sequence with VFO ACCEL ON (EX19151;) immediately after spinning into 4x tier.
+    this.sim.restore(baseline);
+    this.cat("EX19151;", { waitMs: 100 });
+    this.advance(100);
+    spinToFastTier(this);
+
+    this.tap("BAND");
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & BAND_PICKER_FLAG, 0, "expected BAND SELECT open (ON)");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "opening BAND SELECT must clear tier/dir/hi2/hi4");
+    assert.equal(this.ram(MAIN_BAND_SELECT_CURSOR, 1)[0], offStartCursor);
+
+    const onCursors: number[] = [];
+    for (let i = 0; i < 16; i++) {
+      deliverEncoderReport(this, 10, 20);
+      onCursors.push(this.ram(MAIN_BAND_SELECT_CURSOR, 1)[0]);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0], `BAND SELECT burst ${i} must keep history cleared`);
+    }
+    assert.deepEqual(onCursors, offCursors, "BAND SELECT cursor steps must match stock 1:1 with VFO ACCEL ON");
+
+    this.waitUntil(() => this.onOperatingScreen(), {
+      timeoutMs: 4000,
+      description: "stock BAND SELECT commit (ON)",
+    });
+    assert.equal(this.cat("FA;", { waitMs: 100 }), offFinalFreq, "committed band must match stock 1:1");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "history must remain clear after BAND SELECT commit");
+
+    // First physical VFO turn after committing a new band must start fresh at 1x (+100 Hz for +10 at 10 Hz).
+    const postCommitBefore = this.#vfoAHertz();
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(this.#vfoAHertz() - postCommitBefore, 100, "first VFO turn after BAND SELECT commit must be 1x");
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0, "tier must remain 0 on first post-commit turn");
+
+    // 3. Cancel flow (F key): fast spin -> BAND -> fast bursts -> F cancel -> first VFO turn starts at 1x.
+    this.cat("BS05;MD02;EX14022;FA014200000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+    const preCancelHz = this.#vfoAHertz();
+
+    this.tap("BAND");
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & BAND_PICKER_FLAG, 0, "expected BAND SELECT open for cancel");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "opening BAND SELECT must clear history before cancel");
+    for (let i = 0; i < 8; i++) {
+      deliverEncoderReport(this, 10, 20);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    }
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(this.#vfoAHertz(), preCancelHz, "cancelling BAND SELECT must preserve frequency");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "history must stay clear after BAND SELECT cancel");
+
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(this.#vfoAHertz() - preCancelHz, 100, "first VFO turn after BAND SELECT cancel must be 1x");
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0, "tier must remain 0 on first post-cancel turn");
+
+    this.assertWdtHealthy();
+  }
+
+  test_mode_select_popup_exclusion_and_history_reset(): void {
+    // 1. Baseline with VFO ACCEL OFF (EX19150;): 10 fast +10 bursts (100 counts -> +1 stock mode step SSB -> CW).
+    this.cat("BS05;MD02;EX14022;EX14052;EX19150;FS0;ST0;TS0;CF000;LK0;FA014200000;", { waitMs: 120 });
+    deliverEncoderReport(this, 1, 20); // clear any prior main_dial_signed_delta on RX
+    this.cat("FA014200000;", { waitMs: 100 });
+    this.longHold("BAND", { holdMs: 1200, settleMs: 120 });
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG, 0, "expected MODE SELECT open (OFF)");
+    const offStartCursor = this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0];
+    const offCursors: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      deliverEncoderReport(this, 10, 20);
+      offCursors.push(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0]);
+    }
+    this.waitUntil(() => this.onOperatingScreen(), {
+      timeoutMs: 4000,
+      description: "stock MODE SELECT commit (OFF)",
+    });
+    const offFinalMode = this.cat("MD0;", { waitMs: 100 });
+    assert.notEqual(offCursors[offCursors.length - 1], offStartCursor, "expected MODE SELECT cursor to advance");
+    assert.equal(offFinalMode, "MD03;", "expected stock +1 mode step from SSB to commit CW");
+
+    // 2. Same sequence with VFO ACCEL ON (EX19151;) immediately after spinning into 4x tier.
+    this.cat("BS05;MD02;EX14022;EX14052;EX19151;FA014200000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+
+    this.longHold("BAND", { holdMs: 1200, settleMs: 120 });
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG, 0, "expected MODE SELECT open (ON)");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "opening MODE SELECT must clear tier/dir/hi2/hi4");
+    assert.equal(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0], offStartCursor);
+
+    const onCursors: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      deliverEncoderReport(this, 10, 20);
+      onCursors.push(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0]);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0], `MODE SELECT burst ${i} must keep history cleared`);
+    }
+    assert.deepEqual(onCursors, offCursors, "MODE SELECT cursor steps must match stock 1:1 with VFO ACCEL ON");
+
+    this.waitUntil(() => this.onOperatingScreen(), {
+      timeoutMs: 4000,
+      description: "stock MODE SELECT commit (ON)",
+    });
+    assert.equal(this.cat("MD0;", { waitMs: 100 }), offFinalMode, "committed mode must match stock 1:1");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "history must remain clear after MODE SELECT commit");
+
+    // First physical VFO turn after committing CW (10 Hz step) must start fresh at 1x (+100 Hz).
+    const postCommitBefore = this.#vfoAHertz();
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(this.#vfoAHertz() - postCommitBefore, 100, "first VFO turn after MODE SELECT commit must be 1x");
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0, "tier must remain 0 on first post-commit turn");
+
+    // 3. Cancel flow (F key): fast spin -> longHold BAND -> fast bursts -> F cancel -> first VFO turn is 1x.
+    this.cat("BS05;MD02;EX14022;FA014200000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+    const preCancelHz = this.#vfoAHertz();
+
+    this.longHold("BAND", { holdMs: 1200, settleMs: 120 });
+    assert.notEqual(this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG, 0, "expected MODE SELECT open for cancel");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "opening MODE SELECT must clear history before cancel");
+    for (let i = 0; i < 8; i++) {
+      deliverEncoderReport(this, 10, 20);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    }
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(this.cat("MD0;", { waitMs: 100 }), "MD02;", "cancelling MODE SELECT must preserve USB");
+    assert.equal(this.#vfoAHertz(), preCancelHz, "cancelling MODE SELECT must preserve frequency");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "history must stay clear after MODE SELECT cancel");
+
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(this.#vfoAHertz() - preCancelHz, 100, "first VFO turn after MODE SELECT cancel must be 1x");
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0, "tier must remain 0 on first post-cancel turn");
+
+    this.assertWdtHealthy();
+  }
 }
 
 export class VfoAccelProfilesAndShortcutsAcceptance extends RadioTestCase {
@@ -442,6 +624,163 @@ export class VfoAccelRecommendedStackAcceptance extends RadioTestCase {
 
     // Smart Quick Dial & CAT EX1401 remain intact.
     assert.ok(this.cat("EX1401;", { waitMs: 80 }).startsWith("EX1401"));
+    this.assertWdtHealthy();
+  }
+
+  #openMods(): void {
+    this.tap("F");
+    for (let i = 0; i < 10; i++) {
+      if (this.ram(MAIN_FP_ACTIVE, 1)[0] === 1) return;
+      this.tap("F");
+    }
+    assert.fail("MODS page did not appear when cycling F-LIST");
+  }
+
+  #openModeSelectViaMods(): void {
+    this.#openMods();
+    this.tap("MULTI");
+    assert.notEqual(
+      this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG,
+      0,
+      "expected mode-select MODE SELECT popup open",
+    );
+  }
+
+  test_recommended_stack_mode_select_and_sideband_popup_exclusion(): void {
+    // 1. Baseline with VFO ACCEL OFF (EX19150;): measure exact 16-count mode-select stepping
+    //    in both MODE SELECT and the SSB SIDEBAND sub-popup.
+    this.cat("BS05;MD02;EX14022;EX14052;EX19150;FS0;ST0;TS0;CF000;LK0;FA014200000;", { waitMs: 120 });
+
+    this.#openModeSelectViaMods();
+    const offModeCursors: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      deliverEncoderReport(this, 10, 20);
+      offModeCursors.push(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0]);
+    }
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.ok(new Set(offModeCursors).size >= 3, "expected multiple 16-count MODE SELECT steps in baseline");
+
+    this.#openModeSelectViaMods();
+    this.tap("MULTI"); // SSB -> SSB SIDEBAND sub-popup
+    assert.notEqual(
+      this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG,
+      0,
+      "expected SSB SIDEBAND popup open (OFF)",
+    );
+    const offSidePhases: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      deliverEncoderReport(this, 10, 20);
+      offSidePhases.push(this.ram(MAIN_MODE_SELECT_PHASE, 1)[0]);
+    }
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.ok(new Set(offSidePhases).size >= 2, "expected SSB SIDEBAND cursor to step in baseline");
+
+    // 2. VFO ACCEL ON (EX19151;): spin to 4x, open MODE SELECT via MODS -> MODE, verify history
+    //    resets, fast bursts match OFF 1:1, and cancel returns cleanly at 1x.
+    this.cat("BS05;MD02;EX14022;EX14052;EX19151;FA014200000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+    const preCancelHz = readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4));
+
+    this.#openModeSelectViaMods();
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "opening mode-select must clear tier/dir/hi2/hi4");
+    const onModeCursors: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      deliverEncoderReport(this, 10, 20);
+      onModeCursors.push(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0]);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0], `mode-select burst ${i} must keep history cleared`);
+    }
+    assert.deepEqual(onModeCursors, offModeCursors, "mode-select MODE SELECT stepping must match OFF 1:1");
+
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4)), preCancelHz);
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(
+      readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4)) - preCancelHz,
+      100,
+      "first VFO turn after mode-select cancel must be 1x",
+    );
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0);
+
+    // 3. SSB SIDEBAND sub-popup: spin to 4x, enter SSB SIDEBAND, verify 1:1 stepping and 1x post-commit.
+    this.cat("BS05;MD02;EX14022;FA014200000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+
+    this.#openModeSelectViaMods();
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    this.tap("MULTI"); // enter SSB SIDEBAND
+    assert.notEqual(
+      this.ram(MAIN_PANEL_POPUP_FLAGS, 1)[0] & MODE_PICKER_FLAG,
+      0,
+      "expected SSB SIDEBAND popup open (ON)",
+    );
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+
+    const onSidePhases: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      deliverEncoderReport(this, 10, 20);
+      onSidePhases.push(this.ram(MAIN_MODE_SELECT_PHASE, 1)[0]);
+      assert.deepEqual(vaHistory(this), [0, 0, 0, 0], `SSB SIDEBAND burst ${i} must keep history cleared`);
+    }
+    assert.deepEqual(onSidePhases, offSidePhases, "SSB SIDEBAND stepping must match OFF 1:1");
+
+    this.tap("MULTI"); // commit sideband
+    this.assertOnOperatingScreen();
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    const postSideBefore = readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4));
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(
+      readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4)) - postSideBefore,
+      100,
+      "first VFO turn after SSB SIDEBAND commit must be 1x",
+    );
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0);
+
+    // 4. Mode commit to CW via mode-select (stepping via main dial) starts fresh at 1x on CW (10 Hz step).
+    this.advance(100);
+    spinToFastTier(this);
+    this.#openModeSelectViaMods();
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    deliverEncoderReport(this, 10, 20);
+    deliverEncoderReport(this, 10, 20); // 20 counts >= 16 -> SSB (0) -> CW (1)
+    assert.equal(this.ram(MAIN_MODE_SELECT_CURSOR, 1)[0], 1, "expected CW highlighted in MODE SELECT");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    this.tap("MULTI");
+    this.assertOnOperatingScreen();
+    assert.equal(this.cat("MD0;", { waitMs: 100 }), "MD03;");
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0]);
+    const postCwBefore = readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4));
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(
+      readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4)) - postCwBefore,
+      100,
+      "first VFO turn after mode-select CW commit must be 1x",
+    );
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0);
+
+    // 5. With upstream bandupdown v3.0 in the Recommended stack, tapping BAND steps band
+    //    and clears acceleration history so the first turn on the new band is 1x.
+    this.cat("BS04;MD03;EX14052;FA010120000;", { waitMs: 120 });
+    this.cat("BS03;MD01;EX14022;FA007050000;", { waitMs: 120 });
+    this.advance(100);
+    spinToFastTier(this);
+    this.tap("BAND");
+    this.assertOnOperatingScreen();
+    assert.deepEqual(vaHistory(this), [0, 0, 0, 0], "bandupdown band step must clear acceleration history");
+    const postBandBefore = readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4));
+    deliverEncoderReport(this, 10, 20);
+    assert.equal(
+      readU32BE(this.ram(MAIN_VFO_A_FREQ_HZ, 4)) - postBandBefore,
+      100,
+      "first VFO turn after bandupdown step must be 1x",
+    );
+    assert.equal(this.ram(MAIN_VA_STATE + 7, 1)[0], 0);
+
     this.assertWdtHealthy();
   }
 }
