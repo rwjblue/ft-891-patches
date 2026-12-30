@@ -324,7 +324,92 @@ _main:
 	cmp.b	#128, r0l
 	bne	.Lf7:16
 
-	; 8. Menu Bus GET/SET/COMMIT & corrupt FRAM fallback to OFF.
+	; 8. Brief (< 80 ms) Band Select (0x40) & Mode Select (0x20) popup transitions:
+	;    reaching 4x then opening a popup immediately clears tier/dir/hi2/hi4 on the
+	;    very next tick (10 ms < 80 ms) and closing 10 ms later starts fresh at 1x.
+	putb	band_step_flags, 0
+	putb	tick_elapsed_delta, 80
+	jsr	@_va_tick_hook:24		; clean baseline
+	putb	tick_elapsed_delta, 20
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; dir=1, 1x
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; hi4=1
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; tier=2 (4x)
+	mov.b	@va_state+7:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lf10:16
+
+	; Open Band Select (bit 6 = 0x40) for only 10 ms (< 80 ms idle threshold).
+	putb	panel_popup_screen_flags, 0x40
+	putb	tick_elapsed_delta, 10
+	jsr	@_va_tick_hook:24
+	mov.b	@va_state+7:24, r0l		; tier == 0
+	bne	.Lf10:16
+	mov.b	@va_state+8:24, r0l		; dir == 0
+	bne	.Lf10:16
+	mov.b	@va_state+9:24, r0l		; hi2 == 0
+	bne	.Lf10:16
+	mov.b	@va_state+10:24, r0l		; hi4 == 0
+	bne	.Lf10:16
+	; Fast dial burst while Band Select is open stays unboosted & history stays 0.
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24
+	mov.b	@last_step_seen:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+7:24, r0l
+	bne	.Lf10:16
+	; Close Band Select 10 ms later (total 20 ms < 80 ms) -> first turn is 1x.
+	putb	panel_popup_screen_flags, 0x00
+	putb	tick_elapsed_delta, 10
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24
+	mov.b	@last_step_seen:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+7:24, r0l
+	bne	.Lf10:16
+
+	; Repeat for Mode Select (bit 5 = 0x20) with immediate _va_dial_hook before tick.
+	putb	tick_elapsed_delta, 20
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; hi4=1
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; tier=2 (4x)
+	mov.b	@va_state+7:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lf10:16
+	putb	panel_popup_screen_flags, 0x20
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24		; dial hook clears history immediately
+	mov.b	@last_step_seen:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+7:24, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+8:24, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+9:24, r0l
+	bne	.Lf10:16
+	mov.b	@va_state+10:24, r0l
+	bne	.Lf10:16
+	putb	panel_popup_screen_flags, 0x00
+	putb	tick_elapsed_delta, 10
+	jsr	@_va_tick_hook:24
+	putb	cat_main_dial_steps, 10
+	jsr	@_va_dial_hook:24
+	mov.b	@last_step_seen:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lf10:16
+
+	; 9. Menu Bus GET/SET/COMMIT & corrupt FRAM fallback to OFF.
 	mov.b	#MB_OP_GET, r0l
 	jsr	@vfo_accel_menu_ops:24
 	cmp.b	#1, r0l
@@ -362,3 +447,4 @@ _main:
 .Lf7: fail 7
 .Lf8: fail 8
 .Lf9: fail 9
+.Lf10: fail 10
