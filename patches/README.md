@@ -285,7 +285,7 @@ conflict is declared, not that every combination has been tested.
 
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
-| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.4.0` | Simulator tested | MAIN: 1296 | 10 | 2 | menu-bus | — |
+| [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1668 | 10 | 2 | menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 428 | 4 | 0 | lifecycle-bus, display-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Radio tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
@@ -355,7 +355,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 
 | Menu | CAT | Consumer | Title | Kind | Default | Values |
 | --- | --- | --- | --- | --- | --- | --- |
-| `19-01` | `EX1901` | [`atas-tune`](atas-tune/patch.toml) | `ATAS TARGET` | `enum` | `<=1.5` | <=1.5, <=1.8, <=2.0, MIN DIP, <=1.3 |
+| `19-01` | `EX1901` | [`atas-tune`](atas-tune/patch.toml) | `ATAS TARGET` | `enum` | `<=1.5` | <=1.3, <=1.5, <=1.8, <=2.0, MIN DIP |
 | `19-02` | `EX1902` | [`swr-tone`](swr-tone/patch.toml) | `SWR TONE` | `bool` | `OFF` | OFF, ON |
 | `19-03` | `EX1903` | [`scope-auto-level`](scope-auto-level/patch.toml) | `SCOPE AUTO LVL` | `bool` | `ON` | OFF, ON |
 | `19-04` | `EX1904` | [`eco-dim`](eco-dim/patch.toml) | `ECO DIM` | `enum` | `OFF` | OFF, 15 SEC, 30 SEC, 60 SEC, 3 MIN |

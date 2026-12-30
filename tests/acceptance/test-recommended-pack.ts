@@ -404,13 +404,13 @@ export class RecommendedWithAtasTests extends RecommendedLayeredTestCase {
   test_atas_menu_1901_coexists_with_recommended_stack(): void {
     this.coldBootErasedFram();
     this.assertOnOperatingScreen();
-    this.assertRam(0xff9038, new Uint8Array([0]));
     this.assertFram(0x5b60, new Uint8Array([0xff, 0xff]));
     this.cat("EX16152;");
-    this.assertCat("EX1901;", "EX19010;");
-    this.cat("EX19011;", { waitMs: 150 });
     this.assertCat("EX1901;", "EX19011;");
-    assert.deepEqual(this.fram(0x5b60, 2), new Uint8Array([0xa7, 1]));
+    this.assertRam(0xff9038, new Uint8Array([1]));
+    this.cat("EX19012;", { waitMs: 150 });
+    this.assertCat("EX1901;", "EX19012;");
+    assert.deepEqual(this.fram(0x5b60, 2), new Uint8Array([0xa8, 2]));
     this.assertWdtHealthy();
   }
 }
