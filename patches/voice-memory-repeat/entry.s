@@ -12,9 +12,10 @@
 ;       (1s..5m, default 5s) after each RX recovery, for Menu 19-19 VMR REPEATS
 ;       (INF [default] or 1..10 repeats after initial play).
 ;   - F-LIST itself stays 100% stock (short/long MULTI and A/B/C programming).
-;   - Display Bus slot 5 shows RPT TX during repeat TX/teardown and
-;     RPT 1s..RPT59s / R 1:00..R 5:00 during the RX listening gap in the
-;     top-right PLAY status banner (yielding to stock TOT/APO/REC/alignment).
+;   - Display Bus slot 5 shows RPT TX during repeat TX/teardown,
+;     RPT 1s..RPT59s / R 1:00..R 5:00 during the RX listening gap, and a brief
+;     1.5 s PB OFF hint if long-hold is refused solely because F-LIST PB is OFF
+;     in the top-right PLAY status banner (yielding to stock TOT/APO/REC/alignment).
 ;   - Cancels immediately on any key press, MULTI turn, Mic/DATA PTT, TX-REQ,
 ;     CW key, CAT TX, MOX, dial/frequency/mode/split/PB change, menu/list/popup,
 ;     tuner/ATAS/TX-Bus/scan/fault, DSP/PANEL link drop, or empty/error slot.
@@ -37,7 +38,7 @@
 ;   +18 uint8_t  listen_sub        (100..1 x 10 ms)
 ;   +19 uint8_t  eof_seen          (0=none, 1=normal EOF, 2=error/empty)
 ;   +20 uint8_t  arm_hold_mask     (debounced_key_matrix[0] bit for held arming key)
-;   +21 uint8_t  pad               (0)
+;   +21 uint8_t  notice_ticks      (150..0 x 10 ms countdown for brief PB OFF banner)
 
 	.h8300sx
 	.include "include/rx_guards.inc"
@@ -59,6 +60,7 @@
 	.equ VMR_START_TIMEOUT_TICKS,   250
 	.equ VMR_PLAY_TIMEOUT_TICKS,    2500
 	.equ VMR_WAIT_RX_TIMEOUT_TICKS, 300
+	.equ VMR_PB_OFF_NOTICE_TICKS,   150
 	.equ VMR_REPEATS_INF,           0xff
 	.equ VMR_SUB_TICKS_PER_SEC,     100
 
@@ -77,6 +79,7 @@
 	.equ OFF_LISTEN_SUB,        18
 	.equ OFF_EOF_SEEN,          19
 	.equ OFF_ARM_HOLD_MASK,     20
+	.equ OFF_NOTICE_TICKS,      21
 
 	.global _vmr_lifecycle
 	.global _vmr_modal_key
@@ -108,18 +111,18 @@ vmr_ensure_init:
 	rts
 
 ; ---------------------------------------------------------------------------
-; Helper: vmr_common_guards_ok
+; Helper: vmr_common_guards_ok / vmr_common_guards_no_pb_ok
 ;   Output: r0l = 1 if ok, 0 if blocked
 ;   Clobbers: er0, er1.
 ; ---------------------------------------------------------------------------
 vmr_common_guards_ok:
+	btst	#1, @ssb_mode_option_flags:24	; F-LIST PB (voice TX) must be ON
+	beq	.Lcg_no:16
+vmr_common_guards_no_pb_ok:
 	mov.b	@operating_mode:24, r0l
 	and.b	#0x0f, r0l
 	cmp.b	#2, r0l
 	bhs	.Lcg_no:16
-
-	btst	#1, @ssb_mode_option_flags:24	; F-LIST PB (voice TX) must be ON
-	beq	.Lcg_no:16
 
 	mov.b	@proc_eq_and_split_flags:24, r0l
 	and.b	#0x10, r0l
@@ -165,7 +168,8 @@ vmr_can_start:
 	mov.b	r0l, r0l
 	beq	.Lcs_no:8
 
-	RX_GUARD_CALL_PRESERVE_ER23 vmr_start_guards, vmr_rx_guard_walk
+	mov.l	#vmr_start_guards, er2
+	bsr	vmr_rx_guard_walk:16
 	beq	.Lcs_no:8
 
 	jsr	@tx_band_check_update:24
@@ -178,6 +182,20 @@ vmr_can_start:
 .Lcs_no:
 	sub.b	r0l, r0l
 	rts
+
+; ---------------------------------------------------------------------------
+; Helper: vmr_pb_off_guards_ok
+;   Output: r0l = 1 (Z=0) iff PB is OFF and all non-PB common + start guards
+;   pass; 0 (Z=1) otherwise. Clobbers: er0..er3.
+; ---------------------------------------------------------------------------
+vmr_pb_off_guards_ok:
+	btst	#1, @ssb_mode_option_flags:24
+	bne	.Lcs_no:8
+	bsr	vmr_common_guards_no_pb_ok:16
+	mov.b	r0l, r0l
+	beq	.Lcs_no:8
+	mov.l	#vmr_start_guards, er2
+	bra	vmr_rx_guard_walk:16
 
 ; ---------------------------------------------------------------------------
 ; Helper: vmr_abort
@@ -194,6 +212,7 @@ vmr_abort:
 	mov.b	r0l, @(OFF_LISTEN_SUB:16, er1)
 	mov.b	r0l, @(OFF_REPEATS_REM:16, er1)
 	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
 	sub.w	r0, r0
 	mov.w	r0, @(OFF_PHASE_TICKS:16, er1)
 	mov.w	r0, @(OFF_LISTEN_SECS:16, er1)
@@ -218,6 +237,7 @@ vmr_trigger_dvs:
 	mov.l	#vmr_ram, er1
 	sub.b	r0l, r0l
 	mov.b	r0l, @(OFF_EOF_SEEN:16, er1)
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
 	mov.b	#VMR_STATE_REQ_START, r0l
 	mov.b	r0l, @(OFF_STATE:16, er1)
 	mov.w	#VMR_START_TIMEOUT_TICKS, r0
@@ -225,6 +245,52 @@ vmr_trigger_dvs:
 	mov.b	r3l, r0l
 	mov.b	r0l, @keyer_or_dvs_sel_ch:24
 	jsr	@dvs_channel_play_or_toggle:24
+	rts
+
+; ---------------------------------------------------------------------------
+; Helper: vmr_record_hold_mask
+;   Input: er1 = #vmr_ram. Sets OFF_ARM_HOLD_MASK from OFF_PENDING_KEY
+;   (A=2->0x04, B=3->0x08, C=5->0x20). Preserves er1. Clobbers r0.
+; ---------------------------------------------------------------------------
+vmr_record_hold_mask:
+	mov.b	@(OFF_PENDING_KEY:16, er1), r0h
+	mov.b	#0x04, r0l
+	cmp.b	#2, r0h
+	beq	.Lrhm_st:8
+	mov.b	#0x08, r0l
+	cmp.b	#3, r0h
+	beq	.Lrhm_st:8
+	mov.b	#0x20, r0l
+.Lrhm_st:
+	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
+	rts
+
+; ---------------------------------------------------------------------------
+; Helper: vmr_any_other_key_down
+;   Input: er1 = #vmr_ram. Returns r0l != 0 (Z=0) if any debounced key other
+;   than the still-held arming soft key is down; clears OFF_ARM_HOLD_MASK
+;   once that arming key releases. Preserves er1. Clobbers r0, r2l.
+; ---------------------------------------------------------------------------
+vmr_any_other_key_down:
+	mov.b	@debounced_key_matrix:24, r0l
+	mov.b	@(OFF_ARM_HOLD_MASK:16, er1), r2l
+	beq	.Lak_or:8
+	mov.b	r0l, r0h
+	and.b	r2l, r0h
+	bne	.Lak_mask:8
+	sub.b	r2l, r2l
+	mov.b	r2l, @(OFF_ARM_HOLD_MASK:16, er1)
+	bra	.Lak_or:8
+.Lak_mask:
+	not.b	r2l
+	and.b	r2l, r0l
+.Lak_or:
+	mov.b	@debounced_key_matrix+1:24, r2l
+	or.b	r2l, r0l
+	mov.b	@debounced_key_matrix+2:24, r2l
+	or.b	r2l, r0l
+	mov.b	@debounced_key_matrix+3:24, r2l
+	or.b	r2l, r0l
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -305,6 +371,16 @@ _vmr_modal_key:
 	bra	.Lmk_consumed:16
 
 .Lmk_idle:
+	; Any fresh key press (0) or Shift chord (3) clears any active PB OFF notice.
+	cmp.b	#0, r4h
+	beq	.Lmk_clr_notice:8
+	cmp.b	#3, r4h
+	bne	.Lmk_idle_chk:8
+.Lmk_clr_notice:
+	sub.b	r0l, r0l
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
+	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
+.Lmk_idle_chk:
 	; Check eligible soft keys on operating screen: 2 (A), 3 (B), 5 (C).
 	; F-LIST (including MULTI and A/B/C programming) stays 100% stock.
 	cmp.b	#2, r4l
@@ -333,42 +409,18 @@ _vmr_modal_key:
 .Lmk_press:
 	sub.b	r0l, r0l
 	mov.b	r0l, @(OFF_PENDING_PRESS:16, er1)
-	; If stock one-shot DVS playback is already active, pass through for instant stop.
-	btst	#7, @dvs_dsp_ack_flags:24
-	bne	.Lmk_pass:16
 	mov.w	@panel_aux_popup_timer:24, r0
 	bne	.Lmk_pass:16
 	mov.w	@softkey_focus_timer:24, r0
-	bne	.Lmk_pass:16
-	btst	#7, @cw_edit_and_list_flags:24
-	bne	.Lmk_pass:16
-	mov.b	@dvs_status_flags:24, r0l
-	and.b	#0xc0, r0l
 	bne	.Lmk_pass:16
 	mov.b	@operating_mode:24, r0l
 	and.b	#0x0f, r0l
 	cmp.b	#2, r0l			; LSB/USB only
 	bhs	.Lmk_pass:16
-
-	; Soft key A (2), B (3), or C (5) on clean operating screen assigned to CH1..CH5
-	mov.b	@panel_popup_screen_flags:24, r0l
-	and.b	#0xf8, r0l		; F-LIST/popups closed (keep F-LIST A/B/C assign stock!)
-	bne	.Lmk_pass:16
-	mov.b	@panel_list_screen_flags:24, r0l
-	and.b	#0xd0, r0l
-	bne	.Lmk_pass:16
-	mov.b	@radio_mode_flags:24, r0l
-	and.b	#0x89, r0l
-	bne	.Lmk_pass:16
-	btst	#3, @panel_test_mode_flags:24
-	bne	.Lmk_pass:16
-	mov.b	@panel_special_mode_flags:24, r0l
-	and.b	#0x82, r0l
-	bne	.Lmk_pass:16
-	btst	#1, @tuner_active_flags:24	; scope screen
-	bne	.Lmk_pass:16
-	btst	#6, @vfo_temp_and_tx_flags:24	; temp memory preview
-	bne	.Lmk_pass:16
+	; Clean operating screen & no active stock one-shot DVS / F-LIST / popups
+	mov.l	#vmr_press_guards, er2
+	bsr	vmr_rx_guard_walk:16
+	beq	.Lmk_pass:16
 
 	; Map key code 2->0 (A), 3->1 (B), 5->2 (C)
 	mov.b	r4l, r0l
@@ -441,22 +493,22 @@ _vmr_modal_key:
 	mov.b	r0l, @(OFF_REPEATS_REM:16, er1)
 	; Record arming soft key bit in debounced_key_matrix[0] (A=2->0x04, B=3->0x08, C=5->0x20).
 	; Reload from vmr_ram because tx_band_check_update clobbers r4.
-	mov.b	@(OFF_PENDING_KEY:16, er1), r0h
-	mov.b	#0x04, r0l
-	cmp.b	#2, r0h
-	beq	.Lmk_arm_m:8
-	mov.b	#0x08, r0l
-	cmp.b	#3, r0h
-	beq	.Lmk_arm_m:8
-	mov.b	#0x20, r0l
-.Lmk_arm_m:
-	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
+	bsr	vmr_record_hold_mask:16
 
 	bsr	vmr_trigger_dvs:16
 	jsr	@beep_long_hold_confirm:24
 	bra	.Lmk_consumed:16
 
 .Lmk_refuse:
+	; If refusal was specifically due to F-LIST PB OFF on idle SSB simplex RX,
+	; show a brief ~1.5 s "PB OFF" top-right hint (zero RF, never auto-enables PB).
+	bsr	vmr_pb_off_guards_ok:16
+	beq	.Lmk_ref_beep:8
+	mov.l	#vmr_ram, er1
+	mov.b	#VMR_PB_OFF_NOTICE_TICKS, r0l
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
+	bsr	vmr_record_hold_mask:16
+.Lmk_ref_beep:
 	jsr	@beep_error_tone:24
 	bra	.Lmk_consumed:16
 
@@ -486,9 +538,14 @@ _vmr_modal_key:
 _vmr_turn:
 	bsr	vmr_ensure_init:16
 	mov.l	#vmr_ram, er1
+	sub.b	r0l, r0l
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
 	mov.b	@(OFF_STATE:16, er1), r0l
-	beq	.Ltn_done:8
+	beq	.Ltn_clr_mask:8
 	bsr	vmr_abort:16
+	bra	.Ltn_done:8
+.Ltn_clr_mask:
+	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
 .Ltn_done:
 	sub.b	r0l, r0l
 	rts
@@ -512,7 +569,7 @@ _vmr_lifecycle:
 
 	mov.l	#vmr_ram, er1
 	mov.b	@(OFF_STATE:16, er1), r4h
-	beq	.Llc_ret:16
+	beq	.Llc_idle_tick:16
 
 	; Continuous safety and operating-context guards while armed.
 	bsr	vmr_common_guards_ok:16
@@ -538,25 +595,7 @@ _vmr_lifecycle:
 
 	; Cancel on any debounced front-panel/mic key press, even if an earlier
 	; modal_key[0..5] handler (e.g. softkey-pages Menu/MODS binding) consumed it.
-	mov.b	@debounced_key_matrix:24, r0l
-	mov.b	@(OFF_ARM_HOLD_MASK:16, er1), r2l
-	beq	.Llc_key_or:8
-	mov.b	r0l, r0h
-	and.b	r2l, r0h
-	bne	.Llc_key_mask:8
-	sub.b	r2l, r2l
-	mov.b	r2l, @(OFF_ARM_HOLD_MASK:16, er1)
-	bra	.Llc_key_or:8
-.Llc_key_mask:
-	not.b	r2l
-	and.b	r2l, r0l
-.Llc_key_or:
-	mov.b	@debounced_key_matrix+1:24, r2l
-	or.b	r2l, r0l
-	mov.b	@debounced_key_matrix+2:24, r2l
-	or.b	r2l, r0l
-	mov.b	@debounced_key_matrix+3:24, r2l
-	or.b	r2l, r0l
+	bsr	vmr_any_other_key_down:16
 	bne	.Llc_abort:16
 
 	mov.b	@mox_flags:24, r0l
@@ -588,6 +627,27 @@ _vmr_lifecycle:
 .Llc_ret:
 	mov.l	@er7+, er4
 	rts
+
+.Llc_idle_tick:
+	mov.b	@(OFF_NOTICE_TICKS:16, er1), r0l
+	beq	.Llc_ret:16
+	; Clear PB OFF banner immediately if PB turns ON, mode/screen/TX changes,
+	; any other key is pressed, or the ~1.5 s countdown expires.
+	bsr	vmr_pb_off_guards_ok:16
+	beq	.Llc_notice_clr:8
+	mov.l	#vmr_ram, er1
+	bsr	vmr_any_other_key_down:16
+	bne	.Llc_notice_clr:8
+	mov.b	@(OFF_NOTICE_TICKS:16, er1), r0l
+	dec.b	r0l
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
+	bne	.Llc_ret:16
+.Llc_notice_clr:
+	mov.l	#vmr_ram, er1
+	sub.b	r0l, r0l
+	mov.b	r0l, @(OFF_NOTICE_TICKS:16, er1)
+	mov.b	r0l, @(OFF_ARM_HOLD_MASK:16, er1)
+	bra	.Llc_ret:16
 
 .Lst_req_start:
 	mov.b	@(OFF_EOF_SEEN:16, er1), r0l
@@ -725,35 +785,33 @@ _vmr_display:
 	cmp.w	#VMR_MAGIC, r0
 	bne	.Ldp_ret:16
 	mov.b	@(OFF_STATE:16, er3), r2l
-	beq	.Ldp_ret:16
+	beq	.Ldp_chk_notice:8
 	cmp.b	#VMR_STATE_LISTEN, r2l
 	bhi	.Ldp_ret:16
+	bra	.Ldp_yield:8
+.Ldp_chk_notice:
+	mov.b	@(OFF_NOTICE_TICKS:16, er3), r0l
+	beq	.Ldp_ret:16
 
+.Ldp_yield:
 	; Yield to alignment, scope, and stock top-right overlays (TOT, APO, REC, CW mem).
-	btst	#7, @radio_mode_flags:24
-	bne	.Ldp_ret:16
-	btst	#1, @tuner_active_flags:24
-	bne	.Ldp_ret:16
-	btst	#2, @rx_busy_flags:24		; stock TOT (including blink-off)
-	bne	.Ldp_ret:16
-	btst	#6, @apo_and_mem_banner_flags:24 ; stock APO (including blink-off)
-	bne	.Ldp_ret:16
-	mov.b	@dvs_status_flags:24, r0l
-	and.b	#0xc0, r0l			; stock DVS REC (including blink-off)
-	bne	.Ldp_ret:16
-	mov.b	@cw_mem_play_rec_flags:24, r0l
-	and.b	#0x60, r0l			; stock CW mem PLAY/REC
-	bne	.Ldp_ret:16
+	RX_GUARD_CALL_PRESERVE_ER23 vmr_disp_yield_guards, vmr_rx_guard_walk
+	beq	.Ldp_ret:16
 
 	mov.b	@(8:16, er1), r0l		; payload[7] (op_overlay_flags)
 	btst	#4, r0l				; yield to any 5-char top-right banner
 	bne	.Ldp_ret:16
+	mov.b	r2l, r2l
+	beq	.Ldp_yield_b2:8			; IDLE+notice: yield if top-right already set
 	cmp.b	#VMR_STATE_WAIT_RX, r2l
 	blo	.Ldp_write:8			; REQ_START/PLAYING: own stock PLAY
-	btst	#2, r0l				; WAIT_RX/LISTEN: yield if top-right already set
+.Ldp_yield_b2:
+	btst	#2, r0l				; WAIT_RX/LISTEN/notice: yield if top-right set
 	bne	.Ldp_ret:16
 
 .Ldp_write:
+	mov.b	r2l, r2l
+	beq	.Ldp_pb_off:16
 	cmp.b	#VMR_STATE_LISTEN, r2l
 	bne	.Ldp_tx:16
 
@@ -805,19 +863,22 @@ _vmr_display:
 	mov.b	r0h, @(168:16, er1)
 	bra	.Ldp_flag:16
 
+.Ldp_pb_off:
+	mov.l	#vmr_str_pb_off, er0
+	bra	.Ldp_copy6:8
+
 .Ldp_tx:
-	mov.b	#'R', r0l
-	mov.b	r0l, @(163:16, er1)
-	mov.b	#'P', r0l
-	mov.b	r0l, @(164:16, er1)
-	mov.b	#'T', r0l
-	mov.b	r0l, @(165:16, er1)
-	mov.b	#' ', r0l
-	mov.b	r0l, @(166:16, er1)
-	mov.b	#'T', r0l
-	mov.b	r0l, @(167:16, er1)
-	mov.b	#'X', r0l
-	mov.b	r0l, @(168:16, er1)
+	mov.l	#vmr_str_rpt_tx, er0
+
+.Ldp_copy6:
+	mov.l	er1, er2
+	add.l	#163, er2
+	mov.b	#6, r3l
+.Ldp_cp_lp:
+	mov.b	@er0+, r3h
+	mov.b	r3h, @er2+
+	dec.b	r3l
+	bne	.Ldp_cp_lp:8
 
 .Ldp_flag:
 	mov.b	@(8:16, er1), r0l
@@ -848,3 +909,29 @@ vmr_start_guards:
 	RX_GUARD_ENTRY mox_flags, 0xf8
 	RX_GUARD_ENTRY dvs_dsp_ack_flags, 0xe0
 	RX_GUARD_END
+	.align 2
+vmr_press_guards:
+	RX_GUARD_ENTRY dvs_dsp_ack_flags, 0x80
+	RX_GUARD_ENTRY cw_edit_and_list_flags, 0x80
+	RX_GUARD_ENTRY dvs_status_flags, 0xc0
+	RX_GUARD_ENTRY panel_popup_screen_flags, 0xf8
+	RX_GUARD_ENTRY panel_list_screen_flags, 0xd0
+	RX_GUARD_ENTRY radio_mode_flags, 0x89
+	RX_GUARD_ENTRY panel_test_mode_flags, 0x08
+	RX_GUARD_ENTRY panel_special_mode_flags, 0x82
+	RX_GUARD_ENTRY tuner_active_flags, 0x02
+	RX_GUARD_ENTRY vfo_temp_and_tx_flags, 0x40
+	RX_GUARD_END
+	.align 2
+vmr_disp_yield_guards:
+	RX_GUARD_ENTRY radio_mode_flags, 0x80
+	RX_GUARD_ENTRY tuner_active_flags, 0x02
+	RX_GUARD_ENTRY rx_busy_flags, 0x04
+	RX_GUARD_ENTRY apo_and_mem_banner_flags, 0x40
+	RX_GUARD_ENTRY dvs_status_flags, 0xc0
+	RX_GUARD_ENTRY cw_mem_play_rec_flags, 0x60
+	RX_GUARD_END
+vmr_str_pb_off:
+	.ascii "PB OFF"
+vmr_str_rpt_tx:
+	.ascii "RPT TX"

@@ -69,7 +69,7 @@ static void complete_one_cycle(vmr_state_t *s, uint16_t play_ticks, uint16_t rx_
 }
 
 int main(void) {
-    /* 1. Menu 19-18 VMR DELAY (16 presets) & Menu 19-19 VMR REPEATS (INF + 1..10) FRAM persistence */
+    /* 1. Menu 19-18 VMR DELAY (19 presets) & Menu 19-19 VMR REPEATS (INF + 1..10) FRAM v2 + v1 migration */
     {
         vmr_state_t s = {0};
         memset(s.fram, 0xff, sizeof(s.fram));
@@ -86,9 +86,9 @@ int main(void) {
         /* Out-of-range SET rejected for both items */
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_COUNT) == VMR_DELAY_DEFAULT);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, VMR_REPEATS_COUNT) == VMR_REPEATS_DEFAULT);
-        /* Check all 16 delay presets */
+        /* Check all 19 delay presets (1s..10s in 1 s steps + 15s..5m) */
         const uint16_t expected_secs[VMR_DELAY_COUNT] = {
-            1u, 2u, 3u, 4u, 5u, 8u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
+            1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
         };
         for (uint8_t p = 0u; p < VMR_DELAY_COUNT; ++p) {
             assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, p) == p);
@@ -99,29 +99,74 @@ int main(void) {
             assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, r) == r);
             assert(vmr_get_repeat_limit(&s) == r);
         }
-        /* Persist 5m (15) + 5 repeats (5) together to FRAM and reload after cold-boot RAM clear */
+        /* Persist 6s (5) + 3 repeats and 5m (18) + 5 repeats to v2 FRAM and reload after cold-boot RAM clear */
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_6S) == VMR_DELAY_6S);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, 3u) == 3u);
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_COMMIT, 0u) == VMR_DELAY_6S);
+        assert(s.fram[0] == VMR_FRAM_TAG_V2 && s.fram[1] == VMR_DELAY_6S &&
+               s.fram[2] == 3u && s.fram[3] == vmr_fram_v2_checksum(VMR_DELAY_6S, 3u));
+        s.cfg_magic = 0u; s.delay_preset = 0u; s.repeat_limit = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_6S);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == 3u);
+        assert(vmr_effective_interval_seconds(&s) == 6u);
+
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_SET, VMR_DELAY_5M) == VMR_DELAY_5M);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_SET, 5u) == 5u);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_COMMIT, 0u) == 5u);
-        assert(s.fram_write_calls == 1u);
-        uint8_t expected_packed = (uint8_t)((5u << 4) | VMR_DELAY_5M);
-        assert(s.fram[0] == VMR_FRAM_TAG && s.fram[1] == VMR_FRAM_VER &&
-               s.fram[2] == expected_packed && s.fram[3] == (uint8_t)(~expected_packed));
-        s.cfg_magic = 0u;
-        s.delay_preset = 0u;
-        s.repeat_limit = 0u;
+        assert(s.fram_write_calls == 2u);
+        assert(s.fram[0] == VMR_FRAM_TAG_V2 && s.fram[1] == VMR_DELAY_5M &&
+               s.fram[2] == 5u && s.fram[3] == vmr_fram_v2_checksum(VMR_DELAY_5M, 5u));
+        s.cfg_magic = 0u; s.delay_preset = 0u; s.repeat_limit = 0u;
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_5M);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == 5u);
         assert(vmr_effective_interval_seconds(&s) == 300u);
         assert(vmr_get_repeat_limit(&s) == 5u);
-        /* Invalid high nibble (>= 11) or corrupt complement -> falls back to defaults (5s, INF) */
-        s.fram[2] = 0xb6u; /* repeats = 11 (out of range) */
-        s.fram[3] = (uint8_t)(~0xb6u);
+
+        /* Corrupt v2 fields (out-of-range delay/repeats or bad checksum) -> fallback to defaults (5s, INF) */
+        s.fram[1] = VMR_DELAY_COUNT; s.fram[2] = 2u; s.fram[3] = vmr_fram_v2_checksum(VMR_DELAY_COUNT, 2u);
         s.cfg_magic = 0u;
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
-        s.fram[2] = expected_packed;
-        s.fram[3] = (uint8_t)((~expected_packed) ^ 0x01u);
+
+        s.fram[1] = VMR_DELAY_7S; s.fram[2] = VMR_REPEATS_COUNT; s.fram[3] = vmr_fram_v2_checksum(VMR_DELAY_7S, VMR_REPEATS_COUNT);
+        s.cfg_magic = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+
+        s.fram[1] = VMR_DELAY_5M; s.fram[2] = 5u; s.fram[3] = (uint8_t)(vmr_fram_v2_checksum(VMR_DELAY_5M, 5u) ^ 0x01u);
+        s.cfg_magic = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+
+        /* Backward-compatible v1 -> v2 migration across all 16 legacy presets */
+        const uint8_t v1_to_v2[16] = {
+            VMR_DELAY_1S, VMR_DELAY_2S, VMR_DELAY_3S, VMR_DELAY_4S, VMR_DELAY_5S,
+            VMR_DELAY_8S, VMR_DELAY_10S, VMR_DELAY_15S, VMR_DELAY_20S, VMR_DELAY_30S,
+            VMR_DELAY_45S, VMR_DELAY_60S, VMR_DELAY_90S, VMR_DELAY_2M, VMR_DELAY_3M, VMR_DELAY_5M
+        };
+        const uint16_t v1_secs[16] = {
+            1u, 2u, 3u, 4u, 5u, 8u, 10u, 15u, 20u, 30u, 45u, 60u, 90u, 120u, 180u, 300u
+        };
+        for (uint8_t v1_idx = 0u; v1_idx < 16u; ++v1_idx) {
+            uint8_t rep = (uint8_t)((v1_idx % 10u) + 1u);
+            uint8_t packed = (uint8_t)((rep << 4) | v1_idx);
+            s.fram[0] = VMR_FRAM_TAG_V1;
+            s.fram[1] = VMR_FRAM_VER_V1;
+            s.fram[2] = packed;
+            s.fram[3] = (uint8_t)(~packed);
+            s.cfg_magic = 0u;
+            assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == v1_to_v2[v1_idx]);
+            assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == rep);
+            assert(vmr_effective_interval_seconds(&s) == v1_secs[v1_idx]);
+            assert(vmr_get_repeat_limit(&s) == rep);
+        }
+        /* Corrupt v1 record (invalid repeats nibble >= 11 or bad complement) -> fallback to defaults */
+        s.fram[0] = VMR_FRAM_TAG_V1; s.fram[1] = VMR_FRAM_VER_V1;
+        s.fram[2] = 0xb6u; s.fram[3] = (uint8_t)(~0xb6u);
+        s.cfg_magic = 0u;
+        assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
+        assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
+        s.fram[2] = 0x35u; s.fram[3] = (uint8_t)((~0x35u) ^ 0x01u);
         s.cfg_magic = 0u;
         assert(vmr_delay_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_DELAY_DEFAULT);
         assert(vmr_repeats_menu_ops(&s, VMR_MB_OP_GET, 0u) == VMR_REPEATS_DEFAULT);
@@ -225,15 +270,67 @@ int main(void) {
         memset(s.fram, 0xff, sizeof(s.fram));
         arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_REQUEST_START);
         assert(s.delay_preset == VMR_DELAY_DEFAULT);
-        /* F-LIST PB off (local monitor only, no TX) */
+        /* F-LIST PB off (local monitor only, no TX) -> error beep + brief PB OFF banner */
         s = base; s.ssb_mode_option_flags = 0x00u;
-        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u);
-        /* SPLIT */
+        s.debounced_key_matrix[0] = 0x04u; /* A held down at long-hold */
+        arm_from_softkey(&s, 0u);
+        assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.dvs_play_calls == 0u);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS && s.arm_hold_mask == 0x04u);
+        /* Holding A after refusal does not clear PB OFF prematurely */
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 1u);
+        /* Releasing A clears arm_hold_mask while keeping PB OFF visible */
+        s.debounced_key_matrix[0] = 0x00u;
+        assert(vmr_modal_key(&s, VMR_KEY_A, 5u) == 0u); /* final release passes without clearing */
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.arm_hold_mask == 0u && s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 2u);
+        {
+            uint8_t frame[183];
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 1);
+            assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "PB OFF", 6) == 0);
+            /* Yields to pre-existing top-right status (bit 2), 5-char (bit 4), and TOT/APO/REC */
+            init_op_frame(frame, 0x04u, " OTHER");
+            assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " OTHER", 6) == 0);
+            init_op_frame(frame, 0x14u, " TOT  ");
+            assert(vmr_display_frame(&s, frame) == 0 && memcmp(&frame[163], " TOT  ", 6) == 0);
+            s.rx_busy_flags = 0x04u;
+            init_op_frame(frame, 0x00u, "      ");
+            assert(vmr_display_frame(&s, frame) == 0);
+            s.rx_busy_flags = 0x00u;
+        }
+        /* Expires cleanly after remaining ticks */
+        for (uint8_t i = 0; i < VMR_PB_OFF_NOTICE_TICKS - 2u; ++i) {
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+        }
+        assert(s.notice_ticks == 0u);
+        /* Clears immediately on key press, MULTI turn, PB ON, mode change, or TX */
+        s = base; s.ssb_mode_option_flags = 0x00u; arm_from_softkey(&s, 0u);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS);
+        assert(vmr_modal_key(&s, VMR_KEY_MULTI, 0u) == 0u && s.notice_ticks == 0u);
+
+        s = base; s.ssb_mode_option_flags = 0x00u; arm_from_softkey(&s, 0u);
+        vmr_turn(&s); assert(s.notice_ticks == 0u);
+
+        s = base; s.ssb_mode_option_flags = 0x00u; arm_from_softkey(&s, 0u);
+        s.ssb_mode_option_flags = 0x02u; vmr_lifecycle(&s, VMR_EVENT_TICK); assert(s.notice_ticks == 0u);
+        /* Once PB is ON, repeat arms immediately */
+        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_REQUEST_START);
+
+        s = base; s.ssb_mode_option_flags = 0x00u; arm_from_softkey(&s, 0u);
+        s.operating_mode = 2u; vmr_lifecycle(&s, VMR_EVENT_TICK); assert(s.notice_ticks == 0u);
+
+        s = base; s.ssb_mode_option_flags = 0x00u; arm_from_softkey(&s, 0u);
+        s.tx_rx_seq_state = 1u; vmr_lifecycle(&s, VMR_EVENT_TICK); assert(s.notice_ticks == 0u);
+
+        /* SPLIT (with PB ON or PB OFF) -> error beep only, NO PB OFF banner */
         s = base; s.proc_eq_and_split_flags = 0x10u;
-        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u);
-        /* Out of TX band */
+        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.notice_ticks == 0u);
+        s = base; s.ssb_mode_option_flags = 0x00u; s.proc_eq_and_split_flags = 0x10u;
+        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.notice_ticks == 0u);
+        /* Out of TX band (PB ON) -> error beep only, NO PB OFF banner */
         s = base; s.tx_band_allowed = 0u;
-        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u);
+        arm_from_softkey(&s, 0u); assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.notice_ticks == 0u);
         /* CW mode -> soft key A passes straight through to stock */
         s = base; s.operating_mode = 2u; s.soft_key_assignments[0] = VMR_FLIST_CH1;
         assert(vmr_modal_key(&s, VMR_KEY_A, 0u) == 0u);

@@ -32,9 +32,14 @@ const VMR_FRAM_ADDR = 0x5ecc;
 const VMR_REPEATS_INF = 0xff;
 const VMR_DELAY_1S = 0;
 const VMR_DELAY_5S = 4;
-const VMR_DELAY_10S = 6;
-const VMR_DELAY_15S = 7;
-const VMR_DELAY_5M = 15;
+const VMR_DELAY_6S = 5;
+const VMR_DELAY_7S = 6;
+const VMR_DELAY_8S = 7;
+const VMR_DELAY_9S = 8;
+const VMR_DELAY_10S = 9;
+const VMR_DELAY_15S = 10;
+const VMR_DELAY_5M = 18;
+const VMR_NOTICE_TICKS = VMR_RAM + 21;
 
 const VMR_STATE_IDLE = 0;
 const VMR_STATE_PLAYING = 2;
@@ -70,6 +75,12 @@ function containsBytes(haystack: Uint8Array, needle: Uint8Array): boolean {
 class VoiceRepeatHelpers extends RadioTestCase {
   protected u8(addr: number): number {
     return this.ram(addr, 1)[0];
+  }
+
+  protected writeFram(addr: number, bytes: Uint8Array): void {
+    const fram = Uint8Array.from(this.sim.framBytes());
+    fram.set(bytes, addr);
+    this.sim.loadFram(fram);
   }
 
   protected dvsCmdsSince(startCount: number): number[] {
@@ -150,11 +161,19 @@ class VoiceRepeatHelpers extends RadioTestCase {
           ? VMR_DELAY_1S
           : intervalS === 5
             ? VMR_DELAY_5S
-            : intervalS === 10
-              ? VMR_DELAY_10S
-              : intervalS === 15
-                ? VMR_DELAY_15S
-                : VMR_DELAY_5S;
+            : intervalS === 6
+              ? VMR_DELAY_6S
+              : intervalS === 7
+                ? VMR_DELAY_7S
+                : intervalS === 8
+                  ? VMR_DELAY_8S
+                  : intervalS === 9
+                    ? VMR_DELAY_9S
+                    : intervalS === 10
+                      ? VMR_DELAY_10S
+                      : intervalS === 15
+                        ? VMR_DELAY_15S
+                        : VMR_DELAY_5S;
     if (preset !== null) {
       const presetStr = String(preset).padStart(2, "0");
       this.cat(`EX1918${presetStr};`, { waitMs: 150 });
@@ -272,16 +291,39 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
   }
 
   test_long_hold_refused_when_pb_off_or_wrong_mode_or_split(): void {
-    // 1. F-LIST PB OFF (local speaker monitor only, no TX)
+    // 1. F-LIST PB OFF (local speaker monitor only, no TX):
+    //    zero TX, brief ~1.5 s "PB OFF" top-right banner that clears automatically,
+    //    clears immediately on MULTI turn / key press, and allows normal repeat once PB is ON.
     this.setupUsbSimplex(5, { pbOn: false });
     assert.equal(this.u8(0xff207a) & 0x02, 0);
     this.assignChToSoftkey("CH1", "A");
     let before = this.sim.dspSummary().cmdCount;
     this.longHold("A", { holdMs: 1150, settleMs: 250 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.equal(this.dsp().txActive, false);
     assert.deepEqual(this.dvsCmdsSince(before), []);
+    assert.ok(this.u8(VMR_NOTICE_TICKS) > 0, "expected PB OFF notice countdown active");
+    this.assertTopRightBanner("PB OFF");
+    // Auto-clears cleanly after ~1.5 s
+    this.advance(1600);
+    assert.equal(this.u8(VMR_NOTICE_TICKS), 0);
+    this.assertNoTopRightBanner();
+    // Re-trigger PB OFF and confirm MULTI turn clears it immediately
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    this.assertTopRightBanner("PB OFF");
+    this.turnMulti(1, { stepMs: 60, settleMs: 200 });
+    assert.equal(this.u8(VMR_NOTICE_TICKS), 0);
+    this.assertNoTopRightBanner();
+    // Enabling PB immediately allows normal repeat
+    this.enablePb();
+    const cmdsAfterPbOn = this.armSoftkeyRepeat("A", 0);
+    assert.ok(cmdsAfterPbOn.includes(0x2064));
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
 
-    // 2. CW mode (not USB/LSB -> passes straight through to stock CW memory)
+    // 2. CW mode (not USB/LSB -> passes straight through to stock CW memory, no PB OFF banner)
     this.setupUsbSimplex(5);
     this.cat("FA014060000;", { waitMs: 100 });
     this.cat("MD03;", { waitMs: 100 });
@@ -290,9 +332,10 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     before = this.sim.dspSummary().cmdCount;
     this.longHold("A", { holdMs: 1150, settleMs: 250 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(VMR_NOTICE_TICKS), 0);
     assert.deepEqual(this.dvsCmdsSince(before), []);
 
-    // 3. Split active on USB
+    // 3. Split active on USB (no PB OFF banner)
     this.cat("FA014200000;", { waitMs: 100 });
     this.cat("FB014205000;", { waitMs: 100 });
     this.cat("MD02;", { waitMs: 100 });
@@ -302,6 +345,8 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     before = this.sim.dspSummary().cmdCount;
     this.longHold("A", { holdMs: 1150, settleMs: 250 });
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(VMR_NOTICE_TICKS), 0);
+    this.assertNoTopRightBanner();
     assert.deepEqual(this.dvsCmdsSince(before), []);
     this.assertWdtHealthy();
   }
@@ -440,22 +485,54 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
 
     // 2. Out-of-range CAT writes rejected with ?;.
-    this.assertCat("EX191816;", "?;");
+    this.assertCat("EX191819;", "?;");
     this.assertCat("EX1918;", "EX191804;");
     this.assertCat("EX191911;", "?;");
     this.assertCat("EX1919;", "EX191900;");
 
-    // 3. Set 5m (EX191815;) + 5 repeats (EX191905;), verify packed FRAM record &
+    // 2b. New 6s (EX191805;) and 7s (EX191806;) presets: exact RX listening-gap countdown & persistence.
+    for (const [presetCode, expectedSecs, expectedStart] of [
+      ["05", 6, "RPT 6s"],
+      ["06", 7, "RPT 7s"],
+    ] as const) {
+      assert.equal(this.cat(`EX1918${presetCode};`, { waitMs: 150 }), "");
+      this.assertCat("EX1918;", `EX1918${presetCode};`);
+      this.powerCycle();
+      this.advance(400);
+      this.assertCat("EX1918;", `EX1918${presetCode};`);
+      this.setupUsbSimplex(expectedSecs, { delayPreset: null });
+      this.sim.setDvsPlayback(600);
+      this.armSoftkeyRepeat("A", 0);
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+        timeoutMs: 1500,
+        pollMs: 20,
+        description: `${expectedSecs}s preset entered LISTEN`,
+      });
+      this.advance(150);
+      this.assertTopRightBanner(expectedStart);
+      // Advance to the final second and verify "RPT 1s" before re-triggering
+      this.advance((expectedSecs - 1) * 1000);
+      this.assertTopRightBanner("RPT 1s");
+      this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_PLAYING, {
+        timeoutMs: 1500,
+        pollMs: 20,
+        description: `${expectedSecs}s preset re-triggered after full countdown`,
+      });
+      this.tap("A", { holdMs: 120, settleMs: 300 });
+      assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    }
+
+    // 3. Set 5m (EX191818;) + 5 repeats (EX191905;), verify v2 FRAM record &
     //    persistence across powerCycle(), and live per-second "R 5:00" -> "R 4:59" countdown!
-    assert.equal(this.cat("EX191815;", { waitMs: 150 }), "");
+    assert.equal(this.cat("EX191818;", { waitMs: 150 }), "");
     assert.equal(this.cat("EX191905;", { waitMs: 150 }), "");
-    this.assertCat("EX1918;", "EX191815;");
+    this.assertCat("EX1918;", "EX191818;");
     this.assertCat("EX1919;", "EX191905;");
-    const packed = (5 << 4) | VMR_DELAY_5M;
-    this.assertFram(VMR_FRAM_ADDR, Uint8Array.from([0x56, 0x01, packed, (~packed) & 0xff]));
+    const csum = (~(0x57 ^ VMR_DELAY_5M ^ 5)) & 0xff;
+    this.assertFram(VMR_FRAM_ADDR, Uint8Array.from([0x57, VMR_DELAY_5M, 5, csum]));
     this.powerCycle();
     this.advance(400);
-    this.assertCat("EX1918;", "EX191815;");
+    this.assertCat("EX1918;", "EX191818;");
     this.assertCat("EX1919;", "EX191905;");
     this.setupUsbSimplex(5, { delayPreset: null });
     this.sim.setDvsPlayback(600);
@@ -478,6 +555,27 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
     this.advance(250);
     this.assertNoTopRightBanner();
+
+    // 4. Legacy v1 FRAM cold-boot migration (5s=idx 4, 8s=idx 5->7, 10s=idx 6->9, 5m=idx 15->18)
+    //    plus corrupt FRAM fallback to defaults (5s, INF).
+    for (const [v1Delay, rep, expectedEx1918, expectedEx1919] of [
+      [4, 2, "EX191804;", "EX191902;"],
+      [5, 3, "EX191807;", "EX191903;"],
+      [6, 4, "EX191809;", "EX191904;"],
+      [15, 5, "EX191818;", "EX191905;"],
+    ] as const) {
+      const packed = (rep << 4) | v1Delay;
+      this.writeFram(VMR_FRAM_ADDR, Uint8Array.from([0x56, 0x01, packed, (~packed) & 0xff]));
+      this.powerCycle();
+      this.advance(400);
+      this.assertCat("EX1918;", expectedEx1918);
+      this.assertCat("EX1919;", expectedEx1919);
+    }
+    this.writeFram(VMR_FRAM_ADDR, Uint8Array.from([0x57, 0x12, 0x05, 0x00]));
+    this.powerCycle();
+    this.advance(400);
+    this.assertCat("EX1918;", "EX191804;");
+    this.assertCat("EX1919;", "EX191900;");
     this.assertWdtHealthy();
   }
 
@@ -712,8 +810,13 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
   }
 
   testDocScreenshot(): void {
-    this.setupUsbSimplex(5);
+    this.setupUsbSimplex(5, { pbOn: false });
     this.assignChToSoftkey("CH1", "A");
+    this.longHold("A", { holdMs: 1150, settleMs: 250 });
+    this.assertTopRightBanner("PB OFF");
+    const pbOffFb = Uint8Array.from(this.lcd());
+
+    this.enablePb();
     this.sim.setDvsPlayback(1200);
 
     this.armSoftkeyRepeat("A", 0);
@@ -736,6 +839,7 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
     const listenFb = Uint8Array.from(this.lcd());
 
     this.captureScreenshotStrip("voice-memory-repeat", [
+      { fb: pbOffFb, label: "PB off (PB OFF)" },
       { fb: txFb, label: "TX (RPT TX)" },
       { fb: listenFb, label: `Listen (${listenBanner.text})` },
     ]);

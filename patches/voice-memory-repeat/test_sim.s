@@ -762,8 +762,8 @@ _main:
 	mov.b	@(vmr_ram+2:24), r0l
 	bne	.Lfail:16
 
-	; 5c2. Menu 19-18/19-19 FRAM persistence (5m + 5 repeats -> packed 0x5f),
-	;      out-of-range rejection, and corrupt FRAM fallback
+	; 5c2. Menu 19-18/19-19 v2 FRAM persistence (6s/7s/9s + 5m/5 repeats),
+	;      v1->v2 cold-boot migration, out-of-range rejection, and corrupt fallback
 	mov.l	#0xffffffff, er0
 	mov.l	er0, @fram_buf:24
 	sub.l	er0, er0
@@ -776,7 +776,7 @@ _main:
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#0, r0l
 	bne	.Lfail:16
-	mov.w	#0x1001, r0		; out-of-range delay SET (16) rejected -> stays 4
+	mov.w	#0x1301, r0		; out-of-range delay SET (19) rejected -> stays 4
 	jsr	@_vmr_delay_menu_ops:24
 	cmp.b	#4, r0l
 	bne	.Lfail:16
@@ -784,31 +784,57 @@ _main:
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#0, r0l
 	bne	.Lfail:16
-	mov.w	#0x0f01, r0		; SET delay 15 (5m = 300s)
+	; Verify new 6s (5), 7s (6), 9s (8) presets resolve exact seconds
+	mov.w	#0x0501, r0		; SET delay 5 (6s)
 	jsr	@_vmr_delay_menu_ops:24
-	cmp.b	#15, r0l
+	cmp.b	#5, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#6, r0
+	bne	.Lfail:16
+	mov.w	#0x0601, r0		; SET delay 6 (7s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#6, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#7, r0
+	bne	.Lfail:16
+	mov.w	#0x0801, r0		; SET delay 8 (9s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#8, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#9, r0
+	bne	.Lfail:16
+	; Persist 5m (18) + 5 repeats -> v2 FRAM ('W', 18, 5, ~(0x57 ^ 18 ^ 5) = 0xbf)
+	mov.w	#0x1201, r0		; SET delay 18 (5m = 300s)
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#18, r0l
 	bne	.Lfail:16
 	mov.w	#0x0501, r0		; SET repeats 5
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#5, r0l
 	bne	.Lfail:16
-	mov.w	#0x0002, r0		; COMMIT -> writes 'V', 0x01, 0x5f, 0xa0 to fram_buf
+	mov.w	#0x0002, r0		; COMMIT -> writes 'W', 0x12, 0x05, 0xbf to fram_buf
 	jsr	@_vmr_repeats_menu_ops:24
 	mov.b	@fram_buf:24, r0l
-	cmp.b	#'V', r0l
+	cmp.b	#'W', r0l
+	bne	.Lfail:16
+	mov.b	@fram_buf+1:24, r0l
+	cmp.b	#18, r0l
 	bne	.Lfail:16
 	mov.b	@fram_buf+2:24, r0l
-	cmp.b	#0x5f, r0l
+	cmp.b	#5, r0l
 	bne	.Lfail:16
 	mov.b	@fram_buf+3:24, r0l
-	cmp.b	#0xa0, r0l
+	cmp.b	#0xbf, r0l
 	bne	.Lfail:16
-	; Clear RAM cache -> cold-boot reload restores delay=15 (300 s) & repeats=5
+	; Clear RAM cache -> cold-boot reload restores delay=18 (300 s) & repeats=5
 	sub.l	er0, er0
 	mov.l	er0, @vmr_cfg:24
 	mov.w	#0x0000, r0
 	jsr	@_vmr_delay_menu_ops:24
-	cmp.b	#15, r0l
+	cmp.b	#18, r0l
 	bne	.Lfail:16
 	jsr	@vmr_effective_interval_seconds:24
 	cmp.w	#300, r0
@@ -817,9 +843,73 @@ _main:
 	jsr	@_vmr_repeats_menu_ops:24
 	cmp.b	#5, r0l
 	bne	.Lfail:16
-	; Corrupt FRAM complement -> cold-boot reload falls back to defaults (5s, INF)
-	mov.b	#0x00, r0l
-	mov.b	r0l, @fram_buf+3:24
+	; Legacy v1 migration: 5s (idx 4, rep 2 -> 0x24/~0x24=0xdb) -> v2 idx 4 (5s), rep 2
+	mov.l	#0x560124db, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#4, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#5, r0
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	; Legacy v1 migration: 8s (idx 5, rep 3 -> 0x35/~0x35=0xca) -> v2 idx 7 (8s), rep 3
+	mov.l	#0x560135ca, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#7, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#8, r0
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#3, r0l
+	bne	.Lfail:16
+	; Legacy v1 migration: 10s (idx 6, rep 4 -> 0x46/~0x46=0xb9) -> v2 idx 9 (10s), rep 4
+	mov.l	#0x560146b9, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#9, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#10, r0
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#4, r0l
+	bne	.Lfail:16
+	; Legacy v1 migration: 5m (idx 15, rep 5 -> 0x5f/~0x5f=0xa0) -> v2 idx 18 (300s), rep 5
+	mov.l	#0x56015fa0, er0
+	mov.l	er0, @fram_buf:24
+	sub.l	er0, er0
+	mov.l	er0, @vmr_cfg:24
+	mov.w	#0x0000, r0
+	jsr	@_vmr_delay_menu_ops:24
+	cmp.b	#18, r0l
+	bne	.Lfail:16
+	jsr	@vmr_effective_interval_seconds:24
+	cmp.w	#300, r0
+	bne	.Lfail:16
+	mov.w	#0x0000, r0
+	jsr	@_vmr_repeats_menu_ops:24
+	cmp.b	#5, r0l
+	bne	.Lfail:16
+	; Corrupt v2 FRAM checksum -> cold-boot reload falls back to defaults (5s, INF)
+	mov.l	#0x57120500, er0
+	mov.l	er0, @fram_buf:24
 	sub.l	er0, er0
 	mov.l	er0, @vmr_cfg:24
 	mov.w	#0x0000, r0
@@ -878,6 +968,107 @@ _main:
 	bne	.Lfail:16
 	mov.b	@stub_vfo_load_rx_calls:24, r0l
 	cmp.b	#1, r0l			; restored RX VFO even on OOB reject
+	bne	.Lfail:16
+
+	; 5f. PB OFF long-hold refusal: zero TX, error beep, brief "PB OFF" banner,
+	;     yield to foreign top-right bit 2, auto-expiry, and MULTI/PB-ON clear
+	jsr	@setup_idle:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @ssb_mode_option_flags:24	; PB OFF
+	mov.b	#25, r0l			; CH1 on A
+	mov.b	r0l, @soft_key_assignments:24
+	mov.b	#0x04, r0l			; A held down
+	mov.b	r0l, @debounced_key_matrix:24
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0			; long-hold refused (PB OFF)
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+2:24), r0l		; must stay IDLE
+	bne	.Lfail:16
+	mov.b	@stub_play_calls:24, r0l	; zero DVS start calls
+	bne	.Lfail:16
+	mov.b	@stub_error_beeps:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+21:24), r0l		; notice_ticks == 150
+	cmp.b	#150, r0l
+	bne	.Lfail:16
+	; Still holding A on next tick must NOT clear notice prematurely
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.b	@(vmr_ram+21:24), r0l
+	cmp.b	#149, r0l
+	bne	.Lfail:16
+	; Release A -> banner renders "PB OFF" (bit 2 set, bit 4 clear)
+	sub.b	r0l, r0l
+	mov.b	r0l, @debounced_key_matrix:24
+	mov.w	#0x0502, r0			; final release
+	jsr	@_vmr_modal_key:24
+	sub.b	r0l, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+8:24), r0l
+	and.b	#0x14, r0l
+	cmp.b	#0x04, r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#'P', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+164:24), r0l
+	cmp.b	#'B', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+165:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+166:24), r0l
+	cmp.b	#'O', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+167:24), r0l
+	cmp.b	#'F', r0l
+	bne	.Lfail:16
+	mov.b	@(op_frame+168:24), r0l
+	cmp.b	#'F', r0l
+	bne	.Lfail:16
+	; Yield when top-right bit 2 already set
+	mov.b	#0x04, r0l
+	jsr	@reset_frame:24
+	mov.l	#op_frame, er1
+	jsr	@_vmr_display:24
+	mov.b	@(op_frame+163:24), r0l
+	cmp.b	#' ', r0l
+	bne	.Lfail:16
+	; Step remaining 149 ticks -> auto-expires cleanly to 0
+	mov.w	#149, r0
+	mov.w	r0, @stub_wait:24
+.Lpb_exp_wait:
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.w	@stub_wait:24, r0
+	dec.w	#1, r0
+	mov.w	r0, @stub_wait:24
+	bne	.Lpb_exp_wait:16
+	mov.b	@(vmr_ram+21:24), r0l
+	bne	.Lfail:16
+	; Re-trigger PB OFF, then MULTI turn clears immediately
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+21:24), r0l
+	cmp.b	#150, r0l
+	bne	.Lfail:16
+	jsr	@_vmr_turn:24
+	mov.b	@(vmr_ram+21:24), r0l
+	bne	.Lfail:16
+	; SPLIT refusal with PB OFF must NOT show PB OFF banner
+	mov.b	#0x10, r0l
+	mov.b	r0l, @proc_eq_and_split_flags:24
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+21:24), r0l
 	bne	.Lfail:16
 
 	; 6. Check ER4/ER5/SP preservation
