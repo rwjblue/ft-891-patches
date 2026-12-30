@@ -2235,7 +2235,7 @@ export class RadioTestCase extends AcceptanceTestCase {
     }
     assert.deepEqual(this.panelRam(0xff2a1c, 4), modsTag);
     const slots = [0, 1, 2, 5, 6, 7];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       const cursor = this.panelRam(0xff2a19, 1)[0];
       const slot = slots[cursor];
       if (bytesEqual(this.panelRam(0xff2a19 + 20 + 6 * slot, 5), target)) return;
@@ -2752,7 +2752,14 @@ export class RadioTestCase extends AcceptanceTestCase {
       typeof expectedMode === "string"
         ? METER_IDS[expectedMode.toUpperCase()]
         : Math.trunc(expectedMode);
-    const dm = this.dualTxMeter();
+    let dm = this.dualTxMeter();
+    // MAIN zeroes its 0x20 staging buffer at the start of panel_build_operating_payload;
+    // if advance() stopped mid-frame while PANEL already shows the expected secondary meter,
+    // step 1 ms so MAIN finishes populating the current frame.
+    if (dm.mainSecondaryMode === 0 && dm.panelSecondaryMode === want && want !== 0) {
+      this.advance(1);
+      dm = this.dualTxMeter();
+    }
     assert.equal(
       dm.mainSecondaryMode,
       want,

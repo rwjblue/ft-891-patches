@@ -264,6 +264,15 @@ in the client manifest, not as overlapping physical RAM allocations. The
   and `DATA-L`/`DATA-U` remain bit-exact stock).
   **MAIN `01-10` + DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06`
   and rev-5 `V02-08` (`TLV320AIC3204`) radios; simulator-tested prototype; transmits.**
+- [Standalone WSPR Beacon](wspr-beacon/README.md) adds a MAIN-only (`0 B` DSP/PANEL
+  flash, works on all FT-891 hardware revisions) standalone WSPR-2 beacon using the
+  28-bit AD9834 DDS2 (`FREQ0`/`FREQ1` + `PH3` `FSELECT` ping-pong, `+0/+11/+23/+34` LSBs)
+  and `1 ms` `TPU0` 3-step Bresenham symbol timing (`682/683/683 ms`, `110.592 s` frame).
+  Covers 160 m–6 m single-band standard WSPR frequencies, manual `[MULTI]` `:00` sync
+  plus CAT `DT1` UTC sync, CAT `BMC` / stock CW `CH5` callsign+grid config, calibrated
+  `5 W` (`37 dBm`) / `10 W` (`40 dBm`) power ceiling via `tx-bus` 0.10 Owner 3,
+  Menus `19-20`–`19-23`, live top-center countdown/symbol display, instant cancel, and
+  clean VFO restoration. **Simulator-only prototype; transmits — dummy-load SDR bench check required.**
 
 ## Separate MAIN experiment
 
@@ -299,17 +308,17 @@ conflict is declared, not that every combination has been tested.
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1232 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
-| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.6.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.7.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 488, PANEL: 232 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1092, PANEL: 152 | 9 | 4 | key-bus, lifecycle-bus, menu-bus | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 2380 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 244, PANEL: 156 | 0 | 0 | — | — |
-| [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.1.2` | Simulator tested | MAIN: 1188 | 1 | 0 | — | — |
+| [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 190 | 2 | 0 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 2692 | 2 | 12 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7690 | 14 | 8 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7703 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 948 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
@@ -322,7 +331,7 @@ conflict is declared, not that every combination has been tested.
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5762 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5775 | 92 | 112 | key-bus | modekeys |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 854 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
@@ -330,11 +339,12 @@ conflict is declared, not that every combination has been tested.
 | [`swr-sweep`](swr-sweep/patch.toml) · [test](swr-sweep/bench-card.md) | `0.8.1` | Simulator tested | MAIN: 4592 | 52 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay, tx-bus | — |
 | [`swr-tone`](swr-tone/patch.toml) · [test](swr-tone/bench-card.md) | `0.3.0` | Simulator tested | MAIN: 1236 | 8 | 2 | tx-bus, swr-meter, menu-bus | — |
 | [`true-ipo`](true-ipo/patch.toml) · [test](true-ipo/bench-card.md) | `1.0.0` | Radio tested | MAIN: 0 | 0 | 0 | — | — |
-| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.9.0` | Simulator tested | MAIN: 1668 | 10 | 0 | — | — |
+| [`tx-bus`](tx-bus/patch.toml) · [test](tx-bus/bench-card.md) | `0.11.0` | Simulator tested | MAIN: 2100 | 10 | 0 | — | — |
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.4.0` | Simulator tested | MAIN: 3140 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
+| [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 15856 | 192 | 26 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 
 ### MAIN bus consumers
 
@@ -373,6 +383,13 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 | `19-18` | `EX1918` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR DELAY` | `enum` | `5s` | 1s, 2s, 3s, 4s, 5s, 6s, 7s, 8s, 9s, 10s, 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m |
 | `19-19` | `EX1919` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR REPEATS` | `enum` | `INF` | INF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 |
+| `19-20` | `EX1920` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR PWR` | `enum` | `5W 37dBm` | 5W 37dBm, 10W 40dBm |
+| `19-21` | `EX1921` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR DUTY` | `enum` | `25%` | 20%, 25%, 33%, 50%, 100%, 10% |
+| `19-22` | `EX1922` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR FREQ` | `enum` | `CENTER` | -80Hz, -60Hz, -40Hz, -20Hz, CENTER, +20Hz, +40Hz, +60Hz, +80Hz, RANDOM |
+| `19-23` | `EX1923` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR ID` | `enum` | `AUTO` | AUTO, FRAM ONLY, CW CH5 |
+| `19-24` | `EX1924` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR BANDS` | `enum` | `CURRENT` | CURRENT, 40-10 EFHW, 40-10 ALL, 80-10 EFHW, 80-10 ALL, DAY HF, NIGHT HF, CUSTOM |
+| `19-25` | `EX1925` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR HOP` | `enum` | `SEQ STOP` | SEQ STOP, RAND STOP, SEQ SKIP, RAND SKIP |
+| `19-26` | `EX1926` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
 
 ### Modified stock menu items
 
@@ -394,19 +411,20 @@ Stock FT-891 menus (`01-01`–`18-03`) whose options, ranges, or readouts are ex
 
 Zero-based indexes in each [key table](key-bus/README.md).
 
-| Consumer | `press` | `short_release` | `long_hold` | `multi_press` | `f_chord` | `f_preview` | `modal_key` | `turn` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [`band-key`](band-key/patch.toml) | 12 | 11, 12 | 12 | 11, 12 | — | — | — | — |
-| [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — |
-| [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | — | — | 7 | — |
-| [`function-pages`](function-pages/patch.toml) | — | — | — | — | — | — | 4 | 0 |
-| [`menu-favorites`](menu-favorites/patch.toml) | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 0 | 2 | — |
-| [`mode-select`](mode-select/patch.toml) | — | — | — | — | — | — | 5 | 2 |
-| [`quick-tune`](quick-tune/patch.toml) | — | — | — | — | — | — | 1 | — |
-| [`shift-multi`](shift-multi/patch.toml) | 1 | 1 | 1 | — | 0 | 2 | — | — |
-| [`softkey-pages`](softkey-pages/patch.toml) | — | — | — | — | 4 | 1 | 3 | — |
-| [`swr-plot`](swr-plot/patch.toml) | — | — | — | — | — | — | — | — |
-| [`swr-sweep`](swr-sweep/patch.toml) | — | — | — | — | — | — | 0 | 1 |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | — | — | — | — | — | — | 6 | 3 |
+| Consumer | `press` | `short_release` | `long_hold` | `multi_press` | `f_chord` | `f_preview` | `modal_key` | `turn` | `modal_key_ext` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [`band-key`](band-key/patch.toml) | 12 | 11, 12 | 12 | 11, 12 | — | — | — | — | — |
+| [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — | — |
+| [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | — | — | 7 | — | — |
+| [`function-pages`](function-pages/patch.toml) | — | — | — | — | — | — | 4 | 0 | — |
+| [`menu-favorites`](menu-favorites/patch.toml) | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 2, 3, 5 | 0 | 2 | — | — |
+| [`mode-select`](mode-select/patch.toml) | — | — | — | — | — | — | 5 | 2 | — |
+| [`quick-tune`](quick-tune/patch.toml) | — | — | — | — | — | — | 1 | — | — |
+| [`shift-multi`](shift-multi/patch.toml) | 1 | 1 | 1 | — | 0 | 2 | — | — | — |
+| [`softkey-pages`](softkey-pages/patch.toml) | — | — | — | — | 4 | 1 | 3 | — | — |
+| [`swr-plot`](swr-plot/patch.toml) | — | — | — | — | — | — | — | — | — |
+| [`swr-sweep`](swr-sweep/patch.toml) | — | — | — | — | — | — | 0 | 1 | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | — | — | — | — | — | — | 6 | 3 | — |
+| [`wspr-beacon`](wspr-beacon/patch.toml) | — | — | — | — | — | — | — | 4 | 0 |
 
 <!-- catalog:end -->

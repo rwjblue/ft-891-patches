@@ -1,7 +1,7 @@
 name = "FT-891 MAIN TX Bus"
-version = "0.9.0"
+version = "0.11.0"
 bus_abi = 1
-note = "Foreground TX request and power-lock service for Quick Tune and SWR Sweep. No standalone trigger. Does not override stock PTT or ATAS. Simulator only."
+note = "Foreground TX request and power-lock service for Quick Tune, SWR Sweep, and WSPR Beacon (including Owner 3 Hi-SWR-tolerant pre-tune burst). No standalone trigger. Does not override stock PTT or ATAS. Simulator only."
 
 [testing]
 status = "cpu"
@@ -39,6 +39,12 @@ address = 0x4df60
 sources = ["start-keys.s"]
 over = "erased"
 size = 648
+
+[[target.main.place]]
+address = 0x58400
+sources = ["wspr-owner.s"]
+over = "erased"
+size = 432
 
 # tx_rx_sequencer_task: jsr tx_poll_data_ptt (0x02f0a6)
 [[target.main.hook]]

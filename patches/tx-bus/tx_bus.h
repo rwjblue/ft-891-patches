@@ -14,7 +14,10 @@
 #define TXB_POWER_CAP_W    5u      /* legacy and Sweep limit */
 #define TXB_QUICK_TUNE     1u
 #define TXB_SCAN           2u
+#define TXB_WSPR           3u
 #define TXB_SCAN_FLAG      4u
+#define TXB_WSPR_FLAG      8u
+#define TXB_OWNER_MASK     0x0cu
 #define TXB_POINT_TIMEOUT  25u
 #define TXB_PASS_TIMEOUT   750u
 #define TXB_BLANK_TIMEOUT  60u
@@ -183,6 +186,25 @@ static inline uint8_t txb_scan_unblank(txb_state_t *s) {
     return 1u;
 }
 
+static inline uint8_t txb_start_wspr(txb_state_t *s, uint8_t watts, uint8_t seconds) {
+    if (watts < 5u || watts > 10u || seconds < 1u || seconds > 120u) return 0u;
+    txb_ensure_init(s);
+    if (!txb_can_start(s, TXB_WSPR, 0)) return 0u;
+    if ((s->io_phdr & 0x06u) != 0u || (s->io_porti & 0x01u) == 0u) return 0u;
+    if ((s->swr_display_flags & 0x50u) != 0u) return 0u;
+    if (!s->tx_band_allowed) {
+        s->error_beeps++;
+        return 1u;
+    }
+    s->enc1_snap = s->panel_enc1_raw;
+    s->cap_w = watts;
+    s->scan_flags = 0u;
+    s->burst_ticks = 0u;
+    s->ticks = (uint16_t)seconds * 100u;
+    s->active = TXB_REQUEST | TXB_POWER_LOCK | TXB_WSPR_FLAG;
+    return 1u;
+}
+
 static inline void txb_run_rx(txb_state_t *s, uint8_t owner) {
     txb_start(s, owner, 0, TXB_POWER_CAP_W, TXB_TIMEOUT_TICKS / 100u);
 }
@@ -201,6 +223,10 @@ static inline void txb_on_seq_poll(txb_state_t *s) {
         if (s->held_keys || !(s->panel_link & 0x80u)) goto abort_tune;
         if ((s->scan_flags & (TXB_SCAN_HOLD | TXB_SCAN_BLANKED)) == TXB_SCAN_HOLD &&
             (s->io_porti & 0x01u) == 0u) goto abort_tune;
+    } else if (s->active == (TXB_WSPR_FLAG | TXB_REQUEST | TXB_POWER_LOCK)) {
+        if (s->held_keys || !(s->panel_link & 0x80u)) goto abort_tune;
+        if ((s->io_porti & 0x01u) == 0u) goto abort_tune;
+        if ((s->swr_display_flags & 0x50u) != 0u) goto abort_tune;
     } else if (s->active != (TXB_REQUEST | TXB_POWER_LOCK)) goto unlock;
 
     if ((s->cw_spot_flags & 0x02u) != 0u ||
@@ -234,7 +260,7 @@ abort_tune:
     s->scan_flags = 0u;
     s->burst_ticks = 0u;
     s->ticks = 0u;
-    s->active &= TXB_POWER_LOCK | TXB_SCAN_FLAG;
+    s->active &= TXB_POWER_LOCK | TXB_OWNER_MASK;
 unlock:
     if (!s->tx_rx_seq_state && !(s->io_phdr & 0x06u) && !(s->wait_display_flags & 0x80u)) {
         s->active = 0u;
@@ -259,9 +285,10 @@ static inline uint8_t txb_power_cap(txb_state_t *s, uint8_t watts) {
 }
 
 static inline uint8_t txb_status(txb_state_t *s, uint8_t owner) {
-    if (owner != TXB_QUICK_TUNE && owner != TXB_SCAN) return 0u;
+    if (owner != TXB_QUICK_TUNE && owner != TXB_SCAN && owner != TXB_WSPR) return 0u;
     txb_ensure_init(s);
-    if ((s->active & TXB_SCAN_FLAG) != (owner == TXB_SCAN ? TXB_SCAN_FLAG : 0)) return 0;
+    uint8_t want = owner == TXB_SCAN ? TXB_SCAN_FLAG : (owner == TXB_WSPR ? TXB_WSPR_FLAG : 0u);
+    if ((s->active & TXB_OWNER_MASK) != want) return 0u;
     return s->active & (TXB_REQUEST | TXB_POWER_LOCK);
 }
 
@@ -276,7 +303,7 @@ static inline void txb_cancel(txb_state_t *s, uint8_t owner) {
         s->burst_ticks = 0u;
     }
     s->ticks = 0u;
-    s->active &= TXB_POWER_LOCK | TXB_SCAN_FLAG;
+    s->active &= TXB_POWER_LOCK | TXB_OWNER_MASK;
 }
 
 #endif

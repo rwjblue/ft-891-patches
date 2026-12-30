@@ -4,6 +4,7 @@
 	.include "patches/tx-bus/abi.s"
 	.include "patches/tx-bus/entry.s"
 	.include "patches/tx-bus/start-keys.s"
+	.include "patches/tx-bus/wspr-owner.s"
 
 	.text
 	.global swr_sample

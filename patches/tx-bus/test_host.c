@@ -196,5 +196,34 @@ int main(void) {
     txb_cancel(&s, TXB_QUICK_TUNE);
     txb_on_seq_poll(&s);
     assert(!s.active);
+    /* Owner 3 (WSPR Beacon, 0.10): 5..10 W, 1..120 s, strict Hi-SWR & PLL lock. */
+    s.held_keys = 0u;
+    s.io_porti = 0xfdu;
+    s.io_phdr = 0x00u;
+    s.swr_display_flags = 0x00u;
+    assert(txb_start_wspr(&s, 4u, 115u) == 0u);
+    assert(txb_start_wspr(&s, 11u, 115u) == 0u);
+    assert(txb_start_wspr(&s, 5u, 0u) == 0u);
+    assert(txb_start_wspr(&s, 5u, 121u) == 0u);
+    s.swr_display_flags = 0x10u; /* latched Hi-SWR refuses WSPR start */
+    assert(txb_start_wspr(&s, 5u, 115u) == 0u);
+    s.swr_display_flags = 0x00u;
+    assert(txb_start_wspr(&s, 5u, 115u) == 1u);
+    assert(txb_status(&s, TXB_WSPR) == 3u && s.ticks == 11500u);
+    assert(txb_status(&s, TXB_QUICK_TUNE) == 0u && txb_status(&s, TXB_SCAN) == 0u);
+    assert(txb_power_cap(&s, 50u) == 5u);
+    s.tx_rx_seq_state = 3u;
+    s.io_phdr = 0x06u;
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_WSPR) == 3u);
+    /* Hi-SWR bit 4 aborts WSPR immediately. */
+    s.swr_display_flags = 0x10u;
+    txb_on_seq_poll(&s);
+    assert(txb_status(&s, TXB_WSPR) == 2u && txb_power_cap(&s, 50u) == 5u);
+    s.tx_rx_seq_state = 0u;
+    s.io_phdr = 0x00u;
+    s.swr_display_flags = 0x00u;
+    txb_on_seq_poll(&s);
+    assert(!s.active);
     return 0;
 }

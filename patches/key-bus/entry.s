@@ -152,19 +152,30 @@ kb_call_modal_key:
 kb_modal_tail:
 	mov.l er4, @-er7
 	mov.l #key_bus_modal_key_table + 32, er4
-	bra .Largs
+	mov.w r0, r2
+	bsr .Lmk_scan:16
+	bne .Lmk_hit:8
+	mov.l #key_bus_modal_key_ext_table, er3
+	mov.l #key_bus_modal_key_ext_table + 32, er4
+	bsr .Lmk_scan:16
+.Lmk_hit:
+	mov.l @er7+, er4
+	cmp.b #0, r0l
+	rts
 kb_intercept:
 	mov.l er4, @-er7
 	mov.l #key_bus_turn_table + 32, er4
-.Largs:
 	mov.w r0, r2
+	bsr .Lmk_scan:16
+	bra .Lmk_hit:8
 
+.Lmk_scan:
 .Lmk_loop:
 	mov.l	@er3+, er1
 	mov.l	er1, er0
-	beq	.Lmk_next:16
+	beq	.Lmk_next:8
 	inc.l	#1, er0
-	beq	.Lmk_next:16
+	beq	.Lmk_next:8
 
 	mov.w	r2, @-er7
 	mov.l	er3, @-er7
@@ -173,14 +184,13 @@ kb_intercept:
 	mov.l	@er7+, er3
 	mov.w	@er7+, r2
 	cmp.b	#0, r0l
-	bne	.Lmk_hit:16
+	bne	.Lmk_scan_ret:8
 
 .Lmk_next:
 	cmp.l er4, er3
-	bne .Lmk_loop:16
+	bne .Lmk_loop:8
 	sub.b r0l, r0l
-.Lmk_hit:
-	mov.l @er7+, er4
+.Lmk_scan_ret:
 	cmp.b #0, r0l
 	rts
 

@@ -1,17 +1,17 @@
 # MAIN TX Bus (simulator only)
 
-TX Bus 0.9.0 owns the two time-sensitive TX hooks. It adds no control,
-changes no mode and initiates nothing by itself. [Quick Tune 2.6](../quick-tune/README.md)
-and [SWR Sweep](../swr-sweep/README.md) share the timed CW request. ATAS and ordinary TX sources remain
+TX Bus 0.11.0 owns the two time-sensitive TX hooks. It adds no control,
+changes no mode and initiates nothing by itself. [Quick Tune 2.6](../quick-tune/README.md),
+[SWR Sweep](../swr-sweep/README.md), and [WSPR Beacon](../wspr-beacon/README.md) share the timed CW request. ATAS and ordinary TX sources remain
 stock. This isn't an RF cutoff or permission to change frequency.
 
 ## ABI 1
 
 Check the word 0x5401 at 0x42500 before calling 0x42504 from the foreground.
-R0H is the owner (1 = Quick Tune, 2 = SWR Sweep), R0L the operation. Sweep
-also checks the extension word 0x5301 at 0x42502. Unknown operations and
+R0H is the owner (1 = Quick Tune, 2 = SWR Sweep, 3 = WSPR Beacon), R0L the operation. Sweep
+also checks the extension word 0x5301 at 0x42502; WSPR Beacon probes Owner 3 support with read-only `0x0303` (`-> 0x5702`). Unknown operations and
 owners return zero. Status and cancellation apply only to the calling
-owner. Bit 2 of txb_active identifies Sweep even while draining. There is
+owner. Bits 3..2 of `txb_active` identify Sweep (`0x04`) and WSPR (`0x08`) even while draining. There is
 no queue or retry.
 
 | Operation | Result in R0L |
@@ -26,6 +26,7 @@ no queue or retry.
 | 8 · Start relay-held sweep pass (0.8) | Owner 2 only. Same guards as start plus `io_phdr` bits 1–2 clear and raw `io_porti` bit 0 locked. Arms a 750-pulse (7.5 s) pass ceiling and a 25-pulse (250 ms) per-point RF burst watchdog at 5 W. Returns 1 consumed, 0 refused. |
 | 9 · Blank RF gate (0.8) | Owner 2 relay-held requesting only. Asserts stock carrier blanking (`cw_spot_flags` bit 6 + blank timer) to drop `io_phdr` bit 2 while holding the TX/RX relay closed, with a 60-pulse (600 ms) blanked deadline. Returns 1 or 0. |
 | 10 · Unblank RF gate (0.8) | Owner 2 relay-held blanked only. Requires sequencer state 3, relay bit 1 high, RF gate bit 2 low, raw `io_porti` bit 0 locked, and an accepted stock band check (dropping TX on OOB). Reloads the 25-pulse RF burst watchdog and clears blanking. Returns 1 or 0. |
+| 0 / 1 / 2 / 3 / 4 · WSPR Beacon (0.10–0.11) | Owner 3 only. `0x0303` probes support (`-> 0x5702`). `0x0301` starts a WSPR frame with `R1H` = watts (`5..10`), `R1L` = seconds (`1..120`, e.g., `115` s watchdog for a `110.592` s WSPR-2 frame), aborting immediately on stock Hi-SWR (`swr_display_flags` bit 4) as well as PLL unlock, key press, dial motion, and competing TX. `0x0304` (0.11) starts a `1..10` s (`5..10` W) ATU pre-tune burst that tolerates transient Hi-SWR bit 4 during ATU hunts while still enforcing bit 6 hardware alarm, PLL lock, key press, dial motion, and competing TX. `0x0300` status and `0x0302` cancel match Owners 1–2. |
 
 Status, cancel and feedback clobber R0 and CCR. Feedback is read-only. A stop
 report expires after 150 slow pulses and is cleared on successful start or

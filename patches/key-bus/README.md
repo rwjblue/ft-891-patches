@@ -44,6 +44,7 @@ On the normal receive operating screen (no menu, pop-up, list, or TX active), `k
 | `f_chord` | `0x40200` | 128 B | Second key (`0..31`) while `[F]` (`1`) is held | Falls back to `multi_press[1]`, then stock |
 | `f_preview` | `0x40280` | 32 B | Plugin slot (`0..7`) called while `[F]` held ≥ 250 ms | Invokes all populated slots in order (`er2` = payload base `0xFF2494`) |
 | `modal_key` | `0x402A0` | 32 B | Modal interceptor (`0..7`) before per-key tables | `r0l` = key, `r0h` = phase. Only slots 4–7 get repeat (4) and final release (5). |
+| `modal_key_ext` | `0x58E00` | 32 B | Extended modal interceptor (`0..7`, logical `8..15`, 1.2+) | Scanned immediately after `modal_key[0..7]`; receives all six phases `0..5`. |
 | `turn` | `0x402C0` | 32 B | MULTI rotation interceptor (`0..7`) | `r0l` = raw delta magnitude (not detents), `r0h` = 0 forward / 4 reverse. Fall through to the original route, including Favorites and shift-multi. |
 
 Common front-panel key codes (`byte 0` of `debounced_key_matrix`): `0` = `MULTI` push, `1` = `[F]`, `2` = `[A]`, `3` = `[B]`, `4` = `[CLAR]`, `5` = `[C]`, `6` = `[QMB]`, `7` = `[M>A]` (`8..15` = `BAND`/`MODE`/`FAST`/`V/M`, `16..31` = microphone keypad).
@@ -65,8 +66,8 @@ Dependent patches declare `requires = ["key-bus"]` and populate their slots via 
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN reserved erased slots | `0x40000`–`0x402DF` (736 B) | Left erased (`0xFF`) for dependent plugins. |
-| MAIN flash cave | `0x41900`–`0x41D9F` (1184 B) | High erased arena; clear of all published `891flash` caves. |
+| MAIN reserved erased slots | `0x40000`–`0x402DF` (736 B) + `0x58E00`–`0x58E1F` (32 B) | Left erased (`0xFF`) for dependent plugins (`modal_key_ext` added in 1.2). |
+| MAIN flash cave | `0x41900`–`0x41DB7` (1208 B) | High erased arena; clear of all published `891flash` caves. |
 | Turn and extended phase ABI marker | `0x41DFC` (4 B) | `KBT1` lets optional clients skip activation on older builds. |
 | MAIN flash hooks | `0x00B932`, `0x00CF28`, `0x00CF72`, `0x00CF76`, `0x00CF8C`, `0x00CFA2`, `0x00CFCE`, `0x022F62` (8 × 4 B) | MULTI steps, six key phases and soft-key formatter. |
 | MAIN scratch RAM | `0xFF9016` (1 B) | `[F]` 2-second hold extension state (`0` = first 1 s, `1` = second 1 s). |
