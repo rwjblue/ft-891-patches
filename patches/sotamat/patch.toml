@@ -1,0 +1,215 @@
+name = "FT-891 SOTAmāt FT8 Self-Spotter"
+version = "0.1.0"
+note = "MAIN-only standalone SOTAmāt FT8 self-spotter for off-grid SOTA and POTA activations using the 28-bit AD9834 DDS2 (+0/+49/+97/+146/+195/+243/+292/+340 LSBs, 6.25 Hz 8-FSK, exact 160 ms TPU0 symbols, 0 B DSP/PANEL flash). Automatically formats 13-char FT8 Free Text messages (STM/SM/S <CALL>/<4-char code>), fires 1-4 bursts on 15s UTC slots across 80m-6m FT8 calling frequencies (with optional FC-50/ATU pre-spot tuning and 3:1 SWR guard), and restores your exact QSO frequency, mode, BFO, and clarifier automatically when spotting completes. Coexists cleanly with wspr-beacon. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
+requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
+
+[[actions]]
+type = "tool"
+id = "SMAT"
+label = "SMAT"
+assignable = true
+code = 0xaa
+callback = "_smat_tool"
+
+[[menu_items]]
+menu = "19-27"
+descriptor = "smat_pwr_desc"
+title = "SMAT PWR"
+kind = "enum"
+default = 0
+summary = "SOTAmāt FT8 self-spot transmit power ceiling."
+options = [
+  { value = 0, label = "5W",  description = "Calibrated 5 W transmit ceiling (default)." },
+  { value = 1, label = "10W", description = "Calibrated 10 W ceiling (clamped to 5 W if stock 16-03/16-06 < 10 W)." },
+]
+
+[[menu_items]]
+menu = "19-28"
+descriptor = "smat_rpts_desc"
+title = "SMAT RPTS"
+kind = "enum"
+default = 0
+summary = "Number of 12.64 s FT8 bursts sent per SOTAmāt self-spot before auto-restoring your QSO VFO."
+options = [
+  { value = 0, label = "3 BURSTS", description = "Send 3 consecutive 15 s FT8 bursts (~45 s total, default)." },
+  { value = 1, label = "2 BURSTS", description = "Send 2 consecutive 15 s FT8 bursts (~30 s total)." },
+  { value = 2, label = "4 BURSTS", description = "Send 4 consecutive 15 s FT8 bursts (~60 s total)." },
+  { value = 3, label = "1 BURST",  description = "Send 1 single 15 s FT8 burst (quick/bench testing)." },
+]
+
+[[menu_items]]
+menu = "19-29"
+descriptor = "smat_freq_desc"
+title = "SMAT FREQ"
+kind = "enum"
+default = 0
+summary = "Audio frequency offset inside the FT8 passband above the standard USB dial."
+options = [
+  { value = 0, label = "RANDOM", description = "Pick a fresh pseudo-random offset (1000-2200 Hz in 100 Hz steps) per burst (default)." },
+  { value = 1, label = "1000Hz", description = "Fixed +1000 Hz offset above FT8 USB dial." },
+  { value = 2, label = "1500Hz", description = "Fixed +1500 Hz offset above FT8 USB dial." },
+  { value = 3, label = "2000Hz", description = "Fixed +2000 Hz offset above FT8 USB dial." },
+  { value = 4, label = "2500Hz", description = "Fixed +2500 Hz offset above FT8 USB dial." },
+]
+
+[[menu_items]]
+menu = "19-30"
+descriptor = "smat_tune_desc"
+title = "SMAT TUNE"
+kind = "enum"
+default = 0
+summary = "Optional pre-spot antenna tuning policy before the first FT8 burst on a band."
+options = [
+  { value = 0, label = "OFF",     description = "No automatic pre-spot tuning (default)." },
+  { value = 1, label = "FC-50",   description = "Auto-run stock FC-50 tune once before spotting on a new band." },
+  { value = 2, label = "ATU 5W",  description = "Brief 5 W Hi-SWR-tolerant inline ATU tune carrier before burst 1 (early-stops <=1.5:1)." },
+  { value = 3, label = "ATU 8W",  description = "Brief 8 W Hi-SWR-tolerant inline ATU tune carrier before burst 1." },
+  { value = 4, label = "ATU 10W", description = "Brief 10 W Hi-SWR-tolerant inline ATU tune carrier before burst 1." },
+]
+
+[testing]
+status = "cpu"
+note = "Prototype verified in host C99 (plus WSJT-X ft8code vectors & jt9 -8 WAV decode), isolated H8SX CPU sim, and dual-MCU RadioSim acceptance tests; physical dummy-load + SDR bench check pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff98c0
+end = 0xff9980
+note = "192 B SOTAmāt FT8 state: UTC clock, FSM, QSO VFO snapshot, 13 B FT8 message, 40 B nibble-packed 79 tones, presets cache, SWR/tune state, and UI editor scratch."
+
+[[allocations.fram]]
+start = 0x6020
+end = 0x6048
+note = "40 B versioned, 16-bit checksummed SOTAmāt v1 record: magic, version, power/repeats/offset/tune config, callsign[6], active suffix[4], 4 favorite suffixes (16 B), and checksum."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x5ce00
+sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
+over = "erased"
+size = 12719
+
+# main_task_loop (0x0015E2): jsr scan_task (0x029B86) — disjoint from wspr-beacon (0x0015DE)
+[[target.main.hook]]
+address = 0x0015e2
+insn = "jsr"
+symbol = "_smat_tick"
+
+# Function Pages 1.2+ MODS extended slot 8 (TOOL:SMAT, code 0xaa)
+[[target.main.ptr]]
+address = 0x49e88
+symbol = "_smat_tool"
+over = "erased"
+
+# Display Bus 0.8+ extended slot 0 (0x58E20)
+[[target.main.ptr]]
+address = 0x58e20
+symbol = "_smat_display"
+over = "erased"
+
+# Key Bus 1.2+ extended modal_key_ext[1] (logical modal_key[9]) and turn[5]
+[[target.main.ptr]]
+address = 0x58e04
+symbol = "_smat_modal_key"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x402d4
+symbol = "_smat_turn"
+over = "erased"
+
+# Menu Bus slots 26..29 (Menu 19-27..19-30 / CAT EX1927..EX1930)
+[[target.main.ptr]]
+address = 0x51068
+symbol = "smat_pwr_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x5106c
+symbol = "smat_rpts_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51070
+symbol = "smat_freq_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51074
+symbol = "smat_tune_desc"
+over = "erased"
+
+# CAT handler table[97] (SF, stock unused stub 0x01CAC8)
+[[target.main.ptr]]
+address = 0x019538
+symbol = "_smat_cat_sf"
+over = "stock"
+
+[target.main.symbols]
+smat_ram = 0xff98c0
+tx_abi = 0x42500
+tx_call = 0x42504
+swr_sample = 0x48600
+scan_task = 0x029b86
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+vfo_load_rx = 0x003a52
+vfo_flush_to_fram = 0x002c2c
+vfo_mark_dirty = 0x003b7e
+tx_band_check_update = 0x02eed2
+ext_tuner_start_tune = 0x02d8e8
+ext_tuner_get_state = 0x02d7c0
+ext_tuner_handle_abort_request = 0x02e0b4
+port_a_select_dds_bus = 0x029218
+dds_program_2nd_3rd_lo = 0x028526
+beep_key_click = 0x01e7f4
+beep_error_tone = 0x01e86c
+cat_send_error = 0x019358
+cat_send_reply = 0x01936a
+cat_cmd_buffer = 0xff81c8
+vfo_a_record = 0xff20ca
+vfo_b_record = 0xff2124
+dds_2nd_lo_word = 0xff2348
+dds_3rd_lo_word = 0xff234c
+main_dial_counter = 0xff23c4
+power_group = 0xff23af
+tx_rx_seq_state = 0xff23fc
+held_keys = 0xff2410
+panel_enc1_raw = 0xff241f
+forward = 0xff243b
+reflected = 0xff243c
+dial_motion_flags = 0xff200d
+key_event_flags = 0xff200f
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+quick_dial_rounding_flags = 0xff201c
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_status_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner = 0xff2027
+tuner_active = 0xff202b
+panel_link = 0xff202f
+panel_tx_trigger_flags = 0xff2030
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+cat_control_flags = 0xff2034
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+scale_low = 0xff8c77
+scale_mid = 0xff8c7b
+scale_high = 0xff8c7f
+vfo_memory_mode_flags = 0xff8cd0
+proc_eq_and_split_flags = 0xff8cd3
+menu_ssb_bfo = 0xff8d6c
+menu_hf_other_pwr = 0xff8dce
+menu_50m_other_pwr = 0xff8dd1
+tuner_select = 0xff8e09
+io_porti = 0xfffba1
+io_phdr = 0xfffba4

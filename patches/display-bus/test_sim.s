@@ -1,7 +1,8 @@
 	.h8300sx
 	.data
-	.global display_slots
+	.global display_slots, display_slots_ext
 display_slots: .long -1, -1, -1, -1, -1, -1, -1, -1, client_a  ; ninth word past table must not run
+display_slots_ext: .long -1, -1, -1, -1, -1, -1, -1, -1, client_a ; ninth word past ext table must not run
 	.align 2
 client_a:
 	mov.b #1, r0l
@@ -68,11 +69,17 @@ _main:
 	mov.l #client_b, er0
 	mov.l er0, @display_slots+28:24
 	dispatch 15
+	mov.l #client_b, er0
+	mov.l er0, @display_slots_ext:24
+	dispatch 17
+	mov.l #client_b, er0
+	mov.l er0, @display_slots_ext+28:24
+	dispatch 19
 	mov.b #0x43, r0l
 	mov.b r0l, @frame:24
-	dispatch 15
+	dispatch 19
 	mov.b @calls:24, r0l
-	cmp.b #11, r0l
+	cmp.b #13, r0l
 	bne .Lfail
 	sub.l er0, er0
 	rts
