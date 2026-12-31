@@ -1,0 +1,298 @@
+name = "FT-891 Standalone WSPR Beacon"
+version = "0.1.0"
+note = "MAIN-only standalone WSPR-2 beacon with automatic band hopping using the 28-bit AD9834 DDS2 (FREQ0/FREQ1 + PH3 FSELECT ping-pong, +0/+11/+23/+34 LSBs) and 1 ms TPU0 Bresenham symbol timing (682/683/683 ms). Works on every FT-891 hardware revision (0 B DSP/PANEL flash). Sits on standard WSPR USB dial (e.g. 7.038.600 USB) during RX wait so you can hear live WSPR signals, shifting internally to the RF carrier during TX. Features an interactive front-panel cockpit ([SYNC] EVEN :00, [TUNE] pre-flight FC-50/ATU SWR check, [SET] on-radio Callsign/Grid/Custom 11-Band/Clock/Power/Duty/Tune editor, [STOP]), quiet-gap (:52-:58) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop, sustained 3:1 SWR + 05-10 TX TOT + ATAS guards, Menus 19-20..19-26, and CAT BM/BMC/BMB/DT1. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
+requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
+
+[[actions]]
+type = "tool"
+id = "WSPR"
+label = "WSPR"
+assignable = true
+code = 0xa9
+callback = "_wspr_tool"
+
+[[menu_items]]
+menu = "19-20"
+descriptor = "wspr_pwr_desc"
+title = "WSPR PWR"
+kind = "enum"
+default = 0
+summary = "WSPR beacon transmit power ceiling and matching WSPR-2 reported dBm level."
+options = [
+  { value = 0, label = "5W 37dBm",  description = "Calibrated 5 W ceiling, reported as 37 dBm in the WSPR-2 message (default)." },
+  { value = 1, label = "10W 40dBm", description = "Calibrated 10 W ceiling, reported as 40 dBm (honestly clamped to 5 W / 37 dBm if 16-03/16-06 < 10 W or duty is 100%)." },
+]
+
+[[menu_items]]
+menu = "19-21"
+descriptor = "wspr_duty_desc"
+title = "WSPR DUTY"
+kind = "enum"
+default = 1
+summary = "WSPR beacon transmit duty cycle (1 two-minute frame every N even-minute slots)."
+options = [
+  { value = 0, label = "20%",  description = "Transmit 1 of every 5 even-minute windows (every 10 minutes)." },
+  { value = 1, label = "25%",  description = "Transmit 1 of every 4 even-minute windows (every 8 minutes, default)." },
+  { value = 2, label = "33%",  description = "Transmit 1 of every 3 even-minute windows (every 6 minutes)." },
+  { value = 3, label = "50%",  description = "Transmit 1 of every 2 even-minute windows (every 4 minutes)." },
+  { value = 4, label = "100%", description = "Transmit every even-minute window (bench/testing only; capped at 5 W)." },
+  { value = 5, label = "10%",  description = "Transmit 1 of every 10 even-minute windows (every 20 minutes; portable battery saver)." },
+]
+
+[[menu_items]]
+menu = "19-22"
+descriptor = "wspr_freq_desc"
+title = "WSPR FREQ"
+kind = "enum"
+default = 4
+summary = "Frequency offset inside the 200 Hz WSPR sub-band relative to the +1500 Hz center."
+options = [
+  { value = 0, label = "-80Hz",  description = "80 Hz below WSPR sub-band center (+1420 Hz USB equivalent)." },
+  { value = 1, label = "-60Hz",  description = "60 Hz below WSPR sub-band center (+1440 Hz USB equivalent)." },
+  { value = 2, label = "-40Hz",  description = "40 Hz below WSPR sub-band center (+1460 Hz USB equivalent)." },
+  { value = 3, label = "-20Hz",  description = "20 Hz below WSPR sub-band center (+1480 Hz USB equivalent)." },
+  { value = 4, label = "CENTER", description = "Exact WSPR sub-band center (+1500 Hz USB equivalent, default)." },
+  { value = 5, label = "+20Hz",  description = "20 Hz above WSPR sub-band center (+1520 Hz USB equivalent)." },
+  { value = 6, label = "+40Hz",  description = "40 Hz above WSPR sub-band center (+1540 Hz USB equivalent)." },
+  { value = 7, label = "+60Hz",  description = "60 Hz above WSPR sub-band center (+1560 Hz USB equivalent)." },
+  { value = 8, label = "+80Hz",  description = "80 Hz above WSPR sub-band center (+1580 Hz USB equivalent)." },
+  { value = 9, label = "RANDOM", description = "Pick a fresh pseudo-random offset (-80..+80 Hz in 20 Hz steps) on each TX frame." },
+]
+
+[[menu_items]]
+menu = "19-23"
+descriptor = "wspr_id_desc"
+title = "WSPR ID"
+kind = "enum"
+default = 0
+summary = "Source of callsign and 4-character Maidenhead grid locator."
+options = [
+  { value = 0, label = "AUTO",      description = "Use FRAM callsign+grid (front-panel [SET] or CAT BMC) if set, else parse CW CH5 (default)." },
+  { value = 1, label = "FRAM ONLY", description = "Use only callsign and grid persisted in WSPR FRAM (front-panel [SET] or CAT BMC)." },
+  { value = 2, label = "CW CH5",    description = "Read and parse CALL GRID directly from stock CW text memory slot CH5." },
+]
+
+[[menu_items]]
+menu = "19-24"
+descriptor = "wspr_bands_desc"
+title = "WSPR BANDS"
+kind = "enum"
+default = 0
+summary = "Active WSPR band or automatic multi-band hopping preset."
+options = [
+  { value = 0, label = "CURRENT",    description = "Single-band beacon on the active VFO band (default)." },
+  { value = 1, label = "40-10 EFHW", description = "Auto-hop across 40m, 20m, 15m, and 10m (resonant 4-band EFHW)." },
+  { value = 2, label = "40-10 ALL",  description = "Auto-hop across 40m, 30m, 20m, 17m, 15m, 12m, and 10m." },
+  { value = 3, label = "80-10 EFHW", description = "Auto-hop across 80m, 40m, 20m, 15m, and 10m (resonant 5-band EFHW)." },
+  { value = 4, label = "80-10 ALL",  description = "Auto-hop across 80m, 40m, 30m, 20m, 17m, 15m, 12m, and 10m." },
+  { value = 5, label = "DAY HF",     description = "Auto-hop across daytime DX bands: 20m, 17m, 15m, 12m, and 10m." },
+  { value = 6, label = "NIGHT HF",   description = "Auto-hop across nighttime bands: 80m, 40m, 30m, and 20m." },
+  { value = 7, label = "CUSTOM",     description = "Auto-hop across custom 11-band checkboxes (front-panel [SET] or CAT BMB)." },
+]
+
+[[menu_items]]
+menu = "19-25"
+descriptor = "wspr_hop_desc"
+title = "WSPR HOP"
+kind = "enum"
+default = 0
+summary = "Band-hopping order and per-band HI-SWR / tune-failure fault policy."
+options = [
+  { value = 0, label = "SEQ STOP",  description = "Hop bands in ascending order; any HI-SWR or tune failure aborts (default)." },
+  { value = 1, label = "RAND STOP", description = "Hop bands in pseudo-random order (no back-to-back repeat); any fault aborts." },
+  { value = 2, label = "SEQ SKIP",  description = "Hop bands in ascending order; skip any band that fails SWR/tune and continue." },
+  { value = 3, label = "RAND SKIP", description = "Hop bands in pseudo-random order; skip any band that fails SWR/tune and continue." },
+]
+
+[[menu_items]]
+menu = "19-26"
+descriptor = "wspr_tune_desc"
+title = "WSPR TUNE"
+kind = "enum"
+default = 0
+summary = "Optional quiet-gap (:52-:58) pre-TX antenna tuning policy before WSPR frames."
+options = [
+  { value = 0, label = "OFF",     description = "No automatic pre-TX tuning (manual [TUNE] pre-flight check still works; default)." },
+  { value = 1, label = "FC-50",   description = "Auto-run stock FC-50 tune once per band per session (subsequent hops recall FC-50 memory)." },
+  { value = 2, label = "ATU 5W",  description = "Fire a brief 5 W Hi-SWR-tolerant ATU tune carrier at :52-:58 on every band change (early-stops at <=1.5:1)." },
+  { value = 3, label = "ATU 8W",  description = "Fire a brief 8 W Hi-SWR-tolerant ATU tune carrier at :52-:58 on every band change (recommended for ATU-100/LDG)." },
+  { value = 4, label = "ATU 10W", description = "Fire a brief 10 W Hi-SWR-tolerant ATU tune carrier at :52-:58 on every band change (for higher-threshold ATUs)." },
+]
+
+[testing]
+status = "cpu"
+note = "Prototype verified in host C99 (plus WSJT-X wsprd WAV decode), isolated H8SX CPU sim, and dual-MCU RadioSim acceptance tests; physical dummy-load + SDR bench check pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9800
+end = 0xff98c0
+note = "192 B WSPR beacon state: UTC clock, FSM, saved VFO snapshot (freq/mode/clar), RX/TX frequencies, config cache, 41 B packed symbols, tuning/SWR monitor state, and interactive [SET] editor buffer."
+
+[[allocations.fram]]
+start = 0x6000
+end = 0x601a
+note = "26 B versioned, checksummed WSPR v3 record: magic, version, callsign[6], grid[4], pwr/duty/freq/idsrc, call_valid, call_len, bands, hop, custom_mask (u16), tune, reserved, and 16-bit checksum."
+
+[[allocations.fram_access]]
+start = 0x0676
+end = 0x06aa
+access = "read"
+note = "Read-only lookup of stock CW keyer memory CH5 (52 B) for standalone CALL GRID fallback."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x59000
+sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
+over = "erased"
+size = 15856
+
+# main_task_loop (0x0015B6): jsr pll_lock_debounce_task (0x029AFC)
+[[target.main.hook]]
+address = 0x0015de
+insn = "jsr"
+symbol = "_wspr_tick"
+
+# Function Pages 1.2+ MODS extended slot 7 (TOOL:WSPR, code 0xa9)
+[[target.main.ptr]]
+address = 0x49e84
+symbol = "_wspr_tool"
+over = "erased"
+
+# Display Bus slot 7 (0x44300 + 7 * 4)
+[[target.main.ptr]]
+address = 0x4431c
+symbol = "_wspr_display"
+over = "erased"
+
+# Key Bus 1.2+ extended modal_key_ext[0] (logical modal_key[8], all 6 phases) and turn[4]
+[[target.main.ptr]]
+address = 0x58e00
+symbol = "_wspr_modal_key"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x402d0
+symbol = "_wspr_turn"
+over = "erased"
+
+# Menu Bus slots 19..25 (Menu 19-20..19-26 / CAT EX1920..EX1926)
+[[target.main.ptr]]
+address = 0x5104c
+symbol = "wspr_pwr_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51050
+symbol = "wspr_duty_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51054
+symbol = "wspr_freq_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51058
+symbol = "wspr_id_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x5105c
+symbol = "wspr_bands_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51060
+symbol = "wspr_hop_desc"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x51064
+symbol = "wspr_tune_desc"
+over = "erased"
+
+# CAT handler table[26] (DT, stock unused stub 0x01A4A2)
+[[target.main.ptr]]
+address = 0x01941c
+symbol = "_wspr_cat_dt"
+over = "stock"
+
+# CAT handler table[11] (BM, stock unused stub 0x019BFA)
+[[target.main.ptr]]
+address = 0x0193e0
+symbol = "_wspr_cat_bm"
+over = "stock"
+
+[target.main.symbols]
+wspr_ram = 0xff9800
+tx_abi = 0x42500
+tx_call = 0x42504
+swr_sample = 0x48600
+pll_lock_debounce_task = 0x029afc
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+vfo_load_rx = 0x003a52
+vfo_load_a = 0x003a74
+vfo_load_b = 0x003a84
+vfo_flush_to_fram = 0x002c2c
+vfo_save_to_fram = 0x002d1c
+vfo_mark_dirty = 0x003b7e
+tx_band_check_update = 0x02eed2
+ext_tuner_start_tune = 0x02d8e8
+ext_tuner_get_state = 0x02d7c0
+ext_tuner_handle_abort_request = 0x02e0b4
+port_a_select_dds_bus = 0x029218
+dds_program_2nd_3rd_lo = 0x028526
+beep_key_click = 0x01e7f4
+beep_error_tone = 0x01e86c
+cat_send_error = 0x019358
+cat_send_reply = 0x01936a
+cat_cmd_buffer = 0xff81c8
+vfo_a_record = 0xff20ca
+vfo_b_record = 0xff2124
+dds_2nd_lo_word = 0xff2348
+dds_3rd_lo_word = 0xff234c
+power_group = 0xff23af
+main_dial_counter = 0xff23c4
+tx_rx_seq_state = 0xff23fc
+held_keys = 0xff2410
+panel_enc1_raw = 0xff241f
+forward = 0xff243b
+reflected = 0xff243c
+dial_motion_flags = 0xff200d
+key_event_flags = 0xff200f
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+quick_dial_rounding_flags = 0xff201c
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_status_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner = 0xff2027
+tuner_active = 0xff202b
+panel_link = 0xff202f
+panel_tx_trigger_flags = 0xff2030
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+cat_control_flags = 0xff2034
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+scale_low = 0xff8c77
+scale_mid = 0xff8c7b
+scale_high = 0xff8c7f
+vfo_memory_mode_flags = 0xff8cd0
+proc_eq_and_split_flags = 0xff8cd3
+menu_tx_tot_minutes = 0xff8d9c
+menu_ssb_bfo = 0xff8d6c
+menu_hf_other_pwr = 0xff8dce
+menu_50m_other_pwr = 0xff8dd1
+tuner_select = 0xff8e09
+io_porti = 0xfffba1
+io_phdr = 0xfffba4

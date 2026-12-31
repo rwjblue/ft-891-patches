@@ -1,6 +1,6 @@
 name = "FT-891 Shared 32-Key Dispatch Bus & [F]-Shift Preview"
-version = "1.1.2"
-note = "Base hook bus for MAIN 01-10 that wraps six stock key phases and MULTI rotation plus the tail soft-key formatter (0x022f62), exposing erased (0xFF) handler pointer tables at 0x40000..0x402df (press, short_release, long_hold, multi_press, [F]-chord, 8-slot [F]-Shift preview, 8-slot modal_key and 8-slot turn interceptors). Automatically activates 2.0 s [F] Menu long-hold, 250 ms live Shift-layer preview, and peek-and-cancel release only when at least one [F]-Shift handler (f_chord or f_preview) is installed; preserves stock 1.0 s [F] Menu hold and < 1.0 s F-LIST release otherwise. Uses 1 B RAM (0xFF9016) and 0 B FRAM."
+version = "1.2.0"
+note = "Base hook bus for MAIN 01-10 that wraps six stock key phases and MULTI rotation plus the tail soft-key formatter (0x022f62), exposing erased (0xFF) handler pointer tables at 0x40000..0x402df (press, short_release, long_hold, multi_press, [F]-chord, 8-slot [F]-Shift preview, 8-slot modal_key and 8-slot turn interceptors) plus an 8-slot extended modal_key_ext table at 0x58e00..0x58e1f (logical modal_key[8..15], all six phases). Automatically activates 2.0 s [F] Menu long-hold, 250 ms live Shift-layer preview, and peek-and-cancel release only when at least one [F]-Shift handler (f_chord or f_preview) is installed; preserves stock 1.0 s [F] Menu hold and < 1.0 s F-LIST release otherwise. Uses 1 B RAM (0xFF9016) and 0 B FRAM."
 
 [testing]
 status = "bench"
@@ -19,6 +19,11 @@ start = 0x40000
 end = 0x402e0
 note = "Five 32x4 B key tables (press 0x40000, short_release 0x40080, long_hold 0x40100, multi_press 0x40180, f_chord 0x40200) + 8x4 B f_preview table (0x40280) + 8x4 B modal_key (0x402a0) + 8x4 B turn (0x402c0)"
 
+[[allocations.main_slots]]
+start = 0x58e00
+end = 0x58e20
+note = "8x4 B extended modal_key_ext table (logical modal_key[8..15], receives all six phases 0..5)"
+
 [target.main]
 release = "01-10"
 
@@ -26,7 +31,7 @@ release = "01-10"
 address = 0x41900
 sources = ["entry.s"]
 over = "erased"
-size = 1184
+size = 1208
 
 [[target.main.place]]
 address = 0x41dfc
@@ -90,6 +95,7 @@ key_bus_multi_press_table = 0x40180
 key_bus_f_chord_table = 0x40200
 key_bus_f_preview_table = 0x40280
 key_bus_modal_key_table = 0x402a0
+key_bus_modal_key_ext_table = 0x58e00
 key_press_dispatch = 0x00d23c
 key_short_release_dispatch = 0x00d2c8
 key_long_hold_dispatch = 0x00d354

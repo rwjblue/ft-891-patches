@@ -357,7 +357,12 @@ export function keyBusTable(specs: ReadonlyMap<string, CatalogSpec>): string {
     ])
     .sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : cmpAscii(a[1], b[1])));
 
-  const ends = [...tables.slice(1).map(([base]) => base), provider.allocations.mainSlots[0].end];
+  const ends = tables.map(([base], i) => {
+    const slotRange = provider.allocations.mainSlots.find(r => r.start <= base && base < r.end);
+    const rangeEnd = slotRange ? slotRange.end : provider.allocations.mainSlots[0].end;
+    const nextBase = i + 1 < tables.length ? tables[i + 1][0] : rangeEnd;
+    return Math.min(nextBase, rangeEnd);
+  });
   const rows = [
     "| Consumer | " + tables.map(([, name]) => `\`${name}\``).join(" | ") + " |",
     "| --- |" + " ---: |".repeat(tables.length),

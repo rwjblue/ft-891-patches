@@ -39,6 +39,7 @@ describe("MODS action contracts", () => {
     assert.equal([...codes.values()].includes(0xa6), false);
     assert.equal(codes.get("TOOL:CWDEC"), 0xa7);
     assert.equal(codes.get("TOOL:MODE"), 0xa8);
+    assert.equal(codes.get("TOOL:WSPR"), 0xa9);
   });
 
   test("duplicate ID or code across providers", () => {

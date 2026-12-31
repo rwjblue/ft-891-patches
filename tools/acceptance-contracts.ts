@@ -91,6 +91,9 @@ export const KB_PREVIEW_ALLOWED_OFFSETS: readonly (readonly [number, number])[] 
 ];
 export const KB_PREVIEW_PAYLOAD_WINDOW = 256;
 
+export const KB_MODAL_KEY_EXT_BASE = 0x058e00;
+export const KB_MODAL_KEY_EXT_COUNT = 8;
+
 // tableName -> [baseAddr, slotCount, v11Only]
 export const KB_TABLES: Readonly<Record<string, readonly [number, number, boolean]>> = {
   press: [0x040000, 32, false],
@@ -1488,6 +1491,7 @@ export function buildComposedContractPlan(
     }
     const verTuple = parseMajorMinor(kbVersion);
     const isV11 = verTuple[0] > 1 || (verTuple[0] === 1 && verTuple[1] >= 1);
+    const isV12 = verTuple[0] > 1 || (verTuple[0] === 1 && verTuple[1] >= 2);
     const hasKbt1 =
       mainImage.length >= KB_KBT1_END &&
       bytesEqual(mainImage.subarray(KB_KBT1_START, KB_KBT1_END), KB_KBT1_MAGIC);
@@ -1590,6 +1594,40 @@ export function buildComposedContractPlan(
         slots[slot] = [ptr, matched[0].name];
       }
       kbTables[tableName] = slots;
+    }
+
+    if (isV12) {
+      const modalSlots = kbTables.modal_key ?? {};
+      for (let ext = 0; ext < KB_MODAL_KEY_EXT_COUNT; ext++) {
+        const slotAddr = KB_MODAL_KEY_EXT_BASE + ext * PTR_SIZE;
+        const ptr = readU32Be(mainImage, slotAddr);
+        if (ptr === 0 || ptr === 0xffffffff) continue;
+        const slot = 8 + ext;
+        if (KB_KBT1_START <= ptr && ptr < KB_KBT1_END) {
+          throw new ContractFailure(
+            "keybus.kbt1_is_data",
+            `key-bus modal_key[${slot}] points into KBT1 data ${hex6(ptr)}`,
+            { scenario, board: "main", entry: `modal_key[${slot}]`, pc: ptr },
+          );
+        }
+        if (!(0x040000 <= ptr && ptr < 0x060000) || (ptr & 1) !== 0) {
+          throw new ContractFailure(
+            "exec.unknown_actor",
+            `key-bus modal_key[${slot}] has invalid handler pointer ${hex8(ptr)}`,
+            { scenario, board: "main", entry: `modal_key[${slot}]`, pc: ptr },
+          );
+        }
+        const matched = Object.values(actors).filter(a => a.containsPc(ptr));
+        if (matched.length === 0) {
+          throw new ContractFailure(
+            "exec.unknown_actor",
+            `key-bus modal_key[${slot}] points to unattributed address ${hex6(ptr)}`,
+            { scenario, board: "main", entry: `modal_key[${slot}]`, pc: ptr },
+          );
+        }
+        modalSlots[slot] = [ptr, matched[0].name];
+      }
+      kbTables.modal_key = modalSlots;
     }
 
     keybusPlan = {
@@ -2562,6 +2600,15 @@ export class AcceptanceContractMonitor {
 
     if (0x0402a4 <= er3 && er3 <= 0x0402c0 && (er3 - 0x0402a0) % 4 === 0) {
       const slot = Math.trunc((er3 - 0x0402a0) / 4) - 1;
+      const info = kb.tables.modal_key?.[slot];
+      if (info !== undefined && info[0] === target) return ["modal_key", slot, info[1]];
+    }
+    if (
+      KB_MODAL_KEY_EXT_BASE + 4 <= er3 &&
+      er3 <= KB_MODAL_KEY_EXT_BASE + KB_MODAL_KEY_EXT_COUNT * PTR_SIZE &&
+      (er3 - KB_MODAL_KEY_EXT_BASE) % 4 === 0
+    ) {
+      const slot = 8 + Math.trunc((er3 - KB_MODAL_KEY_EXT_BASE) / 4) - 1;
       const info = kb.tables.modal_key?.[slot];
       if (info !== undefined && info[0] === target) return ["modal_key", slot, info[1]];
     }

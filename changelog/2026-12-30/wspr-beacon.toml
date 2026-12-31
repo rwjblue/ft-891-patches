@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["wspr-beacon", "key-bus", "tx-bus", "display-bus"]
+summary = "Add standalone WSPR-2 beacon with automatic band hopping (`wspr-beacon` 0.1.0, MAIN-only via 28-bit AD9834 DDS2 4-FSK and 1 ms TPU0 timing): sits on standard WSPR USB dial (e.g. `7.038.600 USB`) during RX wait so live signals stay audible, shifting internally to the RF carrier during TX; interactive front-panel cockpit (`[:00]` EVEN sync, `[TUN]` pre-flight FC-50/ATU SWR check, `[SET]` on-radio Mode/11-Band checkboxes/Callsign/Grid/UTC clock/Tune/Power/Duty/Hop editor, `[OFF]`); optional quiet-gap (`:52–:58`) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop (`19-26`); sustained `>= 3.0:1` SWR + `05-10` TOT + ATAS guards; Menus `19-20`..`19-26`; CAT `BM`/`BMC`/`BMB`/`DT1`; `key-bus` `1.2.0` extended `modal_key_ext`; `tx-bus` `0.11.0` Owner 3 + `0x0304` pre-tune burst; and `display-bus` `0.7.0` slot 7. Simulator tested only — hardware bench verification pending."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/367"]

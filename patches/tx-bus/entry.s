@@ -7,7 +7,7 @@
 	.h8300sx
 	.text
 	.align 2
-	.global tx_call, _txb_seq_poll, _txb_power_cap, txb_stop
+	.global tx_call, _txb_seq_poll, _txb_power_cap, txb_ensure_init
 	.equ QT_TIMEOUT, -1
 	.equ QT_CANCEL, -2
 	.equ QT_INTERRUPT, -3
@@ -22,7 +22,10 @@ tx_call:
 	cmp.b #1, r0h
 	beq .Lknown
 	cmp.b #2, r0h
+	beq .Lknown
+	cmp.b #3, r0h
 	bne .Ldeny:16
+	jmp @txb_wspr_call:24
 .Lknown:
 	cmp.b #3, r0l
 	beq .Lqt_query:16
@@ -42,6 +45,8 @@ tx_call:
 	cmp.w #0x0106, r0            ; configured letter
 	beq .Lconfigured:16
 	btst #2, @txb_active:24
+	bne .Ldeny
+	btst #3, @txb_active:24
 	bne .Ldeny
 	bra .Lowned
 .Lscan:
@@ -67,7 +72,7 @@ tx_call:
 	btst #0, @txb_active:24
 	beq .Ldeny
 	mov.b #QT_CANCEL, r0l
-	bsr txb_stop:16
+	jsr @txb_stop:24
 	mov.b #2, r0l
 	rts
 .Lstatus:
@@ -86,6 +91,8 @@ tx_call:
 	cmp.w #0x5154, r0
 	bne .Ldeny
 	btst #2, @txb_active:24
+	bne .Ldeny
+	btst #3, @txb_active:24
 	bne .Ldeny
 	btst #0, @txb_active:24
 	bne .Lqt_live
@@ -147,8 +154,10 @@ _txb_seq_poll:
 	btst	#0, r0l
 	bne	.Lsp_active
 	; The idle/draining Quick Tune notice is tagged; a dropped request
-	; (without txb_stop) or a Sweep timer can never be mistaken for one.
+	; (without txb_stop) or a Sweep/WSPR timer can never be mistaken for one.
 	btst	#2, r0l
+	bne	.Lsp_unlock:16
+	btst	#3, r0l
 	bne	.Lsp_unlock:16
 	btst	#0, @dial_motion_flags:24
 	beq	.Lsp_idle
@@ -176,6 +185,12 @@ _txb_seq_poll:
 	bne .Lsp_abort:16
 	bra .Lsp_check
 .Lsp_quick:
+	cmp.b	#0x0b, r0l
+	bne	.Lsp_qt_chk
+	jsr	@txb_wspr_poll_checks:24
+	bne	.Lsp_abort:16
+	bra	.Lsp_check
+.Lsp_qt_chk:
 	cmp.b	#3, r0l
 	bne	.Lsp_unlock:16
 .Lsp_check:
@@ -267,7 +282,7 @@ _txb_seq_poll:
 .Lsp_timeout:
 	mov.b	#QT_TIMEOUT, r0l
 .Lsp_stop:
-	bsr	txb_stop:8
+	jsr	@txb_stop:24
 .Lsp_unlock:
 	; Task 2 may update the DAC before the sequencer runs again. Only
 	; release the lock after stock has finished TX (including DCS tail).
@@ -285,22 +300,6 @@ _txb_seq_poll:
 .Lsp_done:
 	mov.l	@er7+, er1
 	mov.l	@er7+, er0
-	rts
-
-txb_stop:
-	btst	#2, @txb_active:24
-	bne	.Lstop_sweep
-	mov.b	r0l, @txb_enc1_snap:24
-	mov.w	#QT_REPORT_TAG+QT_REPORT_TICKS, r0
-	bra	.Lstop_publish
-.Lstop_sweep:
-	jsr	@txb_scan_stop_clr:24
-	sub.w	r0, r0
-.Lstop_publish:
-	mov.w	r0, @txb_ticks:24
-	mov.b	@txb_active:24, r0l
-	and.b	#6, r0l			; keep owner and power lock
-	mov.b	r0l, @txb_active:24
 	rts
 
 ; ---------------------------------------------------------------------------

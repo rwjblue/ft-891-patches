@@ -21,5 +21,7 @@
 	.asciz ",TOOL:CWDEC;"
 	.byte 0xa8
 	.asciz ",TOOL:MODE;"
+	.byte 0xa9
+	.asciz ",TOOL:WSPR;"
 	.byte 0
 	.endm

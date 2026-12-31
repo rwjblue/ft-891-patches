@@ -48,7 +48,7 @@ size = 1468
 address = 0x43800
 sources = ["menubus.s"]
 over = "erased"
-size = 1864
+size = 1877
 
 [[target.main.bytes]]
 address = 0x43fe4

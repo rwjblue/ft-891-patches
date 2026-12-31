@@ -25,7 +25,7 @@ _main:
 	mov.b @txb_enc1_snap:24, r0l
 	bne .Lbad:16
 	; Unknown owner or operation cannot start or even run the band check.
-	mov.w #0x0301, r0
+	mov.w #0x0401, r0
 	jsr @tx_call:24
 	mov.w #0x01ff, r0
 	jsr @tx_call:24
@@ -481,6 +481,126 @@ _main:
 	mov.w #0x0102, r0
 	jsr @tx_call:24
 	jsr @_txb_seq_poll:24
+
+	; Owner 3 (WSPR Beacon, 0.11): probe 0x0303 -> 0x5702, 5..10 W, 1..120 s,
+	; strict Hi-SWR (bit 4) + raw PLL lock + key/dial abort + power cap,
+	; plus 0x0304 pre-tune burst (1..10 s, tolerates transient Hi-SWR bit 4).
+	mov.w #0x0303, r0
+	jsr @tx_call:24
+	cmp.w #0x5702, r0
+	bne .Lbad:16
+	sub.l er0, er0
+	mov.l er0, @held_keys:24
+	mov.b #0xfd, r0l
+	mov.b r0l, @io_porti:24
+	; Reject out-of-range watts (4, 11) and seconds (0, 121)
+	mov.w #0x0473, r1          ; 4 W, 115 s
+	mov.w #0x0301, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.w #0x0579, r1          ; 5 W, 121 s
+	mov.w #0x0301, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	; Start 5 W, 115 s -> 11500 ticks, txb_active = 0x0b
+	mov.w #0x0573, r1
+	mov.w #0x0301, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad:16
+	mov.w @txb_ticks:24, r0
+	cmp.w #11500, r0
+	bne .Lbad:16
+	; Owner isolation: Owner 1 and Owner 2 see idle and cannot cancel Owner 3
+	mov.w #0x0100, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.w #0x0200, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.w #0x0102, r0
+	jsr @tx_call:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l
+	bne .Lbad:16
+	; Power cap enforces 5 W
+	mov.b #50, r0l
+	jsr @_txb_power_cap:24
+	cmp.b #5, r0l
+	bne .Lbad:16
+	; Hi-SWR bit 4 aborts Owner 3 immediately on seq poll
+	mov.b #3, r0l
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b #0x06, r0l
+	mov.b r0l, @io_phdr:24
+	mov.b #0x10, r0l
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #2, r0l              ; draining with power lock intact
+	bne .Lbad:16
+	mov.b #50, r0l
+	jsr @_txb_power_cap:24
+	cmp.b #5, r0l
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b r0l, @io_phdr:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+
+	; 0x0304 pre-tune burst: tolerates Hi-SWR bit 4, still aborts on bit 6!
+	mov.w #0x080b, r1          ; 8 W, 11 s -> rejected (> 10 s)
+	mov.w #0x0304, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
+	mov.b #0x10, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.w #0x0806, r1          ; 8 W, 6 s -> accepted even with bit 4 set
+	mov.w #0x0304, r0
+	jsr @tx_call:24
+	cmp.b #1, r0l
+	bne .Lbad:16
+	mov.b #3, r0l
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b #0x06, r0l
+	mov.b r0l, @io_phdr:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #3, r0l              ; stays active despite Hi-SWR bit 4!
+	bne .Lbad:16
+	mov.b #0x40, r0l           ; hardware alarm bit 6 still aborts immediately!
+	mov.b r0l, @swr_display_flags:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #2, r0l
+	bne .Lbad:16
+	sub.b r0l, r0l
+	mov.b r0l, @swr_display_flags:24
+	mov.b r0l, @tx_rx_seq_state:24
+	mov.b r0l, @io_phdr:24
+	jsr @_txb_seq_poll:24
+	mov.w #0x0300, r0
+	jsr @tx_call:24
+	cmp.b #0, r0l
+	bne .Lbad:16
 	sub.l er0, er0
 	rts
 .Lbad:

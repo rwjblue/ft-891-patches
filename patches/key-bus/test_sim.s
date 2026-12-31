@@ -46,6 +46,9 @@ key_bus_f_preview_table:
 	.global key_bus_modal_key_table
 key_bus_modal_key_table:
 	.fill 8, 4, 0xffffffff
+	.global key_bus_modal_key_ext_table
+key_bus_modal_key_ext_table:
+	.fill 8, 4, 0xffffffff
 	.global key_bus_turn_table
 key_bus_turn_table:
 	.fill 8, 4, 0xffffffff
@@ -638,6 +641,28 @@ _main:
 	bne .Lfail16:16
 	mov.b @modal_last_phase:24, r0l
 	cmp.b #4, r0l
+	bne .Lfail16:16
+
+	; 12. Extended modal_key_ext[0] (slot 8) receives press (0) and final (5)
+	;     after modal_key[0..7] falls through!
+	mov.l #0xffffffff, er0
+	mov.l er0, @key_bus_modal_key_table+28:24
+	mov.l #modal_spy, er0
+	mov.l er0, @key_bus_modal_key_ext_table:24
+	mov.b #1, r0l
+	mov.b r0l, @modal_return_val:24
+	mov.b #4, r0l
+	mov.b r0l, @active_key_code:24
+	jsr @_kb_key_press:24
+	mov.b @modal_last_key:24, r0l
+	cmp.b #4, r0l
+	bne .Lfail16:16
+	mov.b @modal_last_phase:24, r0l
+	cmp.b #0, r0l
+	bne .Lfail16:16
+	jsr @_kb_final:24
+	mov.b @modal_last_phase:24, r0l
+	cmp.b #5, r0l
 	bne .Lfail16:16
 	sub.b r0l, r0l
 	rts
