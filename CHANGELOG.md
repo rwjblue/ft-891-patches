@@ -2,6 +2,24 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-30
+
+### Added
+
+- Add standalone WSPR-2 beacon with automatic band hopping (`wspr-beacon` 0.1.0, MAIN-only via 28-bit AD9834 DDS2 4-FSK and 1 ms TPU0 timing): sits on standard WSPR USB dial (e.g. `7.038.600 USB`) during RX wait so live signals stay audible, shifting internally to the RF carrier during TX; interactive front-panel cockpit (`[:00]` EVEN sync, `[TUN]` pre-flight FC-50/ATU SWR check, `[SET]` on-radio Mode/11-Band checkboxes/Callsign/Grid/UTC clock/Tune/Power/Duty/Hop editor, `[OFF]`); optional quiet-gap (`:52–:58`) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop (`19-26`); sustained `>= 3.0:1` SWR + `05-10` TOT + ATAS guards; Menus `19-20`..`19-26`; CAT `BM`/`BMC`/`BMB`/`DT1`; `key-bus` `1.2.0` extended `modal_key_ext`; `tx-bus` `0.11.0` Owner 3 + `0x0304` pre-tune burst; and `display-bus` `0.7.0` slot 7. Simulator tested only — hardware bench verification pending. [#367](https://github.com/rwjblue/ft-891-patches/issues/367)
+
+### Changed
+
+- Raise Quick Tune (`2.6.0`) Menu `19-12` `AUTO` timeout ceiling from 10 s to 30 s, add fixed `25s` and `30s` options (widening TX Bus `0.9.0` to `2–30 s` while migrating saved `0xa6` settings), and stop aborting Quick Tune on transient stock `Hi-SWR` (`swr_display_flags` bit 4) so external ATUs can finish cold hunts while stock ALC limits PA stress; hardware SWR/PLL fault alarms (bit 6), front-panel/dial/PTT cancels, stock `Hi-SWR` display priority, and `AUTO` `STABLE` gating all stay enforced. Simulator tested only. [#369](https://github.com/rwjblue/ft-891-patches/issues/369)
+- Pair bottom-row SWR plot readouts with matching triangle glyphs (`▲LOW` / `▲MIN` matching the lower upward marker and inverted `[▼CUR]` matching the upper downward cursor marker) in `swr-replay` (`0.5.0`), and populate live tuner path status in `swr-sweep` (`0.8.1`) and `swr-plot` (`0.2.1`) so the header shows `ATAS` when Menu `16-15 = ATAS`, `TNR OFF` for `OFF`/`LAMP`, `TNR BYP`/`TNR IN` for a detected FC-50, and `TNR ?` only when external tuner state is unverified. Simulator tested only. [#375](https://github.com/rwjblue/ft-891-patches/issues/375) <https://www.youtube.com/watch?v=Ql-PccvRrgU>
+- Expand Voice-Memory CQ Repeat (`1.4.0`) Menu `19-18 VMR DELAY` (`EX1918`) to cover `1s`–`10s` in 1-second steps (adding `6s`, `7s`, and `9s` while keeping `5s` default and migrating saved FRAM settings on cold boot), and show a brief ~1.5 s `PB OFF` top-right banner alongside the error tone when long-holding `CH1`–`CH5` with F-LIST `PB` off so it is immediately clear why repeat did not key TX. Simulator tested only. [#372](https://github.com/rwjblue/ft-891-patches/issues/372) <https://www.youtube.com/watch?v=Ql-PccvRrgU>
+
+### Fixed
+
+- Fix `atas-tune` (`0.5.0`) premature false-reversal aborts near ~2.7–3.0:1 and forced 60-second ATAS-120A retract recalibrations: lengthen settle to 100 ms with 2-tick 5 W ADC jitter smoothing, raise pulses to adaptive 60/80 ms approach (>2.2:1) and 40/50 ms fine steps (up to 60 steps / 10 reverse retries) with reversal hysteresis and deadband/up-slope recovery, preserve tuned-valid bit 6 (0x40) and restore direction bit 7 on fine-tune non-convergence (keeping hard-fault aborts on overcurrent, PLL unlock, TX drop, low power, and coarse exhaustion), and reorder Menu `19-01 ATAS TARGET` monotonically (`<=1.3`, `<=1.5` default, `<=1.8`, `<=2.0`, `MIN DIP`) with automatic `0xA7`→`0xA8` FRAM migration. Simulator tested; awaiting physical 20 m / 40 m ATAS-120A bench re-verification. [#373](https://github.com/rwjblue/ft-891-patches/issues/373) <https://www.youtube.com/watch?v=Ql-PccvRrgU>
+- Add quiet-RX main-loop fast paths to `s-meter-hold`, `tx-bus`, `swr-hold`, `lifecycle-bus`, and `idle-sleep` so the Distribution 25 Recommended Pack + `eco-dim` + `idle-sleep` stack enters MAIN CPU `SLEEP` reliably at 22.12 MHz with sustained headroom.
+- Preserve stock 1.0 s `[F]` Menu long-hold and `< 1.0 s` `F-LIST` release timing in `key-bus` (`1.1.2`) when no `[F]`-Shift mod (`menu-favorites`, `softkey-pages`, `shift-multi`, or another `f_chord`/`f_preview` consumer) is installed; the 2.0 s `[F]` hold, 250 ms peek-and-cancel, and live Shift preview remain active whenever any `[F]`-Shift mod is present. Simulator tested only. [#376](https://github.com/rwjblue/ft-891-patches/issues/376) <https://www.youtube.com/watch?v=Ql-PccvRrgU>
+
 ## 2026-12-29
 
 ### Changed
