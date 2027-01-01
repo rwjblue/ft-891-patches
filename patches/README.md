@@ -164,7 +164,8 @@ in the client manifest, not as overlapping physical RAM allocations. The
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
-  peak RX indication for up to five seconds on TX.
+  peak RX indication as a TX reminder badge (`19-09 TX SMETER HOLD`, default
+  `5s`; separate from stock RX `02-05 PEAK HOLD`).
 - [Rolling Average Meter (Ghost Meter)](meter-avg/README.md) draws a 2×3 px
   rolling 1-second average notch/tick directly on the primary RX S-meter and
   optionally TX PO bar (`19-17 METER AVG` / `EX1917`: `OFF` default, `RX`,
@@ -332,7 +333,7 @@ conflict is declared, not that every combination has been tested.
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.6.0` | Simulator tested | MAIN: 1412 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
-| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1208 | 68 | 2 | badge-bus, menu-bus | — |
+| [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1208 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `1.0.0` | Radio tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) · [test](scratch-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 322 | 104 | 0 | lifecycle-bus | — |
@@ -382,7 +383,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-06` | `EX1906` | [`band-filters`](band-filters/patch.toml) | `BAND FILTERS` | `enum` | `ALL` | OFF, SFT+WDH, ALL |
 | `19-07` | `EX1907` | [`data-wide-default`](data-wide-default/patch.toml) | `DATA WIDTH` | `enum` | `3000Hz` | 500Hz, 800Hz, 1200Hz, 1400Hz, 1700Hz, 2000Hz, 2400Hz, 3000Hz |
 | `19-08` | `EX1908` | [`swr-hold`](swr-hold/patch.toml) | `SWR HOLD` | `enum` | `10s` | OFF, 3s, 5s, 10s, 15s |
-| `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
+| `19-09` | `EX1909` | [`s-meter-hold`](s-meter-hold/patch.toml) | `TX SMETER HOLD` | `enum` | `5s` | OFF, 3s, 5s, 10s |
 | `19-10` | `EX1910` | [`cw-decode`](cw-decode/patch.toml) | `CW DECODE` | `enum` | `OFF` | OFF, SEND, RECEIVE, BOTH |
 | `19-11` | `EX1911` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE PWR (W)` | `int` | `5 W` | 5–10 W |
 | `19-12` | `EX1912` | [`quick-tune`](quick-tune/patch.toml) | `QTUNE TIME` | `enum` | `AUTO` | 2s, 3s, 5s, 10s, 15s, 20s, 25s, 30s, AUTO |

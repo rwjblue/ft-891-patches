@@ -1,15 +1,15 @@
 name = "FT-891 S-Meter Hold"
-version = "1.1.0"
-note = "When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (OFF / 3s / 5s / 10s via Menu 19-09 / CAT EX1909, default 5s)."
+version = "1.1.1"
+note = "While transmitting, show a peak S-meter reminder badge from the last five seconds of receive for a configurable hold time (OFF / 3s / 5s / 10s via Menu 19-09 TX SMETER HOLD / CAT EX1909, default 5s; separate from stock RX Menu 02-05 PEAK HOLD)."
 requires = ["badge-bus", "menu-bus"]
 
 [[menu_items]]
 menu = "19-09"
 descriptor = "smeter_hold_menu_desc"
-title = "SMETER HOLD"
+title = "TX SMETER HOLD"
 kind = "enum"
 default = 2
-summary = "How long the pre-TX peak S-meter badge remains visible while transmitting (RX lookback stays 5 s)."
+summary = "How long the pre-TX peak S-meter reminder badge remains visible while transmitting (RX lookback stays 5 s; does not change stock RX 02-05 PEAK HOLD)."
 options = [
   { value = 0, label = "OFF", description = "Disable the TX peak S-meter badge." },
   { value = 1, label = "3s", description = "Hold peak S-meter badge for 3 seconds during TX." },

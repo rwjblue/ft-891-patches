@@ -1,16 +1,16 @@
 # S-Meter Hold (MAIN 01-10)
 
-![RadioSim FT-891 LCD showing single-row plain +10 peak S-meter badge in the right column between NAR and FST during TX](../../docs/screenshots/s-meter-hold.png)
+![RadioSim FT-891 LCD strip showing single-row plain +10 peak S-meter badge in the right column between NAR and FST during TX alongside Menu 19-09 TX SMETER HOLD](../../docs/screenshots/s-meter-hold.png)
 
-When you transmit, see the peak S-meter reading from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). No PANEL changes. `1.1.0` simulator tested (`1.0.0` radio tested, [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)).
+When you transmit, see a peak S-meter reminder badge from the last five seconds of receive for a configurable hold time (`OFF` / `3s` / `5s` / `10s` via Menu `19-09 TX SMETER HOLD` / CAT `EX1909`, default `5s`; RX rolling lookback stays 5 s). This setting controls only the TX reminder badge and does not change the stock RX S-meter bar peak-hold tick (Menu `02-05 PEAK HOLD`). No PANEL changes. `1.1.1` simulator tested (`1.0.0` radio tested, [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)).
 
 <!-- menu-settings:start -->
 
 ## Menu Settings
 
-### Menu `19-09` — `SMETER HOLD` (CAT `EX1909`)
+### Menu `19-09` — `TX SMETER HOLD` (CAT `EX1909`)
 
-How long the pre-TX peak S-meter badge remains visible while transmitting (RX lookback stays 5 s).
+How long the pre-TX peak S-meter reminder badge remains visible while transmitting (RX lookback stays 5 s; does not change stock RX 02-05 PEAK HOLD).
 
 - **Kind:** `enum` · **Default:** `5s` (`2`)
 

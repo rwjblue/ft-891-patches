@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["s-meter-hold"]
+summary = "Rename `s-meter-hold` (`1.1.1`) Menu `19-09` (`EX1909`) from `SMETER HOLD` to `TX SMETER HOLD` so it clearly identifies the pre-TX peak S-meter reminder badge rather than stock RX Menu `02-05 PEAK HOLD`. Simulator tested only."
+links = ["https://www.youtube.com/watch?v=fiRJge2XL5c"]

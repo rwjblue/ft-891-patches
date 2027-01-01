@@ -5,6 +5,36 @@ import { RadioTestCase, UPSTREAM_RECOMMENDED } from "../../tools/acceptance.ts";
 
 const BASE = ["display-bus", "badge-bus", "menu-bus", "s-meter-hold"] as const;
 const STATE = 0xff8f50;
+const PANEL_MENU_ROWS_BASE = 0xff2a8c;
+const PANEL_MENU_ROW_STRIDE = 50;
+
+function decodeAscii(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("ascii");
+}
+
+function readPanelMenuRow(
+  testCase: RadioTestCase,
+  row: number,
+): readonly [string, string, string, string] {
+  const raw = testCase.panelRam(
+    PANEL_MENU_ROWS_BASE + row * PANEL_MENU_ROW_STRIDE,
+    PANEL_MENU_ROW_STRIDE,
+  );
+  return [
+    decodeAscii(raw.subarray(0, 5)),
+    decodeAscii(raw.subarray(5, 15)),
+    decodeAscii(raw.subarray(15, 30)),
+    decodeAscii(raw.subarray(35, 45)),
+  ];
+}
+
+function seedMenuCursor(testCase: RadioTestCase, index: number, row = 3): void {
+  const fram = Uint8Array.from(testCase.sim.framBytes());
+  fram[0x0156] = index;
+  fram[0x0157] = row;
+  testCase.sim.loadFram(fram);
+  testCase.powerCycle();
+}
 
 function latin1Bytes(text: string): Uint8Array {
   return Uint8Array.from(Buffer.from(text, "latin1"));
@@ -32,6 +62,8 @@ function countBadgeLitPixels(lcd: Uint8Array, row: number, side: "left" | "right
 
 class ReceivePeakBase extends RadioTestCase {
   static override readonly patches: readonly string[] = BASE;
+  protected menuHoldMs = 1250;
+  protected selectedGroupHeaders: readonly string[] = ["MODS      "];
 
   protected badges(): Uint8Array {
     return this.operatingPayload({ board: "panel" }).subarray(56, 100);
@@ -161,6 +193,47 @@ class ReceivePeakBase extends RadioTestCase {
     this.ptt(false);
     this.assertWdtHealthy();
   }
+
+  test_menu_1909_lcd_renders_tx_smeter_hold_title(): void {
+    // Navigate 18-03 -> 19-09 and confirm the PANEL Menu LCD row renders "TX SMETER HOLD "
+    seedMenuCursor(this, 0x9e, 3); // 18-03 LCD VERSION
+    this.longHold("F", { holdMs: this.menuHoldMs });
+    this.assertInMenu(0x9e, { editing: false });
+
+    const beforeLcd = Uint8Array.from(this.lcd());
+    this.turnMulti(1); // 19-09 (first installed 19-xx item -> live index 159)
+    this.assertInMenu(159, { editing: false });
+    this.assertLcdChanged(beforeLcd);
+
+    let [num, grp, title, val] = readPanelMenuRow(this, 3);
+    assert.equal(num, "19-09");
+    assert.ok(
+      this.selectedGroupHeaders.includes(grp),
+      `unexpected group header ${JSON.stringify(grp)}`,
+    );
+    assert.equal(title, "TX SMETER HOLD ");
+    assert.equal(val, "5s        ");
+
+    // Step to 10s (3), commit, and verify via CAT; then reset to default 5s (2) via [CLAR]
+    this.tap("MULTI");
+    this.assertInMenu(159, { editing: true });
+    this.turnMulti(1);
+    [, , , val] = readPanelMenuRow(this, 3);
+    assert.equal(val, "10s       ");
+    this.tap("MULTI");
+    this.assertInMenu(159, { editing: false });
+    assert.equal(this.cat("EX1909;"), "EX19093;");
+
+    this.tap("MULTI");
+    this.tap("CLAR");
+    [, , , val] = readPanelMenuRow(this, 3);
+    assert.equal(val, "5s        ");
+    this.tap("MULTI");
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.equal(this.cat("EX1909;"), "EX19092;");
+    this.assertWdtHealthy();
+  }
 }
 
 export class ReceivePeak extends ReceivePeakBase {
@@ -174,8 +247,26 @@ export class ReceivePeak extends ReceivePeakBase {
     assert.deepEqual(payload.subarray(88, 92), latin1Bytes("\xc0NAR"));
     assert.deepEqual(payload.subarray(92, 96), latin1Bytes("\x80+10"));
     assert.deepEqual(payload.subarray(96, 100), latin1Bytes("\xc0FST"));
-    this.captureScreenshot("s-meter-hold");
+    const txFb = Uint8Array.from(this.lcd());
     this.ptt(false);
+
+    // Also capture Menu 19-09 showing the renamed "TX SMETER HOLD" label.
+    seedMenuCursor(this, 0x9e, 3);
+    this.longHold("F", { holdMs: this.menuHoldMs });
+    this.assertInMenu(0x9e, { editing: false });
+    this.turnMulti(1);
+    this.assertInMenu(159, { editing: false });
+    const [num, , title, val] = readPanelMenuRow(this, 3);
+    assert.equal(num, "19-09");
+    assert.equal(title, "TX SMETER HOLD ");
+    assert.equal(val, "5s        ");
+    const menuFb = Uint8Array.from(this.lcd());
+    this.tap("F");
+
+    this.captureScreenshotStrip("s-meter-hold", [
+      { fb: txFb, label: "TX (+10 badge)" },
+      { fb: menuFb, label: "Menu 19-09" },
+    ]);
   }
 }
 
@@ -187,4 +278,6 @@ export class StackedReceivePeak extends ReceivePeakBase {
     "dual-tx-meter",
   ];
   static override readonly upstreamPatches: readonly string[] = UPSTREAM_RECOMMENDED;
+  protected override menuHoldMs = 2250; // key-bus extends [F] Menu hold to 2.0 s with softkey-pages
+  protected override selectedGroupHeaders = ["MODS      ", "SSB: A B C"];
 }
