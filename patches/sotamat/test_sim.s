@@ -39,7 +39,7 @@
 	.global atas_active_and_tx_flags
 	.global scale_low, scale_mid, scale_high
 	.global vfo_memory_mode_flags, proc_eq_and_split_flags
-	.global menu_ssb_bfo, menu_hf_other_pwr, menu_50m_other_pwr, tuner_select
+	.global menu_ssb_bfo, menu_cw_bfo, menu_hf_other_pwr, menu_50m_other_pwr, tuner_select
 	.global io_porti, io_phdr
 
 smat_ram:			.space	192, 0
@@ -85,6 +85,7 @@ scale_high:			.byte	0x80,0x80,0x80,0x80
 vfo_memory_mode_flags:		.byte	0
 proc_eq_and_split_flags:	.byte	0
 menu_ssb_bfo:			.byte	0
+menu_cw_bfo:			.byte	0
 menu_hf_other_pwr:		.byte	100
 menu_50m_other_pwr:		.byte	100
 tuner_select:			.byte	0
@@ -397,6 +398,9 @@ _main:
 	bne	.Lf14:16
 
 	; === TEST 7: Full 79-symbol FT8 burst @ 160 ms/sym + auto-restore VFO ===
+	; Seed 07-07 CW BFO = AUTO (2) + 07-10 upper bits = 0x08 -> 0x0a
+	mov.b	#0x0a, r0l
+	mov.b	r0l, @menu_cw_bfo:24
 	; Set fixed +1500 Hz offset (Menu 19-29 = 2)
 	mov.l	@smat_freq_desc+12:24, er3
 	mov.b	#MB_OP_SET, r0l
@@ -437,7 +441,12 @@ _main:
 	cmp.b	#0x02, r0l
 	bne	.Lf19:16
 
-	; Latch steady TX (tx_rx_seq_state = 3 + PH2 gate high) -> enters TX_MOD symbol 0 (Costas[0]=3 -> +146)
+	; Check 07-07 CW BFO forced to USB (0) while preserving upper bits (0x08)!
+	mov.b	@menu_cw_bfo:24, r0l
+	cmp.b	#0x08, r0l
+	bne	.Lf19:16
+
+	; Latch steady TX (tx_rx_seq_state = 3 + PH2 gate high) -> enters TX_MOD symbol 0 (Costas[0]=3 -> -146)
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	bset	#2, @io_phdr:24
@@ -447,9 +456,9 @@ _main:
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	cmp.b	#SMAT_ST_TX_MOD, r0l
 	bne	.Lf20:16
-	; Check DDS2 word programmed = 0x003293a2 + 146 = 0x00329434, PH3 toggled to 1
+	; Check DDS2 word programmed = 0x003293a2 - 146 = 0x00329310 (downward DDS2 -> +18.75 Hz RF), PH3 toggled to 1
 	mov.l	@dds_3rd_lo_word:24, er0
-	cmp.l	#0x003293a2+146, er0
+	cmp.l	#0x003293a2-146, er0
 	bne	.Lf21:16
 	btst	#3, @io_phdr:24
 	beq	.Lf22:16
@@ -481,6 +490,10 @@ _main:
 	bne	.Lf25:16
 	mov.l	@vfo_a_record+74:24, er0
 	cmp.l	#14285000, er0
+	bne	.Lf26:16
+	; Verify 07-07 CW BFO + upper bits (0x0a) restored cleanly on completion!
+	mov.b	@menu_cw_bfo:24, r0l
+	cmp.b	#0x0a, r0l
 	bne	.Lf26:16
 	mov.b	@smat_ram+SMAT_OFF_NOTICE_CODE:24, r0l
 	cmp.b	#SMAT_N_SENT, r0l
@@ -559,6 +572,10 @@ _main:
 	mov.b	#1, r4h
 	bsr	step_ms:16
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	bne	.Lf33:16
+	; Verify 07-07 CW BFO restored cleanly after SWR abort!
+	mov.b	@menu_cw_bfo:24, r0l
+	cmp.b	#0x0a, r0l
 	bne	.Lf33:16
 
 	; === TEST 10: 2-burst sequence across minute boundary (:45 -> :00) & mid-TX CAT edit guard ===

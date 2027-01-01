@@ -65,6 +65,7 @@
 	.equ SMAT_OFF_CUR_OFF_IDX, 0x9b		; u8: active 100 Hz offset step (10..25 -> 1000..2500 Hz)
 	.equ SMAT_OFF_TOAST_MSG,   0x9c		; 13 B (0x9c..0xa8): last sent FT8 message for SPOT SENT toast
 	.equ SMAT_OFF_SAVED_BAND,  0xa9		; u8: band index for tune toast
+	.equ SMAT_OFF_SAVED_CW_BFO,0xaa		; u8: saved Menu 07-07 CW BFO (bits 1..0 forced USB while active)
 	.equ SMAT_OFF_RAM_SIZE,    0xc0		; 192 bytes
 
 ; ARM_FLAGS bits

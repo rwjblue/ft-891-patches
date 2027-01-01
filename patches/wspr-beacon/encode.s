@@ -994,8 +994,9 @@ wspr_sync_packed:
 	.byte	0x58, 0x95, 0x34, 0x56, 0x04, 0xc9, 0xcd, 0xe2
 	.byte	0xa0, 0x0c, 0x58, 0x63, 0x00, 0x00
 
-; AD9834 DDS2 +LSB deltas at 34.5 MHz clock (0.1285225 Hz/LSB):
-;   tone 0: +0 Hz, tone 1: +1.414 Hz, tone 2: +2.956 Hz, tone 3: +4.370 Hz
+; AD9834 DDS2 LSB magnitudes subtracted from DDS2_BASE at 34.5 MHz clock
+; (0.1285225 Hz/LSB); high-side 1st TX mixer inverts 1st IF so lowering DDS2
+; raises transmitted RF by +0 / +1.414 / +2.956 / +4.370 Hz:
 wspr_tone_deltas:
 	.byte	0, 11, 23, 34
 

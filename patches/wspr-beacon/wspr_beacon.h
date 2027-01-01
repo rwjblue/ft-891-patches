@@ -5,7 +5,9 @@
  * firmware for:
  *   - Standard Type 1 WSPR-2 encoding (callsign + 4-char Maidenhead + dBm -> 162 symbols)
  *   - 3-step Bresenham symbol timing (682 / 683 / 683 ms = exact 8192/12000 s)
- *   - AD9834 DDS2 28-bit tuning word offsets (+0 / +11 / +23 / +34 LSBs at 34.5 MHz)
+ *   - AD9834 DDS2 28-bit tuning word delta magnitudes (0 / 11 / 23 / 34 LSBs at
+ *     34.5 MHz, subtracted from DDS2_BASE for upright +1.4648 Hz RF steps across
+ *     the high-side 1st TX mixer)
  *   - Band lookup table (160m..6m) and CW CH5 "CALL GRID" parser
  *   - Duty-cycle scheduler and beacon state machine
  */
@@ -23,7 +25,8 @@
 #define WSPR_DDS2_CLK_HZ      34500000.0
 #define WSPR_DDS2_BASE_WORD   0x003293A2u /* 426,000 Hz @ 34.5 MHz 28-bit AD9834 */
 
-/* AD9834 DDS2 LSB deltas for tones 0..3 (+0, +1.4648, +2.9297, +4.3945 Hz RF). */
+/* AD9834 DDS2 LSB delta magnitudes subtracted from DDS2_BASE (high-side 1st TX
+ * mixer inverts 1st IF: DDS2_BASE - delta -> +0, +1.4648, +2.9297, +4.3945 Hz RF). */
 static const uint8_t WSPR_TONE_DELTAS[4] = { 0u, 11u, 23u, 34u };
 
 /* Official 162-bit WSPR-2 sync vector (packed LSB-first per byte, 21 bytes). */

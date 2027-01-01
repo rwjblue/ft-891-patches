@@ -2,7 +2,7 @@
 
 ![RadioSim FT-891 LCD strip showing SOTAmāt FT8 cockpit, first-time Callsign and 4-char Suffix editors, [SET] menu, UTC clock sync, active 5 W 8-FSK FT8 burst, and automatic QSO VFO restoration](../../docs/screenshots/sotamat.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.0`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.1.1`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
 Standalone off-grid **SOTAmāt** ([sotamat.com](https://sotamat.com)) **FT8 self-spotter** for **SOTA** and **POTA** activations that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios) and coexists cleanly alongside `wspr-beacon`.
 
@@ -10,7 +10,8 @@ Standalone off-grid **SOTAmāt** ([sotamat.com](https://sotamat.com)) **FT8 self
 
 Instead of holding a phone speaker up to the microphone or carrying a Digirig, `sotamat` drives the radio's existing 28-bit **AD9834 3rd-LO DDS (DDS2)** directly from MAIN during a calibrated `tx-bus` CW-U carrier (`5 W` default / `10 W` max):
 
-- DDS2 is clocked from the radio's `34.5 MHz` TCXO (`0.1285225 Hz/LSB`). The eight FT8 tones (`6.25 Hz` spacing) map to **`+0 / +49 / +97 / +146 / +195 / +243 / +292 / +340` LSBs** (`<= 0.062 Hz` error, `< 1.0%` of a tone bin).
+- **Why the LCD shows `CWU` while transmitting (intentional):** During RX standby, `sotamat` parks on the standard FT8 `USB` dial (`14.074 MHz`, `7.074 MHz`, etc.) so you can hear band activity. When a burst fires, it intentionally switches to a standalone **`CWU`** carrier at `USB dial + audio offset` (no microphone/USB audio path is used) and FSK-modulates DDS2 directly in hardware. Both RAM Menu `11-07` (`SSB BFO`) and RAM Menu `07-07` (`CW BFO`) are temporarily forced to `USB` (`0`) so `< 10 MHz` bands (40 m/80 m) stay in `USB` on RX and `CWU` (never `CWL`) during TX, and both are restored verbatim when spotting completes or aborts.
+- **High-side 1st TX mixer polarity:** DDS2 is clocked from the radio's `34.5 MHz` TCXO (`0.1285225 Hz/LSB`), nominal `426,000 Hz` (`0x003293A2`). Because the FT-891's 1st TX mixer uses high-side injection (`f_RF = f_1stLO − (69.000 MHz + 24 kHz + f_DDS2)`), increasing DDS2 shifts RF downward and decreasing DDS2 shifts RF upward (`Δf_RF = −Δf_DDS2`). The eight upright FT8 tones (`+0` to `+43.75 Hz`, `6.25 Hz` spacing) therefore subtract **`0 / 49 / 97 / 146 / 195 / 243 / 292 / 340` LSBs** from `DDS2_BASE` (`<= 0.062 Hz` error, `< 1.0%` of a tone bin).
 - On each symbol boundary, MAIN writes the next tuning word into the **inactive** `FREQ0`/`FREQ1` register via `port_a_select_dds_bus` + `dds_program_2nd_3rd_lo` and atomically flips hardware `FSELECT` (`io_phdr` bit 3, `PH3`) for glitch-free, phase-continuous 8-FSK.
 - Symbol duration is **`160.000 ms` exact** on MAIN's `1.000 ms` `TPU0` tick (`79 × 160 ms = 12.640 s` inside each 15-second UTC slot `:00 / :15 / :30 / :45`).
 - Encodes standard 13-character **FT8 Type 0.0 Free Text** (`STM <CALL>/<SUF>`, `SM <CALL>/<SUF>`, or `S <CALL>/<SUF>` dynamically padded by callsign length, plus custom 13-char Free Text via CAT `SFX`): base-42 71-bit packing, `CRC-14` (`0x2757`), `LDPC(174,91)` generator matrix, Gray mapping, and three 7-symbol Costas sync arrays (`3, 1, 4, 0, 6, 5, 2`).
@@ -82,7 +83,7 @@ Optional pre-spot antenna tuning policy before the first FT8 burst on a band.
 3. **Enter your 4-character SOTAmāt code:** Tap **`[B] MSG`**, dial the 4-char suffix from the SOTAmāt app (or tap **`[A] FAV`** to cycle up to 4 saved favorite codes in FRAM), and tap **`[C] SAV`**.
 4. **Sync & spot in one tap:** Glance at your watch or phone — when any 15-second UTC boundary (`:00`, `:15`, `:30`, or `:45`) arrives, tap **`[A] :15`** (or **`[A] GO!`** once already synced).
    - The radio fires **3× 12.64 s FT8 bursts** (configurable `1..4` bursts via Menu `19-28` or `[SET]`), with live `TX 1/3  42/79` progress, calibrated `>= 3.0:1` sustained 500 ms SWR protection, and instant abort on any key or dial turn.
-   - When the final burst completes, `sotamat` displays **`SPOT SENT! / SM N1RWJ/1FDG`** and **automatically restores your exact QSO frequency, mode, `11-07` SSB BFO, and Clarifier** (`14.285.000 USB` / `7.032.000 CW`) with zero FRAM pollution!
+   - When the final burst completes, `sotamat` displays **`SPOT SENT! / SM N1RWJ/1FDG`** and **automatically restores your exact QSO frequency, mode, `11-07` SSB BFO, `07-07` CW BFO, and Clarifier** (`14.285.000 USB` / `7.032.000 CW`) with zero FRAM pollution!
 
 ## Standard FT8 band table (`80m`–`6m`)
 

@@ -119,9 +119,26 @@ wspr_do_even_sync:
 	rts
 
 ; ---------------------------------------------------------------------------
+; Helper: .Lrestore_bfos
+;   Restores saved RAM Menu 11-07 SSB BFO and Menu 07-07 CW BFO (bits 1..0,
+;   preserving upper bits of 0xff8d6e such as 07-10 CW wave shape).
+;   Preserves er1-er6. Clobbers r0.
+; ---------------------------------------------------------------------------
+.Lrestore_bfos:
+	mov.b	@wspr_ram+WSPR_OFF_SAVED_BFO:24, r0l
+	mov.b	r0l, @menu_ssb_bfo:24
+	mov.b	@wspr_ram+WSPR_OFF_SAVED_CW_BFO:24, r0l
+	and.b	#0x03, r0l
+	mov.b	@menu_cw_bfo:24, r0h
+	and.b	#0xfc, r0h
+	or.b	r0h, r0l
+	mov.b	r0l, @menu_cw_bfo:24
+	rts
+
+; ---------------------------------------------------------------------------
 ; Helper: wspr_restore_vfo
-;   Restores saved VFO frequency, operating mode, and clarifier byte without
-;   dirtying FRAM. Preserves er4-er6. Clobbers er0-er3.
+;   Restores saved VFO frequency, operating mode, clarifier, and BFO bytes
+;   without dirtying FRAM. Preserves er4-er6. Clobbers er0-er3.
 ; ---------------------------------------------------------------------------
 wspr_restore_vfo:
 	mov.b	@wspr_ram+WSPR_OFF_SAVED_VFO:24, r0l
@@ -132,8 +149,7 @@ wspr_restore_vfo:
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
 	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
 	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
-	mov.b	@wspr_ram+WSPR_OFF_SAVED_BFO:24, r0l
-	mov.b	r0l, @menu_ssb_bfo:24
+	bsr	.Lrestore_bfos:16
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
 	jsr	@vfo_mark_dirty:24
@@ -162,10 +178,14 @@ wspr_restore_vfo:
 	and.b	#0xf0, r0l
 	or.b	r1l, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	; Force RAM 11-07 SSB BFO = USB (0) so <10 MHz bands (40m/80m/160m) receive USB!
+	; Force RAM 11-07 SSB BFO = USB (0) and 07-07 CW BFO = USB (0, leaving
+	; upper bits like 07-10 untouched) so RX stays USB and TX shows CWU.
 	mov.b	@menu_ssb_bfo:24, r0l
 	and.b	#0xfc, r0l
 	mov.b	r0l, @menu_ssb_bfo:24
+	mov.b	@menu_cw_bfo:24, r0l
+	and.b	#0xfc, r0l
+	mov.b	r0l, @menu_cw_bfo:24
 	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
 	and.b	#0xf8, r0l		; clear RIT/XIT, keep bit 3 FC-50 tuner-in
 	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
@@ -713,16 +733,19 @@ wspr_try_arm:
 	mov.w	r3, @-er7		; push id_valid in r3l
 
 	; Snapshot saved VFO state before touching RAM VFO
-	mov.b	r4h, @wspr_ram+WSPR_OFF_SAVED_VFO:24
-	mov.l	er6, @wspr_ram+WSPR_OFF_SAVED_FREQ:24
+	mov.l	#wspr_ram, er3
+	mov.b	r4h, @(WSPR_OFF_SAVED_VFO:16, er3)
+	mov.l	er6, @(WSPR_OFF_SAVED_FREQ:16, er3)
 	mov.b	@(VFO_OFF_MODE:16, er5), r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SAVED_MODE:24
+	mov.b	r0l, @(WSPR_OFF_SAVED_MODE:16, er3)
 	mov.b	@(VFO_OFF_CLAR:16, er5), r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SAVED_CLAR:24
+	mov.b	r0l, @(WSPR_OFF_SAVED_CLAR:16, er3)
 	mov.b	@menu_ssb_bfo:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SAVED_BFO:24
+	mov.b	r0l, @(WSPR_OFF_SAVED_BFO:16, er3)
+	mov.b	@menu_cw_bfo:24, r0l
+	mov.b	r0l, @(WSPR_OFF_SAVED_CW_BFO:16, er3)
 	mov.b	@panel_enc1_raw:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_ENC1_SNAP:24
+	mov.b	r0l, @(WSPR_OFF_ENC1_SNAP:16, er3)
 
 	; Settle existing VFO saves for BOTH VFOs before placing temporary WSPR Hz in RAM.
 	mov.b	@dial_motion_flags:24, r0l
@@ -768,18 +791,19 @@ wspr_try_arm:
 	beq	.Larm_oob:16
 
 	; Reset session counters & enter ARMED state!
+	mov.l	#wspr_ram, er1
 	sub.w	r0, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_TUNED_MASK:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SLOT_REM:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_MULTI_HELD:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_NOTICE_TICKS:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_COUNT:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_FLAGS:24
+	mov.w	r0, @(WSPR_OFF_TUNED_MASK:16, er1)
+	mov.b	r0l, @(WSPR_OFF_SLOT_REM:16, er1)
+	mov.b	r0l, @(WSPR_OFF_MULTI_HELD:16, er1)
+	mov.b	r0l, @(WSPR_OFF_NOTICE_TICKS:16, er1)
+	mov.b	r0l, @(WSPR_OFF_TX_COUNT:16, er1)
+	mov.b	r0l, @(WSPR_OFF_UI_MODE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_EDIT_FLAGS:16, er1)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_MIN:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_PRETUNE_MIN:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_LAST_SWR:24
+	mov.b	r0l, @(WSPR_OFF_TX_MIN:16, er1)
+	mov.b	r0l, @(WSPR_OFF_PRETUNE_MIN:16, er1)
+	mov.b	r0l, @(WSPR_OFF_LAST_SWR:16, er1)
 
 	; Panel arm waits for opening key release; CAT arm monitors immediately
 	mov.b	#1, r0l
@@ -787,9 +811,9 @@ wspr_try_arm:
 	beq	.Larm_set_af:8
 	sub.b	r0l, r0l
 .Larm_set_af:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
+	mov.b	r0l, @(WSPR_OFF_ARM_FLAGS:16, er1)
 	mov.b	#WSPR_ST_ARMED, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
 
 	; If front-panel arm had no callsign yet, jump straight into Callsign Editor!
 	mov.b	r2l, r2l
@@ -876,21 +900,22 @@ wspr_start_tune:
 	; Switch RAM VFO to WSPR TX_FREQ (CW-U) and trigger stock FC-50 tune cycle!
 	mov.l	@wspr_ram+WSPR_OFF_TX_FREQ:24, er0
 	bsr	.Lset_vfo_freq_cwu:16
+	mov.l	#wspr_ram, er1
 	mov.b	#1, r0l
 	mov.b	r4l, r4l
 	beq	.Lst_fc_kind:8
 	or.b	#0x80, r0l		; bit 7 = manual
 .Lst_fc_kind:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_KIND:24
+	mov.b	r0l, @(WSPR_OFF_TUNE_KIND:16, er1)
 	sub.w	r0, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_TUNE_TICKS:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_FAILED:24
+	mov.w	r0, @(WSPR_OFF_TUNE_TICKS:16, er1)
+	mov.b	r0l, @(WSPR_OFF_TUNE_FAILED:16, er1)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_LAST_SWR:24
-	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_BAND:24
+	mov.b	r0l, @(WSPR_OFF_LAST_SWR:16, er1)
+	mov.b	@(WSPR_OFF_CUR_BAND:16, er1), r0l
+	mov.b	r0l, @(WSPR_OFF_TUNE_BAND:16, er1)
 	mov.b	#WSPR_ST_TUNING, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
 	stm.l	er4-er6, @-er7
 	jsr	@ext_tuner_start_tune:24
 	ldm.l	@er7+, er4-er6
@@ -921,23 +946,24 @@ wspr_start_tune:
 	cmp.b	#3, r0l
 	bne	.Lst_atu_refused:8
 
+	mov.l	#wspr_ram, er1
 	mov.b	#2, r0l
 	mov.b	r4l, r4l
 	beq	.Lst_atu_kind:8
 	or.b	#0x80, r0l
 .Lst_atu_kind:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_KIND:24
+	mov.b	r0l, @(WSPR_OFF_TUNE_KIND:16, er1)
 	sub.w	r0, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_TUNE_TICKS:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR_STABLE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR_PEAK:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_FAILED:24
+	mov.w	r0, @(WSPR_OFF_TUNE_TICKS:16, er1)
+	mov.b	r0l, @(WSPR_OFF_SWR_STABLE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_SWR_PEAK:16, er1)
+	mov.b	r0l, @(WSPR_OFF_TUNE_FAILED:16, er1)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_LAST_SWR:24
-	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_BAND:24
+	mov.b	r0l, @(WSPR_OFF_LAST_SWR:16, er1)
+	mov.b	@(WSPR_OFF_CUR_BAND:16, er1), r0l
+	mov.b	r0l, @(WSPR_OFF_TUNE_BAND:16, er1)
 	mov.b	#WSPR_ST_TUNING, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
 .Lst_ok:
 	ldm.l	@er7+, er4-er6
 	mov.b	#1, r0l
@@ -955,7 +981,9 @@ wspr_start_tune:
 ; ---------------------------------------------------------------------------
 ; wspr_apply_tone (r0l = symbol 0..3)
 ;   Programs the inactive AD9834 DDS2 register (FREQ0 or FREQ1) with
-;   base_word + wspr_tone_deltas[sym] via stock SPI driver, then flips PH3.
+;   base_word - wspr_tone_deltas[sym] via stock SPI driver, then flips PH3.
+;   High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - f_1stIF), so
+;   decreasing DDS2 by delta raises transmitted RF by +1.4648 Hz * sym.
 ;   Preserves er4-er6. Clobbers er0-er3.
 ; ---------------------------------------------------------------------------
 wspr_apply_tone:
@@ -965,21 +993,21 @@ wspr_apply_tone:
 	beq	.Lat_done:8
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CUR_TONE:24
 
-	; target = wspr_dds2_base + wspr_tone_deltas[tone]
+	; target = wspr_dds2_base - wspr_tone_deltas[tone]
 	sub.l	er1, er1
 	mov.b	r0l, r1l
 	add.l	#wspr_tone_deltas, er1
 	sub.l	er0, er0
 	mov.b	@er1, r0l
 	mov.l	@wspr_ram+WSPR_OFF_DDS2_BASE:24, er1
-	add.l	er1, er0		; er0 = target 28-bit AD9834 word
+	sub.l	er0, er1		; er1 = DDS2_BASE - delta (28-bit AD9834 word)
 
 	stm.l	er4-er6, @-er7
 	btst	#3, @io_phdr:24
 	bne	.Lat_use_freq0:8
 
 	; PH3 == 0 (currently on FREQ0): write inactive FREQ1, then set PH3 = 1
-	mov.l	er0, @dds_3rd_lo_word:24
+	mov.l	er1, @dds_3rd_lo_word:24
 	jsr	@port_a_select_dds_bus:24
 	jsr	@dds_program_2nd_3rd_lo:24
 	bset	#3, @io_phdr:24
@@ -988,7 +1016,7 @@ wspr_apply_tone:
 
 .Lat_use_freq0:
 	; PH3 == 1 (currently on FREQ1): write inactive FREQ0, then clear PH3 = 0
-	mov.l	er0, @dds_2nd_lo_word:24
+	mov.l	er1, @dds_2nd_lo_word:24
 	jsr	@port_a_select_dds_bus:24
 	jsr	@dds_program_2nd_3rd_lo:24
 	bclr	#3, @io_phdr:24
@@ -1268,16 +1296,17 @@ _wspr_tick:
 	bne	.Larm_cancel_int:16
 
 	; Enter TX_WAIT_GATE
+	mov.l	#wspr_ram, er1
 	sub.b	r0l, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SYM_IDX:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_BRES:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR3_TICKS:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_SETTLE:24
+	mov.b	r0l, @(WSPR_OFF_SYM_IDX:16, er1)
+	mov.b	r0l, @(WSPR_OFF_BRES:16, er1)
+	mov.b	r0l, @(WSPR_OFF_SWR3_TICKS:16, er1)
+	mov.b	r0l, @(WSPR_OFF_TX_SETTLE:16, er1)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_CUR_TONE:24
+	mov.b	r0l, @(WSPR_OFF_CUR_TONE:16, er1)
 	bclr	#1, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
 	mov.b	#WSPR_ST_TX_WAIT, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
 	bra	.Ltick_ret:16
 
 .Larm_cancel_ext:
@@ -1308,8 +1337,7 @@ _wspr_tick:
 	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
 	jsr	@vfo_mark_dirty:24
 .Larm_ext_disarm:
-	mov.b	@wspr_ram+WSPR_OFF_SAVED_BFO:24, r0l
-	mov.b	r0l, @menu_ssb_bfo:24
+	bsr	.Lrestore_bfos:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
 	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24

@@ -8,8 +8,10 @@
  *   - Bit-exact FT8 Type 0.0 Free Text encoder (base-42 71-bit packing, CRC-14
  *     poly 0x2757 over 82 bits, LDPC(174,91) generator matrix, Gray map, 3x
  *     7-symbol Costas sync -> 79 3-bit channel tones)
- *   - AD9834 DDS2 tone deltas (`+0/+49/+97/+146/+195/+243/+292/+340` LSBs at
- *     34.5 MHz / 2^28 = 0.128522515 Hz/LSB; <= 0.056 Hz error on 6.25 Hz bins)
+ *   - AD9834 DDS2 tone delta magnitudes (`0/49/97/146/195/243/292/340` LSBs at
+ *     34.5 MHz / 2^28 = 0.128522515 Hz/LSB, subtracted from DDS2_BASE because
+ *     the high-side 1st TX mixer inverts 1st IF: f_RF = f_1stLO - f_1stIF;
+ *     <= 0.056 Hz error on +6.25 Hz RF bins)
  *   - Standard 10-band FT8 dial table (`80m`–`6m`, including 60m WRC-15/US
  *     5.357 MHz USB which composes cleanly with `us-60m-vfo`)
  *   - Versioned FRAM v1 record packing + 16-bit checksum
@@ -34,7 +36,8 @@
 #define SMAT_FRAM_VERSION     1u
 #define SMAT_CRC14_POLY       0x2757u
 
-/* AD9834 DDS2 (34.5 MHz / 2^28 = 0.12852251529693604 Hz/LSB) deltas for 6.25 Hz FT8 tones. */
+/* AD9834 DDS2 (34.5 MHz / 2^28 = 0.12852251529693604 Hz/LSB) delta magnitudes
+ * subtracted from DDS2_BASE (DDS2_BASE - delta -> +6.25 Hz * tone on RF). */
 static const uint16_t smat_dds2_tone_deltas[8] = {
     0u, 49u, 97u, 146u, 195u, 243u, 292u, 340u
 };
