@@ -2,6 +2,16 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2026-12-31
+
+### Added
+
+- Add standalone SOTAmāt FT8 self-spotter (`sotamat` 0.1.0, MAIN-only via 28-bit AD9834 DDS2 8-FSK and exact 160 ms TPU0 symbols) for off-grid SOTA and POTA activations without a phone audio cable or Digirig: automatically formats 13-character FT8 Free Text messages (`STM`/`SM`/`S <CALL>/<1..4-char suffix>`), transmits 1–4 bursts on 15-second UTC slots across 80 m–6 m FT8 calling frequencies (with optional FC-50 or inline ATU pre-spot tuning and sustained `>= 3.0:1` SWR guard), and restores your exact QSO frequency, mode, BFO, and clarifier automatically when spotting completes. Includes guided first-time Callsign and Suffix editors, 4 FRAM-backed favorite suffixes, 7-item `[SET]` menu, Menus `19-27`..`19-30`, CAT `SF` command family, permanent `TOOL:SMAT` (`0xaa`), and `display-bus` `0.8.0` extended slot table (`0x58e20..0x58e40`) so `sotamat` coexists cleanly with `wspr-beacon` and `us-60m-vfo`. Simulator tested only — hardware dummy-load + SDR bench verification pending.
+
+### Changed
+
+- Support press-and-hold SSB voice-memory CQ repeat directly from Yaesu FH-2 remote keypad buttons `1`–`5` in `voice-memory-repeat` `1.5.0` (without needing `CH1`–`CH5` assigned to front-panel `[A]`/`[B]`/`[C]`), with short tap playing once, ~1 s hold repeating per Menu `19-18 VMR DELAY` / `19-19 VMR REPEATS` (or showing the ~1.5 s `PB OFF` banner while held if `PB` is OFF), full 32-key hold masking, clean cross-surface stop between FH-2 `1`–`5` and `[A]`/`[B]`/`[C]` bound to the same channel, and full stock pass-through for FH-2 `MEM` recording, direct frequency entry, and CW memory keyer playback. Simulator tested with real `AN5` (`REM` jack) ADC ladder input — physical FH-2 bench verification pending. [#388](https://github.com/rwjblue/ft-891-patches/issues/388)
+
 ## 2026-12-30
 
 ### Added
