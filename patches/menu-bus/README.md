@@ -69,7 +69,7 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
 | 5 | `19-06` / `EX1906` | `band-filters` (`BAND FILTERS`) |
 | 6 | `19-07` / `EX1907` | `data-wide-default` (`DATA WIDTH`) |
 | 7 | `19-08` / `EX1908` | `swr-hold` (`SWR HOLD`) |
-| 8 | `19-09` / `EX1909` | `s-meter-hold` (`SMETER HOLD`) |
+| 8 | `19-09` / `EX1909` | `s-meter-hold` (`TX SMETER HOLD`) |
 | 10 | `19-11` / `EX1911` | `quick-tune` (`QTUNE PWR (W)`) |
 | 11 | `19-12` / `EX1912` | `quick-tune` (`QTUNE TIME`) |
 

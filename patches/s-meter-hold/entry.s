@@ -384,7 +384,7 @@ _sm_menu_ops:
 
 	.section .rodata
 	.align 2
-	MENU_BUS_DESC smeter_hold_menu_desc, MB_KIND_ENUM, 2, 0, 3, 1, sm_menu_labels, _sm_menu_ops, "SMETER HOLD    "
+	MENU_BUS_DESC smeter_hold_menu_desc, MB_KIND_ENUM, 2, 0, 3, 1, sm_menu_labels, _sm_menu_ops, "TX SMETER HOLD "
 	.align 2
 sm_menu_labels:
 	.ascii "OFF       "
