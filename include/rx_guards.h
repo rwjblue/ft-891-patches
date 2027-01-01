@@ -39,6 +39,7 @@
 #define FT891_GUARD_VFO_MEM_TEMP 0x40u     /* vfo_temp_and_tx_flags bit 6: Mem Temp */
 #define FT891_GUARD_PANEL_TEST 0x08u       /* panel_test_mode_flags bit 3: test mode */
 #define FT891_GUARD_PANEL_TX_TRIGGER 0x80u /* panel_tx_trigger_flags bit 7: startup msg */
+#define FT891_GUARD_DIRECT_FREQ 0x40u      /* quick_dial_rounding_flags bit 6: direct frequency entry */
 
 /* Background activity / tuner / ATAS / SWR fault guards */
 #define FT891_GUARD_CW_MEM 0x60u      /* cw_mem_play_rec_flags bits 6..5 */

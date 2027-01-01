@@ -798,6 +798,8 @@ interface NativeRadioSim {
   turnMulti(steps: number): void;
   turnEnc3(steps: number): void;
   setAfPot(value: number): void;
+  setRemAdc(value: number): void;
+  remAdc(): number;
   setPtt(micPtt: boolean, dataPtt?: boolean | null): void;
   setCwKey(dot: boolean, dash: boolean, txReq?: boolean | null): void;
   setFc50(attached: boolean, waitMs?: number | null): void;
@@ -1576,6 +1578,17 @@ export class RadioSim implements Disposable {
     this.#native.setAfPot(value);
   }
 
+  setRemAdc(value: number): void {
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      throw new RangeError(`REM ADC value ${value} out of range 0..255`);
+    }
+    this.#native.setRemAdc(value);
+  }
+
+  remAdc(): number {
+    return this.#native.remAdc();
+  }
+
   setPtt(options: { mic?: boolean; data?: boolean } = {}): void {
     this.#native.setPtt(Boolean(options.mic), Boolean(options.data));
   }
@@ -1990,6 +2003,8 @@ export interface RadioSimLike {
   turnMulti(detents: number, options?: { stepMs?: number }): void;
   turnEnc3(steps: number, options?: { stepMs?: number }): void;
   setAfPot(value: number): void;
+  setRemAdc?(value: number): void;
+  remAdc?(): number;
   setPtt(options?: { mic?: boolean; data?: boolean }): void;
   setCwKey(options?: { dot?: boolean; dash?: boolean; txReq?: boolean }): void;
   setFc50(options?: { attached?: boolean; waitMs?: number }): void;

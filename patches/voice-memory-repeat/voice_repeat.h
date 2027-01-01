@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "include/rx_guards.h"
+#include "include/key_action.h"
 #include "include/tx_bus_probe.h"
 
 #define VMR_MAGIC                 0x5652u /* 'VR' cold-boot guard */
@@ -72,13 +73,21 @@
 #define VMR_PB_OFF_NOTICE_TICKS   150u   /* 1.5 s brief PB OFF top-right banner */
 #define VMR_SUB_TICKS_PER_SEC     100u   /* 100 x 10 ms = 1 s */
 
-#define VMR_FLIST_CH1             25u
-#define VMR_FLIST_CH5             29u
+#define VMR_FLIST_CH1             FT891_FLIST_CH1
+#define VMR_FLIST_CH5             FT891_FLIST_CH5
 
-#define VMR_KEY_MULTI             0u
-#define VMR_KEY_A                 2u
-#define VMR_KEY_B                 3u
-#define VMR_KEY_C                 5u
+#define VMR_KEY_MULTI             FT891_KEY_MULTI
+#define VMR_KEY_A                 FT891_KEY_A
+#define VMR_KEY_B                 FT891_KEY_B
+#define VMR_KEY_C                 FT891_KEY_C
+#define VMR_KEY_FH2_1             FT891_KEY_FH2_1
+#define VMR_KEY_FH2_2             FT891_KEY_FH2_2
+#define VMR_KEY_FH2_3             FT891_KEY_FH2_3
+#define VMR_KEY_FH2_4             FT891_KEY_FH2_4
+#define VMR_KEY_FH2_5             FT891_KEY_FH2_5
+#define VMR_KEY_FH2_MEM           FT891_KEY_FH2_MEM
+#define VMR_KEY_FH2_ENT           FT891_KEY_FH2_ENT
+#define VMR_KEY_FH2_DEC           FT891_KEY_FH2_DEC
 
 typedef struct {
     /* Volatile patch RAM (0xFF9070..0xFF9086, 22 B) */
@@ -91,12 +100,12 @@ typedef struct {
     uint8_t snap_enc1;
     uint32_t snap_rx_hz;
     uint8_t repeats_remaining;       /* 0xff=INF, or 10..0 finite repeats left */
-    uint8_t pending_key;             /* key code that started press / armed repeat (2=A,3=B,5=C) */
+    uint8_t pending_key;             /* key code 0..31 (2=A,3=B,5=C,0x10..0x14=FH-2 1..5) */
     uint16_t phase_ticks;
     uint16_t listen_secs;
     uint8_t listen_sub;
     uint8_t eof_seen;
-    uint8_t arm_hold_mask;           /* debounced_key_matrix[0] bit for held arming key */
+    uint8_t arm_hold_active;         /* 0/1: 1 while arming key pending_key is still held */
     uint8_t notice_ticks;            /* 150..0 x 10 ms countdown for brief PB OFF banner */
 
     /* Menu 19-18/19-19 RAM cache (0xFF9598..0xFF959C) + simulated FRAM (0x5ECC..0x5ED0) */
@@ -127,6 +136,7 @@ typedef struct {
     uint8_t key_event_flags;         /* 0xFF200F */
     uint8_t tuner_active_flags;      /* 0xFF202B (bit 1 = scope active) */
     uint8_t vfo_temp_and_tx_flags;   /* 0xFF201A (bit 6 = temp-memory preview) */
+    uint8_t quick_dial_rounding_flags;/* 0xFF201C (bit 6 = direct frequency entry) */
     uint8_t soft_key_assignments[3]; /* 0xFF8CEE..0xFF8CF0 (A, B, C func IDs) */
 
     uint8_t tx_rx_seq_state;         /* 0xFF23FC */
@@ -272,7 +282,7 @@ static inline void vmr_reset_ram(vmr_state_t *s) {
     s->listen_secs = 0u;
     s->listen_sub = 0u;
     s->eof_seen = VMR_EOF_NONE;
-    s->arm_hold_mask = 0u;
+    s->arm_hold_active = 0u;
     s->notice_ticks = 0u;
 }
 
@@ -295,6 +305,7 @@ static inline int vmr_common_guards_no_pb_ok(const vmr_state_t *s) {
         )) return 0;
     if ((s->radio_mode_flags & FT891_GUARD_RADIO_NORMAL) != 0u) return 0;
     if ((s->panel_popup_screen_flags & FT891_GUARD_POPUP_ALL) != 0u) return 0;
+    if ((s->quick_dial_rounding_flags & FT891_GUARD_DIRECT_FREQ) != 0u) return 0;
     if ((s->io_port2 & 0xdcu) != 0xdcu) return 0; /* Mic/DATA PTT, TX-REQ, CW key/paddle */
     if ((s->cat_control_flags & FT891_GUARD_CAT_TX) != 0u) return 0;
     if ((s->cw_spot_flags & (FT891_GUARD_CW_SPOT_TX | FT891_GUARD_CW_SPOT_AUD)) != 0u) return 0;
@@ -330,20 +341,12 @@ static inline int vmr_can_start(const vmr_state_t *s) {
     return 1;
 }
 
-static inline uint8_t vmr_key_to_hold_mask(uint8_t key) {
-    return (key == VMR_KEY_A) ? 0x04u : (key == VMR_KEY_B) ? 0x08u : 0x20u;
-}
-
 static inline uint8_t vmr_any_other_key_down(vmr_state_t *s) {
-    uint8_t k0 = s->debounced_key_matrix[0];
-    if (s->arm_hold_mask != 0u) {
-        if ((k0 & s->arm_hold_mask) == 0u) {
-            s->arm_hold_mask = 0u;
-        } else {
-            k0 &= (uint8_t)~s->arm_hold_mask;
-        }
-    }
-    return (uint8_t)(k0 | s->debounced_key_matrix[1] | s->debounced_key_matrix[2] | s->debounced_key_matrix[3]);
+    return ft891_key_any_other_down_32(
+        s->debounced_key_matrix,
+        s->pending_key,
+        &s->arm_hold_active
+    );
 }
 
 /* Cancel armed repeat immediately; stop DVS only if owned by our channel. */
@@ -356,7 +359,7 @@ static inline void vmr_abort(vmr_state_t *s) {
     s->listen_secs = 0u;
     s->listen_sub = 0u;
     s->repeats_remaining = 0u;
-    s->arm_hold_mask = 0u;
+    s->arm_hold_active = 0u;
     s->notice_ticks = 0u;
     if (was_armed &&
         (s->dvs_dsp_ack_flags & 0x80u) != 0u &&
@@ -392,7 +395,8 @@ static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
             vmr_common_guards_no_pb_ok(s) &&
             vmr_start_guards_ok(s)) {
             s->notice_ticks = VMR_PB_OFF_NOTICE_TICKS;
-            s->arm_hold_mask = vmr_key_to_hold_mask(key);
+            s->pending_key = key;
+            s->arm_hold_active = 1u;
         }
         s->error_beeps++;
         return 0;
@@ -404,7 +408,7 @@ static inline int vmr_start_repeat(vmr_state_t *s, uint8_t ch, uint8_t key) {
     s->snap_rx_hz = s->rx_hz;
     uint8_t lim = vmr_get_repeat_limit(s);
     s->repeats_remaining = (lim == 0u) ? VMR_REPEATS_INF : lim;
-    s->arm_hold_mask = vmr_key_to_hold_mask(key);
+    s->arm_hold_active = 1u;
     vmr_trigger_dvs(s, ch);
     s->confirm_beeps++;
     return 1;
@@ -433,10 +437,18 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
     if (s->state != VMR_STATE_IDLE) {
         if (phase == 0u || phase == 3u) {
             uint8_t armed_key = s->pending_key;
+            uint8_t armed_ch = s->channel;
             vmr_abort(s);
-            if (key == VMR_KEY_MULTI || key == armed_key) {
+            uint8_t resolved = ft891_key_resolve_flist_id(
+                key,
+                s->soft_key_assignments,
+                s->quick_dial_rounding_flags
+            );
+            if (key == VMR_KEY_MULTI ||
+                key == armed_key ||
+                resolved == (uint8_t)(VMR_FLIST_CH1 + armed_ch)) {
                 s->key_event_flags |= 0x01u;
-                return 1u; /* MULTI or the arming soft key stops cleanly without re-triggering */
+                return 1u; /* MULTI, arming key, or cross-surface same channel stops cleanly */
             }
         }
         return 0u;
@@ -444,13 +456,7 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
 
     if (phase == 0u || phase == 3u) {
         s->notice_ticks = 0u;
-        s->arm_hold_mask = 0u;
-    }
-
-    int sk_slot = (key == VMR_KEY_A) ? 0 : (key == VMR_KEY_B) ? 1 : (key == VMR_KEY_C) ? 2 : -1;
-    if (sk_slot < 0) {
-        if (phase == 0u) s->pending_press = 0u;
-        return 0u;
+        s->arm_hold_active = 0u;
     }
 
     if (phase == 0u) {
@@ -462,7 +468,7 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
         if ((s->dvs_status_flags & 0xc0u) != 0u) return 0u;
         if ((s->operating_mode & 0x0fu) >= 2u) return 0u;
 
-        /* Operating screen soft key A/B/C assigned to CH1..CH5 (F-LIST stays 100% stock) */
+        /* Clean operating screen: front-panel A/B/C (CH1..CH5) or FH-2 1..5 */
         if ((s->panel_popup_screen_flags & 0xf8u) != 0u) return 0u;
         if ((s->panel_list_screen_flags & 0xd0u) != 0u) return 0u;
         if ((s->radio_mode_flags & 0x89u) != 0u) return 0u;
@@ -470,7 +476,12 @@ static inline uint8_t vmr_modal_key(vmr_state_t *s, uint8_t key, uint8_t phase) 
         if ((s->panel_special_mode_flags & 0x82u) != 0u) return 0u;
         if ((s->tuner_active_flags & 0x02u) != 0u) return 0u;
         if ((s->vfo_temp_and_tx_flags & 0x40u) != 0u) return 0u;
-        uint8_t fid = s->soft_key_assignments[sk_slot];
+        if ((s->quick_dial_rounding_flags & FT891_GUARD_DIRECT_FREQ) != 0u) return 0u;
+        uint8_t fid = ft891_key_resolve_flist_id(
+            key,
+            s->soft_key_assignments,
+            s->quick_dial_rounding_flags
+        );
         if (fid < VMR_FLIST_CH1 || fid > VMR_FLIST_CH5) return 0u;
         s->pending_press = 1u;
         s->pending_key = key;
@@ -509,7 +520,7 @@ static inline uint8_t vmr_turn(vmr_state_t *s) {
     if (s->state != VMR_STATE_IDLE) {
         vmr_abort(s);
     } else {
-        s->arm_hold_mask = 0u;
+        s->arm_hold_active = 0u;
     }
     return 0u;
 }
@@ -544,11 +555,11 @@ static inline void vmr_lifecycle(vmr_state_t *s, uint8_t event) {
             !vmr_start_guards_ok(s) ||
             vmr_any_other_key_down(s) != 0u) {
             s->notice_ticks = 0u;
-            s->arm_hold_mask = 0u;
+            s->arm_hold_active = 0u;
             return;
         }
         if (--s->notice_ticks == 0u) {
-            s->arm_hold_mask = 0u;
+            s->arm_hold_active = 0u;
         }
         return;
     }

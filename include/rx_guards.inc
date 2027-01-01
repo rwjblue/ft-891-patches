@@ -97,3 +97,9 @@
 	RX_GUARD_ENTRY wait_tuner_flags, 0x80
 	RX_GUARD_ENTRY atas_active_and_tx_flags, 0xb0
 .endm
+
+; Direct frequency entry guard (quick_dial_rounding_flags bit 6 = 0x40):
+; Stock direct-frequency entry sets bit 6 without setting panel_popup_screen_flags.
+.macro RX_GUARD_DIRECT_FREQ
+	RX_GUARD_ENTRY quick_dial_rounding_flags, 0x40
+.endm
