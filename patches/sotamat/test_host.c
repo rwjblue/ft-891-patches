@@ -173,12 +173,20 @@ int main(int argc, char **argv) {
         "STM K6A/9Z",
         "3140652000001367152577226515750013763140652027030737041600750561651023723140652");
 
-    /* 3. AD9834 DDS2 8-FSK tone accuracy (<= 0.5 LSB = 0.0643 Hz on 6.25 Hz bins, < 1.1%) */
+    /* 3. AD9834 DDS2 8-FSK tone polarity & accuracy (<= 0.5 LSB = 0.0643 Hz on +6.25 Hz RF bins):
+     *    High-side 1st TX mixer: f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2).
+     *    Subtracting smat_dds2_tone_deltas[t] from DDS2_BASE steps RF upward by +6.25 Hz * t. */
     const double lsb_hz = 34500000.0 / 268435456.0;
+    const uint32_t dds2_base = 0x003293a2u;
+    const double rf_base_hz = 14075500.0;
+    const double lo1_hz = rf_base_hz + 69000000.0 + 24000.0 + (double)dds2_base * lsb_hz;
     for (int t = 0; t < 8; t++) {
-        double want = (double)t * 6.25;
-        double got = (double)smat_dds2_tone_deltas[t] * lsb_hz;
-        double diff = got - want;
+        uint32_t dds2_word = dds2_base - (uint32_t)smat_dds2_tone_deltas[t];
+        if (t > 0) assert(dds2_word < dds2_base - (uint32_t)smat_dds2_tone_deltas[t - 1]);
+        double f_if1 = 69000000.0 + 24000.0 + (double)dds2_word * lsb_hz;
+        double f_rf = lo1_hz - f_if1;
+        double want = rf_base_hz + (double)t * 6.25;
+        double diff = f_rf - want;
         if (diff < 0.0) diff = -diff;
         assert(diff < 0.065);
     }

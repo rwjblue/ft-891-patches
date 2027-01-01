@@ -26,7 +26,7 @@
 	.global proc_eq_and_split_flags, io_porti, io_phdr, cat_cmd_buffer
 	.global power_group, forward, reflected, tuner, tuner_active, tuner_select
 	.global scale_low, scale_mid, scale_high
-	.global menu_tx_tot_minutes, menu_ssb_bfo, menu_hf_other_pwr, menu_50m_other_pwr
+	.global menu_tx_tot_minutes, menu_ssb_bfo, menu_cw_bfo, menu_hf_other_pwr, menu_50m_other_pwr
 
 wspr_ram:                 .space 192
 tx_abi:                   .space 4
@@ -62,6 +62,7 @@ scale_mid:                .space 1
 scale_high:               .space 1
 menu_tx_tot_minutes:      .space 1
 menu_ssb_bfo:             .space 1
+menu_cw_bfo:              .space 1
 menu_hf_other_pwr:        .space 1
 menu_50m_other_pwr:       .space 1
 panel_link:               .space 1
@@ -238,11 +239,12 @@ _main:
 	sub.w	r0, r0
 	mov.w	r0, @stub_dds_prog_cnt:24
 
-	; Apply tone 3 (+34): must write FREQ1 (0x3293c4) and set PH3 = 1
+	; Apply tone 3 (-34): must write FREQ1 (0x329380) and set PH3 = 1
+	; (downward DDS2 step -> +4.37 Hz RF across high-side 1st TX mixer)
 	mov.b	#3, r0l
 	jsr	@wspr_apply_tone:24
 	mov.l	@dds_3rd_lo_word:24, er0
-	cmp.l	#0x003293c4, er0
+	cmp.l	#0x00329380, er0
 	bne	.Lfail:16
 	btst	#3, @io_phdr:24
 	beq	.Lfail:16
@@ -259,11 +261,11 @@ _main:
 	btst	#3, @io_phdr:24
 	beq	.Lfail:16
 
-	; Apply tone 1 (+11): PH3==1 -> must write FREQ0 (0x3293ad) and clear PH3 = 0
+	; Apply tone 1 (-11): PH3==1 -> must write FREQ0 (0x329397) and clear PH3 = 0
 	mov.b	#1, r0l
 	jsr	@wspr_apply_tone:24
 	mov.l	@dds_2nd_lo_word:24, er0
-	cmp.l	#0x003293ad, er0
+	cmp.l	#0x00329397, er0
 	bne	.Lfail:16
 	btst	#3, @io_phdr:24
 	bne	.Lfail:16
@@ -348,6 +350,9 @@ _main:
 	mov.b	#10, r0l
 	mov.b	r0l, @menu_hf_other_pwr:24
 	mov.b	r0l, @menu_50m_other_pwr:24
+	; Seed 07-07 CW BFO = LSB (1) + 07-10 upper bits (0x08) -> 0x09
+	mov.b	#0x09, r0l
+	mov.b	r0l, @menu_cw_bfo:24
 	mov.l	#14074000, er0
 	mov.l	er0, @vfo_a_record+74:24
 	mov.b	#1, r0l			; from_cat = 1
@@ -356,6 +361,10 @@ _main:
 	bne	.Lfail:16
 	mov.l	@vfo_a_record+74:24, er0
 	cmp.l	#14095600, er0		; retuned to 20m WSPR USB RX dial (14.095.600)
+	bne	.Lfail:16
+	; Verify 07-07 CW BFO cleared to USB (0) while preserving upper bits (0x08)
+	mov.b	@menu_cw_bfo:24, r0l
+	cmp.b	#0x08, r0l
 	bne	.Lfail:16
 
 	; Trigger :01 window by advancing 1000 ms (00:00:00 -> 00:00:01)
@@ -429,13 +438,16 @@ _main:
 	cmp.b	#WSPR_ST_ARMED, r0l
 	bne	.Lfail:16
 
-	; Cancel -> restores original 14,074,000 Hz VFO cleanly!
+	; Cancel -> restores original 14,074,000 Hz VFO and 07-07 CW BFO cleanly!
 	mov.b	#WSPR_N_STOP, r0l
 	jsr	@wspr_request_stop:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	bne	.Lfail:16
 	mov.l	@vfo_a_record+74:24, er0
 	cmp.l	#14074000, er0
+	bne	.Lfail:16
+	mov.b	@menu_cw_bfo:24, r0l
+	cmp.b	#0x09, r0l
 	bne	.Lfail:16
 
 	; --- Test 7: Band-hopping helpers (SEQ wrap, RAND no-repeat, RANDOM offset) ---

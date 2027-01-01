@@ -2,7 +2,7 @@
 
 ![RadioSim FT-891 LCD strip showing WSPR Beacon armed on 40m USB dial with EVEN :00 prompt, [SET] menu, on-radio 11-band editor, Maidenhead grid editor, UTC clock sync/nudge, live 40m RX countdown, active 5 W 4-FSK TX with time remaining, and auto-hopped 20m USB dial](../../docs/screenshots/wspr-beacon.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.0`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.1.1`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
 Standalone WSPR-2 beacon mode for the FT-891 that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios).
 
@@ -10,8 +10,8 @@ Standalone WSPR-2 beacon mode for the FT-891 that runs **100% on the MAIN MCU (`
 
 Instead of generating SSB audio inside the DSP, `wspr-beacon` drives the radio's existing 28-bit **AD9834 3rd-LO DDS (DDS2)** directly from MAIN during a calibrated `tx-bus` CW-USB carrier (`5 W` default / `10 W` max):
 
-- DDS2 is clocked from the radio's `34.5 MHz` TCXO (`0.1285225 Hz/LSB`), nominal `426,000 Hz` (`0x003293A2`) in TX across all bands (`160 m`–`6 m`).
-- Stock RTTY FSK polarity (`FREQ0 = 426,000 Hz` SPACE, `FREQ1 = 426,170 Hz` MARK) confirms positive mixing polarity (`Δf_RF = +Δf_DDS2`), so the four WSPR-2 tones (`+0 / +1.4648 / +2.9297 / +4.3945 Hz`) map to **`+0 / +11 / +23 / +34` LSBs** (`<= 0.051 Hz` error, `< 3.5%` of a tone bin).
+- **Why the LCD shows `CWU` while transmitting (intentional):** During RX wait, `wspr-beacon` sits on the standard WSPR `USB` dial (`7.038.600 USB`, `14.095.600 USB`, etc.) so live WSPR audio is audible. During a 110.6-second TX frame, it intentionally switches to a standalone **`CWU`** carrier at `TX_FREQ` (no microphone/USB audio path is used) and FSK-modulates DDS2 directly in hardware. Both RAM Menu `11-07` (`SSB BFO`) and RAM Menu `07-07` (`CW BFO`) are temporarily forced to `USB` (`0`) so `< 10 MHz` bands stay in `USB` on RX and `CWU` (never `CWL`) during TX, and both are restored verbatim on exit.
+- **High-side 1st TX mixer polarity:** DDS2 is clocked from the radio's `34.5 MHz` TCXO (`0.1285225 Hz/LSB`), nominal `426,000 Hz` (`0x003293A2`) in TX across all bands (`160 m`–`6 m`). Because the FT-891's 1st TX mixer uses high-side injection (`f_RF = f_1stLO − (69.000 MHz + 24 kHz + f_DDS2)`), increasing DDS2 lowers RF (`Δf_RF = −Δf_DDS2`, matching stock RTTY-L where `FREQ1 = +170 Hz` on DDS2 shifts RF `−170 Hz` for SPACE). The four upright WSPR-2 tones (`+0 / +1.4648 / +2.9297 / +4.3945 Hz` RF) therefore subtract **`0 / 11 / 23 / 34` LSBs** from `DDS2_BASE` (`<= 0.051 Hz` error, `< 3.5%` of a tone bin).
 - On each symbol change, MAIN writes the next tuning word into the **inactive** `FREQ0`/`FREQ1` register via `port_a_select_dds_bus` + `dds_program_2nd_3rd_lo` and atomically flips hardware `FSELECT` (`io_phdr` bit 3, `PH3`) for glitch-free, phase-continuous 4-FSK.
 - Symbol duration uses MAIN's `1.000 ms` `TPU0` tick with a 3-step Bresenham schedule (`682, 683, 683 ms` = exact `2048/3 ms = 8192/12000 s`, `110.592 s` total for 162 symbols).
 
@@ -132,7 +132,7 @@ Optional quiet-gap (:52-:58) pre-TX antenna tuning policy before WSPR frames.
 
 ### 2. Armed RX cockpit, single-band vs. multi-band, and pre-flight `[TUN]`
 
-- **Listen to live WSPR while waiting:** While armed on RX, `wspr-beacon` temporarily sets RAM VFO mode and Menu `11-07` to **`USB`** and sits on the **standard WSPR USB dial** (e.g., `7.038.600 USB` on 40 m, `14.095.600 USB` on 20 m) so you can hear live WSPR signals in the speaker, shifting internally to the RF carrier (`7.040.100` ± offset) only during TX and restoring your exact original frequency, mode (e.g. `LSB`/`CW`), Clarifier, and `11-07` BFO on exit — with zero FRAM pollution.
+- **Listen to live WSPR while waiting:** While armed on RX, `wspr-beacon` temporarily sets RAM VFO mode and Menu `11-07` / `07-07` to **`USB`** and sits on the **standard WSPR USB dial** (e.g., `7.038.600 USB` on 40 m, `14.095.600 USB` on 20 m) so you can hear live WSPR signals in the speaker, shifting internally to the RF carrier (`7.040.100` ± offset) in `CWU` only during TX and restoring your exact original frequency, mode (e.g. `LSB`/`CW`), Clarifier, and `11-07`/`07-07` BFO on exit — with zero FRAM pollution.
 - **Left status column (`L0..L4`):** `[WSP]` · state (`SYN`/`RX`/`TUN`/`SET`/`[TX]`) · honest effective power (`5W`/`10W`, clamped by `16-03`/`16-06` and `100%` duty 5 W cap) · duty (`20%`/`25%`/`33%`/`50%`/`ALL`/`10%`) · band count (`1BD`, `4B`, or inverted `3/4` alert if any band was skipped for HI-SWR).
 - **Active bottom softkeys while ARMED (RX wait):**
   - **`[A]` (`[:00]`):** Flat push-button **EVEN `:00` UTC sync** (inverted when unsynced — zero rotary `MULTI` bump risk!). Short-tapping `MULTI` also syncs `:00`, and turning `MULTI` while ARMED safely steps bands in multi-band mode (no-op in `1BD` — never aborts accidentally!).

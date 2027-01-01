@@ -13,9 +13,10 @@
 
 - [ ] Tune radio to `14.285.000 USB`, launch `MODS → SMAT`, enter callsign and a test 4-char code (e.g., `1FDG`), verify live cockpit parks on `14.074.000 USB` and shows formatted Free Text (`SM <CALL>/1FDG` or `S <CALL>/1FDG` or `STM <CALL>/14CL`).
 - [ ] Set `19-29 = 1500Hz` and `19-28 = 1 BURST` (or `3 BURSTS`), sync on a `:00 / :15 / :30 / :45` UTC boundary with `[A] :15`, and observe TX on SDR waterfall tuned to `14.074.000 USB`.
-- [ ] **Polarity & tone spacing check:** Confirm 8 distinct FT8 tones spaced `6.25 Hz` apart (`+43.75 Hz` total width) starting at `+1500 Hz` (`14.075.500 MHz` RF) with **non-inverted** tone order (WSJT-X decodes the exact Free Text message cleanly with `0.0 s`–`0.5 s` DT).
+- [ ] **Polarity & tone spacing check:** Confirm 8 distinct FT8 tones spaced `6.25 Hz` apart (`+43.75 Hz` total width) starting at `+1500 Hz` (`14.075.500 MHz` RF) with **non-inverted** tone order (`DDS2_BASE − delta` across the high-side 1st TX mixer; WSJT-X decodes the exact Free Text message cleanly with `0.0 s`–`0.5 s` DT).
+- [ ] **CW BFO (`07-07`) display & restore check:** With Menu `07-07` set to `AUTO` on 40 m (`7.074 MHz`) and `LSB` on 20 m (`14.074 MHz`), confirm the LCD displays `CWU` (never `CWL`) during TX and restores Menu `07-07` unchanged after completion and `[CLAR]` abort.
 - [ ] **Spectral cleanliness check:** Inspect ±100 Hz around the 50 Hz FT8 signal on SDR waterfall for phase-continuous 8-FSK key-click shoulders; note whether stepped GFSK shaping is desired in a follow-up.
-- [ ] **Auto-restore check:** Confirm that after the final burst completes, the radio displays `SPOT SENT!` and automatically restores `14.285.000 USB` (and test from `7.032.000 CW` as well, verifying exact CW mode + frequency + `11-07` BFO restoration).
+- [ ] **Auto-restore check:** Confirm that after the final burst completes, the radio displays `SPOT SENT!` and automatically restores `14.285.000 USB` (and test from `7.032.000 CW` as well, verifying exact CW mode + frequency + `11-07`/`07-07` BFO restoration).
 
 ## Safety & interoperability checks
 

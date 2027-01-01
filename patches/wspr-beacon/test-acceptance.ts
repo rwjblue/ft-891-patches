@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { RadioTestCase } from "../../tools/acceptance.ts";
 
+const MAIN_DDS1_LO = 0xff2344;
 const MAIN_DDS2_FREQ0 = 0xff2348;
 const MAIN_DDS2_FREQ1 = 0xff234c;
 const MAIN_TX_RX_SEQ_STATE = 0xff23fc;
@@ -24,6 +25,7 @@ const MAIN_TX_TOT_MIN = 0xff8d9c;
 const MAIN_TUNER_SELECT = 0xff8e09;
 const MAIN_IO_PHDR = 0xfffba4;
 
+const PANEL_OP_VFOA_MODE = 0xff295c;
 const PANEL_OVERLAY_FLAGS = 0xff2962;
 const PANEL_METER_MODE = 0xff2967;
 const PANEL_SUB_FREQ_FLAGS = 0xff297f;
@@ -33,6 +35,8 @@ const PANEL_SOFTKEYS = 0xff29bf;
 const PANEL_TOAST_LINE1 = 0xff29d7;
 const PANEL_TOAST_LINE2 = 0xff29e5;
 
+const DDS2_LSB_HZ = 34_500_000 / 268_435_456;
+const WSPR_BIN_HZ = 12_000 / 8_192;
 const WSPR_TONE_DELTAS: readonly number[] = [0, 11, 23, 34];
 
 // First 16 WSPR-2 symbols for "N1RWJ FN41 37" (verified via WSJT-X wsprd).
@@ -295,14 +299,20 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     assert.notEqual(bias5, bias50);
 
     // Observe the first 8 WSPR-2 symbols live on AD9834 DDS2 + PH3 FSELECT!
+    // High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2)),
+    // so DDS2 steps DOWNWARD (baseWord - delta) to raise transmitted RF by +1.4648 Hz/tone!
     const baseWord = this.#u32(MAIN_WSPR_DDS2_BASE);
     assert.equal(baseWord, 0x003293a2);
+    const dds1Start = this.#u32(MAIN_DDS1_LO);
+    const txBaseRfHz = 14_097_100;
+    const f1stLoHz = txBaseRfHz + 69_000_000 + 24_000 + baseWord * DDS2_LSB_HZ;
 
     const observedTones = new Map<number, { activeWord: number; ph3: number }>();
     for (let step = 0; step < 56; step++) {
       this.advance(100);
       const sym = this.#u8(MAIN_WSPR_SYM_IDX);
       if (sym < 8 && !observedTones.has(sym)) {
+        assert.equal(this.#u32(MAIN_DDS1_LO), dds1Start, "1st LO DDS1 must stay fixed during WSPR TX");
         const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
         const f0 = this.#u32(MAIN_DDS2_FREQ0);
         const f1 = this.#u32(MAIN_DDS2_FREQ1);
@@ -312,8 +322,11 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     assert.ok(observedTones.size >= 7, `expected >=7 symbols observed, got ${observedTones.size}`);
     for (const [sym, obs] of observedTones.entries()) {
       const expectedTone: number = N1RWJ_FN41_37_FIRST16[sym];
-      const expectedWord: number = baseWord + WSPR_TONE_DELTAS[expectedTone];
+      const expectedWord: number = (baseWord - WSPR_TONE_DELTAS[expectedTone]) >>> 0;
       assert.equal(obs.activeWord, expectedWord);
+      const fRfHz = f1stLoHz - (69_000_000 + 24_000 + obs.activeWord * DDS2_LSB_HZ);
+      const rfErr = Math.abs(fRfHz - (txBaseRfHz + expectedTone * WSPR_BIN_HZ));
+      assert.ok(rfErr < 0.052, `RF tone error ${rfErr} Hz at sym ${sym}`);
     }
     assert.notEqual(observedTones.get(0)?.ph3, observedTones.get(2)?.ph3);
     assert.equal(leftBadge(this, 1), "TX");
@@ -672,6 +685,71 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     this.advance(200);
     assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
     assert.equal(this.cat("FA;", { waitMs: 150 }), "FA007074000;");
+  }
+
+  test_cw_bfo_override_and_restore_auto_and_lsb(): void {
+    assert.equal(this.cat("BMC N1RWJ FN41;", { waitMs: 200 }), "");
+    assert.equal(this.cat("EX19214;", { waitMs: 150 }), ""); // 100% duty
+
+    // Part A: 40m (< 10 MHz) with EX07072; (AUTO) + EX07102; (6 ms wave shape)
+    assert.equal(this.cat("EX07072;", { waitMs: 150 }), "");
+    assert.equal(this.cat("EX07102;", { waitMs: 150 }), "");
+    assert.equal(this.cat("MD01;", { waitMs: 150 }), ""); // 40m LSB
+    assert.equal(this.cat("FA007074000;", { waitMs: 150 }), "");
+    assert.equal(this.cat("DT1120000;", { waitMs: 150 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 250 }), "");
+    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA007038600;");
+
+    // Wait for :01 TX on 40m (7.040.100 MHz)
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3, "Expected 40m TX_MOD");
+    // Must show CWU (2 / MD03), NEVER CWL (3 / MD07), and preserve EX0710 upper bits!
+    assert.equal(this.panelRam(PANEL_OP_VFOA_MODE, 1)[0], 2, "LCD must show CWU on 40m with 07-07=AUTO");
+    assert.equal(this.cat("MD0;", { waitMs: 150 }), "MD03;");
+    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA007040100;");
+    assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07102;");
+
+    // Verify downward DDS2 stepping on 40m TX
+    const base40 = this.#u32(MAIN_WSPR_DDS2_BASE);
+    const sym40 = this.#u8(MAIN_WSPR_SYM_IDX);
+    assert.ok(sym40 < N1RWJ_FN41_37_FIRST16.length);
+    const ph340 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
+    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+    assert.equal(word40, (base40 - WSPR_TONE_DELTAS[N1RWJ_FN41_37_FIRST16[sym40]]) >>> 0);
+
+    // Complete 40m frame normally -> returns ARMED on 40m USB dial, then clean stop restores EX07072; & EX07102;!
+    this.pokeMainRam(MAIN_WSPR_SYM_IDX, new Uint8Array([161]));
+    this.pokeMainRam(MAIN_WSPR_SYM_MS, new Uint8Array([0x00, 0x14]));
+    this.advance(600);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 1);
+    assert.equal(this.cat("BM0;", { waitMs: 350 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.cat("EX0707;", { waitMs: 150 }), "EX07072;");
+    assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07102;");
+    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA007074000;");
+    assert.equal(this.cat("MD0;", { waitMs: 150 }), "MD01;");
+
+    // Part B: 20m (>= 10 MHz) with EX07071; (LSB) + EX07101; -> abort mid-TX via [CLAR]
+    assert.equal(this.cat("EX07071;", { waitMs: 150 }), "");
+    assert.equal(this.cat("EX07101;", { waitMs: 150 }), "");
+    assert.equal(this.cat("MD02;", { waitMs: 150 }), "");
+    assert.equal(this.cat("FA014074000;", { waitMs: 150 }), "");
+    assert.equal(this.cat("DT1120200;", { waitMs: 150 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 250 }), "");
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3, "Expected 20m TX_MOD");
+    assert.equal(this.panelRam(PANEL_OP_VFOA_MODE, 1)[0], 2, "LCD must show CWU on 20m with 07-07=LSB");
+    assert.equal(this.cat("MD0;", { waitMs: 150 }), "MD03;");
+    assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07101;");
+
+    // Abort mid-TX via [CLAR] -> restores EX07071; and EX07101; cleanly!
+    this.tap("CLAR");
+    this.advance(450);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.cat("EX0707;", { waitMs: 150 }), "EX07071;");
+    assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07101;");
+    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA014074000;");
+    assert.equal(this.cat("MD0;", { waitMs: 150 }), "MD02;");
   }
 
   testDocScreenshotWsprBeacon(): void {

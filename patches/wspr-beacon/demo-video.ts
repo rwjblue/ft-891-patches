@@ -335,7 +335,7 @@ class WsprDemoCase extends RadioTestCase {
     const base = this.#u32(MAIN_WSPR_DDS2_BASE);
     const ph3 = (this.#u8(MAIN_IO_PHDR) >> 3) & 1;
     const activeWord = ph3 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
-    const ddsDelta = (activeWord - base) >>> 0;
+    const ddsDelta = (base - activeWord) >>> 0;
     let tone = WSPR_TONE_DELTAS.indexOf(ddsDelta as (typeof WSPR_TONE_DELTAS)[number]);
     if (tone < 0) tone = 0;
     return { symIdx, tone, ddsDelta };

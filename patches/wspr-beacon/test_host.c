@@ -81,13 +81,20 @@ static void test_bresenham_and_dds2(void) {
     assert(total_ms == 110592u);
     assert(phase == 0u);
 
-    /* AD9834 DDS2 tone error <= 0.052 Hz (<= 3.55% of 1.46484375 Hz bin) */
+    /* AD9834 DDS2 tone polarity & error <= 0.052 Hz (<= 3.55% of 1.46484375 Hz bin):
+     * High-side 1st TX mixer: f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2).
+     * Subtracting WSPR_TONE_DELTAS[t] from DDS2_BASE steps RF upward by +1.4648 Hz * t. */
     const double bin_hz = 12000.0 / 8192.0;
     const double lsb_hz = WSPR_DDS2_CLK_HZ / 268435456.0;
+    const double rf_base_hz = 14097100.0;
+    const double lo1_hz = rf_base_hz + 69000000.0 + 24000.0 + (double)WSPR_DDS2_BASE_WORD * lsb_hz;
     for (unsigned t = 0; t < 4u; ++t) {
-        double ideal = (double)t * bin_hz;
-        double actual = (double)WSPR_TONE_DELTAS[t] * lsb_hz;
-        assert(fabs(actual - ideal) < 0.052);
+        uint32_t dds2_word = WSPR_DDS2_BASE_WORD - (uint32_t)WSPR_TONE_DELTAS[t];
+        if (t > 0u) assert(dds2_word < WSPR_DDS2_BASE_WORD - (uint32_t)WSPR_TONE_DELTAS[t - 1u]);
+        double f_if1 = 69000000.0 + 24000.0 + (double)dds2_word * lsb_hz;
+        double f_rf = lo1_hz - f_if1;
+        double ideal = rf_base_hz + (double)t * bin_hz;
+        assert(fabs(f_rf - ideal) < 0.052);
     }
 }
 

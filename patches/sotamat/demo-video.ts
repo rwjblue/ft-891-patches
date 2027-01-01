@@ -282,7 +282,7 @@ class SotamatDemoCase extends RadioTestCase {
     const base = this.#u32(MAIN_SMAT_DDS2_BASE);
     const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
     const activeWord = ph3 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
-    const ddsDelta = (activeWord - base) >>> 0;
+    const ddsDelta = (base - activeWord) >>> 0;
     let tone = SMAT_TONE_DELTAS.indexOf(ddsDelta as (typeof SMAT_TONE_DELTAS)[number]);
     if (tone < 0 && symIdx < 79) tone = Number(VEC_N1RWJ[symIdx]);
     return { symIdx, tone, ddsDelta };

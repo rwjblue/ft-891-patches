@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import { RadioTestCase } from "../../tools/acceptance.ts";
 
+const MAIN_DDS1_LO = 0xff2344;
 const MAIN_DDS2_FREQ0 = 0xff2348;
 const MAIN_DDS2_FREQ1 = 0xff234c;
 const MAIN_SMAT_STATE = 0xff98c2;
@@ -26,7 +27,9 @@ const MAIN_SMAT_NOTICE = 0xff98e5;
 const MAIN_SMAT_UI_MODE = 0xff9950;
 const MAIN_SMAT_EDIT_BUF = 0xff9954;
 const MAIN_IO_PHDR = 0xfffba4;
+const PANEL_OP_VFOA_MODE = 0xff295c;
 
+const DDS2_LSB_HZ = 34_500_000 / 268_435_456;
 const SMAT_TONE_DELTAS = [0, 49, 97, 146, 195, 243, 292, 340] as const;
 const VEC_N1RWJ =
   "3140652201037113163347715665623003603140652005160627073154745270232660323140652";
@@ -116,16 +119,25 @@ export class SotamatTests extends RadioTestCase {
     assert.equal(this.#u8(MAIN_SMAT_STATE), 3, "Expected TX_MOD at 14:30:15");
     assert.equal(this.cat("FA;", { waitMs: 120 }), "FA014075500;");
 
-    // Verify symbol 0 and several subsequent symbols match WSJT-X ft8code tones on AD9834 DDS2!
+    // Verify symbol 0 and subsequent symbols step AD9834 DDS2 DOWNWARD (base - delta)
+    // so the high-side 1st TX mixer (f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2))
+    // raises transmitted RF by exact +6.25 Hz per FT8 tone!
     const base = this.#u32(MAIN_SMAT_DDS2_BASE);
+    const dds1Start = this.#u32(MAIN_DDS1_LO);
+    const txBaseRfHz = 14_075_500;
+    const f1stLoHz = txBaseRfHz + 69_000_000 + 24_000 + base * DDS2_LSB_HZ;
     const checkLiveTone = () => {
       const sym = this.#u8(MAIN_SMAT_SYM_IDX);
       if (sym >= 79) return;
+      assert.equal(this.#u32(MAIN_DDS1_LO), dds1Start, "1st LO DDS1 must stay fixed during burst");
       const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
       const word = ph3 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
-      const delta = (word - base) >>> 0;
       const wantTone = Number(VEC_N1RWJ[sym]);
-      assert.equal(delta, SMAT_TONE_DELTAS[wantTone], `DDS2 delta mismatch at sym ${sym}`);
+      const wantDelta = SMAT_TONE_DELTAS[wantTone];
+      assert.equal(word, (base - wantDelta) >>> 0, `DDS2 word mismatch at sym ${sym}`);
+      const fRfHz = f1stLoHz - (69_000_000 + 24_000 + word * DDS2_LSB_HZ);
+      const rfErr = Math.abs(fRfHz - (txBaseRfHz + wantTone * 6.25));
+      assert.ok(rfErr < 0.065, `RF tone error ${rfErr} Hz at sym ${sym}`);
     };
 
     // Verify symbols cleanly mid-symbol across 20 consecutive 160 ms symbols!
@@ -225,6 +237,80 @@ export class SotamatTests extends RadioTestCase {
     assert.equal(this.#u8(MAIN_SMAT_STATE), 0, "Expected 3.0:1 SWR abort to return to IDLE");
     assert.equal(this.#u8(MAIN_SMAT_NOTICE), 3, "Expected sticky SMAT_N_SWR notice");
     assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014285000;");
+  }
+
+  test_cw_bfo_override_and_restore_auto_and_lsb(): void {
+    this.pokeMainRam(0xff8c77, new Uint8Array(12).fill(0x80));
+    this.setMeters({ smeter: 0x3a, fwdPower: 0x80, revPower: 0x10 });
+
+    assert.equal(this.cat("SFC N1RWJ;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFM 1FDG;", { waitMs: 120 }), "");
+    assert.equal(this.cat("EX19283;", { waitMs: 120 }), ""); // 1 BURST
+    assert.equal(this.cat("EX19292;", { waitMs: 120 }), ""); // +1500 Hz
+
+    // Part A: 40m (< 10 MHz) with EX07072; (AUTO) + EX07102; (6 ms wave shape)
+    assert.equal(this.cat("EX07072;", { waitMs: 140 }), "");
+    assert.equal(this.cat("EX07102;", { waitMs: 140 }), "");
+    assert.equal(this.cat("MD01;", { waitMs: 120 }), ""); // 40m LSB QSO
+    assert.equal(this.cat("FA007032000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFT143014;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) {
+      this.advance(100);
+    }
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3, "Expected 40m TX_MOD");
+    this.advance(80);
+    // Must show CWU (2 / MD03), NEVER CWL (3 / MD07), and preserve EX0710 upper bits!
+    assert.equal(this.panelRam(PANEL_OP_VFOA_MODE, 1)[0], 2, "LCD must show CWU on 40m with 07-07=AUTO");
+    assert.equal(this.cat("MD0;", { waitMs: 120 }), "MD03;");
+    assert.equal(this.cat("FA;", { waitMs: 120 }), "FA007075500;");
+    assert.equal(this.cat("EX0710;", { waitMs: 120 }), "EX07102;");
+
+    // Verify downward DDS2 stepping on 40m TX
+    const base40 = this.#u32(MAIN_SMAT_DDS2_BASE);
+    const sym40 = this.#u8(MAIN_SMAT_SYM_IDX);
+    const ph340 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
+    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+    assert.equal(word40, (base40 - SMAT_TONE_DELTAS[Number(VEC_N1RWJ[sym40])]) >>> 0);
+
+    // Let 1-burst spot finish normally -> restores EX07072;, EX07102;, and 7.032 MHz LSB!
+    for (let w = 0; w < 150 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) {
+      this.advance(100);
+    }
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.cat("EX0707;", { waitMs: 140 }), "EX07072;");
+    assert.equal(this.cat("EX0710;", { waitMs: 140 }), "EX07102;");
+    assert.equal(this.cat("FA;", { waitMs: 140 }), "FA007032000;");
+    assert.equal(this.cat("MD0;", { waitMs: 140 }), "MD01;");
+
+    // Part B: 20m (>= 10 MHz) with EX07071; (LSB) + EX07101; -> abort via [CLAR]
+    assert.equal(this.cat("EX07071;", { waitMs: 140 }), "");
+    assert.equal(this.cat("EX07101;", { waitMs: 140 }), "");
+    assert.equal(this.cat("MD02;", { waitMs: 120 }), "");
+    assert.equal(this.cat("FA014285000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFT143029;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) {
+      this.advance(100);
+    }
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3, "Expected 20m TX_MOD");
+    this.advance(80);
+    assert.equal(this.panelRam(PANEL_OP_VFOA_MODE, 1)[0], 2, "LCD must show CWU on 20m with 07-07=LSB");
+    assert.equal(this.cat("MD0;", { waitMs: 120 }), "MD03;");
+    assert.equal(this.cat("EX0710;", { waitMs: 120 }), "EX07101;");
+
+    // Abort mid-TX -> restores EX07071; and EX07101; cleanly!
+    this.tap("CLAR", { settleMs: 300 });
+    for (let w = 0; w < 30 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) {
+      this.advance(100);
+    }
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.cat("EX0707;", { waitMs: 140 }), "EX07071;");
+    assert.equal(this.cat("EX0710;", { waitMs: 140 }), "EX07101;");
+    assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014285000;");
+    assert.equal(this.cat("MD0;", { waitMs: 140 }), "MD02;");
   }
 
   testDocScreenshotStrip(): void {

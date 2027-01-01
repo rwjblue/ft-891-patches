@@ -8,7 +8,7 @@
 ;     encodes 79 FT8 tones (0..7) nibble-packed into SMAT_OFF_TONES[0..39],
 ;     sets SMAT_OFF_MSG_VALID = 1 (returns r0l=1) or 0 on error.
 ;   - smat_get_tone(r0l=sym_idx 0..78) -> r0l=tone (0..7)
-;   - smat_dds2_tone_deltas: 8 x u16 AD9834 DDS2 LSB offsets for 6.25 Hz spacing
+;   - smat_dds2_tone_deltas: 8 x u16 AD9834 DDS2 LSB magnitudes subtracted from DDS2_BASE for +6.25 Hz RF spacing
 	.h8300sx
 	.include "patches/sotamat/smat_defs.inc"
 	.text
@@ -524,6 +524,9 @@ smat_format_and_encode:
 ; ---------------------------------------------------------------------------
 	.section .rodata
 	.align 2
+; AD9834 DDS2 LSB magnitudes subtracted from DDS2_BASE (high-side 1st TX mixer
+; inverts 1st IF: f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2), so
+; DDS2_BASE - delta raises transmitted RF by +0 .. +43.75 Hz).
 smat_dds2_tone_deltas:
 	.word	0, 49, 97, 146, 195, 243, 292, 340
 

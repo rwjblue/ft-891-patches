@@ -1,5 +1,5 @@
 ; SOTAmāt FT8 Self-Spotter core FSM, 1 ms TPU0 UTC clock, AD9834 DDS2 8-FSK
-; modulator (+0/+49/+97/+146/+195/+243/+292/+340 LSBs, 160 ms exact symbols),
+; modulator (-0/-49/-97/-146/-195/-243/-292/-340 LSBs, 160 ms exact symbols),
 ; USB RX dial <-> CW-U RF TX switching, FC-50/ATU tuning, and MODS tool.
 ; Original clean-room H8SX assembly (MIT).
 	.h8300sx
@@ -132,6 +132,17 @@ smat_sync_slot:
 .Lvrf_ret:
 	rts
 
+.Lrestore_bfos:
+	mov.b	@smat_ram+SMAT_OFF_SAVED_BFO:24, r0l
+	mov.b	r0l, @menu_ssb_bfo:24
+	mov.b	@smat_ram+SMAT_OFF_SAVED_CW_BFO:24, r0l
+	and.b	#0x03, r0l
+	mov.b	@menu_cw_bfo:24, r0h
+	and.b	#0xfc, r0h
+	or.b	r0h, r0l
+	mov.b	r0l, @menu_cw_bfo:24
+	rts
+
 smat_restore_vfo:
 	mov.b	@smat_ram+SMAT_OFF_SAVED_VFO:24, r0l
 	bsr	.Lvfo_rec_from_flag:16
@@ -141,8 +152,7 @@ smat_restore_vfo:
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
 	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
 	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
-	mov.b	@smat_ram+SMAT_OFF_SAVED_BFO:24, r0l
-	mov.b	r0l, @menu_ssb_bfo:24
+	bsr	.Lrestore_bfos:16
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
 	jsr	@vfo_mark_dirty:24
@@ -166,10 +176,14 @@ smat_restore_vfo:
 	and.b	#0xf0, r0l
 	or.b	r1l, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	; Force RAM 11-07 SSB BFO = USB (0) so 40m/80m receive USB cleanly
+	; Force RAM 11-07 SSB BFO = USB (0) and 07-07 CW BFO = USB (0, leaving
+	; upper bits like 07-10 untouched) so RX stays USB and TX shows CWU.
 	mov.b	@menu_ssb_bfo:24, r0l
 	and.b	#0xfc, r0l
 	mov.b	r0l, @menu_ssb_bfo:24
+	mov.b	@menu_cw_bfo:24, r0l
+	and.b	#0xfc, r0l
+	mov.b	r0l, @menu_cw_bfo:24
 	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
 	and.b	#0xf8, r0l		; clear RIT/XIT, keep bit 3 FC-50 tuner-in
 	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
@@ -345,8 +359,10 @@ smat_select_band:
 	rts
 
 ; ---------------------------------------------------------------------------
-; smat_apply_tone(r0l = tone 0..7): writes DDS2_BASE + delta into inactive
+; smat_apply_tone(r0l = tone 0..7): writes DDS2_BASE - delta into inactive
 ;   AD9834 FREQ0/FREQ1 register and atomically flips PH3 (FSELECT).
+;   High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - f_1stIF), so
+;   decreasing DDS2 by delta raises transmitted RF by +6.25 Hz * tone.
 ; Preserves er4-er6. Clobbers er0-er3.
 ; ---------------------------------------------------------------------------
 smat_apply_tone:
@@ -355,10 +371,10 @@ smat_apply_tone:
 	shll.b	r0l			; word offset = tone * 2
 	extu.w	r0
 	extu.l	er0
-	mov.w	@(smat_dds2_tone_deltas:24, er0), r0
-	extu.l	er0
-	mov.l	@smat_ram+SMAT_OFF_DDS2_BASE:24, er1
-	add.l	er1, er0		; er0 = target 28-bit AD9834 word
+	mov.w	@(smat_dds2_tone_deltas:24, er0), r1
+	extu.l	er1
+	mov.l	@smat_ram+SMAT_OFF_DDS2_BASE:24, er0
+	sub.l	er1, er0		; er0 = DDS2_BASE - delta (28-bit AD9834 word)
 
 	mov.b	@io_phdr:24, r2l
 	btst	#3, r2l
@@ -517,6 +533,8 @@ smat_arm_or_spot:
 	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_CLAR:24
 	mov.b	@menu_ssb_bfo:24, r1l
 	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_BFO:24
+	mov.b	@menu_cw_bfo:24, r1l
+	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_CW_BFO:24
 	mov.b	@panel_enc1_raw:24, r1l
 	mov.b	r1l, @smat_ram+SMAT_OFF_ENC1_SNAP:24
 
@@ -988,8 +1006,7 @@ _smat_tick:
 	jsr	@vfo_mark_dirty:24
 	ldm.l	@er7+, er4-er6
 .Larm_ext_dis:
-	mov.b	@smat_ram+SMAT_OFF_SAVED_BFO:24, r0l
-	mov.b	r0l, @menu_ssb_bfo:24
+	bsr	.Lrestore_bfos:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24
 	mov.b	r0l, @smat_ram+SMAT_OFF_SPOT_ACTIVE:24
