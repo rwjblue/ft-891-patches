@@ -11,6 +11,7 @@ import {
   type DspPatchTargetInput,
   type DspPlaceSpec,
   type DspTargetSpec,
+  type DspTrimSpec,
   type HardwareGuard,
   L2_RAM_BASE,
   L2_RAM_END,
@@ -161,6 +162,7 @@ export function readDspPatchSpec(
     "place",
     "hook",
     "bytes",
+    "trim",
     "symbols",
   ]);
   for (const key of Object.keys(dspRaw)) {
@@ -275,6 +277,26 @@ export function readDspPatchSpec(
     return { address, data, erased: false, expect };
   });
 
+  const trims: DspTrimSpec[] = (dspRaw.trim !== undefined
+    ? asArray(dspRaw.trim, "target.dsp.trim")
+    : []
+  ).map((entry, idx) => {
+    const where = `target.dsp.trim[${idx}]`;
+    const tbl = asTable(entry, where);
+    const address = asInt(tbl.address, `${where}.address`);
+    const size = asInt(tbl.size, `${where}.size`);
+    const note = tbl.note !== undefined ? asNonEmptyString(tbl.note, `${where}.note`) : undefined;
+    if (size <= 0 || address % 4 !== 0 || size % 4 !== 0) {
+      throw new Error(`${where}: address and size must be positive 4-byte aligned integers`);
+    }
+    if (address < DSP_L2_RESERVED_LOW_END || address + size > L2_RAM_END) {
+      throw new Error(
+        `${where}: span [${hexAddr(address)}, ${hexAddr(address + size)}) lies outside writable L2 RAM`,
+      );
+    }
+    return note !== undefined ? { address, size, note } : { address, size };
+  });
+
   const symbols: Record<string, number> = {};
   if (dspRaw.symbols !== undefined) {
     const symTbl = asTable(dspRaw.symbols, "target.dsp.symbols");
@@ -301,6 +323,7 @@ export function readDspPatchSpec(
       places,
       hooks,
       edits,
+      trims,
       symbols,
       baseName: component.name,
       baseSize: component.bytes,
@@ -389,6 +412,11 @@ export function buildDspDatL2Target(
     regions.push(row);
   }
 
+  const trimSections = (target.trims ?? []).map(t => ({
+    address: hexAddr(t.address),
+    size: t.size,
+  }));
+
   return {
     base_name: target.baseName,
     base_size: target.baseSize,
@@ -402,5 +430,6 @@ export function buildDspDatL2Target(
     },
     sections,
     regions,
+    ...(trimSections.length > 0 ? { trim_sections: trimSections } : {}),
   };
 }

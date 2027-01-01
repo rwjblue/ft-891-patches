@@ -311,7 +311,7 @@ function maxCompatibleOverhead(
     if (idx === dspOverheads.length) return;
     let remaining = 0;
     for (let i = idx; i < dspOverheads.length; i++) {
-      remaining += dspOverheads[i][1];
+      if (dspOverheads[i][1] > 0) remaining += dspOverheads[i][1];
     }
     if (total + remaining <= bestOverhead) return;
     const [slug, overhead] = dspOverheads[idx];
@@ -334,6 +334,8 @@ function checkDspStackedDatBudget(
 ): void {
   const scopeCompatible: Array<[string, number]> = [];
   const allDsp: Array<[string, number]> = [];
+  const trimClaims: Array<{ slug: string; start: number; end: number }> = [];
+
   for (const slug of [...specsBySlug.keys()].sort(cmpAscii)) {
     const spec = specsBySlug.get(slug)!;
     const dsp = spec.targets.dsp;
@@ -344,10 +346,31 @@ function checkDspStackedDatBudget(
         overhead += 8 + p.size;
       }
     }
-    if (!overhead) continue;
-    allDsp.push([slug, overhead]);
+    let trimSavings = 0;
+    for (const t of dsp.trims ?? []) {
+      const start = t.address;
+      const end = t.address + t.size;
+      for (const prev of trimClaims) {
+        if (
+          start < prev.end &&
+          prev.start < end &&
+          !allowedConflicts.has(conflictKey(slug, prev.slug))
+        ) {
+          throw new Error(
+            `dsp_trim_overlap: co-installable DSP patches ${slug} and ${prev.slug} ` +
+              `declare overlapping [[target.dsp.trim]] spans`,
+          );
+        }
+      }
+      trimClaims.push({ slug, start, end });
+      // Conservative lower bound (interior split adds an 8 B section header; prefix/suffix/full saves >= t.size).
+      trimSavings += Math.max(0, t.size - 8);
+    }
+    const netOverhead = overhead - trimSavings;
+    if (overhead === 0 && trimSavings === 0) continue;
+    allDsp.push([slug, netOverhead]);
     if (!spec.conflicts.includes("scope")) {
-      scopeCompatible.push([slug, overhead]);
+      scopeCompatible.push([slug, netOverhead]);
     }
   }
 

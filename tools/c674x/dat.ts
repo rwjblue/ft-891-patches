@@ -11,6 +11,7 @@ import {
   type DspNewSection,
   type DspPatchDocumentInput,
   type DspPatchTargetInput,
+  type DspTrimSpec,
   L2_RAM_BASE,
   L2_RAM_END,
   L2_RAM_SIZE,
@@ -372,11 +373,32 @@ export function normalizeDspPatch(
     sections.push({ address: addr, data });
   }
 
+  const trimmedSpans: DspTrimSpec[] = [];
+  for (const row of target.trim_sections ?? []) {
+    const addr = parseHexAddr(row.address, `${label}.trim_sections.address`);
+    const size = row.size;
+    if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) {
+      throw new Error(`${label}: invalid trim_sections size at ${hexAddr(addr)}`);
+    }
+    if (addr % 4 !== 0 || size % 4 !== 0) {
+      throw new Error(
+        `${label}: trim_sections at ${hexAddr(addr)} (size ${size}) must be 4-byte aligned`,
+      );
+    }
+    if (addr < DSP_L2_RESERVED_LOW_END || addr + size > L2_RAM_END) {
+      throw new Error(
+        `${label}: trim_sections [${hexAddr(addr)}, ${hexAddr(addr + size)}) outside writable L2 RAM`,
+      );
+    }
+    trimmedSpans.push({ address: addr, size });
+  }
+
   return {
     kind: "normalized-dsp-patch",
     name: label,
     inPlaceEdits: edits,
     newSections: sections,
+    trimmedSpans,
   };
 }
 
@@ -398,9 +420,39 @@ export function composeDspDat(
   ]);
   const writtenL2 = new Map<number, string>();
   const addedSections: Array<[number, Uint8Array, string]> = [];
+  const trimmedSpans: Array<{ address: number; size: number; end: number; owner: string }> = [];
 
   for (const patch of patches) {
     const norm = normalizeDspPatch(stockDat, patch);
+
+    for (const trim of norm.trimmedSpans ?? []) {
+      const start = trim.address;
+      const end = start + trim.size;
+      if (start < DSP_L2_RESERVED_LOW_END || end > L2_RAM_END || start % 4 !== 0 || trim.size % 4 !== 0) {
+        throw new Error(
+          `${norm.name}: trim_sections [${hexAddr(start)}, ${hexAddr(end)}) invalid bounds or alignment`,
+        );
+      }
+      if (start <= stockTable.entryPoint && stockTable.entryPoint < end) {
+        throw new Error(
+          `${norm.name}: trim_sections [${hexAddr(start)}, ${hexAddr(end)}) covers entry_point ${hexAddr(stockTable.entryPoint)}`,
+        );
+      }
+      const owningSec = stockSpans.find(([sLo, sHi]) => sLo <= start && end <= sHi);
+      if (!owningSec) {
+        throw new Error(
+          `${norm.name}: trim_sections [${hexAddr(start)}, ${hexAddr(end)}) does not lie inside a single stock DSP section`,
+        );
+      }
+      for (const prev of trimmedSpans) {
+        if (start < prev.end && prev.address < end) {
+          throw new Error(
+            `${norm.name}: trim_sections [${hexAddr(start)}, ${hexAddr(end)}) overlaps [${hexAddr(prev.address)}, ${hexAddr(prev.end)}) (${prev.owner})`,
+          );
+        }
+      }
+      trimmedSpans.push({ address: start, size: trim.size, end, owner: norm.name });
+    }
 
     for (const edit of norm.inPlaceEdits) {
       const start = edit.address;
@@ -488,8 +540,43 @@ export function composeDspDat(
     }
   }
 
+  // Reject any overlap between in-place edits and trimmed stock spans.
+  for (const trim of trimmedSpans) {
+    for (let addr = trim.address; addr < trim.end; addr++) {
+      const editOwner = writtenL2.get(addr);
+      if (editOwner !== undefined) {
+        throw new Error(
+          `${trim.owner}: trim_sections [${hexAddr(trim.address)}, ${hexAddr(trim.end)}) overlaps in-place edit at ${hexAddr(addr)} (${editOwner})`,
+        );
+      }
+    }
+  }
+
+  // Subtract trimmed sub-spans from their owning stock boot sections.
+  const finalStockSections: Array<[number, Uint8Array]> = [];
+  for (const [secAddr, secBuf] of sectionBufs) {
+    const secEnd = secAddr + secBuf.length;
+    const secTrims = trimmedSpans
+      .filter(t => t.address >= secAddr && t.end <= secEnd)
+      .sort((a, b) => a.address - b.address);
+    if (secTrims.length === 0) {
+      finalStockSections.push([secAddr, secBuf]);
+      continue;
+    }
+    let cursor = secAddr;
+    for (const t of secTrims) {
+      if (t.address > cursor) {
+        finalStockSections.push([cursor, secBuf.slice(cursor - secAddr, t.address - secAddr)]);
+      }
+      cursor = t.end;
+    }
+    if (cursor < secEnd) {
+      finalStockSections.push([cursor, secBuf.slice(cursor - secAddr)]);
+    }
+  }
+
   const allSections: Array<[number, Uint8Array]> = [
-    ...sectionBufs,
+    ...finalStockSections,
     ...addedSections.map(([addr, data]): [number, Uint8Array] => [addr, data]),
   ];
 
