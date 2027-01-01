@@ -2,7 +2,7 @@
 
 ![RadioSim FT-891 LCD strip showing WSPR Beacon armed on 40m USB dial with EVEN :00 prompt, [SET] menu, on-radio 11-band editor, Maidenhead grid editor, UTC clock sync/nudge, live 40m RX countdown, active 5 W 4-FSK TX with time remaining, and auto-hopped 20m USB dial](../../docs/screenshots/wspr-beacon.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.2`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.1.3`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
 Standalone WSPR-2 beacon mode for the FT-891 that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios).
 

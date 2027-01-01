@@ -20,7 +20,7 @@
 	.equ WSPR_OFF_SAVED_FREQ,  0x14		; u32: saved active VFO Hz
 	.equ WSPR_OFF_TX_FREQ,     0x18		; u32: active WSPR RF carrier Hz (center + offset)
 	.equ WSPR_OFF_SAVED_VFO,   0x1c		; u8: saved bit 7 of proc_eq_and_split_flags
-	.equ WSPR_OFF_SAVED_CLAR,  0x1d		; u8: saved clarifier_flags byte (+2 in VFO record)
+	.equ WSPR_OFF_SAVED_CLAR,  0x1d		; u8: saved vfo_a_record+2 clarifier_flags byte (bit 7 = CLAR ON/OFF)
 	.equ WSPR_OFF_ENC1_SNAP,   0x1e		; u8: saved panel_enc1_raw
 	.equ WSPR_OFF_MULTI_HELD,  0x1f		; u8: MULTI press tracked while armed
 	.equ WSPR_OFF_NOTICE_CODE, 0x20		; u8: notice ID

@@ -141,6 +141,12 @@ smat_sync_slot:
 	and.b	#0xfc, r0h
 	or.b	r0h, r0l
 	mov.b	r0l, @menu_cw_bfo:24
+	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
+	and.b	#0x80, r0l
+	mov.b	@vfo_a_record+VFO_OFF_CLAR:24, r0h
+	and.b	#0x7f, r0h
+	or.b	r0h, r0l
+	mov.b	r0l, @vfo_a_record+VFO_OFF_CLAR:24
 	rts
 
 smat_restore_vfo:
@@ -150,8 +156,6 @@ smat_restore_vfo:
 	mov.l	er0, @(VFO_OFF_FREQ:16, er2)
 	mov.b	@smat_ram+SMAT_OFF_SAVED_MODE:24, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
 	bsr	.Lrestore_bfos:16
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
@@ -184,9 +188,9 @@ smat_restore_vfo:
 	mov.b	@menu_cw_bfo:24, r0l
 	and.b	#0xfc, r0l
 	mov.b	r0l, @menu_cw_bfo:24
-	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
-	and.b	#0xf8, r0l		; clear RIT/XIT, keep bit 3 FC-50 tuner-in
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
+	; Suppress Clarifier (RIT/XIT/TRX = vfo_a_record+2 bit 7, even on VFO-B)
+	; while preserving bit 3 (FC-50 tuner-in) and all other bits.
+	bclr	#7, @vfo_a_record+VFO_OFF_CLAR:24
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
 	jsr	@vfo_mark_dirty:24
@@ -431,13 +435,14 @@ smat_apply_tone:
 ; ---------------------------------------------------------------------------
 smat_request_stop:
 	mov.w	r0, @-er7
+	mov.l	#smat_ram, er3
 	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_UI_MODE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SPOT_ACTIVE:24
+	mov.b	r0l, @(SMAT_OFF_UI_MODE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SPOT_ACTIVE:16, er3)
 	bclr	#0, @smat_ram+SMAT_OFF_EDIT_FLAGS:24
 	bclr	#2, @smat_ram+SMAT_OFF_EDIT_FLAGS:24
 
-	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	mov.b	@(SMAT_OFF_STATE:16, er3), r0l
 	beq	.Lrs_idle:8
 	cmp.b	#SMAT_ST_ARMED, r0l
 	beq	.Lrs_armed:8
@@ -446,7 +451,7 @@ smat_request_stop:
 	bclr	#SMAT_AF_DRAIN_REARM, @smat_ram+SMAT_OFF_ARM_FLAGS:24
 	cmp.b	#SMAT_ST_TUNING, r0l
 	bne	.Lrs_cancel_txb:8
-	mov.b	@smat_ram+SMAT_OFF_TUNE_KIND:24, r0l
+	mov.b	@(SMAT_OFF_TUNE_KIND:16, er3), r0l
 	and.b	#0x03, r0l
 	cmp.b	#1, r0l			; stock FC-50 active?
 	bne	.Lrs_cancel_txb:8
@@ -545,8 +550,9 @@ smat_arm_or_spot:
 	mov.l	er0, @(SMAT_OFF_SAVED_FREQ:16, er3)
 	mov.b	@(VFO_OFF_MODE:16, er2), r1l
 	mov.b	r1l, @(SMAT_OFF_SAVED_MODE:16, er3)
-	mov.b	@(VFO_OFF_CLAR:16, er2), r1l
+	mov.b	@vfo_a_record+VFO_OFF_CLAR:24, r1l
 	mov.b	r1l, @(SMAT_OFF_SAVED_CLAR:16, er3)
+	bclr	#7, @vfo_a_record+VFO_OFF_CLAR:24
 	mov.b	@menu_ssb_bfo:24, r1l
 	mov.b	r1l, @(SMAT_OFF_SAVED_BFO:16, er3)
 	mov.b	@menu_cw_bfo:24, r1l
@@ -645,32 +651,33 @@ smat_arm_or_spot:
 ; Returns r0l = 1 started, 0 refused.
 ; ---------------------------------------------------------------------------
 smat_begin_spot:
-	mov.b	@smat_ram+SMAT_OFF_BAND_LEGAL:24, r0l
+	mov.l	#smat_ram, er3
+	mov.b	@(SMAT_OFF_BAND_LEGAL:16, er3), r0l
 	beq	.Lbs_oob:8
 	; If deferred encode is queued (from UI), let _smat_tick finish it before TX
 	btst	#SMAT_AF_REENCODE, @smat_ram+SMAT_OFF_ARM_FLAGS:24
 	bne	.Lbs_valid:8
-	mov.b	@smat_ram+SMAT_OFF_MSG_VALID:24, r0l
+	mov.b	@(SMAT_OFF_MSG_VALID:16, er3), r0l
 	beq	.Lbs_noid:8
 .Lbs_valid:
 
 	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_BURST_DONE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_UI_MODE:24
-	mov.b	@smat_ram+SMAT_OFF_CFG_RPTS:24, r0l
+	mov.b	r0l, @(SMAT_OFF_BURST_DONE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_UI_MODE:16, er3)
+	mov.b	@(SMAT_OFF_CFG_RPTS:16, er3), r0l
 	extu.w	r0
 	extu.l	er0
 	mov.b	@(smat_rpts_counts:24, er0), r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_BURST_TOT:24
+	mov.b	r0l, @(SMAT_OFF_BURST_TOT:16, er3)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_LAST_SLOT:24
+	mov.b	r0l, @(SMAT_OFF_LAST_SLOT:16, er3)
 	mov.b	#1, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SPOT_ACTIVE:24
+	mov.b	r0l, @(SMAT_OFF_SPOT_ACTIVE:16, er3)
 
 	; Optional pre-spot tune if CFG_TUNE != 0 and band not yet tuned
-	mov.b	@smat_ram+SMAT_OFF_CFG_TUNE:24, r0l
+	mov.b	@(SMAT_OFF_CFG_TUNE:16, er3), r0l
 	beq	.Lbs_ret1:8
-	mov.b	@smat_ram+SMAT_OFF_TUNED_CUR:24, r0l
+	mov.b	@(SMAT_OFF_TUNED_CUR:16, er3), r0l
 	bne	.Lbs_ret1:8
 	mov.l	@held_keys:24, er0
 	bne	.Lbs_defer_tune:8
@@ -696,59 +703,59 @@ smat_begin_spot:
 
 ; ---------------------------------------------------------------------------
 ; smat_start_tune(r0l = is_manual: 0=auto pre-spot, 1=manual check)
-;   Launches FC-50 (if CFG_TUNE==1 or manual with FC-50 active) or ATU 5/8/10 W.
+;   Launches FC-50 (iff smat_tuner_path r0h == 2, i.e. 16-15=EXT & FC-50 IN)
+;   or ATU 5/8/10 W carrier on FT8 center (+1500 Hz) CW-U.
 ;   Returns r0l = 1 started, 0 denied.
 ; ---------------------------------------------------------------------------
 smat_start_tune:
 	mov.w	r0, @-er7		; save is_manual in r0l
-	mov.b	@smat_ram+SMAT_OFF_BAND_LEGAL:24, r0l
+	mov.l	#smat_ram, er3
+	mov.b	@(SMAT_OFF_BAND_LEGAL:16, er3), r1l
 	beq	.Lstn_deny:16
-	mov.b	@smat_ram+SMAT_OFF_CUR_BAND:24, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SAVED_BAND:24
-	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_TUNE_FAILED:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SWR_STABLE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SWR_PEAK:24
-	sub.w	r0, r0
-	mov.w	r0, @smat_ram+SMAT_OFF_TUNE_TICKS:24
-	mov.b	#0xff, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_LAST_SWR:24
 
-	; Move VFO to FT8 center (+1500 Hz) in CW-U for tuning
-	mov.l	@smat_ram+SMAT_OFF_RX_FREQ:24, er0
-	add.l	#1500, er0
-	bsr	.Lset_vfo_freq_cwu:16
-
-	mov.w	@er7, r0		; peek is_manual
-	mov.b	@smat_ram+SMAT_OFF_CFG_TUNE:24, r1l
-	cmp.b	#1, r1l
-	beq	.Lstn_fc50:8
+	; Determine tune kind BEFORE touching VFO:
+	;   Auto (is_manual==0): 19-30==1 -> FC-50 iff r0h==2 (else deny), >=2 -> ATU
+	;   Manual (is_manual!=0): FC-50 iff r0h==2, else ATU (5/8/10 W per 19-30)
+	mov.b	@(SMAT_OFF_CFG_TUNE:16, er3), r1l
 	mov.b	r0l, r0l
-	beq	.Lstn_atu:8
-	; Manual check with CFG_TUNE==0: use FC-50 if tuner_select == EXT & active, else ATU 5W
-	mov.b	@tuner_select:24, r2l
-	cmp.b	#2, r2l
-	bne	.Lstn_atu:8
-	btst	#3, @smat_ram+SMAT_OFF_SAVED_CLAR:24
-	beq	.Lstn_atu:8
+	bne	.Lstn_pick_man:8
+	cmp.b	#1, r1l
+	beq	.Lstn_try_fc50:8
+	cmp.b	#2, r1l
+	blo	.Lstn_deny:16
+	bra	.Lstn_init_atu:8
 
-.Lstn_fc50:
+.Lstn_pick_man:
+	bsr	smat_tuner_path:16	; r0h = 2 iff FC-50 attached & IN
+	cmp.b	#2, r0h
+	beq	.Lstn_init_fc50:8
+	bra	.Lstn_init_atu:8
+
+.Lstn_try_fc50:
+	bsr	smat_tuner_path:16	; r0h = 2 iff FC-50 attached & IN
+	cmp.b	#2, r0h
+	bne	.Lstn_deny:16
+
+.Lstn_init_fc50:
+	bsr	.Lstn_prep_vfo:8
 	mov.w	@er7+, r0
 	mov.b	#1, r1l
 	mov.b	r0l, r0l
 	beq	.Lstn_f_go:8
 	bset	#7, r1l
 .Lstn_f_go:
-	mov.b	r1l, @smat_ram+SMAT_OFF_TUNE_KIND:24
+	mov.l	#smat_ram, er3
+	mov.b	r1l, @(SMAT_OFF_TUNE_KIND:16, er3)
 	mov.b	#SMAT_ST_TUNING, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24
+	mov.b	r0l, @(SMAT_OFF_STATE:16, er3)
 	stm.l	er4-er6, @-er7
 	jsr	@ext_tuner_start_tune:24
 	ldm.l	@er7+, er4-er6
 	mov.b	#1, r0l
 	rts
 
-.Lstn_atu:
+.Lstn_init_atu:
+	bsr	.Lstn_prep_vfo:8
 	; Determine ATU watts: CFG_TUNE 3->8W, 4->10W, else 5W
 	mov.b	#5, r1h
 	mov.b	@smat_ram+SMAT_OFF_CFG_TUNE:24, r0l
@@ -773,11 +780,27 @@ smat_start_tune:
 	beq	.Lstn_a_go:8
 	bset	#7, r1l
 .Lstn_a_go:
-	mov.b	r1l, @smat_ram+SMAT_OFF_TUNE_KIND:24
+	mov.l	#smat_ram, er3
+	mov.b	r1l, @(SMAT_OFF_TUNE_KIND:16, er3)
 	mov.b	#SMAT_ST_TUNING, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24
+	mov.b	r0l, @(SMAT_OFF_STATE:16, er3)
 	mov.b	#1, r0l
 	rts
+
+.Lstn_prep_vfo:
+	mov.l	#smat_ram, er3
+	mov.b	@(SMAT_OFF_CUR_BAND:16, er3), r0l
+	mov.b	r0l, @(SMAT_OFF_SAVED_BAND:16, er3)
+	sub.w	r0, r0
+	mov.b	r0l, @(SMAT_OFF_TUNE_FAILED:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SWR_STABLE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SWR_PEAK:16, er3)
+	mov.w	r0, @(SMAT_OFF_TUNE_TICKS:16, er3)
+	mov.b	#0xff, r0l
+	mov.b	r0l, @(SMAT_OFF_LAST_SWR:16, er3)
+	mov.l	@(SMAT_OFF_RX_FREQ:16, er3), er0
+	add.l	#1500, er0
+	bra	.Lset_vfo_freq_cwu:16
 
 .Lstn_atu_fail:
 	mov.l	@smat_ram+SMAT_OFF_RX_FREQ:24, er0
@@ -808,44 +831,45 @@ _smat_tick:
 
 .Ltick_body:
 	; 1. Advance 1 ms TPU0 UTC clock (delta in r4l)
+	mov.l	#smat_ram, er3
 	mov.b	@main_dial_counter:24, r0l
-	mov.b	@smat_ram+SMAT_OFF_PREV_TICK:24, r1l
-	mov.b	r0l, @smat_ram+SMAT_OFF_PREV_TICK:24
+	mov.b	@(SMAT_OFF_PREV_TICK:16, er3), r1l
+	mov.b	r0l, @(SMAT_OFF_PREV_TICK:16, er3)
 	sub.b	r1l, r0l		; wrapped u8 delta ms
 	mov.b	r0l, r4l
 	beq	.Ltb_clk_done:8
 
 	extu.w	r0
-	mov.w	@smat_ram+SMAT_OFF_UTC_MS:24, r1
+	mov.w	@(SMAT_OFF_UTC_MS:16, er3), r1
 	add.w	r0, r1
 .Ltb_ms_lp:
 	cmp.w	#1000, r1
 	blo	.Ltb_ms_st:8
 	add.w	#-1000, r1
-	mov.b	@smat_ram+SMAT_OFF_UTC_S:24, r0l
+	mov.b	@(SMAT_OFF_UTC_S:16, er3), r0l
 	inc.b	r0l
 	cmp.b	#60, r0l
 	blo	.Ltb_sec_st:8
 	sub.b	r0l, r0l
-	mov.b	@smat_ram+SMAT_OFF_UTC_M:24, r0h
+	mov.b	@(SMAT_OFF_UTC_M:16, er3), r0h
 	inc.b	r0h
 	cmp.b	#60, r0h
 	blo	.Ltb_min_st:8
 	sub.b	r0h, r0h
-	mov.b	@smat_ram+SMAT_OFF_UTC_H:24, r2l
+	mov.b	@(SMAT_OFF_UTC_H:16, er3), r2l
 	inc.b	r2l
 	cmp.b	#24, r2l
 	blo	.Ltb_hr_st:8
 	sub.b	r2l, r2l
 .Ltb_hr_st:
-	mov.b	r2l, @smat_ram+SMAT_OFF_UTC_H:24
+	mov.b	r2l, @(SMAT_OFF_UTC_H:16, er3)
 .Ltb_min_st:
-	mov.b	r0h, @smat_ram+SMAT_OFF_UTC_M:24
+	mov.b	r0h, @(SMAT_OFF_UTC_M:16, er3)
 .Ltb_sec_st:
-	mov.b	r0l, @smat_ram+SMAT_OFF_UTC_S:24
+	mov.b	r0l, @(SMAT_OFF_UTC_S:16, er3)
 	bra	.Ltb_ms_lp:8
 .Ltb_ms_st:
-	mov.w	r1, @smat_ram+SMAT_OFF_UTC_MS:24
+	mov.w	r1, @(SMAT_OFF_UTC_MS:16, er3)
 .Ltb_clk_done:
 
 	; 2. 10 ms pulse flag in r4h
@@ -853,14 +877,14 @@ _smat_tick:
 	btst	#0, @dial_motion_flags:24
 	beq	.Ltb_not_10ms:8
 	mov.b	#1, r4h
-	mov.b	@smat_ram+SMAT_OFF_NOTICE_TICKS:24, r0l
+	mov.b	@(SMAT_OFF_NOTICE_TICKS:16, er3), r0l
 	beq	.Ltb_not_10ms:8
 	cmp.b	#0xff, r0l		; sticky notice
 	beq	.Ltb_not_10ms:8
 	dec.b	r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_NOTICE_TICKS:24
+	mov.b	r0l, @(SMAT_OFF_NOTICE_TICKS:16, er3)
 	bne	.Ltb_not_10ms:8
-	mov.b	r0l, @smat_ram+SMAT_OFF_NOTICE_CODE:24
+	mov.b	r0l, @(SMAT_OFF_NOTICE_CODE:16, er3)
 .Ltb_not_10ms:
 
 	; 3. Deferred FT8 encode (only when IDLE or ARMED — never mutate TONES mid-burst!)
@@ -940,28 +964,29 @@ _smat_tick:
 
 .Larm_chk_ready:
 	; Ready to trigger next FT8 burst?
-	mov.b	@smat_ram+SMAT_OFF_SPOT_ACTIVE:24, r0l
+	mov.l	#smat_ram, er3
+	mov.b	@(SMAT_OFF_SPOT_ACTIVE:16, er3), r0l
 	beq	.Ltb_ret:16
-	mov.b	@smat_ram+SMAT_OFF_SYNCED:24, r0l
+	mov.b	@(SMAT_OFF_SYNCED:16, er3), r0l
 	beq	.Ltb_ret:16
-	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
+	mov.b	@(SMAT_OFF_UI_MODE:16, er3), r0l
 	bne	.Ltb_ret:16
-	mov.b	@smat_ram+SMAT_OFF_MSG_VALID:24, r0l
+	mov.b	@(SMAT_OFF_MSG_VALID:16, er3), r0l
 	beq	.Ltb_ret:16
-	mov.b	@smat_ram+SMAT_OFF_BAND_LEGAL:24, r0l
+	mov.b	@(SMAT_OFF_BAND_LEGAL:16, er3), r0l
 	beq	.Ltb_ret:16
 
 	; Check if at start of a 15-second UTC slot (UTC_S % 15 == 0, UTC_MS < 900)
-	mov.b	@smat_ram+SMAT_OFF_UTC_S:24, r0l
+	mov.b	@(SMAT_OFF_UTC_S:16, er3), r0l
 	sub.b	r0h, r0h
 	mov.b	#15, r1l
 	divxu.b	r1l, r0			; r0l = slot 0..3, r0h = rem 0..14
 	mov.b	r0h, r0h
 	bne	.Ltb_ret:16
-	mov.b	@smat_ram+SMAT_OFF_LAST_SLOT:24, r1l
+	mov.b	@(SMAT_OFF_LAST_SLOT:16, er3), r1l
 	cmp.b	r1l, r0l
 	beq	.Ltb_ret:16
-	mov.w	@smat_ram+SMAT_OFF_UTC_MS:24, r2
+	mov.w	@(SMAT_OFF_UTC_MS:16, er3), r2
 	cmp.w	#900, r2
 	bhs	.Ltb_ret:16
 
@@ -970,7 +995,7 @@ _smat_tick:
 	bne	.Ltb_ret:16
 
 	; Latch slot, pick audio offset, switch to CW-U RF carrier, request TX Bus Owner 3
-	mov.b	r0l, @smat_ram+SMAT_OFF_LAST_SLOT:24
+	mov.b	r0l, @(SMAT_OFF_LAST_SLOT:16, er3)
 	bsr	.Lpick_tx_freq:16
 	mov.l	@smat_ram+SMAT_OFF_TX_FREQ:24, er0
 	bsr	.Lset_vfo_freq_cwu:16
@@ -1017,18 +1042,16 @@ _smat_tick:
 	mov.l	er0, @(VFO_OFF_FREQ:16, er2)
 	mov.b	@smat_ram+SMAT_OFF_SAVED_MODE:24, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	mov.b	@smat_ram+SMAT_OFF_SAVED_CLAR:24, r0l
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
-	stm.l	er4-er6, @-er7
-	jsr	@vfo_mark_dirty:24
-	ldm.l	@er7+, er4-er6
 .Larm_ext_dis:
 	bsr	.Lrestore_bfos:16
+	jsr	@vfo_load_rx:24
+	jsr	@vfo_mark_dirty:24
+	mov.l	#smat_ram, er3
 	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SPOT_ACTIVE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_UI_MODE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_ARM_FLAGS:24
+	mov.b	r0l, @(SMAT_OFF_STATE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SPOT_ACTIVE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_UI_MODE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_ARM_FLAGS:16, er3)
 	mov.b	#SMAT_N_INT, r0l
 	bsr	smat_set_notice:16
 	rts
@@ -1051,16 +1074,17 @@ _smat_tick:
 	beq	.Ltb_ret:16
 
 	; Steady TX reached! Snapshot PH3 & DDS2 base, then start symbol 0 (160 ms exact)
+	mov.l	#smat_ram, er3
 	mov.b	@io_phdr:24, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SAVED_PH3:24
+	mov.b	r0l, @(SMAT_OFF_SAVED_PH3:16, er3)
 	mov.l	@dds_2nd_lo_word:24, er0
-	mov.l	er0, @smat_ram+SMAT_OFF_DDS2_BASE:24
+	mov.l	er0, @(SMAT_OFF_DDS2_BASE:16, er3)
 	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SYM_IDX:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_TX_SETTLE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SWR3_TICKS:24
+	mov.b	r0l, @(SMAT_OFF_SYM_IDX:16, er3)
+	mov.b	r0l, @(SMAT_OFF_TX_SETTLE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SWR3_TICKS:16, er3)
 	mov.w	#SMAT_SYM_MS, r0
-	mov.w	r0, @smat_ram+SMAT_OFF_SYM_MS:24
+	mov.w	r0, @(SMAT_OFF_SYM_MS:16, er3)
 	sub.b	r0l, r0l
 	jsr	@smat_get_tone:24
 	bsr	smat_apply_tone:16
@@ -1237,14 +1261,15 @@ _smat_tick:
 
 .Ltun_atu_ended:
 	; Evaluate final SWR: fail if SWR > 2.5:1 or peak forward < 4
-	mov.b	@smat_ram+SMAT_OFF_SWR_PEAK:24, r0l
+	mov.l	#smat_ram, er3
+	mov.b	@(SMAT_OFF_SWR_PEAK:16, er3), r0l
 	cmp.b	#4, r0l
 	blo	.Ltun_mark_bad:8
-	mov.b	@smat_ram+SMAT_OFF_LAST_SWR:24, r0l
+	mov.b	@(SMAT_OFF_LAST_SWR:16, er3), r0l
 	cmp.b	#25, r0l
 	bhi	.Ltun_mark_bad:8
 	mov.b	#1, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_TUNED_CUR:24
+	mov.b	r0l, @(SMAT_OFF_TUNED_CUR:16, er3)
 	bra	.Ltun_to_drain:8
 
 .Ltun_fc50:
@@ -1407,6 +1432,7 @@ _smat_tick:
 	RX_GUARD_DEFINE_WALKER .Lsmat_rx_walk
 	TX_BUS_DEFINE_IS_BUSY .Lsmat_txb_busy
 	SWR_DEFINE_LOOKUP_SCALE smat_swr_scale
+	SWR_DEFINE_TUNER_PATH smat_tuner_path
 
 	.section .rodata
 	.align 2

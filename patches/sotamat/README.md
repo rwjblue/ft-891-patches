@@ -2,7 +2,7 @@
 
 ![RadioSim FT-891 LCD strip showing SOTAmāt FT8 cockpit, first-time Callsign and 4-char Suffix editors, [SET] menu, UTC clock sync, active 5 W 8-FSK FT8 burst, and automatic QSO VFO restoration](../../docs/screenshots/sotamat.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.2`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.1.3`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
 Standalone off-grid **SOTAmāt** ([sotamat.com](https://sotamat.com)) **FT8 self-spotter** for **SOTA** and **POTA** activations that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios) and coexists cleanly alongside `wspr-beacon`.
 

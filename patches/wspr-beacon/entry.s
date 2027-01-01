@@ -134,6 +134,12 @@ wspr_do_even_sync:
 	and.b	#0xfc, r0h
 	or.b	r0h, r0l
 	mov.b	r0l, @menu_cw_bfo:24
+	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
+	and.b	#0x80, r0l
+	mov.b	@vfo_a_record+VFO_OFF_CLAR:24, r0h
+	and.b	#0x7f, r0h
+	or.b	r0h, r0l
+	mov.b	r0l, @vfo_a_record+VFO_OFF_CLAR:24
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -148,8 +154,6 @@ wspr_restore_vfo:
 	mov.l	er0, @(VFO_OFF_FREQ:16, er2)
 	mov.b	@wspr_ram+WSPR_OFF_SAVED_MODE:24, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
 	bsr	.Lrestore_bfos:16
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
@@ -187,9 +191,9 @@ wspr_restore_vfo:
 	mov.b	@menu_cw_bfo:24, r0l
 	and.b	#0xfc, r0l
 	mov.b	r0l, @menu_cw_bfo:24
-	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
-	and.b	#0xf8, r0l		; clear RIT/XIT, keep bit 3 FC-50 tuner-in
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
+	; Suppress Clarifier (RIT/XIT/TRX = vfo_a_record+2 bit 7, even on VFO-B)
+	; while preserving bit 3 (FC-50 tuner-in) and all other bits.
+	bclr	#7, @vfo_a_record+VFO_OFF_CLAR:24
 	stm.l	er4-er6, @-er7
 	jsr	@vfo_load_rx:24
 	jsr	@vfo_mark_dirty:24
@@ -739,7 +743,7 @@ wspr_try_arm:
 	mov.l	er6, @(WSPR_OFF_SAVED_FREQ:16, er3)
 	mov.b	@(VFO_OFF_MODE:16, er5), r0l
 	mov.b	r0l, @(WSPR_OFF_SAVED_MODE:16, er3)
-	mov.b	@(VFO_OFF_CLAR:16, er5), r0l
+	mov.b	@vfo_a_record+VFO_OFF_CLAR:24, r0l
 	mov.b	r0l, @(WSPR_OFF_SAVED_CLAR:16, er3)
 	mov.b	@menu_ssb_bfo:24, r0l
 	mov.b	r0l, @(WSPR_OFF_SAVED_BFO:16, er3)
@@ -780,6 +784,8 @@ wspr_try_arm:
 .Larm_flush_done:
 	ldm.l	@er7+, er4-er6
 .Larm_no_flush:
+	; Suppress Clarifier AFTER FRAM flush (zero FRAM pollution) and BEFORE band check
+	bclr	#7, @vfo_a_record+VFO_OFF_CLAR:24
 	; Tune to first eligible band (USB RX dial + region OOB filter)
 	mov.w	@er7+, r2		; r2l = id_valid
 	mov.w	@er7+, r3		; r3h = cur VFO band idx
@@ -1369,11 +1375,10 @@ _wspr_tick:
 	mov.l	er0, @(VFO_OFF_FREQ:16, er2)
 	mov.b	@wspr_ram+WSPR_OFF_SAVED_MODE:24, r0l
 	mov.b	r0l, @(VFO_OFF_MODE:16, er2)
-	mov.b	@wspr_ram+WSPR_OFF_SAVED_CLAR:24, r0l
-	mov.b	r0l, @(VFO_OFF_CLAR:16, er2)
-	jsr	@vfo_mark_dirty:24
 .Larm_ext_disarm:
 	bsr	.Lrestore_bfos:16
+	jsr	@vfo_load_rx:24
+	jsr	@vfo_mark_dirty:24
 	mov.l	#wspr_ram, er1
 	sub.b	r0l, r0l
 	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
