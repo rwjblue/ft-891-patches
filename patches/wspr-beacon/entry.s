@@ -86,23 +86,24 @@ _wspr_tool:
 ;   Preserves er4-er6. Clobbers er0-er1.
 ; ---------------------------------------------------------------------------
 wspr_do_even_sync:
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
+	mov.l	#wspr_ram, er1
+	mov.b	@(WSPR_OFF_UTC_M:16, er1), r0l
 	and.b	#0xfe, r0l		; force even minute
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_M:24
+	mov.b	r0l, @(WSPR_OFF_UTC_M:16, er1)
 	sub.w	r0, r0
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_S:24
-	mov.w	r0, @wspr_ram+WSPR_OFF_UTC_MS:24
+	mov.b	r0l, @(WSPR_OFF_UTC_S:16, er1)
+	mov.w	r0, @(WSPR_OFF_UTC_MS:16, er1)
 	mov.b	@main_dial_counter:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_PREV_TICK:24
+	mov.b	r0l, @(WSPR_OFF_PREV_TICK:16, er1)
 	mov.b	#1, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SYNCED:24
+	mov.b	r0l, @(WSPR_OFF_SYNCED:16, er1)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_MIN:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_PRETUNE_MIN:24
+	mov.b	r0l, @(WSPR_OFF_TX_MIN:16, er1)
+	mov.b	r0l, @(WSPR_OFF_PRETUNE_MIN:16, er1)
 	mov.b	#WSPR_N_SYNC, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_NOTICE_CODE:24
+	mov.b	r0l, @(WSPR_OFF_NOTICE_CODE:16, er1)
 	mov.b	#SYNC_NOTICE_TICKS, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_NOTICE_TICKS:24
+	mov.b	r0l, @(WSPR_OFF_NOTICE_TICKS:16, er1)
 	bclr	#1, @wspr_ram+WSPR_OFF_EDIT_FLAGS:24
 	rts
 
@@ -792,7 +793,8 @@ wspr_try_arm:
 
 	; Reset session counters & enter ARMED state!
 	mov.l	#wspr_ram, er1
-	sub.w	r0, r0
+	sub.l	er0, er0
+	mov.l	er0, @(WSPR_OFF_DDS2_BASE:16, er1)
 	mov.w	r0, @(WSPR_OFF_TUNED_MASK:16, er1)
 	mov.b	r0l, @(WSPR_OFF_SLOT_REM:16, er1)
 	mov.b	r0l, @(WSPR_OFF_MULTI_HELD:16, er1)
@@ -984,6 +986,9 @@ wspr_start_tune:
 ;   base_word - wspr_tone_deltas[sym] via stock SPI driver, then flips PH3.
 ;   High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - f_1stIF), so
 ;   decreasing DDS2 by delta raises transmitted RF by +1.4648 Hz * sym.
+;   Hardware inverter between MAIN PH3 (FSK) and AD9834 FSELECT:
+;     PH3 == 0 -> FSELECT == 1 -> FREQ1 (dds_3rd_lo_word) is active
+;     PH3 == 1 -> FSELECT == 0 -> FREQ0 (dds_2nd_lo_word) is active
 ;   Preserves er4-er6. Clobbers er0-er3.
 ; ---------------------------------------------------------------------------
 wspr_apply_tone:
@@ -1002,26 +1007,53 @@ wspr_apply_tone:
 	mov.l	@wspr_ram+WSPR_OFF_DDS2_BASE:24, er1
 	sub.l	er0, er1		; er1 = DDS2_BASE - delta (28-bit AD9834 word)
 
-	stm.l	er4-er6, @-er7
+.Ldds2_write_and_flip:
 	btst	#3, @io_phdr:24
-	bne	.Lat_use_freq0:8
+	bne	.Lat_use_freq1:8
 
-	; PH3 == 0 (currently on FREQ0): write inactive FREQ1, then set PH3 = 1
+	; PH3 == 0 (FSELECT == 1 -> FREQ1 active): write inactive FREQ0, then PH3 = 1 (FSELECT = 0 -> FREQ0)
+	mov.l	er1, @dds_2nd_lo_word:24
+	bsr	.Ldds2_prog:8
+	bset	#3, @io_phdr:24
+	rts
+
+.Lat_use_freq1:
+	; PH3 == 1 (FSELECT == 0 -> FREQ0 active): write inactive FREQ1, then PH3 = 0 (FSELECT = 1 -> FREQ1)
 	mov.l	er1, @dds_3rd_lo_word:24
+	bsr	.Ldds2_prog:8
+	bclr	#3, @io_phdr:24
+.Lat_done:
+	rts
+
+.Ldds2_prog:
+	stm.l	er4-er6, @-er7
 	jsr	@port_a_select_dds_bus:24
 	jsr	@dds_program_2nd_3rd_lo:24
-	bset	#3, @io_phdr:24
 	ldm.l	@er7+, er4-er6
 	rts
 
-.Lat_use_freq0:
-	; PH3 == 1 (currently on FREQ1): write inactive FREQ0, then clear PH3 = 0
-	mov.l	er1, @dds_2nd_lo_word:24
-	jsr	@port_a_select_dds_bus:24
-	jsr	@dds_program_2nd_3rd_lo:24
+; Glitch-free restore of both AD9834 FREQ0/FREQ1 to DDS2_BASE (while still in
+; steady TX) and restoration of PH3 (FSELECT) to pre-TX SAVED_PH3. Idempotent.
+.Lrestore_dds2_base:
+	mov.l	@wspr_ram+WSPR_OFF_DDS2_BASE:24, er1
+	beq	.Lrdb_ret:8
+	sub.l	er0, er0
+	mov.l	er0, @wspr_ram+WSPR_OFF_DDS2_BASE:24
+	mov.b	@tx_rx_seq_state:24, r0l
+	cmp.b	#3, r0l
+	bne	.Lrdb_ph3:8
+	mov.l	er1, @-er7
+	bsr	.Ldds2_write_and_flip:8	; write inactive reg = base, switch active to base
+	mov.l	@er7+, er1
+	bsr	.Ldds2_write_and_flip:8	; write other (now inactive) reg = base (both == base)
+.Lrdb_ph3:
+	btst	#3, @wspr_ram+WSPR_OFF_SAVED_PH3:24
+	beq	.Lrdb_clr:8
+	bset	#3, @io_phdr:24
+	rts
+.Lrdb_clr:
 	bclr	#3, @io_phdr:24
-	ldm.l	@er7+, er4-er6
-.Lat_done:
+.Lrdb_ret:
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -1055,9 +1087,10 @@ _wspr_tick:
 	stm.l	er4-er6, @-er7
 
 	; --- 1. Advance 1 ms UTC clock from TPU0 main_dial_counter ---
+	mov.l	#wspr_ram, er3
 	mov.b	@main_dial_counter:24, r1l
-	mov.b	@wspr_ram+WSPR_OFF_PREV_TICK:24, r2l
-	mov.b	r1l, @wspr_ram+WSPR_OFF_PREV_TICK:24
+	mov.b	@(WSPR_OFF_PREV_TICK:16, er3), r2l
+	mov.b	r1l, @(WSPR_OFF_PREV_TICK:16, er3)
 	sub.b	r2l, r1l		; delta_ms (u8 wrap-safe, 0..255)
 	mov.b	r1l, r4l		; save delta_ms in r4l for TX_MOD
 
@@ -1066,58 +1099,58 @@ _wspr_tick:
 
 	sub.w	r1, r1
 	mov.b	r0l, r1l
-	mov.w	@wspr_ram+WSPR_OFF_UTC_MS:24, r0
+	mov.w	@(WSPR_OFF_UTC_MS:16, er3), r0
 	add.w	r1, r0
 	cmp.w	#1000, r0
 	blo	.Lclk_store_ms:8
 	sub.w	#1000, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_UTC_MS:24
+	mov.w	r0, @(WSPR_OFF_UTC_MS:16, er3)
 
-	mov.b	@wspr_ram+WSPR_OFF_UTC_S:24, r0l
+	mov.b	@(WSPR_OFF_UTC_S:16, er3), r0l
 	inc.b	r0l
 	cmp.b	#60, r0l
 	blo	.Lclk_store_s:8
 	sub.b	r0l, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_S:24
+	mov.b	r0l, @(WSPR_OFF_UTC_S:16, er3)
 
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
+	mov.b	@(WSPR_OFF_UTC_M:16, er3), r0l
 	inc.b	r0l
 	cmp.b	#60, r0l
 	blo	.Lclk_store_m:8
 	sub.b	r0l, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_M:24
+	mov.b	r0l, @(WSPR_OFF_UTC_M:16, er3)
 
-	mov.b	@wspr_ram+WSPR_OFF_UTC_H:24, r0l
+	mov.b	@(WSPR_OFF_UTC_H:16, er3), r0l
 	inc.b	r0l
 	cmp.b	#24, r0l
 	blo	.Lclk_store_h:8
 	sub.b	r0l, r0l
 .Lclk_store_h:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_H:24
+	mov.b	r0l, @(WSPR_OFF_UTC_H:16, er3)
 	bra	.Lclk_done:8
 .Lclk_store_m:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_M:24
+	mov.b	r0l, @(WSPR_OFF_UTC_M:16, er3)
 	bra	.Lclk_done:8
 .Lclk_store_s:
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_S:24
+	mov.b	r0l, @(WSPR_OFF_UTC_S:16, er3)
 	bra	.Lclk_done:8
 .Lclk_store_ms:
-	mov.w	r0, @wspr_ram+WSPR_OFF_UTC_MS:24
+	mov.w	r0, @(WSPR_OFF_UTC_MS:16, er3)
 .Lclk_done:
 
 	; --- 2. Age 10 ms notice timer (0xff = sticky until key press) ---
 	btst	#0, @dial_motion_flags:24
 	beq	.Lfsm:8
-	mov.b	@wspr_ram+WSPR_OFF_NOTICE_TICKS:24, r0l
+	mov.b	@(WSPR_OFF_NOTICE_TICKS:16, er3), r0l
 	beq	.Lfsm:8
 	cmp.b	#0xff, r0l		; sticky fault notice never auto-expires
 	beq	.Lfsm:8
 	dec.b	r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_NOTICE_TICKS:24
+	mov.b	r0l, @(WSPR_OFF_NOTICE_TICKS:16, er3)
 
 	; --- 3. Beacon state machine ---
 .Lfsm:
-	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
+	mov.b	@(WSPR_OFF_STATE:16, er3), r0l
 	beq	.Ltick_ret:16		; STATE_IDLE
 	cmp.b	#WSPR_ST_ARMED, r0l
 	beq	.Lst_armed:16
@@ -1200,39 +1233,40 @@ _wspr_tick:
 .Larm_no_man_tune:
 
 	; Require synced clock before scheduling quiet-gap tune or TX
-	mov.b	@wspr_ram+WSPR_OFF_SYNCED:24, r0l
+	mov.l	#wspr_ram, er3
+	mov.b	@(WSPR_OFF_SYNCED:16, er3), r0l
 	beq	.Ltick_ret:16
 
 	; --- Quiet-gap (:52..:56 of odd minute) Pre-TX Auto-Tune ---
-	mov.b	@wspr_ram+WSPR_OFF_SLOT_REM:24, r0l
+	mov.b	@(WSPR_OFF_SLOT_REM:16, er3), r0l
 	bne	.Larm_chk_txwin:8
-	mov.b	@wspr_ram+WSPR_OFF_CFG_TUNE:24, r0l
+	mov.b	@(WSPR_OFF_CFG_TUNE:16, er3), r0l
 	beq	.Larm_chk_txwin:8
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
+	mov.b	@(WSPR_OFF_UTC_M:16, er3), r0l
 	btst	#0, r0l			; odd minute only (right before even :00)
 	beq	.Larm_chk_txwin:8
-	mov.b	@wspr_ram+WSPR_OFF_UTC_S:24, r0h
+	mov.b	@(WSPR_OFF_UTC_S:16, er3), r0h
 	cmp.b	#52, r0h
 	blo	.Larm_chk_txwin:8
 	cmp.b	#56, r0h
 	bhi	.Larm_chk_txwin:8
-	mov.b	@wspr_ram+WSPR_OFF_PRETUNE_MIN:24, r1l
+	mov.b	@(WSPR_OFF_PRETUNE_MIN:16, er3), r1l
 	cmp.b	r1l, r0l
 	beq	.Larm_chk_txwin:8
 
 	; Check if this band actually needs tuning (FC-50: once/band; ATU: every band change)
-	mov.b	@wspr_ram+WSPR_OFF_CFG_TUNE:24, r1h
+	mov.b	@(WSPR_OFF_CFG_TUNE:16, er3), r1h
 	cmp.b	#1, r1h
 	bne	.Larm_chk_atu_need:8
 	; FC-50: skip if already in TUNED_MASK
-	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
+	mov.b	@(WSPR_OFF_CUR_BAND:16, er3), r0l
 	jsr	@_wspr_band_bit:24
 	mov.w	@wspr_ram+WSPR_OFF_TUNED_MASK:24, r1
 	and.w	r1, r0
 	bne	.Larm_chk_txwin:8
 	bra	.Larm_fire_pretune:8
 .Larm_chk_atu_need:
-	mov.b	@wspr_ram+WSPR_OFF_TUNED_CUR:24, r0l
+	mov.b	@(WSPR_OFF_TUNED_CUR:16, er3), r0l
 	bne	.Larm_chk_txwin:8
 
 .Larm_fire_pretune:
@@ -1245,22 +1279,23 @@ _wspr_tick:
 
 .Larm_chk_txwin:
 	; Check if synced even-minute :01 TX window arrived
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
+	mov.l	#wspr_ram, er3
+	mov.b	@(WSPR_OFF_UTC_M:16, er3), r0l
 	btst	#0, r0l			; even minute only
 	bne	.Ltick_ret:16
-	mov.b	@wspr_ram+WSPR_OFF_UTC_S:24, r0h
+	mov.b	@(WSPR_OFF_UTC_S:16, er3), r0h
 	cmp.b	#1, r0h			; :01 start
 	bne	.Ltick_ret:16
-	mov.b	@wspr_ram+WSPR_OFF_TX_MIN:24, r1l
+	mov.b	@(WSPR_OFF_TX_MIN:16, er3), r1l
 	cmp.b	r1l, r0l		; already triggered in this even minute?
 	beq	.Ltick_ret:16
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_MIN:24
+	mov.b	r0l, @(WSPR_OFF_TX_MIN:16, er3)
 
 	; Duty-cycle gate: transmit when slot_rem == 0, else decrement and skip
-	mov.b	@wspr_ram+WSPR_OFF_SLOT_REM:24, r0l
+	mov.b	@(WSPR_OFF_SLOT_REM:16, er3), r0l
 	beq	.Larm_fire_tx:8
 	dec.b	r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SLOT_REM:24
+	mov.b	r0l, @(WSPR_OFF_SLOT_REM:16, er3)
 	bra	.Ltick_ret:16
 
 .Larm_fire_tx:
@@ -1297,7 +1332,8 @@ _wspr_tick:
 
 	; Enter TX_WAIT_GATE
 	mov.l	#wspr_ram, er1
-	sub.b	r0l, r0l
+	sub.l	er0, er0
+	mov.l	er0, @(WSPR_OFF_DDS2_BASE:16, er1)
 	mov.b	r0l, @(WSPR_OFF_SYM_IDX:16, er1)
 	mov.b	r0l, @(WSPR_OFF_BRES:16, er1)
 	mov.b	r0l, @(WSPR_OFF_SWR3_TICKS:16, er1)
@@ -1338,13 +1374,15 @@ _wspr_tick:
 	jsr	@vfo_mark_dirty:24
 .Larm_ext_disarm:
 	bsr	.Lrestore_bfos:16
+	mov.l	#wspr_ram, er1
 	sub.b	r0l, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_MULTI_HELD:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
-	bclr	#0, @wspr_ram+WSPR_OFF_EDIT_FLAGS:24
-	bclr	#2, @wspr_ram+WSPR_OFF_EDIT_FLAGS:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_UI_MODE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_MULTI_HELD:16, er1)
+	mov.b	r0l, @(WSPR_OFF_ARM_FLAGS:16, er1)
+	mov.b	@(WSPR_OFF_EDIT_FLAGS:16, er1), r0l
+	and.b	#0xfa, r0l		; clear bits 0 & 2
+	mov.b	r0l, @(WSPR_OFF_EDIT_FLAGS:16, er1)
 	mov.b	#WSPR_N_INT, r0l
 	bsr	wspr_set_notice:16
 	bra	.Ltick_ret:16
@@ -1552,18 +1590,7 @@ _wspr_tick:
 
 .Ltun_auto_bad:
 	; Quiet-gap auto-tune failed: apply STOP or SKIP policy BEFORE :01!
-	btst	#1, @wspr_ram+WSPR_OFF_CFG_HOP:24
-	beq	.Ltun_auto_abort:8
-	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR_BAND:24
-	jsr	@_wspr_band_bit:24
-	mov.w	@wspr_ram+WSPR_OFF_SKIP_MASK:24, r1
-	or.w	r0, r1
-	mov.w	r1, @wspr_ram+WSPR_OFF_SKIP_MASK:24
-	not.w	r0
-	mov.w	@wspr_ram+WSPR_OFF_RUN_MASK:24, r1
-	and.w	r0, r1
-	mov.w	r1, @wspr_ram+WSPR_OFF_RUN_MASK:24
+	bsr	.Lskip_cur_band:16
 	beq	.Ltun_auto_abort:8
 	sub.b	r0l, r0l		; is_initial = 0
 	mov.b	#0xff, r1l
@@ -1598,7 +1625,9 @@ _wspr_tick:
 	btst	#2, @io_phdr:24
 	beq	.Ltick_ret:16
 
-	; Steady CW-USB TX gate is HIGH! Snapshot base DDS2 word & emit symbol 0!
+	; Steady CW-USB TX gate is HIGH! Snapshot PH3 & base DDS2 word, then emit symbol 0!
+	mov.b	@io_phdr:24, r0l
+	mov.b	r0l, @wspr_ram+WSPR_OFF_SAVED_PH3:24
 	mov.l	@dds_2nd_lo_word:24, er0
 	mov.l	er0, @wspr_ram+WSPR_OFF_DDS2_BASE:24
 	sub.b	r0l, r0l
@@ -1646,6 +1675,7 @@ _wspr_tick:
 	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR3_TICKS:24
 	cmp.b	#50, r0l		; 500 ms continuous >= 3.0:1 SWR -> abort/skip!
 	blo	.Lmod_timing:8
+	bsr	.Lrestore_dds2_base:16
 	mov.w	#TXB_WSPR_CANCEL, r0
 	jsr	@tx_call:24
 	bra	.Ltx_swr_fault:16
@@ -1660,23 +1690,24 @@ _wspr_tick:
 .Lmod_timing:
 	mov.b	r4l, r4l		; delta_ms from TPU0
 	beq	.Ltick_ret:16
+	mov.l	#wspr_ram, er3
 	sub.w	r1, r1
 	mov.b	r4l, r1l
-	mov.w	@wspr_ram+WSPR_OFF_SYM_MS:24, r0
+	mov.w	@(WSPR_OFF_SYM_MS:16, er3), r0
 	sub.w	r1, r0
 	bgt	.Lmod_store_ms:8
 
 	; Advance symbol index (carry overshoot in r0 <= 0 for zero drift!)
 	mov.w	r0, r5
 .Lmod_adv:
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	mov.b	@(WSPR_OFF_SYM_IDX:16, er3), r0l
 	inc.b	r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SYM_IDX:24
+	mov.b	r0l, @(WSPR_OFF_SYM_IDX:16, er3)
 	cmp.b	#162, r0l
 	bhs	.Lmod_finish:8
 
 	; Bresenham step: 0 -> +682 ms, 1 -> +683 ms, 2 -> +683 ms (wrap to 0)
-	mov.b	@wspr_ram+WSPR_OFF_BRES:24, r1l
+	mov.b	@(WSPR_OFF_BRES:16, er3), r1l
 	mov.w	#683, r2
 	mov.b	r1l, r1l
 	bne	.Lmod_b_inc:8
@@ -1687,18 +1718,18 @@ _wspr_tick:
 	blo	.Lmod_b_st:8
 	sub.b	r1l, r1l
 .Lmod_b_st:
-	mov.b	r1l, @wspr_ram+WSPR_OFF_BRES:24
+	mov.b	r1l, @(WSPR_OFF_BRES:16, er3)
 	add.w	r2, r5
 	ble	.Lmod_adv:8
 
-	mov.w	r5, @wspr_ram+WSPR_OFF_SYM_MS:24
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	mov.w	r5, @(WSPR_OFF_SYM_MS:16, er3)
+	mov.b	@(WSPR_OFF_SYM_IDX:16, er3), r0l
 	jsr	@_wspr_unpack_sym:24
 	bsr	wspr_apply_tone:16
 	bra	.Ltick_ret:16
 
 .Lmod_store_ms:
-	mov.w	r0, @wspr_ram+WSPR_OFF_SYM_MS:24
+	mov.w	r0, @(WSPR_OFF_SYM_MS:16, er3)
 	bra	.Ltick_ret:16
 
 .Lmod_finish:
@@ -1709,6 +1740,7 @@ _wspr_tick:
 	inc.b	r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_COUNT:24
 .Lmod_fin_cancel:
+	bsr	.Lrestore_dds2_base:16
 	bset	#1, @wspr_ram+WSPR_OFF_ARM_FLAGS:24	; re-arm (and hop) on RX
 	mov.w	#TXB_WSPR_CANCEL, r0
 	jsr	@tx_call:24
@@ -1717,7 +1749,8 @@ _wspr_tick:
 	bra	.Ltick_ret:16
 
 .Ltx_classify_abort:
-	; TX Bus dropped our Owner 3 request — classify reason for operator notice.
+	; TX Bus dropped our Owner 3 request — restore DDS2/PH3 & classify reason.
+	bsr	.Lrestore_dds2_base:16
 	bclr	#1, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
 	mov.b	#WSPR_N_PLL, r0l
 	btst	#6, @swr_display_flags:24
@@ -1729,18 +1762,7 @@ _wspr_tick:
 	btst	#4, @swr_display_flags:24
 	beq	.Ltx_ab_chk_key:8
 .Ltx_swr_fault:
-	btst	#1, @wspr_ram+WSPR_OFF_CFG_HOP:24
-	beq	.Ltx_ab_swr_stop:8
-	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR_BAND:24
-	jsr	@_wspr_band_bit:24
-	mov.w	@wspr_ram+WSPR_OFF_SKIP_MASK:24, r1
-	or.w	r0, r1
-	mov.w	r1, @wspr_ram+WSPR_OFF_SKIP_MASK:24
-	not.w	r0
-	mov.w	@wspr_ram+WSPR_OFF_RUN_MASK:24, r1
-	and.w	r0, r1
-	mov.w	r1, @wspr_ram+WSPR_OFF_RUN_MASK:24
+	bsr	.Lskip_cur_band:16
 	beq	.Ltx_ab_swr_stop:8
 	; Remaining bands exist: re-arm after RX drain & hop to next band!
 	bset	#1, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
@@ -1772,6 +1794,8 @@ _wspr_tick:
 
 ; --- STATE_TX_DRAIN (wait for confirmed full RX before re-arm or VFO restore) ---
 .Lst_tx_drain:
+	; Restore DDS2/PH3 here (in main-loop tick, never inside key-bus modal handler)
+	bsr	.Lrestore_dds2_base:16
 	mov.l	@held_keys:24, er0
 	bne	.Ldr_cancel:8
 	mov.b	@panel_enc1_raw:24, r0l
@@ -1822,11 +1846,12 @@ _wspr_tick:
 	bra	.Ltick_ret:8
 
 .Ldr_to_idle:
+	mov.l	#wspr_ram, er1
 	sub.b	r0l, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_MULTI_HELD:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_ARM_FLAGS:24
+	mov.b	r0l, @(WSPR_OFF_STATE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_UI_MODE:16, er1)
+	mov.b	r0l, @(WSPR_OFF_MULTI_HELD:16, er1)
+	mov.b	r0l, @(WSPR_OFF_ARM_FLAGS:16, er1)
 	bsr	wspr_restore_vfo:16
 
 .Ltick_ret:
@@ -1834,6 +1859,28 @@ _wspr_tick:
 	mov.w	@er7+, r0
 	ldc	r0l, ccr
 	ldm.l	@er7+, er0-er3
+	rts
+
+; Helper: .Lskip_cur_band -> r0l = 1 (Z=0) if CUR_BAND skipped & bands remain, else 0 (Z=1)
+.Lskip_cur_band:
+	btst	#1, @wspr_ram+WSPR_OFF_CFG_HOP:24
+	beq	.Lscb_abort:8
+	mov.b	@wspr_ram+WSPR_OFF_CUR_BAND:24, r0l
+	mov.b	r0l, @wspr_ram+WSPR_OFF_SWR_BAND:24
+	jsr	@_wspr_band_bit:24
+	mov.l	#wspr_ram, er2
+	mov.w	@(WSPR_OFF_SKIP_MASK:16, er2), r1
+	or.w	r0, r1
+	mov.w	r1, @(WSPR_OFF_SKIP_MASK:16, er2)
+	not.w	r0
+	mov.w	@(WSPR_OFF_RUN_MASK:16, er2), r1
+	and.w	r0, r1
+	mov.w	r1, @(WSPR_OFF_RUN_MASK:16, er2)
+	beq	.Lscb_abort:8
+	mov.b	#1, r0l
+	rts
+.Lscb_abort:
+	sub.b	r0l, r0l
 	rts
 
 	RX_GUARD_DEFINE_WALKER wspr_rx_guard_walk

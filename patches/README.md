@@ -350,7 +350,7 @@ conflict is declared, not that every combination has been tested.
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5788 | 92 | 112 | key-bus | modekeys |
-| [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 12767 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 12771 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`spectral-dnr`](spectral-dnr/patch.toml) · [test](spectral-dnr/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 360, DSP (02-05 CS4270): 3264 | 2916 | 2 | menu-bus | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
@@ -364,7 +364,7 @@ conflict is declared, not that every combination has been tested.
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.5.0` | Simulator tested | MAIN: 3220 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
-| [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 15852 | 192 | 26 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.1.2` | Simulator tested | MAIN: 15840 | 192 | 26 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 
 ### MAIN bus consumers
 

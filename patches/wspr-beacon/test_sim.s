@@ -83,7 +83,12 @@ cat_cmd_buffer:           .space 60
 ; Stub instrumentation & simulated FRAM
 stub_fram:                .space 64
 stub_dds_bus_sel:         .space 1
+stub_active_glitch:       .space 1
+	.align 2
 stub_dds_prog_cnt:        .space 2
+	.align 2
+stub_last_freq0:          .space 4
+stub_last_freq1:          .space 4
 stub_cat_err_cnt:         .space 1
 stub_cat_reply_len:       .space 1
 stub_txb_state:           .space 1
@@ -227,50 +232,81 @@ _main:
 	bne	.Lfail:16
 
 	mov.b	#30, r6l
-	; --- Test 3: AD9834 DDS2 FREQ0/FREQ1 ping-pong & PH3 FSELECT ---
+	; --- Test 3: AD9834 DDS2 FREQ0/FREQ1 ping-pong & inverting PH3 FSELECT ---
+	; Hardware inverter: PH3==0 -> FSELECT==1 (FREQ1 active), PH3==1 -> FSELECT==0 (FREQ0 active)
 	mov.l	#0x003293a2, er0
 	mov.l	er0, @wspr_ram+WSPR_OFF_DDS2_BASE:24
 	mov.l	er0, @dds_2nd_lo_word:24
 	mov.l	er0, @dds_3rd_lo_word:24
+	mov.l	er0, @stub_last_freq0:24
+	mov.l	er0, @stub_last_freq1:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @stub_active_glitch:24
 	mov.b	#0xff, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CUR_TONE:24
 	sub.b	r0l, r0l
-	mov.b	r0l, @io_phdr:24	; PH3 = 0 (currently on FREQ0)
+	mov.b	r0l, @io_phdr:24	; PH3 = 0 (FSELECT = 1 -> FREQ1 active)
 	sub.w	r0, r0
 	mov.w	r0, @stub_dds_prog_cnt:24
 
-	; Apply tone 3 (-34): must write FREQ1 (0x329380) and set PH3 = 1
-	; (downward DDS2 step -> +4.37 Hz RF across high-side 1st TX mixer)
+	; Apply tone 3 (-34): PH3==0 (FREQ1 active) -> must write inactive FREQ0 (0x329380)
+	; and set PH3 = 1 (FSELECT = 0 -> FREQ0 active), leaving FREQ1 untouched!
 	mov.b	#3, r0l
 	jsr	@wspr_apply_tone:24
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x00329380, er0
+	bne	.Lfail:16
 	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lfail:16
+	btst	#3, @io_phdr:24
+	beq	.Lfail:16
+	mov.b	@stub_active_glitch:24, r0l
+	bne	.Lfail:16
+	mov.w	@stub_dds_prog_cnt:24, r0
+	cmp.w	#1, r0
+	bne	.Lfail:16
+
+	; Repeat tone 3: must NOT reprogram DDS2 or toggle PH3 (PH3=1 -> active FREQ0 stays 0x329380!)
+	mov.b	#3, r0l
+	jsr	@wspr_apply_tone:24
+	mov.w	@stub_dds_prog_cnt:24, r0
+	cmp.w	#1, r0
+	bne	.Lfail:16
+	btst	#3, @io_phdr:24
+	beq	.Lfail:16
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x00329380, er0
+	bne	.Lfail:16
+
+	; Apply tone 1 (-11): PH3==1 (FREQ0 active) -> must write inactive FREQ1 (0x329397)
+	; and clear PH3 = 0 (FSELECT = 1 -> FREQ1 active), leaving FREQ0 untouched!
+	mov.b	#1, r0l
+	jsr	@wspr_apply_tone:24
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x00329397, er0
+	bne	.Lfail:16
+	mov.l	@dds_2nd_lo_word:24, er0
 	cmp.l	#0x00329380, er0
 	bne	.Lfail:16
 	btst	#3, @io_phdr:24
-	beq	.Lfail:16
-	mov.w	@stub_dds_prog_cnt:24, r0
-	cmp.w	#1, r0
 	bne	.Lfail:16
-
-	; Repeat tone 3: must NOT reprogram DDS2 or toggle PH3
-	mov.b	#3, r0l
-	jsr	@wspr_apply_tone:24
-	mov.w	@stub_dds_prog_cnt:24, r0
-	cmp.w	#1, r0
-	bne	.Lfail:16
-	btst	#3, @io_phdr:24
-	beq	.Lfail:16
-
-	; Apply tone 1 (-11): PH3==1 -> must write FREQ0 (0x329397) and clear PH3 = 0
-	mov.b	#1, r0l
-	jsr	@wspr_apply_tone:24
-	mov.l	@dds_2nd_lo_word:24, er0
-	cmp.l	#0x00329397, er0
-	bne	.Lfail:16
-	btst	#3, @io_phdr:24
+	mov.b	@stub_active_glitch:24, r0l
 	bne	.Lfail:16
 	mov.w	@stub_dds_prog_cnt:24, r0
 	cmp.w	#2, r0
+	bne	.Lfail:16
+
+	; Repeat tone 1: must NOT reprogram DDS2 or toggle PH3 (PH3=0 -> active FREQ1 stays 0x329397!)
+	mov.b	#1, r0l
+	jsr	@wspr_apply_tone:24
+	mov.w	@stub_dds_prog_cnt:24, r0
+	cmp.w	#2, r0
+	bne	.Lfail:16
+	btst	#3, @io_phdr:24
+	bne	.Lfail:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x00329397, er0
 	bne	.Lfail:16
 
 	mov.b	#40, r6l
@@ -383,31 +419,99 @@ _main:
 	cmp.l	#14097100, er0		; shifted to 20m WSPR RF carrier (14.097.100) for TX!
 	bne	.Lfail:16
 
-	; Simulate TX sequencer reaching state 3 + RF gate bit 2 high
+	; Simulate TX sequencer reaching state 3 + RF gate bit 2 high + PH3 = 1 (FREQ0 active)
+	mov.l	#0x003293a2, er0
+	mov.l	er0, @dds_2nd_lo_word:24
+	mov.l	er0, @dds_3rd_lo_word:24
+	mov.l	er0, @stub_last_freq0:24
+	mov.l	er0, @stub_last_freq1:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @stub_active_glitch:24
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
-	mov.b	#0x06, r0l
+	mov.b	#0x0e, r0l		; PH3=1 (FREQ0 active), PH2=1 (carrier gate), PH1=1 (TX relay)
 	mov.b	r0l, @io_phdr:24
 	mov.b	#0x80, r0l
 	mov.b	r0l, @wait_display_flags:24
+	mov.b	#51, r6l
 	jsr	@_wspr_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_MOD, r0l
 	bne	.Lfail:16
 
-	; Advance 110,591 ms (442 x 250 + 91 ms): MUST still be in TX_MOD at sym 161!
-	mov.w	#442, r4
-.Lmod_loop:
+	; Step symbol-by-symbol across ALL 162 symbols (0..161) using exact Bresenham
+	; 682/683/683 ms timing (total 110,591 ms through sym 161, +1 ms = 110,592 ms finish),
+	; asserting on EVERY symbol (incl. consecutive identical tones!) that the active
+	; register (PH3 ? FREQ0 : FREQ1) holds exact DDS2_BASE - delta(sym[k]) with 0 glitches!
+	sub.b	r4l, r4l		; k = 0..161
+	sub.b	r4h, r4h		; bres_phase = 0..2
+.Lmod_sym_loop:
+	mov.b	#52, r6l
+	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
+	cmp.b	#WSPR_ST_TX_MOD, r0l
+	bne	.Lfail:16
+	mov.b	#53, r6l
+	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	cmp.b	r4l, r0l
+	bne	.Lfail:16
+	; Compute expected active DDS2 word = 0x003293a2 - wspr_tone_deltas[unpack(k)]
+	mov.b	#54, r6l
+	mov.b	r4l, r0l
+	jsr	@_wspr_unpack_sym:24
+	sub.l	er1, er1
+	mov.b	r0l, r1l
+	add.l	#wspr_tone_deltas, er1
+	sub.l	er0, er0
+	mov.b	@er1, r0l
+	mov.l	#0x003293a2, er1
+	sub.l	er0, er1		; er1 = expected active word
+	btst	#3, @io_phdr:24
+	beq	.Lmod_act_f1:8
+	mov.l	@dds_2nd_lo_word:24, er2
+	bra	.Lmod_act_cmp:8
+.Lmod_act_f1:
+	mov.l	@dds_3rd_lo_word:24, er2
+.Lmod_act_cmp:
+	cmp.l	er1, er2
+	bne	.Lfail:16
+	mov.b	#55, r6l
+	mov.b	@stub_active_glitch:24, r0l
+	bne	.Lfail:16
+
+	; Advance symbol duration: 682 ms (phase 0) or 683 ms (phase 1, 2); on sym 161 advance 682 ms (-1 ms)!
+	; (3 x 200 ms = 600 ms, then 82 or 83 ms, or 82 ms on final sym 161 since phase 161%3==2 -> 683-1=682!)
+	mov.b	#3, r5l
+.Lmod_sub200:
 	mov.b	@main_dial_counter:24, r0l
-	add.b	#250, r0l
+	add.b	#200, r0l
 	mov.b	r0l, @main_dial_counter:24
 	jsr	@_wspr_tick:24
-	dec.w	#1, r4
-	bne	.Lmod_loop:8
+	dec.b	r5l
+	bne	.Lmod_sub200:8
+	mov.b	#83, r5h
+	mov.b	r4h, r4h
+	bne	.Lmod_rem_chk161:8
+	mov.b	#82, r5h
+.Lmod_rem_chk161:
+	cmp.b	#161, r4l
+	bne	.Lmod_rem_step:8
+	dec.b	r5h			; hold 1 ms short of 110,592 ms on sym 161!
+.Lmod_rem_step:
 	mov.b	@main_dial_counter:24, r0l
-	add.b	#91, r0l
+	add.b	r5h, r0l
 	mov.b	r0l, @main_dial_counter:24
 	jsr	@_wspr_tick:24
+	inc.b	r4h
+	cmp.b	#3, r4h
+	blo	.Lmod_next_k:8
+	sub.b	r4h, r4h
+.Lmod_next_k:
+	inc.b	r4l
+	cmp.b	#162, r4l
+	blo	.Lmod_sym_loop:16
+
+	; At exact 110,591 ms: MUST still be in TX_MOD at sym 161!
+	mov.b	#56, r6l
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_MOD, r0l
 	bne	.Lfail:16
@@ -415,7 +519,9 @@ _main:
 	cmp.b	#161, r0l
 	bne	.Lfail:16
 
-	; Advance 1 more ms (total = exact 110,592 ms!): MUST finish & enter TX_DRAIN!
+	; Advance 1 more ms (total = exact 110,592 ms!): MUST finish & enter TX_DRAIN,
+	; restoring BOTH FREQ0 and FREQ1 to 0x003293a2 and PH3 == 1 with zero glitch!
+	mov.b	#57, r6l
 	mov.b	@main_dial_counter:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @main_dial_counter:24
@@ -426,6 +532,18 @@ _main:
 	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
 	cmp.b	#162, r0l
 	bne	.Lfail:16
+	mov.b	#58, r6l
+	mov.b	@stub_active_glitch:24, r0l
+	bne	.Lfail:16
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lfail:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lfail:16
+	btst	#3, @io_phdr:24
+	beq	.Lfail:16
+	mov.b	#59, r6l
 
 	; Confirm full RX -> automatically re-arms to ARMED for next duty-cycle window!
 	sub.b	r0l, r0l
@@ -1054,11 +1172,33 @@ port_a_select_dds_bus:
 	rts
 
 dds_program_2nd_3rd_lo:
-	; Enforce that port_a_select_dds_bus was called before programming DDS2!
+	; Enforce that port_a_select_dds_bus was called before programming DDS2, AND
+	; that the currently active register (PH3 ? FREQ0 : FREQ1) was NOT mutated!
 	mov.b	@stub_dds_bus_sel:24, r0l
 	beq	.Lfail:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @stub_dds_bus_sel:24
+	btst	#3, @io_phdr:24
+	beq	.Ldp_chk_f1:8
+	mov.l	@dds_2nd_lo_word:24, er0
+	mov.l	@stub_last_freq0:24, er1
+	cmp.l	er1, er0
+	beq	.Ldp_ok:8
+	bra	.Ldp_glitch:8
+.Ldp_chk_f1:
+	mov.l	@dds_3rd_lo_word:24, er0
+	mov.l	@stub_last_freq1:24, er1
+	cmp.l	er1, er0
+	beq	.Ldp_ok:8
+.Ldp_glitch:
+	mov.b	@stub_active_glitch:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @stub_active_glitch:24
+.Ldp_ok:
+	mov.l	@dds_2nd_lo_word:24, er0
+	mov.l	er0, @stub_last_freq0:24
+	mov.l	@dds_3rd_lo_word:24, er0
+	mov.l	er0, @stub_last_freq1:24
 	mov.w	@stub_dds_prog_cnt:24, r0
 	inc.w	#1, r0
 	mov.w	r0, @stub_dds_prog_cnt:24

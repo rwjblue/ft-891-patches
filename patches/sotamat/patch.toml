@@ -1,5 +1,5 @@
 name = "FT-891 SOTAmāt FT8 Self-Spotter"
-version = "0.1.1"
+version = "0.1.2"
 note = "MAIN-only standalone SOTAmāt FT8 self-spotter for off-grid SOTA and POTA activations using the 28-bit AD9834 DDS2 (-0/-49/-97/-146/-195/-243/-292/-340 LSBs for upright +6.25 Hz 8-FSK across the high-side 1st TX mixer, exact 160 ms TPU0 symbols, 0 B DSP/PANEL flash). Automatically formats 13-char FT8 Free Text messages (STM/SM/S <CALL>/<4-char code>), fires 1-4 bursts on 15s UTC slots across 80m-6m FT8 calling frequencies (with optional FC-50/ATU pre-spot tuning and 3:1 SWR guard), and restores your exact QSO frequency, mode, 11-07/07-07 BFO, and clarifier automatically when spotting completes. Coexists cleanly with wspr-beacon. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
 requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
 
@@ -89,7 +89,7 @@ release = "01-10"
 address = 0x5ce00
 sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
 over = "erased"
-size = 12767
+size = 12771
 
 # main_task_loop (0x0015E2): jsr scan_task (0x029B86) — disjoint from wspr-beacon (0x0015DE)
 [[target.main.hook]]

@@ -79,6 +79,7 @@
 	.equ WSPR_OFF_EDIT_LEGAL,  0xa8		; u8: 1 if EDIT_POS band is TX-legal in this region
 	.equ WSPR_OFF_SAVED_BFO,   0xa9		; u8: saved Menu 11-07 SSB BFO (forced USB while armed)
 	.equ WSPR_OFF_SAVED_CW_BFO,0xaa		; u8: saved Menu 07-07 CW BFO (bits 1..0 forced USB while active)
+	.equ WSPR_OFF_SAVED_PH3,   0xab		; u8: saved io_phdr bit 3 (FSK/FSELECT) before TX_MOD
 	.equ WSPR_OFF_RAM_SIZE,    0xc0		; 192 bytes
 
 ; FSM states

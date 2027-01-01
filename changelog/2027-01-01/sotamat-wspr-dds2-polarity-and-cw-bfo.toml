@@ -1,8 +1,9 @@
 audience = "operator"
 section = "Fixed"
 mods = ["sotamat", "wspr-beacon"]
-summary = "Fix AD9834 DDS2 FSK tone polarity (`sotamat` `0.1.1`, `wspr-beacon` `0.1.1`) so FT8 and WSPR-2 tones step upward in RF across the FT-891's high-side 1st TX mixer (`DDS2_BASE - delta`), and save/force/restore RAM Menu `07-07` (`CW BFO`) to `USB` alongside `11-07` (`SSB BFO`) so the LCD consistently shows `CWU` (never `CWL`) during standalone carrier TX when `07-07` is set to `LSB` or `AUTO` below 10 MHz."
+summary = "Fix AD9834 DDS2 FSK modulation and CW BFO handling (`sotamat` `0.1.2`, `wspr-beacon` `0.1.2`): invert DDS2 tone deltas (`DDS2_BASE - delta`) so FT8 and WSPR-2 tones step upward in RF across the high-side 1st TX mixer, flip `PH3` (`FSK`) → AD9834 `FSELECT` ping-pong polarity for the hardware inverter (`PH3 = 1 → FREQ0`, `PH3 = 0 → FREQ1`) with glitch-free base/`PH3` restore so symbols are never delayed or stuck on repeated tones, and save/force/restore RAM Menu `07-07` (`CW BFO`) to `USB` alongside `11-07` (`SSB BFO`) so the LCD consistently shows `CWU` (never `CWL`) during standalone carrier TX."
 links = [
   "https://github.com/rwjblue/ft-891-patches/issues/393",
   "https://github.com/rwjblue/ft-891-patches/issues/392",
+  "https://github.com/rwjblue/ft-891-patches/issues/398",
 ]
