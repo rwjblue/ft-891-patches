@@ -273,6 +273,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
   `5 W` (`37 dBm`) / `10 W` (`40 dBm`) power ceiling via `tx-bus` 0.10 Owner 3,
   Menus `19-20`–`19-23`, live top-center countdown/symbol display, instant cancel, and
   clean VFO restoration. **Simulator-only prototype; transmits — dummy-load SDR bench check required.**
+- [SOTAmāt FT8 Self-Spotter](sotamat/README.md) adds a MAIN-only (`0 B` DSP/PANEL
+  flash, coexists cleanly with `wspr-beacon`) off-grid SOTA/POTA FT8 self-spotter using
+  the 28-bit AD9834 DDS2 (`+0/+49/+97/+146/+195/+243/+292/+340` LSBs, `6.25 Hz` 8-FSK,
+  exact `160 ms` `TPU0` symbols, `12.64 s` burst). Formats SOTAmāt 13-char FT8 Free Text
+  (`STM`/`SM`/`S <CALL>/<4-char code>`), fires 1–4 bursts on 15 s UTC slots across
+  80 m–6 m (including 60 m `5.357 MHz` with `us-60m-vfo`), supports optional FC-50 /
+  inline ATU tuning and `>= 3.0:1` SWR protection, and auto-restores your exact QSO
+  VFO/mode/BFO on completion. **Simulator-only prototype; transmits — dummy-load SDR bench check required.**
 
 ## Separate MAIN experiment
 
@@ -308,7 +316,7 @@ conflict is declared, not that every combination has been tested.
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1232 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
-| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.7.0` | Simulator tested | MAIN: 78 | 0 | 0 | — | — |
+| [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 98 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 488, PANEL: 232 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
@@ -318,7 +326,7 @@ conflict is declared, not that every combination has been tested.
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 190 | 2 | 0 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 2692 | 2 | 12 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7703 | 14 | 8 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7716 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 948 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
@@ -331,7 +339,8 @@ conflict is declared, not that every combination has been tested.
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5775 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5788 | 92 | 112 | key-bus | modekeys |
+| [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 12719 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 854 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
@@ -390,6 +399,10 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-24` | `EX1924` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR BANDS` | `enum` | `CURRENT` | CURRENT, 40-10 EFHW, 40-10 ALL, 80-10 EFHW, 80-10 ALL, DAY HF, NIGHT HF, CUSTOM |
 | `19-25` | `EX1925` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR HOP` | `enum` | `SEQ STOP` | SEQ STOP, RAND STOP, SEQ SKIP, RAND SKIP |
 | `19-26` | `EX1926` | [`wspr-beacon`](wspr-beacon/patch.toml) | `WSPR TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
+| `19-27` | `EX1927` | [`sotamat`](sotamat/patch.toml) | `SMAT PWR` | `enum` | `5W` | 5W, 10W |
+| `19-28` | `EX1928` | [`sotamat`](sotamat/patch.toml) | `SMAT RPTS` | `enum` | `3 BURSTS` | 3 BURSTS, 2 BURSTS, 4 BURSTS, 1 BURST |
+| `19-29` | `EX1929` | [`sotamat`](sotamat/patch.toml) | `SMAT FREQ` | `enum` | `RANDOM` | RANDOM, 1000Hz, 1500Hz, 2000Hz, 2500Hz |
+| `19-30` | `EX1930` | [`sotamat`](sotamat/patch.toml) | `SMAT TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
 
 ### Modified stock menu items
 
@@ -422,6 +435,7 @@ Zero-based indexes in each [key table](key-bus/README.md).
 | [`quick-tune`](quick-tune/patch.toml) | — | — | — | — | — | — | 1 | — | — |
 | [`shift-multi`](shift-multi/patch.toml) | 1 | 1 | 1 | — | 0 | 2 | — | — | — |
 | [`softkey-pages`](softkey-pages/patch.toml) | — | — | — | — | 4 | 1 | 3 | — | — |
+| [`sotamat`](sotamat/patch.toml) | — | — | — | — | — | — | — | 5 | 1 |
 | [`swr-plot`](swr-plot/patch.toml) | — | — | — | — | — | — | — | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) | — | — | — | — | — | — | 0 | 1 | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | — | — | — | — | — | — | 6 | 3 | — |

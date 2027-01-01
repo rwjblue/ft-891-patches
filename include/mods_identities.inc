@@ -23,5 +23,7 @@
 	.asciz ",TOOL:MODE;"
 	.byte 0xa9
 	.asciz ",TOOL:WSPR;"
+	.byte 0xaa
+	.asciz ",TOOL:SMAT;"
 	.byte 0
 	.endm

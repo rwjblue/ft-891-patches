@@ -1,7 +1,7 @@
 name = "FT-891 MAIN Display Bus"
-version = "0.7.0"
+version = "0.8.0"
 bus_abi = 1
-note = "Included in MAIN firmware builds for dependent mods. Ordered callbacks on completed operating-screen frames; no standalone display changes. Tested only in simulation; not hardware validated."
+note = "Included in MAIN firmware builds for dependent mods. Ordered callbacks on completed operating-screen frames (base slots 0..7 at 0x44300..0x4431f plus extended slots 8..15 at 0x58e20..0x58e3f); no standalone display changes. Tested only in simulation; not hardware validated."
 
 [testing]
 status = "cpu"
@@ -9,7 +9,12 @@ status = "cpu"
 [[allocations.main_slots]]
 start = 0x44300
 end = 0x44320
-note = "Display Bus ABI 1. Eight dispatched callback slots (0x44300..0x4431f)."
+note = "Display Bus ABI 1. Base eight dispatched callback slots (0x44300..0x4431f)."
+
+[[allocations.main_slots]]
+start = 0x58e20
+end = 0x58e40
+note = "Display Bus ABI 1 (0.8.0+). Extended eight dispatched callback slots (0x58e20..0x58e3f, logical slots 8..15)."
 
 [target.main]
 release = "01-10"
@@ -18,7 +23,7 @@ release = "01-10"
 address = 0x44320
 sources = ["entry.s"]
 over = "erased"
-size = 78
+size = 98
 
 # panel_tx_send_operating: jsr memcmp_and_copy_short after staging the 0x20 frame
 [[target.main.hook]]
@@ -28,4 +33,5 @@ symbol = "_display_operating_frame"
 
 [target.main.symbols]
 display_slots = 0x44300
+display_slots_ext = 0x58e20
 memcmp_and_copy_short = 0x02a806

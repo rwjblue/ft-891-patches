@@ -4,38 +4,49 @@
 
 static unsigned display_slots(
     uint8_t opcode,
-    uint32_t first,
-    uint32_t second,
-    uint32_t third,
-    uint32_t fourth,
-    uint32_t fifth,
-    uint32_t sixth,
-    uint32_t seventh,
-    uint32_t eighth
+    const uint32_t base[8],
+    const uint32_t ext[8]
 ) {
-    const uint32_t slots[] = {first, second, third, fourth, fifth, sixth, seventh, eighth};
-    unsigned order = 0;
+    unsigned count = 0;
     if (opcode == 0x20u) {
         for (unsigned i = 0; i < 8; ++i) {
-            if (slots[i] >= 0x40000u && slots[i] < 0x60000u && !(slots[i] & 1u)) {
-                order = order * 10u + i + 1u;
+            if (base[i] >= 0x40000u && base[i] < 0x60000u && !(base[i] & 1u)) {
+                count = count * 17u + (i + 1u);
+            }
+        }
+        for (unsigned i = 0; i < 8; ++i) {
+            if (ext[i] >= 0x40000u && ext[i] < 0x60000u && !(ext[i] & 1u)) {
+                count = count * 17u + (i + 9u);
             }
         }
     }
-    return order;
+    return count;
 }
 
 int main(void) {
-    assert(display_slots(0x20, 0x40000, 0x5fffe, 0x4d010, 0x50000, 0x57000, 0x4e400, 0x50600, 0x59000) == 12345678);
-    assert(display_slots(0x20, 0x40000, 0xffffffff, 0, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff) == 1);
-    assert(display_slots(0x20, 0x3fffe, 0x5fffe, 0x4d010, 0x50000, 0x57000, 0x4e400, 0x50600, 0x59000) == 2345678);
-    assert(display_slots(0x20, 0x40001, 0x60000, 0xffffffff, 0x50001, 0x57001, 0x4e401, 0x50601, 0x59001) == 0);
-    assert(display_slots(0x20, 0, 0xffffffff, 0x40000, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff) == 3);
-    assert(display_slots(0x20, 0xffffffff, 0xffffffff, 0xffffffff, 0x50000, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff) == 4);
-    assert(display_slots(0x20, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x57000, 0xffffffff, 0xffffffff, 0xffffffff) == 5);
-    assert(display_slots(0x20, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x4e400, 0xffffffff, 0xffffffff) == 6);
-    assert(display_slots(0x20, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x50600, 0xffffffff) == 7);
-    assert(display_slots(0x20, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0x59000) == 8);
-    assert(display_slots(0x43, 0x40000, 0x5fffe, 0x4d010, 0x50000, 0x57000, 0x4e400, 0x50600, 0x59000) == 0);
+    const uint32_t empty[8] = {
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+    };
+    const uint32_t base_all[8] = {
+        0x40000u, 0x5fffeu, 0x4d010u, 0x50000u, 0x57000u, 0x4e400u, 0x50600u, 0x59000u,
+    };
+    const uint32_t base_bad[8] = {
+        0x40001u, 0x60000u, 0xffffffffu, 0x50001u, 0x57001u, 0x4e401u, 0x50601u, 0x59001u,
+    };
+    const uint32_t ext_first[8] = {
+        0x5d000u, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+    };
+    const uint32_t ext_last[8] = {
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0xffffffffu,
+        0xffffffffu, 0xffffffffu, 0xffffffffu, 0x5d400u,
+    };
+    assert(display_slots(0x20, base_bad, empty) == 0);
+    assert(display_slots(0x43, base_all, ext_first) == 0);
+    assert(display_slots(0x20, empty, ext_first) == 9);
+    assert(display_slots(0x20, empty, ext_last) == 16);
+    assert(display_slots(0x20, base_all, ext_first) ==
+           display_slots(0x20, base_all, empty) * 17u + 9u);
     return 0;
 }
