@@ -275,15 +275,15 @@ int main(void) {
         s.debounced_key_matrix[0] = 0x04u; /* A held down at long-hold */
         arm_from_softkey(&s, 0u);
         assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.dvs_play_calls == 0u);
-        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS && s.arm_hold_mask == 0x04u);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS && s.arm_hold_active == 1u);
         /* Holding A after refusal does not clear PB OFF prematurely */
         vmr_lifecycle(&s, VMR_EVENT_TICK);
         assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 1u);
-        /* Releasing A clears arm_hold_mask while keeping PB OFF visible */
+        /* Releasing A clears arm_hold_active while keeping PB OFF visible */
         s.debounced_key_matrix[0] = 0x00u;
         assert(vmr_modal_key(&s, VMR_KEY_A, 5u) == 0u); /* final release passes without clearing */
         vmr_lifecycle(&s, VMR_EVENT_TICK);
-        assert(s.arm_hold_mask == 0u && s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 2u);
+        assert(s.arm_hold_active == 0u && s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 2u);
         {
             uint8_t frame[183];
             init_op_frame(frame, 0x00u, "      ");
@@ -552,10 +552,10 @@ int main(void) {
         /* Holding A after confirmation must NOT cancel repeat */
         vmr_lifecycle(&s, VMR_EVENT_TICK);
         assert(s.state == VMR_STATE_REQUEST_START);
-        /* Releasing A clears arm_hold_mask without cancelling */
+        /* Releasing A clears arm_hold_active without cancelling */
         s.debounced_key_matrix[0] = 0x00u;
         vmr_lifecycle(&s, VMR_EVENT_TICK);
-        assert(s.state == VMR_STATE_REQUEST_START && s.arm_hold_mask == 0u);
+        assert(s.state == VMR_STATE_REQUEST_START && s.arm_hold_active == 0u);
         /* Pressing B (e.g. bound to Menu/MODS in softkey-pages slot 3) cancels on tick */
         s.debounced_key_matrix[0] = 0x08u;
         vmr_lifecycle(&s, VMR_EVENT_TICK);
@@ -638,6 +638,130 @@ int main(void) {
         assert((frame[8] & 0x14u) == 0x04u && memcmp(&frame[163], "RPT TX", 6) == 0);
     }
 
-    puts("voice-memory-repeat host C tests: 11/11 passed");
+    /* 12. FH-2 remote keypad 1..5 (0x10..0x14): short=once, long=repeat, byte-2 hold mask,
+     *     cross-surface cancel, PB OFF hold, and stock pass-throughs (MEM, direct freq, CW, other FH-2) */
+    {
+        /* Standalone FH-2 works for all 5 channels even with A/B/C bound to non-CH functions */
+        for (uint8_t ch = 0u; ch < 5u; ++ch) {
+            vmr_state_t s = idle_ssb_radio();
+            uint8_t key = (uint8_t)(VMR_KEY_FH2_1 + ch);
+            uint8_t bit = (uint8_t)(1u << ch);
+            s.soft_key_assignments[0] = 0u; /* TNR */
+            s.soft_key_assignments[1] = 1u; /* VOX */
+            s.soft_key_assignments[2] = 3u; /* MON */
+
+            /* Short tap -> stock one-shot on release */
+            assert(vmr_modal_key(&s, key, 0u) == 1u);
+            assert(s.oneshot_calls == 0u && s.dvs_play_calls == 0u);
+            assert(vmr_modal_key(&s, key, 1u) == 1u);
+            assert(s.oneshot_calls == 1u && s.last_oneshot_ch == ch && s.state == VMR_STATE_IDLE);
+
+            /* Second press while stock one-shot active -> pass through to stop immediately */
+            s.dvs_dsp_ack_flags = 0x80u;
+            assert(vmr_modal_key(&s, key, 0u) == 0u);
+            s.dvs_dsp_ack_flags = 0x00u;
+
+            /* Long hold -> arms repeat; holding FH-2 bit in byte 2 stays armed across ticks */
+            s.debounced_key_matrix[2] = bit;
+            assert(vmr_modal_key(&s, key, 0u) == 1u);
+            assert(vmr_modal_key(&s, key, 2u) == 1u);
+            assert(s.state == VMR_STATE_REQUEST_START && s.channel == ch);
+            assert(s.arm_hold_active == 1u && s.dvs_play_calls == 1u && s.last_play_ch == ch);
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_REQUEST_START && s.arm_hold_active == 1u);
+
+            /* Pressing a second key while FH-2 key still held cancels immediately */
+            s.debounced_key_matrix[0] = 0x04u; /* front-panel A */
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
+
+            /* Re-arm, release FH-2 key -> clears arm_hold_active, stays armed; re-tap cancels & consumes */
+            s.debounced_key_matrix[0] = 0x00u;
+            s.debounced_key_matrix[2] = bit;
+            assert(vmr_modal_key(&s, key, 0u) == 1u);
+            assert(vmr_modal_key(&s, key, 2u) == 1u);
+            s.debounced_key_matrix[2] = 0x00u;
+            vmr_lifecycle(&s, VMR_EVENT_TICK);
+            assert(s.state == VMR_STATE_REQUEST_START && s.arm_hold_active == 0u);
+            assert(vmr_modal_key(&s, key, 0u) == 1u);
+            assert(s.state == VMR_STATE_IDLE && s.oneshot_calls == 1u);
+        }
+
+        /* Cross-surface cancel: arm on FH-2 1 (CH1), tap front-panel [A]=CH1 -> consumes cleanly;
+         * arm on front-panel [A]=CH1, tap FH-2 1 -> consumes cleanly;
+         * arm on FH-2 1 (CH1), tap FH-2 2 (CH2) -> cancels and passes through! */
+        vmr_state_t s = idle_ssb_radio();
+        s.soft_key_assignments[0] = VMR_FLIST_CH1;
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 1u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 2u) == 1u);
+        assert(s.state == VMR_STATE_REQUEST_START && s.channel == 0u);
+        assert(vmr_modal_key(&s, VMR_KEY_A, 0u) == 1u);
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u && s.oneshot_calls == 0u);
+
+        s = idle_ssb_radio();
+        s.soft_key_assignments[0] = VMR_FLIST_CH1;
+        arm_from_softkey(&s, 0u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 1u);
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u && s.oneshot_calls == 0u);
+
+        s = idle_ssb_radio();
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 1u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 2u) == 1u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_2, 0u) == 0u); /* different channel passes through */
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
+
+        /* FH-2 long-hold with PB OFF keeps PB OFF banner alive while FH-2 key stays held */
+        s = idle_ssb_radio();
+        s.ssb_mode_option_flags = 0x00u;
+        s.debounced_key_matrix[2] = 0x08u; /* FH-2 button 4 (0x13) */
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_4, 0u) == 1u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_4, 2u) == 1u);
+        assert(s.state == VMR_STATE_IDLE && s.error_beeps == 1u && s.dvs_play_calls == 0u);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS && s.arm_hold_active == 1u);
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 1u && s.arm_hold_active == 1u);
+        s.debounced_key_matrix[2] = 0x00u;
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.notice_ticks == VMR_PB_OFF_NOTICE_TICKS - 2u && s.arm_hold_active == 0u);
+
+        /* Direct frequency entry (quick_dial_rounding_flags bit 6 = 0x40):
+         * FH-2 1..5 passes straight through to stock, and entering direct freq aborts armed repeat. */
+        s = idle_ssb_radio();
+        s.quick_dial_rounding_flags = FT891_GUARD_DIRECT_FREQ;
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 0u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_5, 0u) == 0u);
+        assert(ft891_key_resolve_flist_id(VMR_KEY_FH2_1, s.soft_key_assignments, s.quick_dial_rounding_flags) == FT891_FLIST_NONE);
+
+        s = idle_ssb_radio();
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 1u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 2u) == 1u);
+        s.quick_dial_rounding_flags = FT891_GUARD_DIRECT_FREQ;
+        vmr_lifecycle(&s, VMR_EVENT_TICK);
+        assert(s.state == VMR_STATE_IDLE && s.dvs_stop_calls == 1u);
+
+        /* FH-2 MEM recording (dvs_status_flags bit 6), CW mode, and other FH-2 keys pass through */
+        s = idle_ssb_radio();
+        s.dvs_status_flags = 0x40u;
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 0u);
+
+        s = idle_ssb_radio();
+        s.operating_mode = 2u; /* CW-L */
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_1, 0u) == 0u);
+
+        s = idle_ssb_radio();
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_MEM, 0u) == 0u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_ENT, 0u) == 0u);
+        assert(vmr_modal_key(&s, VMR_KEY_FH2_DEC, 0u) == 0u);
+
+        /* Defensive check: ft891_key_any_other_down_32 handles out-of-range key >= 32 fail-closed */
+        uint8_t m[4] = { 0u, 0u, 0u, 0x80u };
+        uint8_t act = 1u;
+        assert(ft891_key_any_other_down_32(m, 32u, &act) == 0x80u && act == 0u);
+        /* Valid key 31 (byte 3 bit 7) is masked when held */
+        act = 1u;
+        assert(ft891_key_any_other_down_32(m, 31u, &act) == 0u && act == 1u);
+    }
+
+    puts("voice-memory-repeat host C tests: 12/12 passed");
     return 0;
 }

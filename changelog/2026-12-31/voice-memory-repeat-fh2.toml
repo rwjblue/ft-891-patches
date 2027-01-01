@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+mods = ["voice-memory-repeat"]
+summary = "Support press-and-hold SSB voice-memory CQ repeat directly from Yaesu FH-2 remote keypad buttons `1`–`5` in `voice-memory-repeat` `1.5.0` (without needing `CH1`–`CH5` assigned to front-panel `[A]`/`[B]`/`[C]`), with short tap playing once, ~1 s hold repeating per Menu `19-18 VMR DELAY` / `19-19 VMR REPEATS` (or showing the ~1.5 s `PB OFF` banner while held if `PB` is OFF), full 32-key hold masking, clean cross-surface stop between FH-2 `1`–`5` and `[A]`/`[B]`/`[C]` bound to the same channel, and full stock pass-through for FH-2 `MEM` recording, direct frequency entry, and CW memory keyer playback. Simulator tested with real `AN5` (`REM` jack) ADC ladder input — physical FH-2 bench verification pending."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/388"]

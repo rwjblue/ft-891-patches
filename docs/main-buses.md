@@ -269,6 +269,9 @@ Implementation invariants across the buses:
 - `function-pages` (`FPA1` at `0x49020`) dispatches `SHORTCUT` (`r0l == 8`) via `jsr @er2` and opens child pickers (`0x5047` `PG`, e.g. `PROFL`) or previews (`0x5056` `PV`, e.g. `PLOT`) directly when returned, and enables `CLAR` (`BIND MODS`) whenever any of `SKA1`/`SKA2`, `FBM1`, or `FKM2` is present.
 - `menu-favorites` (`FBM1`) and `shift-multi` (`FKM2`) resolve `MODS` labels, preview text, recall, and CAT `FK` v1 dynamic actions directly against `FPA1` using the shared `include/mods_identities.inc` table so `MODS` shortcuts work even when `softkey-pages` is not installed.
 - `tx-bus` (`0.7+`) and `swr-sweep` (`0.6+`) accept Shift-chord starts (`F+A`, `F+B`, `F+C`, `F+MULTI`) alongside plain `A`/`B`/`C` and track a monotonically-narrowing held-key chord mask until release so releasing `F` and the second key in either order never aborts the request while any third key or re-press cancels immediately.
+- Shared `include/key_action.inc` (and C99 mirror `include/key_action.h`) provides two source-included helpers so patches never hardcode key-matrix byte-0 masks or duplicate surface mappings without bumping `key-bus` ABI:
+  - `KEY_RESOLVE_FLIST_ID`: resolves physical key codes (`0..31`) on a clean operating screen (after earlier `modal_key` overrides such as `softkey-pages`) to stock F-LIST function IDs (`[A]/[B]/[C]` `2/3/5` → `soft_key_assignments[0..2]`; FH-2 `1`–`5` `0x10..0x14` → `CH1`–`CH5` `25..29` guarded by `RX_GUARD_DIRECT_FREQ` on `quick_dial_rounding_flags` bit 6).
+  - `KEY_ANY_OTHER_DOWN_32`: masks a held arming key code (`0..31`) across all four bytes of `debounced_key_matrix[0..3]` (`0xFF2410..0xFF2413`) and clears its active flag once released.
 
 ## Migration gates
 

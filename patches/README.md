@@ -352,7 +352,7 @@ conflict is declared, not that every combination has been tested.
 | [`us-60m-vfo`](us-60m-vfo/patch.toml) · [test](us-60m-vfo/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 592 | 0 | 0 | badge-bus | — |
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
-| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.4.0` | Simulator tested | MAIN: 3140 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
+| [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.5.0` | Simulator tested | MAIN: 3220 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
 | [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 15856 | 192 | 26 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 
 ### MAIN bus consumers

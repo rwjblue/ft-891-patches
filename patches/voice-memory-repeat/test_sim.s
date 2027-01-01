@@ -22,6 +22,7 @@
 	.global dvs_channel_state, keyer_or_dvs_sel_ch, atas_active_and_tx_flags
 	.global wait_tuner_flags, scan_status_flags, swr_display_flags
 	.global tuner_active_flags, vfo_temp_and_tx_flags, soft_key_assignments
+	.global quick_dial_rounding_flags
 	.global debounced_key_matrix, rx_busy_flags, apo_and_mem_banner_flags
 
 vmr_ram:                 .space 22
@@ -64,6 +65,7 @@ scan_status_flags:       .space 1
 swr_display_flags:       .space 1
 tuner_active_flags:      .space 1
 vfo_temp_and_tx_flags:   .space 1
+quick_dial_rounding_flags:.space 1
 rx_busy_flags:           .space 1
 apo_and_mem_banner_flags:.space 1
 soft_key_assignments:    .space 3
@@ -224,6 +226,7 @@ setup_idle:
 	mov.b	r0l, @atas_active_and_tx_flags:24
 	mov.b	r0l, @tuner_active_flags:24
 	mov.b	r0l, @vfo_temp_and_tx_flags:24
+	mov.b	r0l, @quick_dial_rounding_flags:24
 	mov.b	r0l, @rx_busy_flags:24
 	mov.b	r0l, @apo_and_mem_banner_flags:24
 	mov.b	r0l, @soft_key_assignments:24
@@ -1069,6 +1072,163 @@ _main:
 	mov.w	#0x0202, r0
 	jsr	@_vmr_modal_key:24
 	mov.b	@(vmr_ram+21:24), r0l
+	bne	.Lfail:16
+
+	; 5g. FH-2 keypad 1..5 (0x10..0x14): short=one-shot, long=repeat without CH on A/B/C,
+	;     byte-2 32-key hold mask, cross-surface cancel (FH-2 <-> A), PB OFF hold,
+	;     and pass-throughs (direct freq, MEM record, CW mode, other FH-2 keys)
+	jsr	@setup_idle:24
+	; A/B/C left at 0 (TNR) — FH-2 1 (0x10) short tap still triggers CH1 one-shot
+	mov.w	#0x0010, r0
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.w	#0x0110, r0
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@stub_oneshot_calls:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@stub_last_oneshot_ch:24, r0l
+	bne	.Lfail:16			; CH1 (0)
+
+	; FH-2 5 (0x14) long-hold arms CH5 (4) with byte-2 bit 4 (0x10) held
+	mov.b	#0x10, r0l
+	mov.b	r0l, @debounced_key_matrix+2:24
+	mov.w	#0x0014, r0
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.w	#0x0214, r0
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l				; REQ_START
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+3:24), r0l
+	cmp.b	#4, r0l				; CH5
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+20:24), r0l
+	cmp.b	#1, r0l				; arm_hold_active == 1
+	bne	.Lfail:16
+	; Still holding FH-2 5 on tick -> stays armed (byte-2 hold mask works!)
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	; Release FH-2 5 -> clears arm_hold_active, stays armed
+	sub.b	r0l, r0l
+	mov.b	r0l, @debounced_key_matrix+2:24
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+20:24), r0l
+	bne	.Lfail:16
+	; Cross-surface cancel: [A] bound to CH5 (29) cancels FH-2 5 repeat & consumes with click!
+	mov.b	#29, r0l
+	mov.b	r0l, @soft_key_assignments:24
+	mov.b	@stub_click_beeps:24, r0l
+	mov.b	r0l, @stub_cycles:24
+	mov.w	#0x0002, r0			; press A
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l				; consumed!
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+2:24), r0l
+	bne	.Lfail:16			; IDLE
+	mov.b	@stub_oneshot_calls:24, r0l
+	cmp.b	#1, r0l				; NO extra one-shot!
+	bne	.Lfail:16
+	mov.b	@stub_cycles:24, r0h
+	inc.b	r0h
+	mov.b	@stub_click_beeps:24, r0l
+	cmp.b	r0h, r0l			; click beep played
+	bne	.Lfail:16
+
+	; Reverse cross-surface cancel: arm on [A]=CH5 (29), tap FH-2 5 (0x14) -> consumes cleanly
+	mov.w	#0x0002, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0202, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.w	#0x0014, r0			; press FH-2 5
+	jsr	@_vmr_modal_key:24
+	cmp.b	#1, r0l				; consumed!
+	bne	.Lfail:16
+	mov.b	@(vmr_ram+2:24), r0l
+	bne	.Lfail:16
+
+	; FH-2 PB OFF refusal stays visible while holding FH-2 2 (0x11 -> byte-2 bit 1 = 0x02)
+	jsr	@setup_idle:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @ssb_mode_option_flags:24	; PB OFF
+	mov.b	#0x02, r0l
+	mov.b	r0l, @debounced_key_matrix+2:24
+	mov.w	#0x0011, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0211, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+21:24), r0l
+	cmp.b	#150, r0l
+	bne	.Lfail:16
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24		; still holding FH-2 2 -> decrements to 149, not cleared
+	mov.b	@(vmr_ram+21:24), r0l
+	cmp.b	#149, r0l
+	bne	.Lfail:16
+
+	; Direct frequency entry (quick_dial_rounding_flags bit 6 = 0x40):
+	; FH-2 1 passes through when idle, and aborts repeat if set while armed
+	jsr	@setup_idle:24
+	mov.b	#0x40, r0l
+	mov.b	r0l, @quick_dial_rounding_flags:24
+	mov.w	#0x0010, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	r0l, r0l
+	bne	.Lfail:16			; must pass through (0)
+	sub.b	r0l, r0l
+	mov.b	r0l, @quick_dial_rounding_flags:24
+	mov.w	#0x0010, r0
+	jsr	@_vmr_modal_key:24
+	mov.w	#0x0210, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	@(vmr_ram+2:24), r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	#0x40, r0l
+	mov.b	r0l, @quick_dial_rounding_flags:24
+	mov.b	#1, r0l
+	jsr	@_vmr_lifecycle:24
+	mov.b	@(vmr_ram+2:24), r0l
+	bne	.Lfail:16			; aborted cleanly
+
+	; MEM recording armed (dvs_status_flags = 0x40), CW mode, and FH-2 MEM (0x15) pass through
+	jsr	@setup_idle:24
+	mov.b	#0x40, r0l
+	mov.b	r0l, @dvs_status_flags:24
+	mov.w	#0x0010, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	r0l, r0l
+	bne	.Lfail:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @dvs_status_flags:24
+	mov.b	#2, r0l				; CW-L
+	mov.b	r0l, @operating_mode:24
+	mov.w	#0x0010, r0
+	jsr	@_vmr_modal_key:24
+	mov.b	r0l, r0l
+	bne	.Lfail:16
+	mov.b	#1, r0l				; USB
+	mov.b	r0l, @operating_mode:24
+	mov.w	#0x0015, r0			; FH-2 MEM
+	jsr	@_vmr_modal_key:24
+	mov.b	r0l, r0l
 	bne	.Lfail:16
 
 	; 6. Check ER4/ER5/SP preservation

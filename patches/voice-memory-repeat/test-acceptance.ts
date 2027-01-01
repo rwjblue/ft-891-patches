@@ -27,6 +27,7 @@ const VMR_STATE = VMR_RAM + 2;
 const VMR_CH = VMR_RAM + 3;
 const VMR_PENDING_PRESS = VMR_RAM + 4;
 const VMR_REPEATS_REM = VMR_RAM + 12;
+const VMR_ARM_HOLD_ACTIVE = VMR_RAM + 20;
 const VMR_FRAM_ADDR = 0x5ecc;
 
 const VMR_REPEATS_INF = 0xff;
@@ -46,9 +47,34 @@ const VMR_STATE_PLAYING = 2;
 const VMR_STATE_LISTEN = 4;
 
 const MOX_FLAGS = 0xff2018;
+const QUICK_DIAL_ROUNDING_FLAGS = 0xff201c;
+const DVS_STATUS_FLAGS = 0xff2040;
+const DEBOUNCED_KEY_MATRIX_B2 = 0xff2412;
 const DVS_CH_STATE = 0xff2e9c;
 const TX_RX_SEQ = 0xff23fc;
 const PANEL_GRID = 0xff2a19;
+
+/**
+ * Clean-room midpoint 8-bit ADC codes for the 12-button FH-2 remote keypad
+ * resistor ladder on MAIN AN5 (REM jack; 0 = idle / released).
+ */
+const FH2_ADC = {
+  "1": 44,
+  "2": 57,
+  "3": 72,
+  "4": 87,
+  "5": 106,
+  MEM: 120,
+  LEFT: 134,
+  UP: 151,
+  RIGHT: 168,
+  DN: 183,
+  ENT: 196,
+  DEC: 212,
+} as const;
+
+type Fh2Button = keyof typeof FH2_ADC;
+type Fh2MemButton = "1" | "2" | "3" | "4" | "5";
 
 const BADGE_RP1 = Uint8Array.from([0xc0, 0x52, 0x50, 0x31]); // "\xc0RP1"
 const BADGE_RP2 = Uint8Array.from([0xc0, 0x52, 0x50, 0x32]); // "\xc0RP2"
@@ -240,6 +266,80 @@ class VoiceRepeatHelpers extends RadioTestCase {
       timeoutMs: 600,
       pollMs: 20,
       description: "DVS TX keyed",
+    });
+    assert.equal(this.u8(VMR_CH), expectedCh);
+    return this.dvsCmdsSince(before);
+  }
+
+  protected fh2Down(button: Fh2Button): void {
+    assert.equal(
+      typeof this.sim.setRemAdc,
+      "function",
+      "RadioSim.setRemAdc (ft891-sim >= 0.5.0) is required for FH-2 tests",
+    );
+    this.sim.setRemAdc!(FH2_ADC[button]);
+  }
+
+  protected fh2Up(): void {
+    this.sim.setRemAdc!(0);
+  }
+
+  protected tapFh2(
+    button: Fh2Button,
+    options: { holdMs?: number; settleMs?: number } = {},
+  ): void {
+    const holdMs = options.holdMs ?? 150;
+    const settleMs = options.settleMs ?? 260;
+    this.fh2Down(button);
+    try {
+      this.sim.stepMs(holdMs);
+    } finally {
+      this.fh2Up();
+    }
+    if (settleMs > 0) this.sim.stepMs(settleMs);
+  }
+
+  protected holdFh2<T>(
+    button: Fh2Button,
+    fn: () => T,
+    options: { holdMs?: number; releaseSettleMs?: number } = {},
+  ): T {
+    const holdMs = options.holdMs ?? 1300;
+    const releaseSettleMs = options.releaseSettleMs ?? 260;
+    this.fh2Down(button);
+    try {
+      if (holdMs > 0) this.sim.stepMs(holdMs);
+      return fn();
+    } finally {
+      this.fh2Up();
+      if (releaseSettleMs > 0) this.sim.stepMs(releaseSettleMs);
+    }
+  }
+
+  protected longHoldFh2(
+    button: Fh2Button,
+    options: { holdMs?: number; settleMs?: number } = {},
+  ): void {
+    this.holdFh2(button, () => {}, {
+      holdMs: options.holdMs ?? 1300,
+      releaseSettleMs: options.settleMs ?? 260,
+    });
+  }
+
+  /** Long-hold FH-2 keypad button 1..5 until PLAYING (no A/B/C binding needed). */
+  protected armFh2Repeat(button: Fh2MemButton, expectedCh: number): number[] {
+    const before = this.sim.dspSummary().cmdCount;
+    this.longHoldFh2(button, { holdMs: 1300, settleMs: 300 });
+    this.assertOnOperatingScreen();
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_PLAYING, {
+      timeoutMs: 600,
+      pollMs: 20,
+      description: `voice-memory-repeat on FH-2 ${button} entered PLAYING`,
+    });
+    this.waitUntil(() => this.u8(TX_RX_SEQ) === 3 && (this.u8(MOX_FLAGS) & 0x10) !== 0, {
+      timeoutMs: 600,
+      pollMs: 20,
+      description: "DVS TX keyed from FH-2",
     });
     assert.equal(this.u8(VMR_CH), expectedCh);
     return this.dvsCmdsSince(before);
@@ -844,6 +944,228 @@ export class VoiceMemoryRepeatAcceptance extends VoiceRepeatHelpers {
       { fb: txFb, label: "TX (RPT TX)" },
       { fb: listenFb, label: `Listen (${listenBanner.text})` },
     ]);
+  }
+
+  test_fh2_short_tap_oneshot_and_stop_without_softkey_assignment(): void {
+    this.setupUsbSimplex(5);
+    this.sim.setDvsPlayback(2000);
+    // Leave A/B/C at factory defaults (no CH1..CH5 assigned to soft keys).
+    assert.notEqual(this.u8(0xff8cee), 25);
+
+    // Short tap FH-2 button 1 -> plays CH1 once on release via stock DVS.
+    const before1 = this.sim.dspSummary().cmdCount;
+    this.tapFh2("1", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(before1).includes(0x2064), "expected CH1 DVS play cmd");
+    this.waitUntil(() => this.u8(TX_RX_SEQ) === 3, {
+      timeoutMs: 600,
+      pollMs: 20,
+      description: "FH-2 1 short-tap TX active",
+    });
+
+    // Second tap of FH-2 button 1 while playing passes straight through to stop immediately.
+    const beforeStop = this.sim.dspSummary().cmdCount;
+    this.tapFh2("1", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(beforeStop).includes(0x0000), "expected immediate DVS stop");
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+
+    // Short tap FH-2 button 5 -> plays CH5 once.
+    const before5 = this.sim.dspSummary().cmdCount;
+    this.tapFh2("5", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.ok(this.dvsCmdsSince(before5).includes(0x2464), "expected CH5 DVS play cmd");
+    this.tapFh2("5", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    this.assertWdtHealthy();
+  }
+
+  test_fh2_long_hold_repeat_byte2_hold_mask_and_cross_surface_cancel(): void {
+    this.setupUsbSimplex(1);
+    this.sim.setDvsPlayback(900);
+    assert.equal(this.sim.remAdc!(), 0);
+
+    // 1. Hold FH-2 button 3 (CH3, byte-2 bit 2 = 0x04) past 1 s and KEEP IT HELD across
+    //    25+ lifecycle ticks to prove the 32-key hold mask does not falsely cancel!
+    const beforeArm = this.sim.dspSummary().cmdCount;
+    this.holdFh2(
+      "3",
+      () => {
+        this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_PLAYING, {
+          timeoutMs: 600,
+          pollMs: 20,
+          description: "FH-2 3 entered PLAYING while still held",
+        });
+        assert.notEqual(
+          this.u8(DEBOUNCED_KEY_MATRIX_B2) & 0x04,
+          0,
+          "expected FH-2 3 bit still down in debounced_key_matrix[2]",
+        );
+        assert.equal(this.u8(VMR_ARM_HOLD_ACTIVE), 1);
+        assert.equal(this.u8(VMR_CH), 2);
+        // Stay held across 250 ms (25 lifecycle ticks): must stay armed & show RPT TX!
+        this.advance(250);
+        assert.equal(this.u8(VMR_STATE), VMR_STATE_PLAYING);
+        assert.equal(this.u8(VMR_ARM_HOLD_ACTIVE), 1);
+        this.assertTopRightBanner("RPT TX");
+      },
+      { holdMs: 1300, releaseSettleMs: 120 },
+    );
+    assert.ok(this.dvsCmdsSince(beforeArm).includes(0x2264), "expected CH3 initial play");
+    // Release cleared arm_hold_active while staying armed.
+    assert.equal(this.u8(VMR_ARM_HOLD_ACTIVE), 0);
+
+    // Wait for cycle 1 EOF -> LISTEN -> automatic cycle 2 repeat on CH3.
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "FH-2 repeat entered LISTEN",
+    });
+    const beforeCycle2 = this.sim.dspSummary().cmdCount;
+    this.waitUntil(
+      () => this.u8(VMR_STATE) === VMR_STATE_PLAYING && this.dvsCmdsSince(beforeCycle2).includes(0x2264),
+      {
+        timeoutMs: 2200,
+        pollMs: 20,
+        description: "FH-2 repeat triggered 2nd CH3 play automatically",
+      },
+    );
+
+    // Tapping FH-2 3 again cancels cleanly without re-triggering one-shot.
+    const beforeTapCancel = this.sim.dspSummary().cmdCount;
+    this.tapFh2("3", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    const cancelCmds = this.dvsCmdsSince(beforeTapCancel);
+    assert.ok(cancelCmds.includes(0x0200), "expected CH3 DVS stop (0x0200) on FH-2 3 cancel");
+    assert.equal(cancelCmds.includes(0x2264), false, "cancel tap must not re-trigger CH3 one-shot");
+
+    // 2. Cross-surface cancel: assign CH1 to [A], arm on FH-2 1, tap [A] during LISTEN ->
+    //    cancels cleanly with zero one-shot re-trigger.
+    this.setupUsbSimplex(5);
+    this.assignChToSoftkey("CH1", "A");
+    this.sim.setDvsPlayback(600);
+    this.armFh2Repeat("1", 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "FH-2 1 entered LISTEN before cross-surface [A] cancel",
+    });
+    const beforeCrossA = this.sim.dspSummary().cmdCount;
+    this.tap("A", { holdMs: 120, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.deepEqual(
+      this.dvsCmdsSince(beforeCrossA),
+      [],
+      "tapping [A]=CH1 while armed on FH-2 1 must stop cleanly without re-triggering one-shot",
+    );
+
+    // 3. Reverse cross-surface cancel: arm on front-panel [A]=CH1, tap FH-2 1 during LISTEN ->
+    //    cancels cleanly with zero one-shot re-trigger.
+    this.armSoftkeyRepeat("A", 0);
+    this.waitUntil(() => this.u8(VMR_STATE) === VMR_STATE_LISTEN, {
+      timeoutMs: 1500,
+      pollMs: 20,
+      description: "[A] entered LISTEN before cross-surface FH-2 1 cancel",
+    });
+    const beforeCrossFh2 = this.sim.dspSummary().cmdCount;
+    this.tapFh2("1", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.deepEqual(
+      this.dvsCmdsSince(beforeCrossFh2),
+      [],
+      "tapping FH-2 1 while armed on [A]=CH1 must stop cleanly without re-triggering one-shot",
+    );
+
+    // 4. Another FH-2 button (DEC) also cancels armed repeat immediately.
+    this.armFh2Repeat("2", 1);
+    this.tapFh2("DEC", { holdMs: 150, settleMs: 300 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    this.assertWdtHealthy();
+  }
+
+  test_fh2_pb_off_hold_keeps_banner_alive_and_zero_rf(): void {
+    this.setupUsbSimplex(5, { pbOn: false });
+    assert.equal(this.u8(0xff207a) & 0x02, 0);
+
+    const before = this.sim.dspSummary().cmdCount;
+    this.holdFh2(
+      "2",
+      () => {
+        // Still holding FH-2 2 (byte-2 bit 1 = 0x02) across 25+ lifecycle ticks:
+        // PB OFF notice must stay visible and zero RF must occur.
+        assert.notEqual(this.u8(DEBOUNCED_KEY_MATRIX_B2) & 0x02, 0);
+        assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+        assert.equal(this.u8(VMR_ARM_HOLD_ACTIVE), 1);
+        assert.ok(this.u8(VMR_NOTICE_TICKS) > 100);
+        this.advance(250);
+        assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+        assert.ok(this.u8(VMR_NOTICE_TICKS) > 50, "PB OFF notice must stay alive while holding FH-2 2");
+        this.assertTopRightBanner("PB OFF");
+      },
+      { holdMs: 1300, releaseSettleMs: 120 },
+    );
+    assert.equal(this.u8(VMR_ARM_HOLD_ACTIVE), 0);
+    assert.equal(this.u8(TX_RX_SEQ), 0);
+    assert.deepEqual(this.dvsCmdsSince(before), []);
+
+    // Wait for natural ~1.5 s expiry.
+    this.advance(1600);
+    assert.equal(this.u8(VMR_NOTICE_TICKS), 0);
+    this.assertNoTopRightBanner();
+    this.assertWdtHealthy();
+  }
+
+  test_fh2_stock_passthroughs_mem_record_direct_freq_and_cw(): void {
+    this.setupUsbSimplex(5);
+
+    // 1. FH-2 MEM + 1 recording passes through to stock (dvs_status_flags & 0xC0).
+    const beforeRec = this.sim.dspSummary().cmdCount;
+    this.tapFh2("MEM", { holdMs: 150, settleMs: 250 });
+    assert.notEqual(this.u8(DVS_STATUS_FLAGS) & 0x40, 0, "expected FH-2 MEM to arm DVS record");
+    this.tapFh2("1", { holdMs: 150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(VMR_PENDING_PRESS), 0);
+    assert.ok(
+      this.dvsCmdsSince(beforeRec).includes(0x3000),
+      "expected FH-2 MEM + 1 to send stock DVS record command (0x3000)",
+    );
+    // Cancel/exit record mode cleanly via MEM.
+    this.tapFh2("MEM", { holdMs: 150, settleMs: 250 });
+    if ((this.u8(DVS_STATUS_FLAGS) & 0xc0) !== 0) {
+      this.tapFh2("MEM", { holdMs: 150, settleMs: 250 });
+    }
+    assert.equal(this.u8(DVS_STATUS_FLAGS) & 0xc0, 0);
+
+    // 2. Direct frequency entry via FH-2 ENT + digits 1..5 + ENT passes through to stock.
+    this.cat("FA014200000;", { waitMs: 120 });
+    const beforeDf = this.sim.dspSummary().cmdCount;
+    this.tapFh2("ENT", { holdMs: 150, settleMs: 250 });
+    assert.notEqual(
+      this.u8(QUICK_DIAL_ROUNDING_FLAGS) & 0x40,
+      0,
+      "expected FH-2 ENT to enter direct frequency entry (0xFF201C bit 6)",
+    );
+    // Enter 14.235 MHz using FH-2 digits 1, 4, 2, 3, 5, DN (0), DN (0), ENT!
+    for (const btn of ["1", "4", "2", "3", "5", "DN", "DN", "ENT"] as const) {
+      this.tapFh2(btn, { holdMs: 150, settleMs: 180 });
+    }
+    assert.equal(this.u8(QUICK_DIAL_ROUNDING_FLAGS) & 0x40, 0, "expected direct freq entry committed");
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.deepEqual(this.dvsCmdsSince(beforeDf), [], "direct freq entry must emit zero DVS cmds");
+    this.assertCat("FA;", "FA014235000;");
+
+    // 3. CW mode: FH-2 1 passes straight through to stock CW memory keyer (zero VMR intercept).
+    this.cat("MD03;", { waitMs: 120 });
+    const beforeCw = this.sim.dspSummary().cmdCount;
+    this.tapFh2("1", { holdMs: 150, settleMs: 250 });
+    assert.equal(this.u8(VMR_STATE), VMR_STATE_IDLE);
+    assert.equal(this.u8(VMR_PENDING_PRESS), 0);
+    assert.deepEqual(this.dvsCmdsSince(beforeCw), [], "CW mode FH-2 1 must not trigger SSB DVS");
+    this.assertWdtHealthy();
   }
 }
 
