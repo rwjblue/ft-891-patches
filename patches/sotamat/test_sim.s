@@ -103,6 +103,9 @@ mock_ext_tuner_st:		.byte	0
 mock_ext_abort_cnt:		.byte	0
 mock_dds_prog_cnt:		.word	0
 mock_dds_bus_cnt:		.word	0
+mock_last_freq0:		.long	0x003293a2
+mock_last_freq1:		.long	0x003293a2
+mock_active_glitch:		.byte	0
 mock_cat_err_cnt:		.byte	0
 mock_cat_reply_len:		.byte	0
 mock_menu_fmt:			.space	12, 0
@@ -188,6 +191,30 @@ port_a_select_dds_bus:
 	rts
 
 dds_program_2nd_3rd_lo:
+	; Enforce zero live-register mutation before PH3 toggles:
+	;   PH3 == 1 (FSELECT = 0 -> FREQ0 active): dds_2nd_lo_word must equal mock_last_freq0
+	;   PH3 == 0 (FSELECT = 1 -> FREQ1 active): dds_3rd_lo_word must equal mock_last_freq1
+	btst	#3, @io_phdr:24
+	beq	.Ldp_chk_f1:8
+	mov.l	@dds_2nd_lo_word:24, er0
+	mov.l	@mock_last_freq0:24, er1
+	cmp.l	er1, er0
+	beq	.Ldp_ok:8
+	bra	.Ldp_glitch:8
+.Ldp_chk_f1:
+	mov.l	@dds_3rd_lo_word:24, er0
+	mov.l	@mock_last_freq1:24, er1
+	cmp.l	er1, er0
+	beq	.Ldp_ok:8
+.Ldp_glitch:
+	mov.b	@mock_active_glitch:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @mock_active_glitch:24
+.Ldp_ok:
+	mov.l	@dds_2nd_lo_word:24, er0
+	mov.l	er0, @mock_last_freq0:24
+	mov.l	@dds_3rd_lo_word:24, er0
+	mov.l	er0, @mock_last_freq1:24
 	mov.w	@mock_dds_prog_cnt:24, r0
 	inc.w	#1, r0
 	mov.w	r0, @mock_dds_prog_cnt:24
@@ -446,7 +473,16 @@ _main:
 	cmp.b	#0x08, r0l
 	bne	.Lf19:16
 
-	; Latch steady TX (tx_rx_seq_state = 3 + PH2 gate high) -> enters TX_MOD symbol 0 (Costas[0]=3 -> -146)
+	; Latch steady TX (tx_rx_seq_state = 3 + PH2 gate high, PH3 = 0 -> FREQ1 active)
+	; -> enters TX_MOD symbol 0 (Costas[0]=3 -> -146)
+	mov.l	#0x003293a2, er0
+	mov.l	er0, @dds_2nd_lo_word:24
+	mov.l	er0, @dds_3rd_lo_word:24
+	mov.l	er0, @mock_last_freq0:24
+	mov.l	er0, @mock_last_freq1:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @mock_active_glitch:24
+	bclr	#3, @io_phdr:24
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	bset	#2, @io_phdr:24
@@ -456,28 +492,78 @@ _main:
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	cmp.b	#SMAT_ST_TX_MOD, r0l
 	bne	.Lf20:16
-	; Check DDS2 word programmed = 0x003293a2 - 146 = 0x00329310 (downward DDS2 -> +18.75 Hz RF), PH3 toggled to 1
-	mov.l	@dds_3rd_lo_word:24, er0
+	; Hardware inverter: PH3==0 (FREQ1 active) -> wrote inactive FREQ0 (0x003293a2 - 146)
+	; and set PH3 = 1 (FSELECT = 0 -> FREQ0 now active)! FREQ1 unchanged, zero glitch!
+	mov.l	@dds_2nd_lo_word:24, er0
 	cmp.l	#0x003293a2-146, er0
+	bne	.Lf21:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
 	bne	.Lf21:16
 	btst	#3, @io_phdr:24
 	beq	.Lf22:16
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf22:16
 
-	; Step 79 x 160 ms = 12,640 ms (in 80 ms steps -> 158 steps) -> TX_DRAIN!
-	mov.w	#158, r6
+	; Verify ALL 79 symbols (0..78, incl. consecutive identical tones 22/11/33/77/66/00)
+	; hold exact DDS2_BASE - delta(tone[k]) in active register (PH3 ? FREQ0 : FREQ1)!
+	sub.b	r6l, r6l		; sym k = 0..78
 .Lt7_mod:
+	mov.b	@smat_ram+SMAT_OFF_SYM_IDX:24, r0l
+	cmp.b	r6l, r0l
+	bne	.Lf23:16
+	; Compute expected word = 0x003293a2 - smat_dds2_tone_deltas[vec_n1rwj[k] - '0']
+	mov.b	r6l, r0l
+	extu.w	r0
+	extu.l	er0
+	mov.b	@(vec_n1rwj:24, er0), r0l
+	add.b	#-'0', r0l
+	shll.b	r0l
+	extu.w	r0
+	extu.l	er0
+	mov.w	@(smat_dds2_tone_deltas:24, er0), r1
+	extu.l	er1
+	mov.l	#0x003293a2, er0
+	sub.l	er1, er0		; er0 = expected active DDS2 word
+	; Active register: PH3==1 -> FREQ0 (dds_2nd_lo_word), PH3==0 -> FREQ1 (dds_3rd_lo_word)
+	btst	#3, @io_phdr:24
+	beq	.Lt7_act_f1:8
+	mov.l	@dds_2nd_lo_word:24, er2
+	bra	.Lt7_cmp_act:8
+.Lt7_act_f1:
+	mov.l	@dds_3rd_lo_word:24, er2
+.Lt7_cmp_act:
+	cmp.l	er0, er2
+	bne	.Lf21:16
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf22:16
+	; Advance exact 160 ms (2 x 80 ms) to next symbol (or burst end after sym 78)
 	mov.b	#80, r4l
 	mov.b	#1, r4h
 	bsr	step_ms:16
-	dec.w	#1, r6
-	bne	.Lt7_mod:8
+	mov.b	#80, r4l
+	mov.b	#1, r4h
+	bsr	step_ms:16
+	inc.b	r6l
+	cmp.b	#SMAT_SYM_COUNT, r6l
+	blo	.Lt7_mod:16
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	cmp.b	#SMAT_ST_TX_DRAIN, r0l
 	bne	.Lf23:16
-	; Verify at least 79 DDS2 tone updates + restore occurred
+	; Verify 79 tone writes + 2 glitch-free restore writes, both regs == base, PH3 == 0!
 	mov.w	@mock_dds_prog_cnt:24, r0
-	cmp.w	#80, r0
+	cmp.w	#81, r0
 	blo	.Lf24:16
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf24:16
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf24:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf24:16
+	btst	#3, @io_phdr:24
+	bne	.Lf24:16
 
 	; Complete RX drain -> auto-restores 14.285.000 USB & sets SMAT_N_SENT!
 	sub.b	r0l, r0l
@@ -563,6 +649,15 @@ _main:
 	cmp.b	#0xff, r0l		; sticky!
 	bne	.Lf32:16
 	; Drain TEST 9 back to IDLE before TEST 10
+	; Verify mid-TX SWR abort restored both FREQ0/FREQ1 to base & zero active glitch!
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf32:16
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf32:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf32:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	bclr	#2, @io_phdr:24
@@ -604,13 +699,22 @@ _main:
 	mov.b	@smat_ram+SMAT_OFF_LAST_SLOT:24, r0l
 	cmp.b	#3, r0l
 	bne	.Lf35:16
-	; Enter TX_MOD
+	; Enter TX_MOD starting from PH3 == 1 (FREQ0 active, matching stock idle MARK!)
+	bset	#3, @io_phdr:24
 	mov.b	#3, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	bset	#2, @io_phdr:24
 	mov.b	#1, r4l
 	sub.b	r4h, r4h
 	bsr	step_ms:16
+	; Symbol 0 (tone 3 -> -146) from PH3==1 must write inactive FREQ1 and clear PH3 = 0!
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2-146, er0
+	bne	.Lf35:16
+	btst	#3, @io_phdr:24
+	bne	.Lf35:16
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf35:16
 	; Mid-TX CAT SFC/SFM/SFX writes must be rejected and NOT corrupt TONES!
 	sub.b	r0l, r0l
 	mov.b	r0l, @mock_cat_err_cnt:24
@@ -635,6 +739,17 @@ _main:
 	bsr	step_ms:16
 	dec.w	#1, r6
 	bne	.Lt10_m1:8
+	; Verify burst 1 restored both FREQ0/FREQ1 to base & restored saved PH3 == 1 with 0 glitches!
+	mov.b	@mock_active_glitch:24, r0l
+	bne	.Lf38:16
+	mov.l	@dds_2nd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf38:16
+	mov.l	@dds_3rd_lo_word:24, er0
+	cmp.l	#0x003293a2, er0
+	bne	.Lf38:16
+	btst	#3, @io_phdr:24
+	beq	.Lf38:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
 	bclr	#2, @io_phdr:24

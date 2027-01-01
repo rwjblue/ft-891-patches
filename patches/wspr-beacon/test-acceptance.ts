@@ -287,20 +287,22 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     assert.equal(this.#u8(MAIN_WSPR_SYNCED), 1);
     assert.deepEqual(lowerToast(this), ["N1RWJ FN41 1BD", "SYNCED EVEN:00"]);
 
-    // Wait ~1.1 s for :01 TX window -> shifts internally to 14.097.100 RF carrier!
-    this.advance(1100);
+    // Wait for :01 TX window -> shifts internally to 14.097.100 RF carrier!
+    for (let w = 0; w < 30 && this.#u8(MAIN_WSPR_STATE) !== 3; w++) {
+      this.advance(50);
+    }
     assert.equal(this.#u8(MAIN_WSPR_STATE), 3); // TX_MOD
     assert.equal(this.#u8(MAIN_TX_RX_SEQ_STATE), 3);
     assert.equal(this.#u8(MAIN_TXB_ACTIVE), 0x0b);
     assert.equal(this.dsp().txActive, true);
-    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA014097100;");
     assert.equal(this.#u8(MAIN_TX_POWER_BIAS_B_TARGET), bias5);
     assert.equal(this.#u8(MAIN_TX_POWER_ALC_TARGET), alc5);
     assert.notEqual(bias5, bias50);
 
-    // Observe the first 8 WSPR-2 symbols live on AD9834 DDS2 + PH3 FSELECT!
+    // Observe the first 8 WSPR-2 symbols (0..7) live on AD9834 DDS2 + inverting PH3->FSELECT!
     // High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2)),
-    // so DDS2 steps DOWNWARD (baseWord - delta) to raise transmitted RF by +1.4648 Hz/tone!
+    // so DDS2 steps DOWNWARD (baseWord - delta) to raise transmitted RF by +1.4648 Hz/tone,
+    // and the PH3 (FSK) -> FSELECT inverter makes PH3=1 select FREQ0 and PH3=0 select FREQ1!
     const baseWord = this.#u32(MAIN_WSPR_DDS2_BASE);
     assert.equal(baseWord, 0x003293a2);
     const dds1Start = this.#u32(MAIN_DDS1_LO);
@@ -308,27 +310,38 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     const f1stLoHz = txBaseRfHz + 69_000_000 + 24_000 + baseWord * DDS2_LSB_HZ;
 
     const observedTones = new Map<number, { activeWord: number; ph3: number }>();
-    for (let step = 0; step < 56; step++) {
-      this.advance(100);
+    const sampleTone = () => {
       const sym = this.#u8(MAIN_WSPR_SYM_IDX);
       if (sym < 8 && !observedTones.has(sym)) {
         assert.equal(this.#u32(MAIN_DDS1_LO), dds1Start, "1st LO DDS1 must stay fixed during WSPR TX");
         const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
         const f0 = this.#u32(MAIN_DDS2_FREQ0);
         const f1 = this.#u32(MAIN_DDS2_FREQ1);
-        observedTones.set(sym, { activeWord: ph3 ? f1 : f0, ph3 });
+        observedTones.set(sym, { activeWord: ph3 ? f0 : f1, ph3 });
       }
+    };
+    sampleTone(); // capture symbol 0 immediately upon TX_MOD entry!
+    assert.equal(this.cat("FA;", { waitMs: 150 }), "FA014097100;");
+    for (let step = 0; step < 52; step++) {
+      this.advance(100);
+      sampleTone();
     }
-    assert.ok(observedTones.size >= 7, `expected >=7 symbols observed, got ${observedTones.size}`);
+    assert.equal(observedTones.size, 8, `expected all 8 symbols 0..7 observed, got ${observedTones.size}`);
     for (const [sym, obs] of observedTones.entries()) {
       const expectedTone: number = N1RWJ_FN41_37_FIRST16[sym];
       const expectedWord: number = (baseWord - WSPR_TONE_DELTAS[expectedTone]) >>> 0;
-      assert.equal(obs.activeWord, expectedWord);
+      assert.equal(obs.activeWord, expectedWord, `active DDS2 word mismatch at sym ${sym}`);
       const fRfHz = f1stLoHz - (69_000_000 + 24_000 + obs.activeWord * DDS2_LSB_HZ);
       const rfErr = Math.abs(fRfHz - (txBaseRfHz + expectedTone * WSPR_BIN_HZ));
       assert.ok(rfErr < 0.052, `RF tone error ${rfErr} Hz at sym ${sym}`);
     }
-    assert.notEqual(observedTones.get(0)?.ph3, observedTones.get(2)?.ph3);
+    // Consecutive identical tones (sym 0..1 = 3,3 and sym 3..4 = 0,0) keep PH3 unchanged on the
+    // correct active register, while tone changes (1->2, 2->3, 4->5) toggle PH3 cleanly!
+    assert.equal(observedTones.get(0)!.ph3, observedTones.get(1)!.ph3);
+    assert.notEqual(observedTones.get(0)!.ph3, observedTones.get(2)!.ph3);
+    assert.notEqual(observedTones.get(2)!.ph3, observedTones.get(3)!.ph3);
+    assert.equal(observedTones.get(3)!.ph3, observedTones.get(4)!.ph3);
+    assert.notEqual(observedTones.get(4)!.ph3, observedTones.get(5)!.ph3);
     assert.equal(leftBadge(this, 1), "TX");
     assert.match(subText(this) ?? "", /^TX 1:4\d 00[4-9]\/162$/);
 
@@ -709,12 +722,12 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     assert.equal(this.cat("FA;", { waitMs: 150 }), "FA007040100;");
     assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07102;");
 
-    // Verify downward DDS2 stepping on 40m TX
+    // Verify downward DDS2 stepping and inverting PH3->FSELECT active register on 40m TX
     const base40 = this.#u32(MAIN_WSPR_DDS2_BASE);
     const sym40 = this.#u8(MAIN_WSPR_SYM_IDX);
     assert.ok(sym40 < N1RWJ_FN41_37_FIRST16.length);
     const ph340 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
-    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ0) : this.#u32(MAIN_DDS2_FREQ1);
     assert.equal(word40, (base40 - WSPR_TONE_DELTAS[N1RWJ_FN41_37_FIRST16[sym40]]) >>> 0);
 
     // Complete 40m frame normally -> returns ARMED on 40m USB dial, then clean stop restores EX07072; & EX07102;!

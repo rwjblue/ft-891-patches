@@ -363,6 +363,9 @@ smat_select_band:
 ;   AD9834 FREQ0/FREQ1 register and atomically flips PH3 (FSELECT).
 ;   High-side 1st TX mixer inverts 1st IF (f_RF = f_1stLO - f_1stIF), so
 ;   decreasing DDS2 by delta raises transmitted RF by +6.25 Hz * tone.
+;   Hardware inverter between MAIN PH3 (FSK) and AD9834 FSELECT:
+;     PH3 == 0 -> FSELECT == 1 -> FREQ1 (dds_3rd_lo_word) is active
+;     PH3 == 1 -> FSELECT == 0 -> FREQ0 (dds_2nd_lo_word) is active
 ; Preserves er4-er6. Clobbers er0-er3.
 ; ---------------------------------------------------------------------------
 smat_apply_tone:
@@ -375,36 +378,48 @@ smat_apply_tone:
 	extu.l	er1
 	mov.l	@smat_ram+SMAT_OFF_DDS2_BASE:24, er0
 	sub.l	er1, er0		; er0 = DDS2_BASE - delta (28-bit AD9834 word)
-
-	mov.b	@io_phdr:24, r2l
-	btst	#3, r2l
-	bne	.Lat_write_f0:8
-	; PH3 == 0 (FREQ0 active) -> program FREQ1, then set PH3 = 1
-	mov.l	er0, @dds_3rd_lo_word:24
-	stm.l	er4-er6, @-er7
-	jsr	@port_a_select_dds_bus:24
-	jsr	@dds_program_2nd_3rd_lo:24
-	ldm.l	@er7+, er4-er6
+.Ldds2_write_and_flip:
+	btst	#3, @io_phdr:24
+	bne	.Lat_write_f1:8
+	; PH3 == 0 (FSELECT == 1 -> FREQ1 active): write inactive FREQ0, then PH3 = 1 (FSELECT = 0 -> FREQ0)
+	mov.l	er0, @dds_2nd_lo_word:24
+	bsr	.Ldds2_prog:8
 	bset	#3, @io_phdr:24
 	rts
-.Lat_write_f0:
-	; PH3 == 1 (FREQ1 active) -> program FREQ0, then clear PH3 = 0
-	mov.l	er0, @dds_2nd_lo_word:24
-	stm.l	er4-er6, @-er7
-	jsr	@port_a_select_dds_bus:24
-	jsr	@dds_program_2nd_3rd_lo:24
-	ldm.l	@er7+, er4-er6
+.Lat_write_f1:
+	; PH3 == 1 (FSELECT == 0 -> FREQ0 active): write inactive FREQ1, then PH3 = 0 (FSELECT = 1 -> FREQ1)
+	mov.l	er0, @dds_3rd_lo_word:24
+	bsr	.Ldds2_prog:8
 	bclr	#3, @io_phdr:24
 	rts
 
-.Lrestore_dds2_base:
-	mov.l	@smat_ram+SMAT_OFF_DDS2_BASE:24, er0
-	beq	.Lrdb_ret:8
-	mov.l	er0, @dds_2nd_lo_word:24
+.Ldds2_prog:
 	stm.l	er4-er6, @-er7
 	jsr	@port_a_select_dds_bus:24
 	jsr	@dds_program_2nd_3rd_lo:24
 	ldm.l	@er7+, er4-er6
+	rts
+
+; Glitch-free restore of both AD9834 FREQ0/FREQ1 to DDS2_BASE (while still in
+; steady TX) and restoration of PH3 (FSELECT) to pre-TX SAVED_PH3. Idempotent.
+.Lrestore_dds2_base:
+	mov.l	@smat_ram+SMAT_OFF_DDS2_BASE:24, er0
+	beq	.Lrdb_ret:8
+	sub.l	er1, er1
+	mov.l	er1, @smat_ram+SMAT_OFF_DDS2_BASE:24
+	mov.b	@tx_rx_seq_state:24, r1l
+	cmp.b	#3, r1l
+	bne	.Lrdb_ph3:8
+	mov.l	er0, @-er7
+	bsr	.Ldds2_write_and_flip:8	; write inactive reg = base, switch active to base
+	mov.l	@er7+, er0
+	bsr	.Ldds2_write_and_flip:8	; write other (now inactive) reg = base (both == base)
+.Lrdb_ph3:
+	btst	#3, @smat_ram+SMAT_OFF_SAVED_PH3:24
+	beq	.Lrdb_clr:8
+	bset	#3, @io_phdr:24
+	rts
+.Lrdb_clr:
 	bclr	#3, @io_phdr:24
 .Lrdb_ret:
 	rts
@@ -521,45 +536,47 @@ smat_arm_or_spot:
 	ldm.l	@er7+, er4-er6
 
 	; Snapshot active QSO VFO (freq, mode, clarifier, BFO, enc1)
+	mov.l	#smat_ram, er3
 	mov.b	@proc_eq_and_split_flags:24, r0l
 	and.b	#0x80, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SAVED_VFO:24
+	mov.b	r0l, @(SMAT_OFF_SAVED_VFO:16, er3)
 	bsr	.Lvfo_rec_from_flag:16
 	mov.l	@(VFO_OFF_FREQ:16, er2), er0
-	mov.l	er0, @smat_ram+SMAT_OFF_SAVED_FREQ:24
+	mov.l	er0, @(SMAT_OFF_SAVED_FREQ:16, er3)
 	mov.b	@(VFO_OFF_MODE:16, er2), r1l
-	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_MODE:24
+	mov.b	r1l, @(SMAT_OFF_SAVED_MODE:16, er3)
 	mov.b	@(VFO_OFF_CLAR:16, er2), r1l
-	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_CLAR:24
+	mov.b	r1l, @(SMAT_OFF_SAVED_CLAR:16, er3)
 	mov.b	@menu_ssb_bfo:24, r1l
-	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_BFO:24
+	mov.b	r1l, @(SMAT_OFF_SAVED_BFO:16, er3)
 	mov.b	@menu_cw_bfo:24, r1l
-	mov.b	r1l, @smat_ram+SMAT_OFF_SAVED_CW_BFO:24
+	mov.b	r1l, @(SMAT_OFF_SAVED_CW_BFO:16, er3)
 	mov.b	@panel_enc1_raw:24, r1l
-	mov.b	r1l, @smat_ram+SMAT_OFF_ENC1_SNAP:24
+	mov.b	r1l, @(SMAT_OFF_ENC1_SNAP:16, er3)
 
 	; Select FT8 band matching current QSO frequency (default 20m)
 	bsr	.Lband_for_freq:16
 	bsr	smat_select_band:16
 
 	; Reset runtime session fields
-	sub.b	r0l, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SPOT_ACTIVE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_BURST_DONE:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_SYM_IDX:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_UI_MODE:24
-	bclr	#SMAT_AF_DRAIN_REARM, @smat_ram+SMAT_OFF_ARM_FLAGS:24
-	bclr	#SMAT_AF_TX_OWNED, @smat_ram+SMAT_OFF_ARM_FLAGS:24
-	bclr	#SMAT_AF_REENCODE, @smat_ram+SMAT_OFF_ARM_FLAGS:24
-	bclr	#SMAT_AF_PEND_TUNE, @smat_ram+SMAT_OFF_ARM_FLAGS:24
+	mov.l	#smat_ram, er3
+	sub.l	er0, er0
+	mov.l	er0, @(SMAT_OFF_DDS2_BASE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SPOT_ACTIVE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_BURST_DONE:16, er3)
+	mov.b	r0l, @(SMAT_OFF_SYM_IDX:16, er3)
+	mov.b	r0l, @(SMAT_OFF_UI_MODE:16, er3)
+	mov.b	@(SMAT_OFF_ARM_FLAGS:16, er3), r0l
+	and.b	#0xd1, r0l		; clear DRAIN_REARM(1), TX_OWNED(2), REENCODE(3), PEND_TUNE(5)
+	mov.b	r0l, @(SMAT_OFF_ARM_FLAGS:16, er3)
 	mov.b	#0xff, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_LAST_SLOT:24
+	mov.b	r0l, @(SMAT_OFF_LAST_SLOT:16, er3)
 
-	mov.b	@smat_ram+SMAT_OFF_CFG_RPTS:24, r0l
+	mov.b	@(SMAT_OFF_CFG_RPTS:16, er3), r0l
 	extu.w	r0
 	extu.l	er0
 	mov.b	@(smat_rpts_counts:24, er0), r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_BURST_TOT:24
+	mov.b	r0l, @(SMAT_OFF_BURST_TOT:16, er3)
 
 	; CAT launch requires valid encoded message & legal band
 	mov.b	r4l, r4l
@@ -1033,7 +1050,9 @@ _smat_tick:
 	btst	#2, @io_phdr:24
 	beq	.Ltb_ret:16
 
-	; Steady TX reached! Snapshot DDS2 base & start symbol 0 (160 ms exact)
+	; Steady TX reached! Snapshot PH3 & DDS2 base, then start symbol 0 (160 ms exact)
+	mov.b	@io_phdr:24, r0l
+	mov.b	r0l, @smat_ram+SMAT_OFF_SAVED_PH3:24
 	mov.l	@dds_2nd_lo_word:24, er0
 	mov.l	er0, @smat_ram+SMAT_OFF_DDS2_BASE:24
 	sub.b	r0l, r0l
@@ -1091,6 +1110,7 @@ _smat_tick:
 	mov.b	r0l, @smat_ram+SMAT_OFF_SWR3_TICKS:24
 	cmp.b	#50, r0l		; 500 ms sustained?
 	blo	.Ltxm_step:8
+	bsr	.Lrestore_dds2_base:16
 	mov.b	#SMAT_N_SWR, r0l
 	bsr	smat_request_stop:16
 	rts
@@ -1264,6 +1284,8 @@ _smat_tick:
 
 ; --- STATE 4: TX_DRAIN (wait for confirmed full RX + FC-50 idle before VFO change) ---
 .Lst_tx_drain:
+	; Restore DDS2/PH3 here (in main-loop tick, never inside key-bus modal handler)
+	bsr	.Lrestore_dds2_base:16
 	mov.b	@tx_rx_seq_state:24, r0l
 	bne	.Ltb_ret:16
 	mov.b	@io_phdr:24, r0l
@@ -1355,7 +1377,6 @@ _smat_tick:
 	rts
 
 .Ldr_full_stop:
-	bsr	.Lrestore_dds2_base:16
 	bsr	smat_restore_vfo:16
 	sub.b	r0l, r0l
 	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24

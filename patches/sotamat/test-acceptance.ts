@@ -121,32 +121,40 @@ export class SotamatTests extends RadioTestCase {
 
     // Verify symbol 0 and subsequent symbols step AD9834 DDS2 DOWNWARD (base - delta)
     // so the high-side 1st TX mixer (f_RF = f_1stLO - (69.000 MHz + 24 kHz + f_DDS2))
-    // raises transmitted RF by exact +6.25 Hz per FT8 tone!
+    // raises transmitted RF by exact +6.25 Hz per FT8 tone, and follow the hardware
+    // PH3 (FSK) -> AD9834 FSELECT inverter (PH3=1 -> FREQ0 active, PH3=0 -> FREQ1 active)!
     const base = this.#u32(MAIN_SMAT_DDS2_BASE);
     const dds1Start = this.#u32(MAIN_DDS1_LO);
     const txBaseRfHz = 14_075_500;
     const f1stLoHz = txBaseRfHz + 69_000_000 + 24_000 + base * DDS2_LSB_HZ;
+    const observed = new Map<number, { word: number; ph3: number }>();
     const checkLiveTone = () => {
       const sym = this.#u8(MAIN_SMAT_SYM_IDX);
       if (sym >= 79) return;
       assert.equal(this.#u32(MAIN_DDS1_LO), dds1Start, "1st LO DDS1 must stay fixed during burst");
       const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
-      const word = ph3 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+      const word = ph3 ? this.#u32(MAIN_DDS2_FREQ0) : this.#u32(MAIN_DDS2_FREQ1);
       const wantTone = Number(VEC_N1RWJ[sym]);
       const wantDelta = SMAT_TONE_DELTAS[wantTone];
-      assert.equal(word, (base - wantDelta) >>> 0, `DDS2 word mismatch at sym ${sym}`);
+      assert.equal(word, (base - wantDelta) >>> 0, `DDS2 active word mismatch at sym ${sym}`);
       const fRfHz = f1stLoHz - (69_000_000 + 24_000 + word * DDS2_LSB_HZ);
       const rfErr = Math.abs(fRfHz - (txBaseRfHz + wantTone * 6.25));
       assert.ok(rfErr < 0.065, `RF tone error ${rfErr} Hz at sym ${sym}`);
+      observed.set(sym, { word, ph3 });
     };
 
-    // Verify symbols cleanly mid-symbol across 20 consecutive 160 ms symbols!
+    // Verify symbols cleanly mid-symbol across 20 consecutive 160 ms symbols (including
+    // consecutive identical FT8 tones at sym 6..7 = 2,2 and sym 13..14 = 1,1 and sym 18..19 = 3,3)!
     this.advance(40);
     checkLiveTone();
     for (let step = 0; step < 20; step++) {
       this.advance(160);
       if (this.#u8(MAIN_SMAT_STATE) === 3) checkLiveTone();
     }
+    assert.ok(observed.has(6) && observed.has(7), "Expected consecutive identical FT8 symbols 6 & 7");
+    assert.equal(observed.get(6)?.word, (base - SMAT_TONE_DELTAS[2]) >>> 0);
+    assert.equal(observed.get(7)?.word, (base - SMAT_TONE_DELTAS[2]) >>> 0);
+    assert.notEqual(observed.get(6)?.ph3, observed.get(7)?.ph3);
 
     // Finish remaining burst -> auto-restores 14.285.000 USB & shows SPOT SENT!
     for (let w = 0; w < 140 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) {
@@ -267,11 +275,11 @@ export class SotamatTests extends RadioTestCase {
     assert.equal(this.cat("FA;", { waitMs: 120 }), "FA007075500;");
     assert.equal(this.cat("EX0710;", { waitMs: 120 }), "EX07102;");
 
-    // Verify downward DDS2 stepping on 40m TX
+    // Verify downward DDS2 stepping and inverting PH3->FSELECT active register on 40m TX
     const base40 = this.#u32(MAIN_SMAT_DDS2_BASE);
     const sym40 = this.#u8(MAIN_SMAT_SYM_IDX);
     const ph340 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
-    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+    const word40 = ph340 ? this.#u32(MAIN_DDS2_FREQ0) : this.#u32(MAIN_DDS2_FREQ1);
     assert.equal(word40, (base40 - SMAT_TONE_DELTAS[Number(VEC_N1RWJ[sym40])]) >>> 0);
 
     // Let 1-burst spot finish normally -> restores EX07072;, EX07102;, and 7.032 MHz LSB!

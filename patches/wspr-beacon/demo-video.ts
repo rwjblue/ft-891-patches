@@ -333,8 +333,9 @@ class WsprDemoCase extends RadioTestCase {
     if (state !== 3) return { symIdx: -1, tone: -1, ddsDelta: 0 };
     const symIdx = this.#u8(MAIN_WSPR_SYM_IDX);
     const base = this.#u32(MAIN_WSPR_DDS2_BASE);
-    const ph3 = (this.#u8(MAIN_IO_PHDR) >> 3) & 1;
-    const activeWord = ph3 ? this.#u32(MAIN_DDS2_FREQ1) : this.#u32(MAIN_DDS2_FREQ0);
+    // Hardware inverter between PH3 (FSK) and AD9834 FSELECT: PH3=1 -> FREQ0, PH3=0 -> FREQ1.
+    const ph3 = (this.sim.mainIoShadow(MAIN_IO_PHDR) >> 3) & 1;
+    const activeWord = ph3 ? this.#u32(MAIN_DDS2_FREQ0) : this.#u32(MAIN_DDS2_FREQ1);
     const ddsDelta = (base - activeWord) >>> 0;
     let tone = WSPR_TONE_DELTAS.indexOf(ddsDelta as (typeof WSPR_TONE_DELTAS)[number]);
     if (tone < 0) tone = 0;

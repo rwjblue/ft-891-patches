@@ -1,5 +1,5 @@
 name = "FT-891 Standalone WSPR Beacon"
-version = "0.1.1"
+version = "0.1.2"
 note = "MAIN-only standalone WSPR-2 beacon with automatic band hopping using the 28-bit AD9834 DDS2 (FREQ0/FREQ1 + PH3 FSELECT ping-pong, -0/-11/-23/-34 LSBs for upright +1.4648 Hz 4-FSK across the high-side 1st TX mixer) and 1 ms TPU0 Bresenham symbol timing (682/683/683 ms). Works on every FT-891 hardware revision (0 B DSP/PANEL flash). Sits on standard WSPR USB dial (e.g. 7.038.600 USB) during RX wait so you can hear live WSPR signals, shifting internally to the RF carrier during TX while preserving 11-07/07-07 BFO. Features an interactive front-panel cockpit ([SYNC] EVEN :00, [TUNE] pre-flight FC-50/ATU SWR check, [SET] on-radio Callsign/Grid/Custom 11-Band/Clock/Power/Duty/Tune editor, [STOP]), quiet-gap (:52-:58) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop, sustained 3:1 SWR + 05-10 TX TOT + ATAS guards, Menus 19-20..19-26, and CAT BM/BMC/BMB/DT1. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
 requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
 
@@ -147,7 +147,7 @@ release = "01-10"
 address = 0x59000
 sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
 over = "erased"
-size = 15852
+size = 15840
 
 # main_task_loop (0x0015B6): jsr pll_lock_debounce_task (0x029AFC)
 [[target.main.hook]]
