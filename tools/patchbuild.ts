@@ -36,6 +36,7 @@ import {
   DSP_L2_RESERVED_LOW_END,
   DSP_WRITABLE_ARG_REGS,
   L2_RAM_BASE,
+  L2_RAM_END,
   L2_RAM_SIZE,
   bytesEqual,
   bytesToHex,
@@ -45,6 +46,7 @@ import {
   parseDspDat,
   type DspPatchTargetInput,
   type DspTargetSpec,
+  type DspTrimSpec,
   type HardwareGuard,
   type Region,
   type SpanClaim,
@@ -189,6 +191,7 @@ export interface Target {
   readonly hooks: readonly Hook[];
   readonly ptrs: readonly Ptr[];
   readonly edits: readonly Region[];
+  readonly trims?: readonly DspTrimSpec[];
   readonly symbols: Readonly<Record<string, number>>;
   readonly release: string;
   readonly imageFormat: "flat" | "dat-l2";
@@ -323,6 +326,7 @@ export interface PatchTargetDocument {
   requires?: string[];
   sections?: PatchSectionRow[];
   regions: PatchRegionRow[];
+  trim_sections?: Array<{ address: string; size: number }>;
   result_sha256?: string;
 }
 
@@ -1163,7 +1167,7 @@ function parseTarget(
     board === "dsp"
       ? asTable(
           value,
-          "release hardware_codec compatible_dsp_versions incompatible_dsp_versions allow_dvs_nor_reads place hook bytes symbols",
+          "release hardware_codec compatible_dsp_versions incompatible_dsp_versions allow_dvs_nor_reads place hook bytes trim symbols",
           where,
         )
       : asTable(value, "release place hook ptr bytes symbols", where);
@@ -1217,6 +1221,23 @@ function parseTarget(
   const ptrs =
     board === "dsp" ? [] : entries("ptr").map((v, i) => parsePtr(v, `${where}.ptr[${i}]`));
   const edits = entries("bytes").map((v, i) => parseEdit(v, `${where}.bytes[${i}]`, board));
+  const trims: DspTrimSpec[] =
+    board === "dsp"
+      ? entries("trim").map((v, i) => {
+          const tw = `${where}.trim[${i}]`;
+          const t = asTable(v, "address size note", tw);
+          const address = asAddress(t.address, `${tw}.address`);
+          const size = asAddress(t.size, `${tw}.size`);
+          const note = t.note !== undefined ? asText(t.note, `${tw}.note`) : undefined;
+          if (size <= 0 || address % 4 !== 0 || size % 4 !== 0) {
+            throw new Error(`${tw}: address and size must be positive 4-byte aligned integers`);
+          }
+          if (address < DSP_L2_RESERVED_LOW_END || address + size > L2_RAM_END) {
+            throw new Error(`${tw}: span lies outside writable DSP L2 RAM`);
+          }
+          return note !== undefined ? { address, size, note } : { address, size };
+        })
+      : [];
   if (board === "main") {
     for (const a of actions) {
       edits.push(actionDescriptor(a, ptrs));
@@ -1272,6 +1293,7 @@ function parseTarget(
       hooks,
       ptrs: [],
       edits,
+      trims,
       symbols,
       release,
       imageFormat: "dat-l2",
@@ -1703,6 +1725,7 @@ export function toDspTargetSpec(target: Target): DspTargetSpec {
     places: target.places,
     hooks: target.hooks,
     edits: target.edits,
+    trims: target.trims ?? [],
     symbols: target.symbols,
     baseName: target.baseName,
     baseSize: target.baseSize,
@@ -1998,6 +2021,10 @@ export function patchDocument(
       }
       const sectionRows: PatchSectionRow[] = [];
       const regionRows: PatchRegionRow[] = [];
+      const trimRows = (target.trims ?? []).map(t => ({
+        address: hexAddr(t.address),
+        size: t.size,
+      }));
       const out: PatchTargetDocument = {
         base_name: target.baseName,
         base_size: target.baseSize,
@@ -2012,6 +2039,7 @@ export function patchDocument(
         ...(perTargetRequires !== null ? { requires: perTargetRequires[board] } : {}),
         sections: sectionRows,
         regions: regionRows,
+        ...(trimRows.length > 0 ? { trim_sections: trimRows } : {}),
       };
       targets[board] = out;
 

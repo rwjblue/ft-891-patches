@@ -185,6 +185,15 @@ in the client manifest, not as overlapping physical RAM allocations. The
   megamodule `IDLE` (`PDCCMD.MEGPD = 1`) between idle main-loop passes.
   **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
   `V02-08` (`TLV320AIC3204`) radios; untested offline prototype.**
+- [Spectral Digital Noise Reduction / NR2](spectral-dnr/README.md) replaces the
+  stock FT-891 leaky-LMS `DNR` in USB and LSB with a clean-room Ephraim-Malah
+  MMSE-LSA + Gerkmann-Hendriks MMSE-SPP 128-point STFT spectral noise reducer
+  controlled by stock `DNR 1..15`, with a live runtime Menu `19-16 DNR TYPE` /
+  CAT `EX1916` A/B toggle (`SPECTRAL` [default] vs. `YAESU` bit-exact stock
+  leaky-LMS over mixed-flash-safe DSP opcode `0x48`; requires `menu-bus`;
+  `DNR OFF` and non-SSB modes remain bit-exact stock). **MAIN `01-10` +
+  DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
+  `V02-08` (`TLV320AIC3204`) radios; simulator tested only.**
 - [USB CAT DVS Voice-Memory Upload & Readback](cat-dvs-upload/README.md) uploads
   standard `.wav` clips to DVS voice memories `CH1`–`CH5` and reads channels back
   over the existing single-cable USB CAT port (`DS01` protocol, 4-bit IMA-ADPCM
@@ -342,6 +351,7 @@ conflict is declared, not that every combination has been tested.
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5788 | 92 | 112 | key-bus | modekeys |
 | [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.1` | Simulator tested | MAIN: 12767 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`spectral-dnr`](spectral-dnr/patch.toml) · [test](spectral-dnr/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 360, DSP (02-05 CS4270): 3264 | 2916 | 2 | menu-bus | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
 | [`swr-plot`](swr-plot/patch.toml) · [test](swr-plot/bench-card.md) | `0.2.1` | Simulator tested | MAIN: 854 | 4 | 0 | key-bus, function-pages, lifecycle-bus, scratch-bus, swr-meter, swr-replay | — |
@@ -390,6 +400,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-13` | `EX1913` | [`cessb`](cessb/patch.toml) | `CESSB` | `bool` | `ON` | OFF, ON |
 | `19-14` | `EX1914` | [`dual-tx-meter`](dual-tx-meter/patch.toml) | `DUAL TX MTR` | `enum` | `AUTO` | AUTO, PO, ALC, SWR, COMP, ID |
 | `19-15` | `EX1915` | [`vfo-accel`](vfo-accel/patch.toml) | `VFO ACCEL` | `bool` | `OFF` | OFF, ON |
+| `19-16` | `EX1916` | [`spectral-dnr`](spectral-dnr/patch.toml) | `DNR TYPE` | `enum` | `SPECTRAL` | YAESU, SPECTRAL |
 | `19-17` | `EX1917` | [`meter-avg`](meter-avg/patch.toml) | `METER AVG` | `enum` | `OFF` | OFF, RX, RX+PO |
 | `19-18` | `EX1918` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR DELAY` | `enum` | `5s` | 1s, 2s, 3s, 4s, 5s, 6s, 7s, 8s, 9s, 10s, 15s, 20s, 30s, 45s, 60s, 90s, 2m, 3m, 5m |
 | `19-19` | `EX1919` | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | `VMR REPEATS` | `enum` | `INF` | INF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 |

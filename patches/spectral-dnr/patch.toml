@@ -1,0 +1,144 @@
+name = "FT-891 Spectral Digital Noise Reduction / NR2 (DSP 02-05 / CS4270 only)"
+version = "0.1.0"
+requires = ["menu-bus"]
+note = "Simulator-verified clean-room Ephraim-Malah MMSE-LSA + Gerkmann-Hendriks MMSE-SPP spectral noise reduction (NR2-class) for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) with a live Menu 19-16 DNR TYPE / CAT EX1916 A/B toggle (SPECTRAL [default] vs. YAESU stock leaky-LMS). When DNR is ON (1..15) in USB or LSB and 19-16 DNR TYPE is SPECTRAL, runs a 128-point radix-2 STFT (64-sample hop, symmetric sqrt-Hann OLA at 12 kHz) reusing stock DSP FFT and math primitives with an analytic E1(v) gain evaluation (0 B gain LUT), 3-bin frequency smoothing, asymmetric temporal smoothing, and a [-0.98f, +0.98f] clip guard. Setting 19-16 DNR TYPE to YAESU (or CAT EX19160;) sends mixed-flash-safe unused DSP opcode 0x48 = 0 so patched DSP falls back bit-exact to stock leaky-LMS DNR; turning DNR OFF or selecting CW/AM/FM/RTTY/DATA always runs bit-exact stock behavior. Reconstructs the 6,144 B stock FFT twiddle prefix at boot via stock dsp_math_cosf/sinf and trims it from the .dat boot table so all five DSP mods (ft891_scope, dsp-idle, cat-dvs-upload, cessb, and spectral-dnr) stack simultaneously under the 128 KiB 2-sector NOR ceiling with ~2.9 KiB headroom."
+
+[[menu_items]]
+menu = "19-16"
+descriptor = "sdnr_menu_desc"
+title = "DNR TYPE"
+kind = "enum"
+default = 1
+summary = "Select Spectral (NR2-class MMSE-LSA) or stock Yaesu leaky-LMS Digital Noise Reduction in USB/LSB."
+options = [
+  { value = 0, label = "YAESU", description = "Run stock FT-891 leaky-LMS DNR (pushes DSP opcode 0x48 = 0)." },
+  { value = 1, label = "SPECTRAL", description = "Run clean-room MMSE-LSA Spectral NR in USB/LSB when DNR is ON (default)." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified offline (H8SX + C674x assembly, host C behavioral model, H8SX simulator tests, static C674x load/FP4/write-port/CFG/DVS/EMIFA audit, AH065_V0205.dat solo + 5-way ft891_scope + dsp-idle + cat-dvs-upload + cessb + spectral-dnr stacking under 128 KiB 2-sector NOR ceiling via 6,144 B boot-reconstructed FFT twiddle trim), in dual-MCU RadioSim acceptance (Menu 19-16 UI/CAT EX1916 toggle, FRAM persistence, opcode 0x48 signaling), and on the native C674x system emulator (bit-exact stock DNR parity in YAESU/non-SSB, pause NR & speech clarity gains, zero overruns). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9640
+end = 0xff9644
+note = "4 B Spectral DNR Menu 19-16 RAM cache (2 B cold-boot magic 0x5344 + 1 B enabled + 1 B last_sent)"
+
+[[allocations.fram]]
+start = 0x5ec4
+end = 0x5ec6
+note = "2 B persisted Menu 19-16 DNR TYPE toggle (magic 0xAA + enabled 0|1; defaults SPECTRAL when uninitialized)"
+
+[[allocations.dsp_l2_ram]]
+start = 0x11838480
+end = 0x11838fe0
+note = "Spectral DNR persistent state (hdr 64 B, win 256 B, ola 256 B, in/out rings 1024 B, 5x65 bin arrays 1300 B; 2912 B total)"
+
+[[allocations.dsp_l2_cave]]
+start = 0x11836e00
+end = 0x11837ac0
+note = "Spectral DNR boot init (+ 6144 B FFT twiddle rebuild), hook dispatcher, MMSE-SPP/MMSE-LSA STFT engine, and 128 B float32 constants (3264 B)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x58800
+sources = ["entry.s"]
+over = "erased"
+size = 360
+
+# dsp_queue_dnr (0x01f752): jsr dsp_queue_push (0x01f0ec) for command 0x45
+[[target.main.hook]]
+address = 0x01f784
+insn = "jsr"
+symbol = "_sdnr_queue_45"
+
+# menu-bus slot 15 (Menu 19-16 / CAT EX1916)
+[[target.main.ptr]]
+address = 0x5103c
+symbol = "sdnr_menu_desc"
+over = "erased"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+dsp_queue_push = 0x01f0ec
+dsp_last_dnr_level = 0xff2d51
+sdnr_ram_magic = 0xff9640
+sdnr_enabled = 0xff9642
+sdnr_last_sent = 0xff9643
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x11836e00
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 3264
+
+# 1. dsp_main (0x11815114): CALLP.S2 spectral_dnr_boot_init, B3 (non-compact FP, p=0).
+#    Runs stock dsp_dnr_init, enables UART0 opcode 0x48, defaults SPECTRAL ON, builds sd_win[0..63].
+[[target.dsp.hook]]
+address = 0x11815114
+insn = "callp"
+symbol = "spectral_dnr_boot_init"
+parallel = false
+
+# 2. dsp_dnr_update (0x1180da40): CALLP.S2 spectral_dnr_hook, B3 (non-compact FP, p=0).
+#    Replaces ADDK.S2 -392, B15 after c6xabi_push_rts (A13 = 48-float AF buffer).
+#    Falls back bit-exact to stock leaky-LMS when 0x48==0, non-SSB, or DNR==0;
+#    runs Spectral NR and exits via c6xabi_pop_rts when active.
+[[target.dsp.hook]]
+address = 0x1180da40
+insn = "callp"
+symbol = "spectral_dnr_hook"
+parallel = false
+writable_args = ["A13"]
+
+# Trim the 6,144 B stock FFT twiddle prefix of dsp_boot_sec2 (0x1181d090..0x1181e890:
+# dsp_fft_twiddles_1024 + dsp_fft_twiddles_512), reconstructed identically to < 5.2e-7
+# at boot by spectral_dnr_boot_init before GIE is enabled. Reclaims 6,144 B of NOR flash
+# with zero extra boot-table sections so all 5 DSP mods stack under 131,072 B.
+[[target.dsp.trim]]
+address = 0x1181d090
+size = 6144
+note = "Rebuilt at boot by spectral_dnr_boot_init via stock dsp_math_cosf/dsp_math_sinf"
+
+[target.dsp.symbols]
+dsp_dnr_init = 0x1180d800
+c6xabi_expf = 0x11815360
+c6xabi_log10f = 0x118154a0
+dsp_math_cosf = 0x11815dc0
+dsp_math_sinf = 0x11815ef4
+dsp_fft_radix2 = 0x11816200
+dsp_memset = 0x11816780
+dsp_fft_bitrev = 0x11816ac0
+dsp_fast_sqrtf = 0x11816d60
+c6xabi_divf = 0x11816fe0
+c6xabi_pop_rts = 0x11817360
+dsp_fft_twiddles_1024 = 0x1181d090
+dsp_fft_twiddles_512 = 0x1181e090
+dsp_fft_work_buf = 0x118288a0
+sd_power = 0x11828ca0
+sd_raw_gain = 0x11828db0
+dsp_dnr_prev_level = 0x1182f5c6
+dsp_reg_rx_mode = 0x1183206e
+dsp_reg_dnr_level = 0x11832096
+dsp_reg_spectral_dnr = 0x1183209c
+dsp_reg_valid_mask_48 = 0x1183219c
+sd_hdr = 0x11838480
+sd_win = 0x118384c0
+sd_ola = 0x118385c0
+sd_in_ring = 0x118386c0
+sd_out_ring = 0x118388c0
+sd_noise_psd = 0x11838ac0
+sd_spp_bar = 0x11838bc4
+sd_prev_gain = 0x11838cc8
+sd_prev_gamma = 0x11838dcc
+sd_g_smooth = 0x11838ed0

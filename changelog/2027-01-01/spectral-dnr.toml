@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["spectral-dnr"]
+summary = "Add `spectral-dnr` (`0.1.0`, `DSP 02-05` / `CS4270` only, requires `menu-bus`): a clean-room Ephraim-Malah MMSE-LSA + Gerkmann-Hendriks MMSE-SPP spectral noise reduction engine (`NR2`-class) for USB/LSB controlled by the stock `DNR 1..15` level with a live Menu `19-16 DNR TYPE` (`EX1916`) `SPECTRAL` / `YAESU` A/B toggle over mixed-flash-safe DSP opcode `0x48`. Uses 5.2% less DSP CPU than stock leaky-LMS DNR in emulation, falls back bit-exact to stock DNR when set to `YAESU`, `DNR OFF`, or non-SSB modes, and reconstructs the 6,144 B stock FFT twiddle tables at boot (`trim_sections`) so all five DSP mods (`ft891_scope`, `dsp-idle`, `cat-dvs-upload`, `cessb`, and `spectral-dnr`) stack simultaneously under the 128 KiB 2-sector NOR ceiling with 2,924 B to spare. Simulator tested; awaiting physical radio bench verification."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/333"]

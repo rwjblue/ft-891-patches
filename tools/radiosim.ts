@@ -1994,6 +1994,7 @@ export interface RadioSimLike {
   powerCycle(options?: { seedPowerOn?: boolean }): void;
   status(): SimStatus;
   dspSummary(): DspSummary;
+  dspLog?(maxEntries?: number): DspCmd[];
   snapshot(): Uint8Array;
   restore(state: Uint8Array): void;
   restoreObservedCheckpoint?(state: Uint8Array): void;

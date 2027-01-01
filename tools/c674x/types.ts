@@ -24,7 +24,7 @@ export const DISP21_MAX = (1 << 20) - 1;
 export const DISP12_MIN = -(1 << 11);
 export const DISP12_MAX = (1 << 11) - 1;
 
-export const DSP_WRITABLE_ARG_REGS = ["A4", "B4", "A6", "B6", "A8", "B8"] as const;
+export const DSP_WRITABLE_ARG_REGS = ["A4", "B4", "A6", "B6", "A8", "B8", "A13"] as const;
 
 export interface BootSection {
   readonly index: number;
@@ -54,11 +54,18 @@ export interface DspNewSection {
   readonly data: Uint8Array;
 }
 
+export interface DspTrimSpec {
+  readonly address: number;
+  readonly size: number;
+  readonly note?: string;
+}
+
 export interface NormalizedDspPatch {
   readonly kind: "normalized-dsp-patch";
   readonly name: string;
   readonly inPlaceEdits: readonly DspInPlaceEdit[];
   readonly newSections: readonly DspNewSection[];
+  readonly trimmedSpans?: readonly DspTrimSpec[];
 }
 
 export type DspBranchKind = "b" | "callp" | "bnop" | "b_reg" | "bnop_reg";
@@ -128,6 +135,7 @@ export interface DspTargetSpec {
   readonly places: readonly DspPlaceSpec[];
   readonly hooks: readonly DspHookSpec[];
   readonly edits: readonly Region[];
+  readonly trims?: readonly DspTrimSpec[];
   readonly symbols: Readonly<Record<string, number>>;
   readonly baseName?: string;
   readonly baseSize?: number;
@@ -146,6 +154,11 @@ export interface DspPatchSectionInput {
   readonly hex: string;
 }
 
+export interface DspPatchTrimInput {
+  readonly address: number | string;
+  readonly size: number;
+}
+
 export interface DspPatchTargetInput {
   readonly base_name?: string;
   readonly base_size?: number;
@@ -161,6 +174,7 @@ export interface DspPatchTargetInput {
   };
   readonly regions?: readonly DspPatchRegionInput[];
   readonly sections?: readonly DspPatchSectionInput[];
+  readonly trim_sections?: readonly DspPatchTrimInput[];
 }
 
 export interface DspPatchDocumentInput {
@@ -176,6 +190,7 @@ export interface DspPatchDocumentInput {
   readonly result_sha256?: string;
   readonly regions?: readonly DspPatchRegionInput[];
   readonly sections?: readonly DspPatchSectionInput[];
+  readonly trim_sections?: readonly DspPatchTrimInput[];
 }
 
 export interface DspLinkResult {

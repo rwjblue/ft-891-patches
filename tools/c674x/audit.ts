@@ -731,6 +731,7 @@ const ALLOWED_WRITABLE_ARG_REGS: Readonly<Record<string, number>> = {
   B6: regKey(1, 6),
   A8: regKey(0, 8),
   B8: regKey(1, 8),
+  A13: regKey(0, 13),
 };
 
 interface AddrRange {
@@ -2053,8 +2054,13 @@ export function auditDspTarget(
   for (let i = 0; i < target.places.length; i++) {
     if (regions[i].erased) newSectionOverhead += 8 + regions[i].data.length;
   }
+  let trimmedSavings = 0;
+  for (const trim of target.trims ?? []) {
+    // Conservative lower bound (interior split adds an 8 B section header; prefix/suffix/full saves >= trim.size).
+    trimmedSavings += Math.max(0, trim.size - 8);
+  }
   const baseSize = conflictsWithScope ? STOCK_DSP_DAT_SIZE : FT891_SCOPE_DAT_SIZE;
-  const stackedSize = baseSize + newSectionOverhead;
+  const stackedSize = baseSize + newSectionOverhead - trimmedSavings;
   if (stackedSize > maxStackedBytes) {
     const context = conflictsWithScope ? "solo DSP image" : "stacked with ft891_scope";
     errors.push(
