@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Changed"
+summary = "Promoted `spectral-dnr` (`1.0.0`) to `Radio tested` after physical FT-891 (`DSP 02-05`, Dist 30) verification on SSB reception by Jens (`DJ2GMS`)."
+mods = ["spectral-dnr"]
+links = []
