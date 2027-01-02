@@ -1,17 +1,6 @@
-; Display Bus 0.8+ extended slot 0 (0x58E20): full-screen MAIN-only SOTAmāt
-; FT8 cockpit, 4-char Suffix editor, Callsign editor, [SET] menu, and status.
+; Beacon Bus slot 1 display handler (0x59014) for SOTAmāt FT8 cockpit & dialogs.
+; Uses beacon-bus shared 0x20 operating-frame display helpers.
 ; Original clean-room H8SX assembly (MIT).
-;
-; ER1 points 1 byte before the 0x20 PANEL payload (payload offset k = @(k+1, er1)):
-;   OP_FLAGS        = +8    (bit 0=2-line center toast, bit 3=lower pos)
-;   METER_MODE      = +13   (payload[12]: 0x00=NONE blanks meter behind dialog)
-;   SUB_FREQ_FLAGS  = +37   (bit 0=15-char op_sub_text_line)
-;   SUB_TEXT_LINE   = +42   (15 ASCII bytes)
-;   LEFT_BADGES     = +57   (5 x 4 B: [flags, c0, c1, c2])
-;   SOFTKEYS        = +101  (4 x 6 B: [attr, c0..c4])
-;   TOAST_LINE1     = +125  (14 ASCII bytes)
-;   TOAST_LINE2     = +139  (14 ASCII bytes)
-;   CW_LINE_FLAG    = +173  (payload byte 172 bit 0: active Page-4 line on TX)
 	.h8300sx
 	.include "patches/sotamat/smat_defs.inc"
 	.text
@@ -19,85 +8,27 @@
 
 	.global _smat_display
 
-	.equ OP_FLAGS,       8
-	.equ METER_MODE,     13
-	.equ SUB_FREQ_FLAGS, 37
 	.equ SUB_TEXT_LINE,  42
 	.equ LEFT_BADGES,    57
-	.equ SOFTKEYS,       101
 	.equ TOAST_LINE1,    125
 	.equ TOAST_LINE2,    139
-	.equ CW_LINE_FLAG,   173
 
-; Copy r2l bytes from @er0+ to @er3+. Clobbers er0, er3, r2.
-.Lcp_n:
-	mov.b	@er0+, r2h
-	mov.b	r2h, @er3+
-	dec.b	r2l
-	bne	.Lcp_n:8
-	rts
-
-; Fill r2l spaces at @er3+. Clobbers r0l, r2l.
-.Lsp_n:
-	mov.b	#' ', r0l
-.Lsp_lp:
-	mov.b	r0l, @er3+
-	dec.b	r2l
-	bne	.Lsp_lp:8
-	rts
-
-; Format u8 (0..99) in r0l as 2 ASCII digits at @er3+. Clobbers r0, r2l.
-.Lfmt2:
-	sub.b	r0h, r0h
-	mov.b	#10, r2l
-	divxu.b	r2l, r0
-	add.b	#'0', r0l
-	add.b	#'0', r0h
-	mov.b	r0l, @er3+
-	mov.b	r0h, @er3+
-	rts
-
-; Write 1 left badge at er3: r2h=flags (0x80=3ch, 0xa0=2ch, 0xc0=inv3, 0xe0=inv2), er0->3 chars
 .Lset_badge:
 	mov.b	r2h, @er3+
 	mov.b	#3, r2l
-	bra	.Lcp_n:8
-
-; Write 1 softkey at er3: r2h=attr (bit7=inv, low nibble=len 1..3; 0=hidden), er0->5 chars
-.Lset_sk:
-	mov.b	r2h, @er3+
-	mov.b	#5, r2l
-	bra	.Lcp_n:8
-
-; Open lower 2x14 dialog box (blanks meter so nothing clips!)
-.Lopen_dlg:
-	mov.b	@(OP_FLAGS:16, er1), r0l
-	or.b	#0x09, r0l		; bit 0 = toast on, bit 3 = lower position
-	mov.b	r0l, @(OP_FLAGS:16, er1)
-	sub.b	r0l, r0l
-	mov.b	r0l, @(METER_MODE:16, er1)
-	mov.l	er1, er3
-	add.l	#TOAST_LINE1, er3
-	mov.b	#28, r2l
-	bra	.Lsp_n:8
+	jmp	@bb_disp_copy:24
 
 ; ---------------------------------------------------------------------------
-; _smat_display (Display Bus 0.8+ extended slot 0, 0x58E20)
-;   Preserves er4-er6 and SP. Clobbers er0-er3.
+; _smat_display (beacon-bus display_slots[1], 0x59014)
+;   Input: er1 = 0x20 frame base. Preserves er4-er6 and SP.
 ; ---------------------------------------------------------------------------
 _smat_display:
 	mov.w	@smat_ram+SMAT_OFF_MAGIC:24, r0
 	cmp.w	#SMAT_RAM_MAGIC, r0
 	bne	.Ld_ret_fast:8
 
-	; Yield to stock warnings/overlays
-	mov.b	@(OP_FLAGS:16, er1), r0l
-	and.b	#0x67, r0l
-	bne	.Ld_ret_fast:8
-
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	bne	.Ld_active:8
-	; Idle: only draw active toast notice (e.g. SPOT SENT!)
 	mov.b	@smat_ram+SMAT_OFF_NOTICE_CODE:24, r0l
 	beq	.Ld_ret_fast:8
 	stm.l	er4-er6, @-er7
@@ -114,12 +45,11 @@ _smat_display:
 	; --- 1. Left column badges (L0..L4) ---
 	mov.l	er5, er3
 	add.l	#LEFT_BADGES, er3
-	; L0: inverted 3-char [SMT]
 	mov.b	#0xc0, r2h
 	mov.l	#.Llbl_smt, er0
-	bsr	.Lset_badge:16
+	bsr	.Lset_badge:8
 
-	; L1: State badge ([TX] inv2 / [TUN] inv3 / SET / RDY / [SYN] inv3)
+	; L1: State badge ([TX] / [TUN] / SET / RDY / [SYN])
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r4l
 	cmp.b	#SMAT_ST_TX_WAIT, r4l
 	beq	.Lb_tx:8
@@ -131,13 +61,14 @@ _smat_display:
 	beq	.Lb_tun:8
 	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
 	bne	.Lb_set:8
-	mov.b	@smat_ram+SMAT_OFF_SYNCED:24, r0l
+	jsr	@bb_utc_get:24
+	mov.b	r0l, r0l
 	beq	.Lb_syn:8
 	mov.b	#0x80, r2h
 	mov.l	#.Llbl_rdy, er0
 	bra	.Lb_l1_go:8
 .Lb_syn:
-	mov.b	#0xc0, r2h		; inverted [SYN] prompts operator to sync :15
+	mov.b	#0xc0, r2h
 	mov.l	#.Llbl_syn, er0
 	bra	.Lb_l1_go:8
 .Lb_set:
@@ -149,12 +80,12 @@ _smat_display:
 	mov.l	#.Llbl_tun, er0
 	bra	.Lb_l1_go:8
 .Lb_tx:
-	mov.b	#0xe0, r2h		; inverted 2-char centered [TX]
+	mov.b	#0xe0, r2h
 	mov.l	#.Llbl_tx, er0
 .Lb_l1_go:
 	bsr	.Lset_badge:16
 
-	; L2: Power ("5W " centered 2-char, or "10W" 3-char)
+	; L2: Power ("5W " or "10W")
 	mov.b	@smat_ram+SMAT_OFF_EFF_PWR:24, r0l
 	cmp.b	#10, r0l
 	bhs	.Lb_10w:8
@@ -167,7 +98,7 @@ _smat_display:
 .Lb_l2_go:
 	bsr	.Lset_badge:16
 
-	; L3: Bursts ("1/3" 3-char while spotting, else "3X " centered 2-char)
+	; L3: Bursts ("1/3" while spotting, else "3X ")
 	mov.b	@smat_ram+SMAT_OFF_SPOT_ACTIVE:24, r0l
 	bne	.Lb_frac:8
 	mov.b	#0xa0, r2h
@@ -198,7 +129,7 @@ _smat_display:
 	add.b	#'0', r0l
 	mov.b	r0l, @er3+
 
-	; L4: Band (80M..6M, inverted [OOB] if illegal!)
+	; L4: Band (80M..6M, or [OOB])
 .Lb_l4:
 	mov.b	@smat_ram+SMAT_OFF_BAND_LEGAL:24, r0l
 	beq	.Lb_oob:8
@@ -215,151 +146,59 @@ _smat_display:
 .Lb_l4_go:
 	bsr	.Lset_badge:16
 
-	; --- 2. Bottom 4 softkeys (bit 7 = inverted, low nibble = len 1..3) ---
-	mov.l	er5, er3
-	add.l	#SOFTKEYS, er3
-	cmp.b	#SMAT_ST_ARMED, r4l
-	bne	.Lsk_tx_only:16
-
-	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
-	beq	.Lsk_live:16
-	cmp.b	#SMAT_UI_SET_MENU, r0l
-	beq	.Lsk_set:16
-	cmp.b	#SMAT_UI_EDIT_CALL, r0l
-	beq	.Lsk_call:16
-	cmp.b	#SMAT_UI_EDIT_CODE, r0l
-	beq	.Lsk_code:16
-	; UI_EDIT_TIME: -1S / +1S / [:15] / ESC
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_m1s, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_p1s, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_s15, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_esc, er0
-	bsr	.Lset_sk:16
-	bra	.Ld_body:16
-
-.Lsk_live:
-	mov.b	@smat_ram+SMAT_OFF_SYNCED:24, r0l
-	bne	.Lsk_lv_go:8
-	mov.b	#0x83, r2h		; inverted [:15]
-	mov.l	#.Lsk_s15, er0
-	bra	.Lsk_lv_a:8
-.Lsk_lv_go:
-	mov.b	#0x83, r2h		; inverted [GO!]
-	mov.l	#.Lsk_go, er0
-.Lsk_lv_a:
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_code_l, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_set_l, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_off, er0
-	bsr	.Lset_sk:16
-	bra	.Ld_body:16
-
-.Lsk_set:
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_prv, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_nxt, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_sel, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_esc, er0
-	bsr	.Lset_sk:16
-	bra	.Ld_body:16
-
-.Lsk_call:
-	mov.b	#0x01, r2h
-	mov.l	#.Lsk_lt, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x01, r2h
-	mov.l	#.Lsk_gt, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_sav, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_esc, er0
-	bsr	.Lset_sk:16
-	bra	.Ld_body:16
-
-.Lsk_code:
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_fav, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x01, r2h
-	mov.l	#.Lsk_gt, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_sav, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x03, r2h
-	mov.l	#.Lsk_esc, er0
-	bsr	.Lset_sk:16
-	bra	.Ld_body:16
-
-.Lsk_tx_only:
-	; Blank A/B/C; leave only inverted [OFF] armed during TX/TUNING
-	mov.b	#0x00, r2h
-	mov.l	#.Lsk_blank, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x00, r2h
-	mov.l	#.Lsk_blank, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x00, r2h
-	mov.l	#.Lsk_blank, er0
-	bsr	.Lset_sk:16
-	mov.b	#0x83, r2h
-	mov.l	#.Lsk_off, er0
-	bsr	.Lset_sk:16
-
-; --- 3. Page 4 telemetry & Modal Dialogs / Notice Toasts ---
-.Ld_body:
+	; --- 2. Bottom 4 softkeys (via 24-byte tables + bb_disp_set_sk24) ---
 	mov.l	er5, er1
-	; If a toast notice is active while LIVE, show it cleanly
+	cmp.b	#SMAT_ST_ARMED, r4l
+	bne	.Lsk_tx:8
+	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
+	beq	.Lsk_live:8
+	cmp.b	#SMAT_UI_SET_MENU, r0l
+	beq	.Lsk_set:8
+	cmp.b	#SMAT_UI_EDIT_CALL, r0l
+	beq	.Lsk_call:8
+	cmp.b	#SMAT_UI_EDIT_CODE, r0l
+	beq	.Lsk_code:8
+	mov.l	#.Lsk_tbl_time, er0
+	bra	.Lsk_go:8
+.Lsk_live:
+	jsr	@bb_utc_get:24
+	mov.b	r0l, r0l
+	beq	.Lsk_unsync:8
+	mov.l	#.Lsk_tbl_go, er0
+	bra	.Lsk_go:8
+.Lsk_unsync:
+	mov.l	#.Lsk_tbl_s15, er0
+	bra	.Lsk_go:8
+.Lsk_set:
+	mov.l	#.Lsk_tbl_set, er0
+	bra	.Lsk_go:8
+.Lsk_call:
+	mov.l	#.Lsk_tbl_call, er0
+	bra	.Lsk_go:8
+.Lsk_code:
+	mov.l	#.Lsk_tbl_code, er0
+	bra	.Lsk_go:8
+.Lsk_tx:
+	mov.l	#.Lsk_tbl_tx, er0
+.Lsk_go:
+	mov.l	er5, er1
+	jsr	@bb_disp_set_sk24:24
+
+	; --- 3. Body: UI Dialogs / Notice Toasts / Page 4 Telemetry ---
 	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
 	bne	.Ld_ui_dlg:16
 	mov.b	@smat_ram+SMAT_OFF_NOTICE_CODE:24, r0l
 	beq	.Ld_page4:8
 	bsr	.Ldraw_notice:16
-	bra	.Ld_page4:8
 
-.Ld_ui_dlg:
-	bsr	.Lopen_dlg:16
-	mov.b	@smat_ram+SMAT_OFF_UI_MODE:24, r0l
-	cmp.b	#SMAT_UI_SET_MENU, r0l
-	beq	.Ldlg_set:16
-	cmp.b	#SMAT_UI_EDIT_CALL, r0l
-	beq	.Ldlg_call:16
-	cmp.b	#SMAT_UI_EDIT_CODE, r0l
-	beq	.Ldlg_code:16
-	bra	.Ldlg_time:16
-
-; --- Page 4 (15-char sub-text line) ---
 .Ld_page4:
-	mov.b	@(SUB_FREQ_FLAGS:16, er5), r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @(SUB_FREQ_FLAGS:16, er5)
-	mov.b	@(CW_LINE_FLAG:16, er5), r0l
-	or.b	#0x01, r0l
-	mov.b	r0l, @(CW_LINE_FLAG:16, er5)
+	mov.l	er5, er1
+	mov.b	#1, r0l			; enable sub-text + CW_LINE_FLAG
+	jsr	@bb_disp_enable_sub:24
 	mov.l	er5, er3
 	add.l	#SUB_TEXT_LINE, er3
 	mov.b	#15, r2l
-	bsr	.Lsp_n:16
+	jsr	@bb_disp_spaces:24
 	mov.l	er5, er3
 	add.l	#SUB_TEXT_LINE, er3
 
@@ -372,31 +211,29 @@ _smat_display:
 	cmp.b	#SMAT_ST_TX_DRAIN, r4l
 	beq	.Lp4_tx:16
 
-	; ARMED: if SPOT_ACTIVE -> "SPOT IN 0:XX", else show formatted FT8 MSG13!
 	mov.b	@smat_ram+SMAT_OFF_SPOT_ACTIVE:24, r0l
 	beq	.Lp4_msg:8
 	mov.l	#.Lp4_spot_in, er0
 	mov.b	#10, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	jsr	@smat_secs_to_slot:24
-	bsr	.Lfmt2:16
+	jsr	@bb_disp_fmt2:24
 	bra	.Ld_done:16
 
 .Lp4_msg:
 	mov.b	@smat_ram+SMAT_OFF_MSG_VALID:24, r0l
-	beq	.Lp4_set_prompt:8
+	beq	.Lp4_need:8
 	mov.l	#smat_ram+SMAT_OFF_MSG13, er0
 	mov.b	#13, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
-.Lp4_set_prompt:
+.Lp4_need:
 	mov.l	#.Lp4_need_id, er0
 	mov.b	#14, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 
 .Lp4_tx:
-	; "TX 1/3  42/79  "
 	mov.b	#'T', r0l
 	mov.b	r0l, @er3+
 	mov.b	#'X', r0l
@@ -419,10 +256,10 @@ _smat_display:
 	mov.b	r0l, @er3+
 	mov.b	#' ', r0l
 	mov.b	r0l, @er3+
-	mov.b	#' ', r0l
 	mov.b	r0l, @er3+
-	mov.b	@smat_ram+SMAT_OFF_SYM_IDX:24, r0l
-	bsr	.Lfmt2:16
+	mov.b	#0, r0l			; bb_sym_io get -> r0l = sym_idx
+	jsr	@bb_sym_io:24
+	jsr	@bb_disp_fmt2:24
 	mov.b	#'/', r0l
 	mov.b	r0l, @er3+
 	mov.b	#'7', r0l
@@ -432,125 +269,90 @@ _smat_display:
 	bra	.Ld_done:16
 
 .Lp4_tun:
-	; "TUNING 20M 1.2"
 	mov.l	#.Lp4_tuning, er0
 	mov.b	#7, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.b	@smat_ram+SMAT_OFF_CUR_BAND:24, r0l
 	mov.b	#3, r0h
 	mulxu.b	r0h, r0
 	extu.l	er0
 	add.l	#smat_band_names, er0
 	mov.b	#3, r2l
-	bsr	.Lcp_n:16
-	mov.b	@smat_ram+SMAT_OFF_LAST_SWR:24, r0l
-	cmp.b	#0xff, r0l
+	jsr	@bb_disp_copy:24
+	sub.b	r0l, r0l		; bb_tune_info -> r0h = last_swr
+	jsr	@bb_tune_info:24
+	cmp.b	#0xff, r0h
 	beq	.Ld_done:16
 	mov.b	#' ', r2l
 	mov.b	r2l, @er3+
-	sub.b	r0h, r0h
-	mov.b	#10, r2l
-	divxu.b	r2l, r0
-	add.b	#'0', r0l
-	add.b	#'0', r0h
-	mov.b	r0l, @er3+
-	mov.b	#'.', r2l
-	mov.b	r2l, @er3+
-	mov.b	r0h, @er3+
+	mov.b	r0h, r0l
+	jsr	@bb_disp_fmt_swr:24
 	bra	.Ld_done:16
 
 ; --- Modal Dialog Renderers ---
-.Ldlg_call:
-	; Line 1: "CALL: N1RWJ   "   Line 2: "      ^       "
-	mov.l	er5, er3
-	add.l	#TOAST_LINE1, er3
-	mov.l	#.Ldl_call, er0
-	mov.b	#6, r2l
-	bsr	.Lcp_n:16
-	mov.l	#smat_ram+SMAT_OFF_EDIT_BUF, er0
-	mov.b	#6, r2l
-	bsr	.Lcp_n:16
-	mov.l	er5, er3
-	add.l	#TOAST_LINE2, er3
-	mov.b	@smat_ram+SMAT_OFF_EDIT_POS:24, r0l
-	add.b	#6, r0l
-	extu.w	r0
-	extu.l	er0
-	add.l	er0, er3
-	mov.b	#'^', r0l
+.Ld_ui_dlg:
+	mov.l	er5, er1
+	cmp.b	#SMAT_UI_SET_MENU, r0l
+	beq	.Ldlg_set:16
+	cmp.b	#SMAT_UI_EDIT_CALL, r0l
+	beq	.Ldlg_call:8
+	cmp.b	#SMAT_UI_EDIT_CODE, r0l
+	beq	.Ldlg_code:8
+	; UI_EDIT_TIME: shared Line 1 "UTC HH:MM:SS  ", custom Line 2 "NEXT SLOT XXS"
+	sub.l	#16, er7
+	mov.l	#.Ldl_slot, er0
+	mov.l	er7, er3
+	mov.b	#10, r2l
+	jsr	@bb_disp_copy:24
+	jsr	@smat_secs_to_slot:24
+	jsr	@bb_disp_fmt2:24
+	mov.b	#'S', r0l
+	mov.b	r0l, @er3+
+	mov.b	#' ', r0l
 	mov.b	r0l, @er3
+	mov.l	er5, er1
+	mov.l	er7, er0
+	jsr	@bb_disp_edit_time:24
+	add.l	#16, er7
+	bra	.Ld_done:16
+
+.Ldlg_call:
+	mov.l	#.Ldl_call, er0
+	mov.b	#0, r2l
+	mov.b	#6, r2h
+	mov.b	@smat_ram+SMAT_OFF_EDIT_POS:24, r3l
+	jsr	@bb_disp_edit_caret:24
 	bra	.Ld_done:16
 
 .Ldlg_code:
-	; Line 1: "CODE: 1FDG    "   Line 2: "      ^       "
-	mov.l	er5, er3
-	add.l	#TOAST_LINE1, er3
 	mov.l	#.Ldl_code, er0
-	mov.b	#6, r2l
-	bsr	.Lcp_n:16
-	mov.l	#smat_ram+SMAT_OFF_EDIT_BUF, er0
-	mov.b	#4, r2l
-	bsr	.Lcp_n:16
-	mov.l	er5, er3
-	add.l	#TOAST_LINE2, er3
-	mov.b	@smat_ram+SMAT_OFF_EDIT_POS:24, r0l
-	add.b	#6, r0l
-	extu.w	r0
-	extu.l	er0
-	add.l	er0, er3
-	mov.b	#'^', r0l
-	mov.b	r0l, @er3
-	bra	.Ld_done:16
-
-.Ldlg_time:
-	; Line 1: "UTC 14:30:00  "   Line 2: "NEXT SLOT :00s"
-	mov.l	er5, er3
-	add.l	#TOAST_LINE1, er3
-	mov.l	#.Ldl_utc, er0
-	mov.b	#4, r2l
-	bsr	.Lcp_n:16
-	mov.b	@smat_ram+SMAT_OFF_UTC_H:24, r0l
-	bsr	.Lfmt2:16
-	mov.b	#':', r0l
-	mov.b	r0l, @er3+
-	mov.b	@smat_ram+SMAT_OFF_UTC_M:24, r0l
-	bsr	.Lfmt2:16
-	mov.b	#':', r0l
-	mov.b	r0l, @er3+
-	mov.b	@smat_ram+SMAT_OFF_UTC_S:24, r0l
-	bsr	.Lfmt2:16
-	mov.l	er5, er3
-	add.l	#TOAST_LINE2, er3
-	mov.l	#.Ldl_slot, er0
-	mov.b	#10, r2l
-	bsr	.Lcp_n:16
-	jsr	@smat_secs_to_slot:24
-	bsr	.Lfmt2:16
-	mov.b	#'S', r0l
-	mov.b	r0l, @er3
+	mov.b	#0, r2l
+	mov.b	#4, r2h
+	mov.b	@smat_ram+SMAT_OFF_EDIT_POS:24, r3l
+	jsr	@bb_disp_edit_caret:24
 	bra	.Ld_done:16
 
 .Ldlg_set:
-	; Line 1: "SET X/7: <NAME>"  Line 2: current value
+	jsr	@bb_disp_open_dlg:24
 	mov.l	er5, er3
 	add.l	#TOAST_LINE1, er3
 	mov.l	#.Ldl_set_hdr, er0
 	mov.b	#4, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.b	@smat_ram+SMAT_OFF_SET_IDX:24, r6l
 	mov.b	r6l, r0l
 	add.b	#'1', r0l
 	mov.b	r0l, @er3+
 	mov.l	#.Ldl_of7, er0
 	mov.b	#3, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.b	r6l, r0l
 	mov.b	#6, r0h
 	mulxu.b	r0h, r0
 	extu.l	er0
 	add.l	#.Lset_names, er0
 	mov.b	#6, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 
 	mov.l	er5, er3
 	add.l	#TOAST_LINE2, er3
@@ -566,20 +368,19 @@ _smat_display:
 	beq	.Lds_freq:16
 	cmp.b	#5, r0l
 	beq	.Lds_tune:16
-	; 6: CLOCK
 	mov.l	#.Lds_clk_val, er0
 	mov.b	#14, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 .Lds_call:
 	mov.l	#smat_ram+SMAT_OFF_CALL, er0
 	mov.b	#6, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 .Lds_fav:
 	mov.l	#.Lds_fav_lbl, er0
 	mov.b	#5, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.b	@smat_ram+SMAT_OFF_FAV_IDX:24, r0l
 	and.b	#3, r0l
 	add.b	#'1', r0l
@@ -588,17 +389,12 @@ _smat_display:
 	mov.b	r0l, @er3+
 	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er0
 	mov.b	#4, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 .Lds_rpts:
 	mov.b	@smat_ram+SMAT_OFF_CFG_RPTS:24, r0l
-	mov.b	#10, r0h
-	mulxu.b	r0h, r0
-	extu.l	er0
-	add.l	#.Lds_rpts_tbl, er0
-	mov.b	#10, r2l
-	bsr	.Lcp_n:16
-	bra	.Ld_done:16
+	mov.l	#.Lds_rpts_tbl, er2
+	bra	.Lds_lut10:8
 .Lds_pwr:
 	mov.b	@smat_ram+SMAT_OFF_CFG_PWR:24, r0l
 	mov.b	#6, r0h
@@ -606,31 +402,28 @@ _smat_display:
 	extu.l	er0
 	add.l	#.Lds_pwr_tbl, er0
 	mov.b	#6, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 .Lds_freq:
 	mov.b	@smat_ram+SMAT_OFF_CFG_FREQ:24, r0l
-	mov.b	#10, r0h
-	mulxu.b	r0h, r0
-	extu.l	er0
-	add.l	#.Lds_freq_tbl, er0
-	mov.b	#10, r2l
-	bsr	.Lcp_n:16
-	bra	.Ld_done:16
+	mov.l	#.Lds_freq_tbl, er2
+	bra	.Lds_lut10:8
 .Lds_tune:
 	mov.b	@smat_ram+SMAT_OFF_CFG_TUNE:24, r0l
+	mov.l	#.Lds_tune_tbl, er2
+.Lds_lut10:
 	mov.b	#10, r0h
 	mulxu.b	r0h, r0
 	extu.l	er0
-	add.l	#.Lds_tune_tbl, er0
+	add.l	er2, er0
 	mov.b	#10, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	bra	.Ld_done:16
 
-; --- Notice Toast Renderer (er5 = frame base) ---
+; --- Notice Toast Renderer ---
 .Ldraw_notice:
 	mov.l	er5, er1
-	bsr	.Lopen_dlg:16
+	jsr	@bb_disp_open_dlg:24
 	mov.b	@smat_ram+SMAT_OFF_NOTICE_CODE:24, r0l
 	cmp.b	#SMAT_N_SENT, r0l
 	beq	.Ldn_sent:8
@@ -640,7 +433,6 @@ _smat_display:
 	beq	.Ldn_tun_bad:8
 	cmp.b	#14, r0l
 	bhi	.Ldn_ret:8
-	; Table lookup (28 bytes per entry, indices 1..14)
 	dec.b	r0l
 	mov.b	#28, r0h
 	mulxu.b	r0h, r0
@@ -649,7 +441,7 @@ _smat_display:
 	mov.l	er5, er3
 	add.l	#TOAST_LINE1, er3
 	mov.b	#28, r2l
-	bsr	.Lcp_n:16
+	jmp	@bb_disp_copy:24
 .Ldn_ret:
 	rts
 
@@ -658,16 +450,15 @@ _smat_display:
 	add.l	#TOAST_LINE1, er3
 	mov.l	#.Ln_sent_l1, er0
 	mov.b	#14, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.l	er5, er3
 	add.l	#TOAST_LINE2, er3
-	mov.l	#smat_ram+SMAT_OFF_TOAST_MSG, er0
+	mov.l	#smat_ram+SMAT_OFF_MSG13, er0
 	mov.b	#13, r2l
-	bsr	.Lcp_n:16
-	rts
+	jmp	@bb_disp_copy:24
 
 .Ldn_tun_ok:
-	bsr	.Ldn_tun_hdr:16
+	bsr	.Ldn_tun_hdr:8
 	mov.b	#' ', r0l
 	mov.b	r0l, @er3+
 	mov.b	#'O', r0l
@@ -678,19 +469,17 @@ _smat_display:
 	add.l	#TOAST_LINE2, er3
 	mov.l	#.Ln_tun_ok2, er0
 	mov.b	#14, r2l
-	bsr	.Lcp_n:16
-	rts
+	jmp	@bb_disp_copy:24
 
 .Ldn_tun_bad:
-	bsr	.Ldn_tun_hdr:16
+	bsr	.Ldn_tun_hdr:8
 	mov.b	#'!', r0l
 	mov.b	r0l, @er3+
 	mov.l	er5, er3
 	add.l	#TOAST_LINE2, er3
 	mov.l	#.Ln_tun_bad2, er0
 	mov.b	#14, r2l
-	bsr	.Lcp_n:16
-	rts
+	jmp	@bb_disp_copy:24
 
 .Ldn_tun_hdr:
 	mov.l	er5, er3
@@ -701,39 +490,19 @@ _smat_display:
 	extu.l	er0
 	add.l	#smat_band_names, er0
 	mov.b	#3, r2l
-	bsr	.Lcp_n:16
+	jsr	@bb_disp_copy:24
 	mov.l	#.Ln_swr_sp, er0
 	mov.b	#5, r2l
-	bsr	.Lcp_n:16
-	mov.b	@smat_ram+SMAT_OFF_LAST_SWR:24, r0l
-	cmp.b	#0xff, r0l
-	beq	.Ldth_unk:8
-	sub.b	r0h, r0h
-	mov.b	#10, r2l
-	divxu.b	r2l, r0
-	add.b	#'0', r0l
-	add.b	#'0', r0h
-	mov.b	r0l, @er3+
-	mov.b	#'.', r2l
-	mov.b	r2l, @er3+
-	mov.b	r0h, @er3+
-	rts
-.Ldth_unk:
-	mov.b	#'-', r0l
-	mov.b	r0l, @er3+
-	mov.b	#'.', r0l
-	mov.b	r0l, @er3+
-	mov.b	#'-', r0l
-	mov.b	r0l, @er3+
-	rts
+	jsr	@bb_disp_copy:24
+	sub.b	r0l, r0l
+	jsr	@bb_tune_info:24
+	mov.b	r0h, r0l
+	jmp	@bb_disp_fmt_swr:24
 
 .Ld_done:
 	ldm.l	@er7+, er4-er6
 	rts
 
-; ---------------------------------------------------------------------------
-; Constant strings
-; ---------------------------------------------------------------------------
 	.section .rodata
 .Llbl_smt:	.ascii	"SMT"
 .Llbl_rdy:	.ascii	"RDY"
@@ -745,29 +514,47 @@ _smat_display:
 .Llbl_10w:	.ascii	"10W"
 .Llbl_oob:	.ascii	"OOB"
 
-.Lsk_s15:	.ascii	":15  "
-.Lsk_go:	.ascii	"GO!  "
-.Lsk_code_l:	.ascii	"MSG  "
-.Lsk_set_l:	.ascii	"SET  "
-.Lsk_off:	.ascii	"OFF  "
-.Lsk_prv:	.ascii	"PRV  "
-.Lsk_nxt:	.ascii	"NXT  "
-.Lsk_sel:	.ascii	"SEL  "
-.Lsk_esc:	.ascii	"ESC  "
-.Lsk_lt:	.ascii	"<    "
-.Lsk_gt:	.ascii	">    "
-.Lsk_sav:	.ascii	"SAV  "
-.Lsk_fav:	.ascii	"FAV  "
-.Lsk_m1s:	.ascii	"-1S  "
-.Lsk_p1s:	.ascii	"+1S  "
-.Lsk_blank:	.byte	0, 0, 0, 0, 0
+.Lsk_tbl_s15:
+	.byte	0x83, ':', '1', '5', ' ', ' '
+	.byte	0x03, 'M', 'S', 'G', ' ', ' '
+	.byte	0x03, 'S', 'E', 'T', ' ', ' '
+	.byte	0x83, 'O', 'F', 'F', ' ', ' '
+.Lsk_tbl_go:
+	.byte	0x83, 'G', 'O', '!', ' ', ' '
+	.byte	0x03, 'M', 'S', 'G', ' ', ' '
+	.byte	0x03, 'S', 'E', 'T', ' ', ' '
+	.byte	0x83, 'O', 'F', 'F', ' ', ' '
+.Lsk_tbl_set:
+	.byte	0x03, 'P', 'R', 'V', ' ', ' '
+	.byte	0x03, 'N', 'X', 'T', ' ', ' '
+	.byte	0x83, 'S', 'E', 'L', ' ', ' '
+	.byte	0x03, 'E', 'S', 'C', ' ', ' '
+.Lsk_tbl_call:
+	.byte	0x01, '<', ' ', ' ', ' ', ' '
+	.byte	0x01, '>', ' ', ' ', ' ', ' '
+	.byte	0x83, 'S', 'A', 'V', ' ', ' '
+	.byte	0x03, 'E', 'S', 'C', ' ', ' '
+.Lsk_tbl_code:
+	.byte	0x03, 'F', 'A', 'V', ' ', ' '
+	.byte	0x01, '>', ' ', ' ', ' ', ' '
+	.byte	0x83, 'S', 'A', 'V', ' ', ' '
+	.byte	0x03, 'E', 'S', 'C', ' ', ' '
+.Lsk_tbl_time:
+	.byte	0x03, '-', '1', 'S', ' ', ' '
+	.byte	0x03, '+', '1', 'S', ' ', ' '
+	.byte	0x83, ':', '1', '5', ' ', ' '
+	.byte	0x03, 'E', 'S', 'C', ' ', ' '
+.Lsk_tbl_tx:
+	.byte	0x00, 0, 0, 0, 0, 0
+	.byte	0x00, 0, 0, 0, 0, 0
+	.byte	0x00, 0, 0, 0, 0, 0
+	.byte	0x83, 'O', 'F', 'F', ' ', ' '
 
 .Lp4_spot_in:	.ascii	"SPOT IN 0:"
 .Lp4_need_id:	.ascii	"SET CALL+CODE "
 .Lp4_tuning:	.ascii	"TUNING "
 .Ldl_call:	.ascii	"CALL: "
 .Ldl_code:	.ascii	"CODE: "
-.Ldl_utc:	.ascii	"UTC "
 .Ldl_slot:	.ascii	"NEXT SLOT "
 .Ldl_set_hdr:	.ascii	"SET "
 .Ldl_of7:	.ascii	"/7:"
@@ -807,7 +594,6 @@ _smat_display:
 .Ln_tun_ok2:	.ascii	"READY TO SPOT "
 .Ln_tun_bad2:	.ascii	"CHECK ANTENNA "
 
-; 28-byte fixed notice table for codes 1..14 (codes 2, 10, 11 handled dynamically)
 .Lnotice_tbl:
 	.ascii	"SMAT STOPPED  VFO RESTORED  "	; 1: STOP
 	.ascii	"SPOT SENT!                  "	; 2: SENT (dynamic)

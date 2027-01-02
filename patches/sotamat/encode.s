@@ -97,10 +97,12 @@ smat_validate_code:
 ; ---------------------------------------------------------------------------
 smat_get_tone:
 	mov.b	r0l, r1l
-	shlr.b	r0l			; byte index = idx >> 1
-	extu.w	r0
-	extu.l	er0
-	mov.b	@(smat_ram+SMAT_OFF_TONES:24, er0), r0l
+	mov.b	r0l, r0h
+	shlr.b	r0h			; byte index = idx >> 1
+	mov.b	#1, r0l			; bb_tone_io op 1 = read_byte
+	mov.w	r1, @-er7
+	jsr	@bb_tone_io:24
+	mov.w	@er7+, r1
 	btst	#0, r1l
 	beq	.Lgt_lo:8
 	shlr.b	#4, r0l
@@ -228,10 +230,10 @@ smat_format_and_encode:
 	bne	.Lfe_cp_s:8
 
 .Lfe_encode:
-	; Allocate 36 B stack scratch and zero it
-	sub.l	#36, er7
+	; Allocate 76 B stack scratch: [0..8]=acc, [10..31]=cw174, [36..75]=tones_tmp[40]
+	sub.l	#76, er7
 	mov.l	er7, er0
-	mov.b	#36, r1l
+	mov.b	#76, r1l
 	sub.b	r1h, r1h
 .Lfe_zstk:
 	mov.b	r1h, @er0+
@@ -415,14 +417,7 @@ smat_format_and_encode:
 	cmp.b	#83, r5l
 	blo	.Lfe_ldpc_row:8
 
-	; Zero SMAT_OFF_TONES (40 bytes) before nibble-packing 79 symbols
-	mov.l	#smat_ram+SMAT_OFF_TONES, er0
-	mov.b	#40, r1l
-	sub.b	r1h, r1h
-.Lfe_zt:
-	mov.b	r1h, @er0+
-	dec.b	r1l
-	bne	.Lfe_zt:8
+	; tones_tmp[0..39] at er7+36..75 is already zeroed above
 
 	; Pack 79 tones: Costas sync at 0..6, 36..42, 72..78; 58 Gray data symbols elsewhere
 	; r4l = sym (0..78), r4h = data_sym (0..57)
@@ -488,12 +483,13 @@ smat_format_and_encode:
 	mov.b	@(smat_gray_map:24, er0), r3l
 
 .Lfe_store_tone:
-	; Store r3l (0..7) into nibble SMAT_OFF_TONES[sym >> 1]
+	; Store r3l (0..7) into nibble tones_tmp[sym >> 1] at er7+36+(sym>>1)
 	mov.b	r4l, r0l
 	shlr.b	r0l
 	extu.w	r0
 	extu.l	er0
-	add.l	#smat_ram+SMAT_OFF_TONES, er0
+	add.l	er7, er0
+	add.l	#36, er0
 	btst	#0, r4l
 	beq	.Lfe_st_lo:8
 	shll.b	#4, r3l
@@ -506,14 +502,34 @@ smat_format_and_encode:
 	cmp.b	#SMAT_SYM_COUNT, r4l
 	blo	.Lfe_sym_lp:16
 
-	add.l	#36, er7
+	; Publish 40 nibble-packed tone bytes to beacon-bus ONLY when SOTAmāt owns
+	; the session (or bus is unclaimed); never overwrite another active client's tones.
+	sub.b	r0l, r0l		; query current beacon-bus owner
+	jsr	@bb_session_claim:24
+	mov.b	r0l, r0l
+	beq	.Lfe_pub:8
+	cmp.b	#SMAT_CLIENT_ID, r0l
+	bne	.Lfe_skip_pub:8
+.Lfe_pub:
+	mov.l	er7, er1
+	add.l	#36, er1
+	mov.b	#0, r0l
+	mov.b	#40, r0h
+	jsr	@bb_tone_io:24
 	mov.b	#1, r0l
 	mov.b	r0l, @smat_ram+SMAT_OFF_MSG_VALID:24
+	bra	.Lfe_done:8
+.Lfe_skip_pub:
+	sub.b	r0l, r0l
+	mov.b	r0l, @smat_ram+SMAT_OFF_MSG_VALID:24
+.Lfe_done:
+	add.l	#76, er7
+	mov.b	#1, r0l
 	ldm.l	@er7+, er4-er6
 	rts
 
 .Lfe_fail_stk:
-	add.l	#36, er7
+	add.l	#76, er7
 .Lfe_fail:
 	sub.b	r0l, r0l
 	ldm.l	@er7+, er4-er6

@@ -12,13 +12,22 @@
 ;   8. Modal key & MULTI turn flows (Callsign -> Code chain, Favorites, SET menu)
 	.h8300sx
 	.include "include/menu_bus.inc"
+	.include "patches/beacon-bus/bb_defs.inc"
 	.include "patches/sotamat/smat_defs.inc"
+
+	.equ TXB_OWN3_STATUS,     BB_TXB_OWN3_STATUS
+	.equ TXB_OWN3_START,      BB_TXB_OWN3_START
+	.equ TXB_OWN3_CANCEL,     BB_TXB_OWN3_CANCEL
+	.equ TXB_OWN3_PROBE,      BB_TXB_OWN3_PROBE
+	.equ TXB_OWN3_PROBE_OK,   BB_TXB_PROBE_OK
+	.equ TXB_OWN3_TUNE_START, BB_TXB_OWN3_TUNE
 
 	.data
 	.align 2
-	.global smat_ram, tx_abi, tx_call, swr_sample, scan_task
+	.global bb_ram, smat_ram, tx_abi, tx_call, swr_sample, pll_lock_debounce_task
+	.global bb_tick_slots, bb_display_slots, bb_modal_key_slots, bb_turn_slots
 	.global fram_read_block, fram_write_block
-	.global vfo_load_rx, vfo_flush_to_fram, vfo_mark_dirty
+	.global vfo_load_rx, vfo_load_a, vfo_load_b, vfo_flush_to_fram, vfo_save_to_fram, vfo_mark_dirty
 	.global tx_band_check_update
 	.global ext_tuner_start_tune, ext_tuner_get_state, ext_tuner_handle_abort_request
 	.global port_a_select_dds_bus, dds_program_2nd_3rd_lo
@@ -42,7 +51,12 @@
 	.global menu_ssb_bfo, menu_cw_bfo, menu_hf_other_pwr, menu_50m_other_pwr, tuner_select
 	.global io_porti, io_phdr
 
-smat_ram:			.space	192, 0
+bb_ram:				.space	BB_RAM_SIZE, 0
+bb_tick_slots:			.long	0xffffffff, _smat_tick, 0xffffffff, 0xffffffff
+bb_display_slots:		.long	0xffffffff, _smat_display, 0xffffffff, 0xffffffff
+bb_modal_key_slots:		.long	0xffffffff, _smat_modal_key, 0xffffffff, 0xffffffff
+bb_turn_slots:			.long	0xffffffff, _smat_turn, 0xffffffff, 0xffffffff
+smat_ram:			.space	SMAT_OFF_RAM_SIZE, 0
 fram_store:			.space	64, 0xff
 cat_cmd_buffer:			.space	64, 0
 vfo_a_record:			.space	90, 0
@@ -125,9 +139,12 @@ vec_k6a:
 	.global _main
 
 ; --- Stubs ---
-scan_task:
+pll_lock_debounce_task:
 vfo_load_rx:
+vfo_load_a:
+vfo_load_b:
 vfo_flush_to_fram:
+vfo_save_to_fram:
 vfo_mark_dirty:
 beep_key_click:
 beep_error_tone:
@@ -312,13 +329,13 @@ send_sf:
 	jsr	@_smat_cat_sf:24
 	rts
 
-; Helper: advance TPU0 clock by r4l ms and call _smat_tick (10 ms pulse flag in r4h)
+; Helper: advance TPU0 clock by r4l ms and call _bb_tick (10 ms pulse flag in r4h)
 step_ms:
 	mov.b	@main_dial_counter:24, r0l
 	add.b	r4l, r0l
 	mov.b	r0l, @main_dial_counter:24
 	mov.b	r4h, @dial_motion_flags:24
-	jsr	@_smat_tick:24
+	jsr	@_bb_tick:24
 	rts
 
 _main:
@@ -516,7 +533,7 @@ _main:
 	; hold exact DDS2_BASE - delta(tone[k]) in active register (PH3 ? FREQ0 : FREQ1)!
 	sub.b	r6l, r6l		; sym k = 0..78
 .Lt7_mod:
-	mov.b	@smat_ram+SMAT_OFF_SYM_IDX:24, r0l
+	mov.b	@bb_ram+BB_OFF_SYM_IDX:24, r0l
 	cmp.b	r6l, r0l
 	bne	.Lf23:16
 	; Compute expected word = 0x003293a2 - smat_dds2_tone_deltas[vec_n1rwj[k] - '0']
@@ -619,7 +636,7 @@ _main:
 	jsr	@smat_start_tune:24
 	cmp.b	#1, r0l
 	bne	.Lf28:16
-	mov.b	@smat_ram+SMAT_OFF_TUNE_KIND:24, r0l
+	mov.b	@bb_ram+BB_OFF_TUNE_KIND:24, r0l
 	cmp.b	#0x82, r0l		; manual ATU, NOT FC-50!
 	bne	.Lf28:16
 	mov.b	@mock_ext_tuner_st:24, r0l
@@ -1016,3 +1033,5 @@ _main:
 .Lcmd_t_143044:	.ascii "T143044"
 .Lcmd_x_evil:	.ascii "X CQ EVIL 9"
 .Lcmd_1:	.ascii "1"
+
+	.include "patches/beacon-bus/bb_sim_bridge.inc"

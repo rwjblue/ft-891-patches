@@ -2,9 +2,9 @@
 
 ![RadioSim FT-891 LCD strip showing SOTAmāt FT8 cockpit, first-time Callsign and 4-char Suffix editors, [SET] menu, UTC clock sync, active 5 W 8-FSK FT8 burst, and automatic QSO VFO restoration](../../docs/screenshots/sotamat.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.3`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.2.0`).** Verified in host C99 unit tests (including bit-exact WSJT-X `ft8code` 79-tone vectors and real WSJT-X `jt9 -8` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
-Standalone off-grid **SOTAmāt** ([sotamat.com](https://sotamat.com)) **FT8 self-spotter** for **SOTA** and **POTA** activations that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios) and coexists cleanly alongside `wspr-beacon`.
+Standalone off-grid **SOTAmāt** ([sotamat.com](https://sotamat.com)) **FT8 self-spotter** for **SOTA** and **POTA** activations that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios) and shares its UTC clock, AD9834 DDS2 engine, VFO/BFO/Clarifier snapshot, and bus hooks cleanly with `wspr-beacon` via [`beacon-bus`](../beacon-bus/README.md) (syncing UTC once keeps both beacons synchronized).
 
 ## How modulation works (AD9834 DDS2)
 
@@ -117,9 +117,9 @@ Optional pre-spot antenna tuning policy before the first FT8 burst on a band.
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN flash cave | `0x5CE00` (see `patch.toml`) | High erased arena disjoint from `wspr-beacon` (`0x59000`); 0 B PANEL/DSP flash. |
-| MAIN hooks / ptrs | `0x0015E2`, `0x019538` (`SF`), `0x58E04` (`modal_key_ext[1]`), `0x402D4` (`turn[5]`), `0x58E20` (`display_slots_ext[0]`), `0x49E88` (`TOOL:SMAT`), `0x51068`–`0x51074` | Cleanly stacks alongside `wspr-beacon` on `key-bus` 1.2, `function-pages`, `tx-bus` 0.11, `display-bus` 0.8, `menu-bus`, `swr-meter`. |
-| MAIN scratch RAM | `0xFF98C0`–`0xFF997F` (192 B) | UTC clock, FSM, QSO VFO snapshot, 13 B FT8 message, 40 B nibble-packed 79 tones, presets cache, SWR/tune state, and UI editor scratch. |
+| MAIN flash cave | `0x5C800`–`0x5EE4A` (`9,803 B`, `4,533 B` headroom before `0x60000`) | High erased arena disjoint from `wspr-beacon` (`0x59050`); 0 B PANEL/DSP flash. |
+| MAIN hooks / ptrs | `0x019538` (`SF`), `0x59004`/`0x59014`/`0x59024`/`0x59034` (`beacon-bus` slot 1), `0x49E88` (`TOOL:SMAT`), `0x51068`–`0x51074` | Shares `main_task_loop`, `display-bus`, `key-bus` modal/turn, and UTC clock with `wspr-beacon` via `beacon-bus` (`0.1.0`); also requires `function-pages` and `menu-bus`. |
+| MAIN scratch RAM | `0xFF98AC`–`0xFF98EF` (68 B) | Private FSM, 13 B FT8 message, FRAM config/presets cache, and UI cursor state (shared UTC clock, DDS2/VFO/BFO/Clarifier snapshot, 42 B tone buffer, and 10 B edit scratch live in `beacon-bus` RAM `0xFF9800`–`0xFF9867`). |
 | External SPI FRAM | `0x6020`–`0x6047` (40 B) | Versioned (`v1`), 16-bit checksummed SOTAmāt config + callsign + active suffix + 4 favorite suffixes. |
 
 See [the bench verification card](bench-card.md) before testing on physical hardware.

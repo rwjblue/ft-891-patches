@@ -7,8 +7,24 @@
 ;   5. CAT DT1 and BMC/BM commands
 ;   6. Exact 1 ms UTC clock rollover and 110,592 ms 162-symbol Bresenham frame
 	.h8300sx
+	.include "patches/beacon-bus/bb_defs.inc"
 	.include "patches/wspr-beacon/wspr_defs.inc"
 	.equ KEY_C, 5
+	.equ TXB_WSPR_STATUS,     BB_TXB_OWN3_STATUS
+	.equ TXB_WSPR_START,      BB_TXB_OWN3_START
+	.equ TXB_WSPR_CANCEL,     BB_TXB_OWN3_CANCEL
+	.equ TXB_WSPR_PROBE,      BB_TXB_OWN3_PROBE
+	.equ TXB_WSPR_PROBE_OK,   BB_TXB_PROBE_OK
+	.equ TXB_WSPR_TUNE_START, BB_TXB_OWN3_TUNE
+
+	.data
+	.align 2
+	.global bb_ram, bb_tick_slots, bb_display_slots, bb_modal_key_slots, bb_turn_slots
+bb_ram:             .space BB_RAM_SIZE, 0
+bb_tick_slots:      .long _wspr_tick, 0xffffffff, 0xffffffff, 0xffffffff
+bb_display_slots:   .long _wspr_display, 0xffffffff, 0xffffffff, 0xffffffff
+bb_modal_key_slots: .long _wspr_modal_key, 0xffffffff, 0xffffffff, 0xffffffff
+bb_turn_slots:      .long _wspr_turn, 0xffffffff, 0xffffffff, 0xffffffff
 
 	.bss
 	.align 2
@@ -28,7 +44,7 @@
 	.global scale_low, scale_mid, scale_high
 	.global menu_tx_tot_minutes, menu_ssb_bfo, menu_cw_bfo, menu_hf_other_pwr, menu_50m_other_pwr
 
-wspr_ram:                 .space 192
+wspr_ram:                 .space WSPR_OFF_RAM_SIZE
 tx_abi:                   .space 4
 vfo_a_record:             .space 90
 vfo_b_record:             .space 90
@@ -235,7 +251,7 @@ _main:
 	; --- Test 3: AD9834 DDS2 FREQ0/FREQ1 ping-pong & inverting PH3 FSELECT ---
 	; Hardware inverter: PH3==0 -> FSELECT==1 (FREQ1 active), PH3==1 -> FSELECT==0 (FREQ0 active)
 	mov.l	#0x003293a2, er0
-	mov.l	er0, @wspr_ram+WSPR_OFF_DDS2_BASE:24
+	mov.l	er0, @bb_ram+BB_OFF_DDS2_BASE:24
 	mov.l	er0, @dds_2nd_lo_word:24
 	mov.l	er0, @dds_3rd_lo_word:24
 	mov.l	er0, @stub_last_freq0:24
@@ -243,7 +259,7 @@ _main:
 	sub.b	r0l, r0l
 	mov.b	r0l, @stub_active_glitch:24
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_CUR_TONE:24
+	mov.b	r0l, @bb_ram+BB_OFF_CUR_TONE:24
 	sub.b	r0l, r0l
 	mov.b	r0l, @io_phdr:24	; PH3 = 0 (FSELECT = 1 -> FREQ1 active)
 	sub.w	r0, r0
@@ -360,17 +376,17 @@ _main:
 	mov.b	@main_dial_counter:24, r0l
 	add.b	#200, r0l
 	mov.b	r0l, @main_dial_counter:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	dec.b	r4l
 	bne	.Lroll_loop:8
 
-	mov.b	@wspr_ram+WSPR_OFF_UTC_H:24, r0l
+	mov.b	@bb_ram+BB_OFF_UTC_H:24, r0l
 	bne	.Lfail:16
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
+	mov.b	@bb_ram+BB_OFF_UTC_M:24, r0l
 	bne	.Lfail:16
-	mov.b	@wspr_ram+WSPR_OFF_UTC_S:24, r0l
+	mov.b	@bb_ram+BB_OFF_UTC_S:24, r0l
 	bne	.Lfail:16
-	mov.w	@wspr_ram+WSPR_OFF_UTC_MS:24, r0
+	mov.w	@bb_ram+BB_OFF_UTC_MS:24, r0
 	bne	.Lfail:16
 
 	mov.b	#50, r6l
@@ -416,7 +432,7 @@ _main:
 	mov.b	@main_dial_counter:24, r0l
 	add.b	#200, r0l
 	mov.b	r0l, @main_dial_counter:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	dec.b	r4l
 	bne	.Ltrig_loop:8
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
@@ -441,7 +457,7 @@ _main:
 	mov.b	#0x80, r0l
 	mov.b	r0l, @wait_display_flags:24
 	mov.b	#51, r6l
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_MOD, r0l
 	bne	.Lfail:16
@@ -458,7 +474,7 @@ _main:
 	cmp.b	#WSPR_ST_TX_MOD, r0l
 	bne	.Lfail:16
 	mov.b	#53, r6l
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	mov.b	@bb_ram+BB_OFF_SYM_IDX:24, r0l
 	cmp.b	r4l, r0l
 	bne	.Lfail:16
 	; Compute expected active DDS2 word = 0x003293a2 - wspr_tone_deltas[unpack(k)]
@@ -492,7 +508,7 @@ _main:
 	mov.b	@main_dial_counter:24, r0l
 	add.b	#200, r0l
 	mov.b	r0l, @main_dial_counter:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	dec.b	r5l
 	bne	.Lmod_sub200:8
 	mov.b	#83, r5h
@@ -507,7 +523,7 @@ _main:
 	mov.b	@main_dial_counter:24, r0l
 	add.b	r5h, r0l
 	mov.b	r0l, @main_dial_counter:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	inc.b	r4h
 	cmp.b	#3, r4h
 	blo	.Lmod_next_k:8
@@ -522,7 +538,7 @@ _main:
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_MOD, r0l
 	bne	.Lfail:16
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	mov.b	@bb_ram+BB_OFF_SYM_IDX:24, r0l
 	cmp.b	#161, r0l
 	bne	.Lfail:16
 
@@ -532,11 +548,11 @@ _main:
 	mov.b	@main_dial_counter:24, r0l
 	inc.b	r0l
 	mov.b	r0l, @main_dial_counter:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_DRAIN, r0l
 	bne	.Lfail:16
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	mov.b	@bb_ram+BB_OFF_SYM_IDX:24, r0l
 	cmp.b	#162, r0l
 	bne	.Lfail:16
 	mov.b	#58, r6l
@@ -558,7 +574,7 @@ _main:
 	mov.b	r0l, @tx_rx_seq_state:24
 	mov.b	r0l, @io_phdr:24
 	mov.b	r0l, @wait_display_flags:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_ARMED, r0l
 	bne	.Lfail:16
@@ -699,7 +715,7 @@ _main:
 	mov.b	r0l, @stub_txb_state:24
 	mov.b	#0x10, r0l		; HI-SWR bit 4
 	mov.b	r0l, @swr_display_flags:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_TX_DRAIN, r0l
 	bne	.Lfail:16
@@ -714,7 +730,7 @@ _main:
 	mov.b	r0l, @io_phdr:24
 	mov.b	r0l, @wait_display_flags:24
 	mov.b	r0l, @swr_display_flags:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_ARMED, r0l
 	bne	.Lfail:16
@@ -736,17 +752,17 @@ _main:
 	mov.b	#WSPR_UI_EDIT_CALL, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24
 	mov.b	#' ', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+0:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+0:24
 	mov.b	#'K', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+1:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+1:24
 	mov.b	#'1', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+2:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+2:24
 	mov.b	#'A', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+3:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+3:24
 	mov.b	#'B', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+4:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+4:24
 	mov.b	#'C', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+5:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+5:24
 	mov.b	#1, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CALL_VALID:24
 	sub.b	r0h, r0h		; phase 0 = press
@@ -779,7 +795,7 @@ _main:
 	mov.b	#WSPR_ST_TUNING, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
 	mov.b	#0x81, r0l		; manual FC-50 tune
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_KIND:24
+	mov.b	r0l, @bb_ram+BB_OFF_TUNE_KIND:24
 	mov.b	#WSPR_N_STOP, r0l
 	jsr	@wspr_request_stop:24
 	mov.b	@stub_fc50_abort_cnt:24, r0l
@@ -791,7 +807,7 @@ _main:
 	; Drain settles back to IDLE once FC-50 state & wait_tuner_flags clear
 	sub.b	r0l, r0l
 	mov.b	r0l, @stub_txb_state:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	bne	.Lfail:16
 
@@ -836,7 +852,7 @@ _main:
 	mov.b	#79, r6l
 	sub.b	r0l, r0l
 	mov.b	r0l, @stub_fc50_abort_cnt:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_FAILED:24
+	mov.b	r0l, @bb_ram+BB_OFF_TUNE_FAILED:24
 	mov.b	#1, r0l
 	mov.b	r0l, @stub_fc50_state:24
 	mov.b	#0x80, r0l
@@ -846,15 +862,15 @@ _main:
 	mov.l	#7040100, er0
 	mov.l	er0, @vfo_a_record+74:24
 	mov.l	#7038600, er0
-	mov.l	er0, @wspr_ram+WSPR_OFF_RX_FREQ:24
+	mov.l	er0, @bb_ram+BB_OFF_RX_FREQ:24
 	mov.b	#WSPR_ST_TUNING, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
 	mov.b	#0x81, r0l		; manual FC-50 tune
-	mov.b	r0l, @wspr_ram+WSPR_OFF_TUNE_KIND:24
+	mov.b	r0l, @bb_ram+BB_OFF_TUNE_KIND:24
 	mov.w	#1500, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_TUNE_TICKS:24
+	mov.w	r0, @bb_ram+BB_OFF_TUNE_TICKS:24
 	; First tick at 15 s: aborts FC-50 once, but keeps TX_FREQ while tx_rx_seq_state == 3!
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@stub_fc50_abort_cnt:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
@@ -865,14 +881,14 @@ _main:
 	cmp.l	#7040100, er0		; MUST NOT change VFO while sequencer active!
 	bne	.Lfail:16
 	; Second tick while still draining: must NOT re-call abort!
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@stub_fc50_abort_cnt:24, r0l
 	cmp.b	#1, r0l
 	bne	.Lfail:16
 	; Once sequencer reaches RX (0): restores RX_FREQ, returns ARMED with TUNE_BAD!
 	sub.b	r0l, r0l
 	mov.b	r0l, @tx_rx_seq_state:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	cmp.b	#WSPR_ST_ARMED, r0l
 	bne	.Lfail:16
@@ -907,13 +923,13 @@ _main:
 	mov.b	#4, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_DISP_CLEN:24
 	mov.b	#'F', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+6:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+6:24
 	mov.b	#'N', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+7:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+7:24
 	mov.b	#'3', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+8:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+8:24
 	mov.b	#'1', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+9:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+9:24
 	mov.b	#WSPR_ST_ARMED, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
 	mov.b	#WSPR_UI_EDIT_GRID, r0l
@@ -995,11 +1011,11 @@ _main:
 	sub.b	r0h, r0h
 	mov.b	#KEY_C, r0l		; [SEL] -> UI_EDIT_GRID
 	jsr	@_wspr_modal_key:24
-	mov.b	@wspr_ram+WSPR_OFF_EDIT_BUF+6:24, r0l
+	mov.b	@bb_ram+BB_OFF_EDIT_BUF+6:24, r0l
 	cmp.b	#'F', r0l		; seeded from active CH5, NOT inactive FRAM EM10!
 	bne	.Lfail:16
 	mov.b	#'2', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+9:24	; edit FN41 -> FN42
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+9:24	; edit FN41 -> FN42
 	sub.b	r0h, r0h
 	mov.b	#KEY_C, r0l		; [SAV]
 	jsr	@_wspr_modal_key:24
@@ -1047,17 +1063,17 @@ _main:
 	mov.b	#KEY_C, r0l		; [SEL] -> UI_EDIT_CALL
 	jsr	@_wspr_modal_key:24
 	mov.b	#'N', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+0:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+0:24
 	mov.b	#'1', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+1:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+1:24
 	mov.b	#'N', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+2:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+2:24
 	mov.b	#'E', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+3:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+3:24
 	mov.b	#'W', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+4:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+4:24
 	mov.b	#' ', r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_EDIT_BUF+5:24
+	mov.b	r0l, @bb_ram+BB_OFF_EDIT_BUF+5:24
 	sub.b	r0h, r0h
 	mov.b	#KEY_C, r0l		; [SAV] call -> UI_EDIT_GRID (sets EDIT_FLAGS bit 3)
 	jsr	@_wspr_modal_key:24
@@ -1107,7 +1123,7 @@ _main:
 	; Simulate external CAT FB retune away -> triggers .Larm_cancel_ext -> .Larm_ext_disarm!
 	mov.l	#7074000, er0
 	mov.l	er0, @vfo_b_record+74:24
-	jsr	@_wspr_tick:24
+	jsr	@_bb_tick:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
 	bne	.Lfail:16
 	mov.b	@vfo_a_record+2:24, r0l
@@ -1124,9 +1140,9 @@ _main:
 	mov.b	r6l, r0l
 	rts
 
-; Compare 41 bytes at @er0 against wspr_ram+WSPR_OFF_PACKED -> Z set if equal.
+; Compare 41 bytes at @er0 against bb_ram+BB_OFF_TONES -> Z set if equal.
 .Lcmp41:
-	mov.l	#wspr_ram+WSPR_OFF_PACKED, er1
+	mov.l	#bb_ram+BB_OFF_TONES, er1
 	mov.b	#41, r2l
 .Lc41_loop:
 	mov.b	@er0+, r3l
@@ -1323,3 +1339,5 @@ ref_2e0abc:
 	.byte 0x0a, 0x90, 0x2f, 0x45, 0xe2, 0x9b, 0x48, 0x93, 0x99, 0x6b
 	.byte 0x10, 0x2f, 0x36, 0xb9, 0x18, 0x82, 0xc1, 0x7a, 0x79, 0x7a
 	.byte 0xae, 0xd4, 0x28, 0xe6, 0x58, 0xa8, 0x42, 0x99, 0x85, 0x94, 0x00
+
+	.include "patches/beacon-bus/bb_sim_bridge.inc"

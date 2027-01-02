@@ -12,16 +12,16 @@ const MAIN_TX_RX_SEQ_STATE = 0xff23fc;
 const MAIN_TX_POWER_BIAS_B_TARGET = 0xff2401;
 const MAIN_TX_POWER_ALC_TARGET = 0xff2403;
 const MAIN_TXB_ACTIVE = 0xff9034;
-const MAIN_WSPR_STATE = 0xff9802;
+const MAIN_WSPR_STATE = 0xff986a;
 const MAIN_WSPR_SYNCED = 0xff9803;
-const MAIN_WSPR_SYM_MS = 0xff980a;
-const MAIN_WSPR_SYM_IDX = 0xff980c;
-const MAIN_WSPR_DDS2_BASE = 0xff9810;
-const MAIN_WSPR_TX_FREQ = 0xff9818;
-const MAIN_WSPR_CUR_BAND = 0xff985f;
-const MAIN_WSPR_RUN_MASK = 0xff9878;
-const MAIN_WSPR_UI_MODE = 0xff9890;
-const MAIN_WSPR_EFF_PWR = 0xff98a1;
+const MAIN_WSPR_SYM_MS = 0xff982e;
+const MAIN_WSPR_SYM_IDX = 0xff9830;
+const MAIN_WSPR_DDS2_BASE = 0xff980a;
+const MAIN_WSPR_TX_FREQ = 0xff9826;
+const MAIN_WSPR_CUR_BAND = 0xff9884;
+const MAIN_WSPR_RUN_MASK = 0xff9894;
+const MAIN_WSPR_UI_MODE = 0xff989f;
+const MAIN_WSPR_EFF_PWR = 0xff98a4;
 const MAIN_SWR_DISPLAY_FLAGS = 0xff2013;
 const MAIN_TX_TOT_MIN = 0xff8d9c;
 const MAIN_TUNER_SELECT = 0xff8e09;
@@ -95,6 +95,7 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     "tx-bus",
     "display-bus",
     "swr-meter",
+    "beacon-bus",
     "wspr-beacon",
   ] as const;
 
@@ -960,6 +961,7 @@ export class WsprEightToolsModsPage2Tests extends RadioTestCase {
     "swr-sweep",
     "dynamic-power",
     "mode-select",
+    "beacon-bus",
     "wspr-beacon",
   ] as const;
 
@@ -997,6 +999,7 @@ export class WsprUs60mVfoStackTests extends RadioTestCase {
     "badge-bus",
     "swr-meter",
     "us-60m-vfo",
+    "beacon-bus",
     "wspr-beacon",
   ] as const;
 

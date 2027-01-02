@@ -1,21 +1,6 @@
 ; Extended CAT command SF (SOTAmāt FT8 self-spotter control & config).
+; Uses beacon-bus shared UTC clock, 2-digit parse/format, and sym_idx API.
 ; Original clean-room H8SX assembly (MIT).
-;
-; SF (cat_handler_table[97], 0x019538):
-;   SF;              -> replies SF<st><syn><rem2><done><tot><sym2>; (11 B)
-;   SF0;             -> abort immediately & restore VFO, silent ack
-;   SF1;             -> arm & start spot burst sequence on active/legal band (or ?;)
-;   SFS;             -> snap 15s UTC slot clock to :00, silent ack
-;   SFT;             -> replies SFTHHMMSS;
-;   SFTHHMMSS;       -> set UTC clock (ms=0, synced=1), silent ack
-;   SFC;             -> replies SFC<call6>; (or SFC------;)
-;   SFC <CALL>;      -> save 3..6 char callsign to FRAM, silent ack
-;   SFM;             -> replies SFM<suf4>; (or SFM----;)
-;   SFM <SUF>;       -> save 1..4 char SOTAmāt suffix to FRAM (clears custom msg)
-;   SFX;             -> replies SFX<msg13>;
-;   SFX <1..13>;     -> set custom 13-char FT8 Free Text override in RAM
-;   SFP<0..3>;       -> replies SFP<idx><suf4>;
-;   SFP<0..3> <SUF>; -> save favorite suffix slot 0..3 to FRAM
 	.h8300sx
 	.include "patches/sotamat/smat_defs.inc"
 	.text
@@ -23,35 +8,6 @@
 
 	.global _smat_cat_sf
 
-.Lparse_2dec:
-	mov.b	@er2+, r0l
-	add.b	#-'0', r0l
-	cmp.b	#9, r0l
-	bhi	.Lp2_bad:8
-	mov.b	#10, r0h
-	mulxu.b	r0h, r0
-	mov.b	@er2+, r1l
-	add.b	#-'0', r1l
-	cmp.b	#9, r1l
-	bhi	.Lp2_bad:8
-	add.b	r1l, r0l
-	andc	#0xfe, ccr
-	rts
-.Lp2_bad:
-	orc	#0x01, ccr
-	rts
-
-.Lfmt_2dec:
-	sub.b	r0h, r0h
-	mov.b	#10, r1l
-	divxu.b	r1l, r0
-	add.b	#'0', r0l
-	add.b	#'0', r0h
-	mov.b	r0l, @er2+
-	mov.b	r0h, @er2+
-	rts
-
-; Uppercase ASCII in r0l.
 .Ltoupper:
 	cmp.b	#'a', r0l
 	blo	.Ltu_ok:8
@@ -61,10 +17,6 @@
 .Ltu_ok:
 	rts
 
-; ---------------------------------------------------------------------------
-; _smat_cat_sf (cat_handler_table[97])
-;   r3l = parameter length. Preserves er4-er6 and SP.
-; ---------------------------------------------------------------------------
 _smat_cat_sf:
 	mov.w	r3, @-er7
 	jsr	@smat_ensure_init:24
@@ -95,27 +47,33 @@ _smat_cat_sf:
 
 ; SF; -> SF<state><synced><rem2><done><tot><sym2>; (11 bytes)
 .Lsf_status:
-	mov.l	#cat_cmd_buffer+2, er2
+	mov.l	#cat_cmd_buffer+2, er3
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
-	mov.b	@smat_ram+SMAT_OFF_SYNCED:24, r0l
+	mov.b	r0l, @er3+
+	jsr	@bb_utc_get:24		; r0l = shared synced flag
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
-	mov.l	er2, @-er7
-	jsr	@smat_secs_to_slot:24	; r0l = 0..15
-	mov.l	@er7+, er2
-	bsr	.Lfmt_2dec:16
+	mov.b	r0l, @er3+
+	jsr	@smat_secs_to_slot:24
+	jsr	@bb_disp_fmt2:24
 	mov.b	@smat_ram+SMAT_OFF_BURST_DONE:24, r0l
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	mov.b	@smat_ram+SMAT_OFF_BURST_TOT:24, r0l
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
-	mov.b	@smat_ram+SMAT_OFF_SYM_IDX:24, r0l
-	bsr	.Lfmt_2dec:16
+	mov.b	r0l, @er3+
+	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	cmp.b	#SMAT_ST_TX_MOD, r0l
+	beq	.Lsfs_sym:8
+	sub.b	r0l, r0l
+	bra	.Lsfs_fsym:8
+.Lsfs_sym:
+	sub.b	r0l, r0l		; bb_sym_io get -> r0l = sym_idx
+	jsr	@bb_sym_io:24
+.Lsfs_fsym:
+	jsr	@bb_disp_fmt2:24
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#11, r0l
 	jmp	@cat_send_reply:24
 
@@ -129,7 +87,7 @@ _smat_cat_sf:
 .Lsf_start:
 	cmp.b	#1, r3l
 	bne	.Lsf_err:16
-	mov.b	#1, r0l			; r0l=1 -> CAT auto-spot launch
+	mov.b	#1, r0l
 	jsr	@smat_arm_or_spot:24
 	mov.b	r0l, r0l
 	beq	.Lsf_err:16
@@ -141,50 +99,49 @@ _smat_cat_sf:
 	jsr	@smat_sync_slot:24
 	rts
 
-; SFT; / SFTHHMMSS;
+; SFT; / SFTHHMMSS; (shared UTC clock!)
 .Lsf_time:
 	cmp.b	#1, r3l
 	beq	.Lsft_read:8
 	cmp.b	#7, r3l
 	bne	.Lsf_err:16
 	mov.l	#cat_cmd_buffer+3, er2
-	bsr	.Lparse_2dec:16
+	jsr	@bb_parse_2dec:24
 	bcs	.Lsf_err:16
 	cmp.b	#23, r0l
 	bhi	.Lsf_err:16
 	mov.b	r0l, r3h
-	bsr	.Lparse_2dec:16
+	jsr	@bb_parse_2dec:24
 	bcs	.Lsf_err:16
 	cmp.b	#59, r0l
 	bhi	.Lsf_err:16
 	mov.b	r0l, r1h
-	bsr	.Lparse_2dec:16
+	jsr	@bb_parse_2dec:24
 	bcs	.Lsf_err:16
 	cmp.b	#59, r0l
 	bhi	.Lsf_err:16
-	mov.b	r3h, @smat_ram+SMAT_OFF_UTC_H:24
-	mov.b	r1h, @smat_ram+SMAT_OFF_UTC_M:24
-	mov.b	r0l, @smat_ram+SMAT_OFF_UTC_S:24
-	sub.w	r0, r0
-	mov.w	r0, @smat_ram+SMAT_OFF_UTC_MS:24
-	mov.b	@main_dial_counter:24, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_PREV_TICK:24
-	mov.b	#1, r0l
-	mov.b	r0l, @smat_ram+SMAT_OFF_SYNCED:24
+	mov.b	r3h, r0h		; h
+	mov.b	r1h, r1l		; m
+	mov.b	r0l, r1h		; s
+	jsr	@bb_utc_set:24
 	mov.b	#0xff, r0l
 	mov.b	r0l, @smat_ram+SMAT_OFF_LAST_SLOT:24
 	rts
 
 .Lsft_read:
-	mov.l	#cat_cmd_buffer+3, er2
-	mov.b	@smat_ram+SMAT_OFF_UTC_H:24, r0l
-	bsr	.Lfmt_2dec:16
-	mov.b	@smat_ram+SMAT_OFF_UTC_M:24, r0l
-	bsr	.Lfmt_2dec:16
-	mov.b	@smat_ram+SMAT_OFF_UTC_S:24, r0l
-	bsr	.Lfmt_2dec:16
+	mov.l	#cat_cmd_buffer+3, er3
+	jsr	@bb_utc_get:24		; r0h=h, r1l=m, r1h=s
+	mov.w	r1, @-er7
+	mov.b	r0h, r0l
+	jsr	@bb_disp_fmt2:24
+	mov.w	@er7, r1
+	mov.b	r1l, r0l
+	jsr	@bb_disp_fmt2:24
+	mov.w	@er7+, r1
+	mov.b	r1h, r0l
+	jsr	@bb_disp_fmt2:24
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#10, r0l
 	jmp	@cat_send_reply:24
 
@@ -192,11 +149,9 @@ _smat_cat_sf:
 .Lsf_call:
 	cmp.b	#1, r3l
 	beq	.Lsfc_read:16
-	; Reject message edits while a TX/tune burst is actively in flight
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	cmp.b	#SMAT_ST_ARMED, r0l
 	bhi	.Lsf_err:16
-	; Allow optional single space after 'C': SFC N1RWJ; or SFCN1RWJ;
 	mov.l	#cat_cmd_buffer+3, er2
 	mov.b	r3l, r1l
 	dec.b	r1l
@@ -210,7 +165,6 @@ _smat_cat_sf:
 	blo	.Lsf_err:16
 	cmp.b	#6, r1l
 	bhi	.Lsf_err:16
-	; Copy uppercase to 8 B stack buf & validate (use er3 as dst, never er0!)
 	sub.l	#8, er7
 	mov.l	er7, er3
 	mov.b	r1l, r1h
@@ -227,22 +181,13 @@ _smat_cat_sf:
 	mov.w	@er7+, r1
 	mov.b	r0l, r0l
 	beq	.Lsfc_bad:8
-	; Commit to RAM + FRAM
-	mov.l	#smat_ram+SMAT_OFF_CALL, er2
-	mov.b	#6, r0h
-	mov.b	#' ', r0l
-.Lsfc_sp:
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfc_sp:8
-	mov.l	er7, er3
-	mov.l	#smat_ram+SMAT_OFF_CALL, er2
-	mov.b	r1l, r0h
-.Lsfc_cp:
-	mov.b	@er3+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfc_cp:8
+	mov.l	#smat_ram+SMAT_OFF_CALL, er3
+	mov.b	#6, r2l
+	jsr	@bb_disp_spaces:24
+	mov.l	er7, er0
+	mov.l	#smat_ram+SMAT_OFF_CALL, er3
+	mov.b	r1l, r2l
+	jsr	@bb_disp_copy:24
 	mov.b	r1l, @smat_ram+SMAT_OFF_CALL_LEN:24
 	mov.b	#1, r0l
 	mov.b	r0l, @smat_ram+SMAT_OFF_CALL_VALID:24
@@ -256,27 +201,23 @@ _smat_cat_sf:
 	bra	.Lsf_err:16
 
 .Lsfc_read:
-	mov.l	#cat_cmd_buffer+3, er2
+	mov.l	#cat_cmd_buffer+3, er3
 	mov.b	@smat_ram+SMAT_OFF_CALL_VALID:24, r0l
 	beq	.Lsfc_dash:8
-	mov.l	#smat_ram+SMAT_OFF_CALL, er1
-	mov.b	#6, r0h
-.Lsfc_rcp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfc_rcp:8
+	mov.l	#smat_ram+SMAT_OFF_CALL, er0
+	mov.b	#6, r2l
+	jsr	@bb_disp_copy:24
 	bra	.Lsfc_end:8
 .Lsfc_dash:
 	mov.b	#'-', r0l
 	mov.b	#6, r0h
 .Lsfc_dcp:
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	dec.b	r0h
 	bne	.Lsfc_dcp:8
 .Lsfc_end:
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#10, r0l
 	jmp	@cat_send_reply:24
 
@@ -316,21 +257,13 @@ _smat_cat_sf:
 	mov.w	@er7+, r1
 	mov.b	r0l, r0l
 	beq	.Lsfm_bad:8
-	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er2
-	mov.b	#4, r0h
-	mov.b	#' ', r0l
-.Lsfm_sp:
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfm_sp:8
-	mov.l	er7, er3
-	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er2
-	mov.b	r1l, r0h
-.Lsfm_cp:
-	mov.b	@er3+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfm_cp:8
+	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er3
+	mov.b	#4, r2l
+	jsr	@bb_disp_spaces:24
+	mov.l	er7, er0
+	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er3
+	mov.b	r1l, r2l
+	jsr	@bb_disp_copy:24
 	mov.b	r1l, @smat_ram+SMAT_OFF_SUF_LEN:24
 	bclr	#SMAT_AF_CUSTOM_MSG, @smat_ram+SMAT_OFF_ARM_FLAGS:24
 	add.l	#4, er7
@@ -342,27 +275,23 @@ _smat_cat_sf:
 	bra	.Lsf_err:16
 
 .Lsfm_read:
-	mov.l	#cat_cmd_buffer+3, er2
+	mov.l	#cat_cmd_buffer+3, er3
 	mov.b	@smat_ram+SMAT_OFF_SUF_LEN:24, r0l
 	beq	.Lsfm_dash:8
-	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er1
-	mov.b	#4, r0h
-.Lsfm_rcp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfm_rcp:8
+	mov.l	#smat_ram+SMAT_OFF_SUFFIX, er0
+	mov.b	#4, r2l
+	jsr	@bb_disp_copy:24
 	bra	.Lsfm_end:8
 .Lsfm_dash:
 	mov.b	#'-', r0l
 	mov.b	#4, r0h
 .Lsfm_dcp:
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	dec.b	r0h
 	bne	.Lsfm_dcp:8
 .Lsfm_end:
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#8, r0l
 	jmp	@cat_send_reply:24
 
@@ -386,14 +315,11 @@ _smat_cat_sf:
 	blo	.Lsf_err:16
 	cmp.b	#13, r1l
 	bhi	.Lsf_err:16
-	; Stage into MSG13 (space-padded), set CUSTOM_MSG, encode immediately to validate chars
+	mov.l	er2, @-er7		; preserve CAT text ptr across bb_disp_spaces
 	mov.l	#smat_ram+SMAT_OFF_MSG13, er3
-	mov.b	#13, r0h
-	mov.b	#' ', r0l
-.Lsfx_sp:
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lsfx_sp:8
+	mov.b	#13, r2l
+	jsr	@bb_disp_spaces:24
+	mov.l	@er7+, er2
 	mov.l	#smat_ram+SMAT_OFF_MSG13, er3
 	mov.b	r1l, r0h
 .Lsfx_cp:
@@ -413,16 +339,12 @@ _smat_cat_sf:
 	rts
 
 .Lsfx_read:
-	mov.l	#cat_cmd_buffer+3, er2
-	mov.l	#smat_ram+SMAT_OFF_MSG13, er1
-	mov.b	#13, r0h
-.Lsfx_rcp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfx_rcp:8
+	mov.l	#cat_cmd_buffer+3, er3
+	mov.l	#smat_ram+SMAT_OFF_MSG13, er0
+	mov.b	#13, r2l
+	jsr	@bb_disp_copy:24
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#17, r0l
 	jmp	@cat_send_reply:24
 
@@ -434,7 +356,6 @@ _smat_cat_sf:
 	add.b	#-'0', r2l
 	cmp.b	#3, r2l
 	bhi	.Lsf_err:16
-	; Slot addr = smat_ram + SMAT_OFF_PRESETS + r2l * 4
 	mov.b	r2l, r0l
 	shll.b	#2, r0l
 	extu.w	r0
@@ -443,8 +364,7 @@ _smat_cat_sf:
 	cmp.b	#2, r3l
 	beq	.Lsfp_read:16
 
-	; Write favorite suffix
-	mov.l	er0, @-er7		; save slot ptr
+	mov.l	er0, @-er7
 	mov.l	#cat_cmd_buffer+4, er2
 	mov.b	r3l, r1l
 	add.b	#-2, r1l
@@ -474,22 +394,14 @@ _smat_cat_sf:
 	mov.w	@er7+, r1
 	mov.b	r0l, r0l
 	beq	.Lsfp_bad:8
-	mov.l	@(4:16, er7), er2	; slot ptr
-	mov.b	#4, r0h
-	mov.b	#' ', r0l
-.Lsfp_sp:
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfp_sp:8
-	mov.l	er7, er3
-	mov.l	@(4:16, er7), er2
-	mov.b	r1l, r0h
-.Lsfp_cp:
-	mov.b	@er3+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfp_cp:8
-	add.l	#8, er7			; pop temp[4] + slot ptr
+	mov.l	@(4:16, er7), er3
+	mov.b	#4, r2l
+	jsr	@bb_disp_spaces:24
+	mov.l	er7, er0
+	mov.l	@(4:16, er7), er3
+	mov.b	r1l, r2l
+	jsr	@bb_disp_copy:24
+	add.l	#8, er7
 	jsr	@smat_save_fram:24
 	rts
 .Lsfp_bad:
@@ -499,15 +411,10 @@ _smat_cat_sf:
 	bra	.Lsf_err:16
 
 .Lsfp_read:
-	mov.l	er0, er1
-	mov.l	#cat_cmd_buffer+4, er2
-	mov.b	#4, r0h
-.Lsfp_rcp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lsfp_rcp:8
+	mov.l	#cat_cmd_buffer+4, er3
+	mov.b	#4, r2l
+	jsr	@bb_disp_copy:24
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#9, r0l
 	jmp	@cat_send_reply:24

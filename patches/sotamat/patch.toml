@@ -1,7 +1,7 @@
 name = "FT-891 SOTAmāt FT8 Self-Spotter"
-version = "0.1.3"
-note = "MAIN-only standalone SOTAmāt FT8 self-spotter for off-grid SOTA and POTA activations using the 28-bit AD9834 DDS2 (-0/-49/-97/-146/-195/-243/-292/-340 LSBs for upright +6.25 Hz 8-FSK across the high-side 1st TX mixer, exact 160 ms TPU0 symbols, 0 B DSP/PANEL flash). Automatically formats 13-char FT8 Free Text messages (STM/SM/S <CALL>/<4-char code>), fires 1-4 bursts on 15s UTC slots across 80m-6m FT8 calling frequencies (with optional FC-50/ATU pre-spot tuning and 3:1 SWR guard), and restores your exact QSO frequency, mode, 11-07/07-07 BFO, and clarifier automatically when spotting completes. Coexists cleanly with wspr-beacon. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
-requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
+version = "0.2.0"
+note = "MAIN-only standalone SOTAmāt FT8 self-spotter for off-grid SOTA and POTA activations built on beacon-bus (shared UTC clock, AD9834 DDS2 8-FSK keying, VFO/BFO/clarifier restore, TX-bus Owner 3 & FC-50/ATU pre-spot tuning). Uses -0/-49/-97/-146/-195/-243/-292/-340 DDS2 LSBs for upright +6.25 Hz 8-FSK across the high-side 1st TX mixer with exact 160 ms TPU0 symbols (0 B DSP/PANEL flash). Automatically formats 13-char FT8 Free Text messages (STM/SM/S <CALL>/<4-char code>), fires 1-4 bursts on 15s UTC slots across 80m-6m FT8 calling frequencies (with optional FC-50/ATU pre-spot tuning and 3:1 SWR guard), and restores your exact QSO frequency, mode, 11-07/07-07 BFO, and clarifier automatically when spotting completes. Shares UTC sync and coexists cleanly with wspr-beacon. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
+requires = ["beacon-bus", "function-pages", "menu-bus"]
 
 [[actions]]
 type = "tool"
@@ -73,9 +73,9 @@ note = "Prototype verified in host C99 (plus WSJT-X ft8code vectors & jt9 -8 WAV
 
 [allocations]
 [[allocations.main_ram]]
-start = 0xff98c0
-end = 0xff9980
-note = "192 B SOTAmāt FT8 state: UTC clock, FSM, QSO VFO snapshot, 13 B FT8 message, 40 B nibble-packed 79 tones, presets cache, SWR/tune state, and UI editor scratch."
+start = 0xff98ac
+end = 0xff98f0
+note = "68 B SOTAmāt FT8 client state: FSM, burst counters, config/callsign/suffix/presets cache, 13 B FT8 message, and UI indices (shared UTC, DDS2, VFO snapshot, TX/tune, tones, and editor scratch live in beacon-bus)."
 
 [[allocations.fram]]
 start = 0x6020
@@ -86,16 +86,10 @@ note = "40 B versioned, 16-bit checksummed SOTAmāt v1 record: magic, version, p
 release = "01-10"
 
 [[target.main.place]]
-address = 0x5ce00
+address = 0x5c800
 sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
 over = "erased"
-size = 12783
-
-# main_task_loop (0x0015E2): jsr scan_task (0x029B86) — disjoint from wspr-beacon (0x0015DE)
-[[target.main.hook]]
-address = 0x0015e2
-insn = "jsr"
-symbol = "_smat_tick"
+size = 9803
 
 # Function Pages 1.2+ MODS extended slot 8 (TOOL:SMAT, code 0xaa)
 [[target.main.ptr]]
@@ -103,20 +97,24 @@ address = 0x49e88
 symbol = "_smat_tool"
 over = "erased"
 
-# Display Bus 0.8+ extended slot 0 (0x58E20)
+# Beacon Bus client slot 1 (tick, display, modal_key, turn)
 [[target.main.ptr]]
-address = 0x58e20
+address = 0x59004
+symbol = "_smat_tick"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x59014
 symbol = "_smat_display"
 over = "erased"
 
-# Key Bus 1.2+ extended modal_key_ext[1] (logical modal_key[9]) and turn[5]
 [[target.main.ptr]]
-address = 0x58e04
+address = 0x59024
 symbol = "_smat_modal_key"
 over = "erased"
 
 [[target.main.ptr]]
-address = 0x402d4
+address = 0x59034
 symbol = "_smat_turn"
 over = "erased"
 
@@ -148,69 +146,59 @@ symbol = "_smat_cat_sf"
 over = "stock"
 
 [target.main.symbols]
-smat_ram = 0xff98c0
-tx_abi = 0x42500
-tx_call = 0x42504
-swr_sample = 0x48600
-scan_task = 0x029b86
+smat_ram = 0xff98ac
+bb_ensure_init = 0x32000
+bb_session_claim = 0x32004
+bb_session_release = 0x32008
+bb_utc_get = 0x3200c
+bb_utc_set = 0x32010
+bb_utc_sync_slot = 0x32014
+bb_utc_nudge = 0x32018
+bb_lfsr_next = 0x3201c
+bb_dds2_begin = 0x32020
+bb_dds2_apply_delta = 0x32024
+bb_dds2_restore = 0x32028
+bb_vfo_snapshot = 0x3202c
+bb_vfo_set = 0x32030
+bb_vfo_restore = 0x32034
+bb_vfo_restore_ext = 0x32038
+bb_vfo_check_drift = 0x3203c
+bb_check_band_legal = 0x32040
+bb_calc_eff_pwr = 0x32044
+bb_check_rx_idle = 0x32048
+bb_tx_start = 0x32050
+bb_tx_cancel = 0x32054
+bb_tx_status = 0x32058
+bb_tx_swr_guard = 0x3205c
+bb_rx_drained = 0x32060
+bb_tune_start = 0x32064
+bb_tune_step = 0x32068
+bb_tune_info = 0x3206c
+bb_disp_copy = 0x32070
+bb_disp_spaces = 0x32074
+bb_disp_open_dlg = 0x32078
+bb_disp_fmt2 = 0x3207c
+bb_disp_fmt_swr = 0x32084
+bb_disp_set_sk24 = 0x32088
+bb_disp_enable_sub = 0x3208c
+bb_disp_edit_caret = 0x32090
+bb_ui_step_wrap = 0x32094
+bb_edit_step_char37 = 0x32098
+bb_edit_io = 0x3209c
+bb_tone_io = 0x320a0
+bb_sym_io = 0x320a4
+bb_freq_io = 0x320a8
+bb_fram_cksum = 0x320ac
+bb_parse_2dec = 0x320b0
+bb_disp_edit_time = 0x320b4
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
-vfo_load_rx = 0x003a52
-vfo_flush_to_fram = 0x002c2c
-vfo_mark_dirty = 0x003b7e
-tx_band_check_update = 0x02eed2
-ext_tuner_start_tune = 0x02d8e8
-ext_tuner_get_state = 0x02d7c0
-ext_tuner_handle_abort_request = 0x02e0b4
-port_a_select_dds_bus = 0x029218
-dds_program_2nd_3rd_lo = 0x028526
 beep_key_click = 0x01e7f4
 beep_error_tone = 0x01e86c
 cat_send_error = 0x019358
 cat_send_reply = 0x01936a
 cat_cmd_buffer = 0xff81c8
-vfo_a_record = 0xff20ca
-vfo_b_record = 0xff2124
-dds_2nd_lo_word = 0xff2348
-dds_3rd_lo_word = 0xff234c
-main_dial_counter = 0xff23c4
-power_group = 0xff23af
 tx_rx_seq_state = 0xff23fc
 held_keys = 0xff2410
-panel_enc1_raw = 0xff241f
-forward = 0xff243b
-reflected = 0xff243c
-dial_motion_flags = 0xff200d
-key_event_flags = 0xff200f
-wait_display_flags = 0xff2011
 swr_display_flags = 0xff2013
-mox_flags = 0xff2018
-cw_spot_flags = 0xff2019
-vfo_temp_and_tx_flags = 0xff201a
-quick_dial_rounding_flags = 0xff201c
-radio_mode_flags = 0xff2023
-cw_edit_and_list_flags = 0xff2024
-scan_status_flags = 0xff2026
-wait_tuner_flags = 0xff2027
-tuner = 0xff2027
-tuner_active = 0xff202b
-panel_link = 0xff202f
-panel_tx_trigger_flags = 0xff2030
-panel_popup_screen_flags = 0xff2031
-panel_list_screen_flags = 0xff2032
-panel_test_mode_flags = 0xff2033
-cat_control_flags = 0xff2034
-panel_special_mode_flags = 0xff2045
-atas_active_and_tx_flags = 0xff2054
-scale_low = 0xff8c77
-scale_mid = 0xff8c7b
-scale_high = 0xff8c7f
-vfo_memory_mode_flags = 0xff8cd0
-proc_eq_and_split_flags = 0xff8cd3
-menu_ssb_bfo = 0xff8d6c
-menu_cw_bfo = 0xff8d6e
-menu_hf_other_pwr = 0xff8dce
-menu_50m_other_pwr = 0xff8dd1
-tuner_select = 0xff8e09
-io_porti = 0xfffba1
 io_phdr = 0xfffba4

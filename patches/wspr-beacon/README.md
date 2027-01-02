@@ -2,9 +2,9 @@
 
 ![RadioSim FT-891 LCD strip showing WSPR Beacon armed on 40m USB dial with EVEN :00 prompt, [SET] menu, on-radio 11-band editor, Maidenhead grid editor, UTC clock sync/nudge, live 40m RX countdown, active 5 W 4-FSK TX with time remaining, and auto-hopped 20m USB dial](../../docs/screenshots/wspr-beacon.png)
 
-> **Experimental MAIN-only simulator prototype (`0.1.3`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
+> **Experimental MAIN-only simulator prototype (`0.2.0`, Ref #367).** Verified in host C99 unit tests (including real WSJT-X `wsprd` decoding of AD9834-quantized audio), isolated H8SX CPU simulation, and dual-MCU `RadioSim` acceptance tests. **Not yet verified on physical FT-891 hardware** — complete the [bench verification card](bench-card.md) into a rated 50 Ω dummy load + SDR before on-air use.
 
-Standalone WSPR-2 beacon mode for the FT-891 that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios).
+Standalone WSPR-2 beacon mode for the FT-891 that runs **100% on the MAIN MCU (`01-10`)** with **0 bytes of DSP or PANEL flash**, so it works across **every FT-891 hardware revision** (including late-production `DSP 02-06` / `02-08+` radios) and shares its UTC clock, AD9834 DDS2 engine, VFO/BFO/Clarifier snapshot, and bus hooks cleanly with `sotamat` via [`beacon-bus`](../beacon-bus/README.md) (syncing UTC once keeps both beacons synchronized).
 
 ## How modulation works (AD9834 DDS2)
 
@@ -190,9 +190,9 @@ Optional quiet-gap (:52-:58) pre-TX antenna tuning policy before WSPR frames.
 
 | Resource | Usage | Notes |
 | --- | --- | --- |
-| MAIN flash cave | `0x59000` (see `patch.toml`) | High erased arena; 0 B PANEL/DSP flash. |
-| MAIN hooks / ptrs | `0x0015DE`, `0x0193E0` (`BM`), `0x01941C` (`DT`), `0x58E00` (`modal_key_ext[0]`), `0x402D0` (`turn[4]`), `0x4431C`, `0x49E84`, `0x5104C`–`0x51064` | Cleanly stacked on `key-bus` 1.2, `function-pages`, `tx-bus` 0.11, `display-bus` 0.7, `menu-bus`, `swr-meter`. |
-| MAIN scratch RAM | `0xFF9800`–`0xFF98BF` (192 B) | UTC clock, FSM, VFO/BFO snapshot, RX/TX freqs, band-hop state & LFSR, config cache, 41 B packed symbols, tuning/SWR state, and `[SET]` editor buffer. |
+| MAIN flash cave | `0x59050`–`0x5C147` (`12,536 B`) | High erased arena; 0 B PANEL/DSP flash. |
+| MAIN hooks / ptrs | `0x0193E0` (`BM`), `0x01941C` (`DT`), `0x59000`/`0x59010`/`0x59020`/`0x59030` (`beacon-bus` slot 0), `0x49E84` (`TOOL:WSPR`), `0x5104C`–`0x51064` | Shares `main_task_loop`, `display-bus`, `key-bus` modal/turn, and UTC clock with `sotamat` via `beacon-bus` (`0.1.0`); also requires `function-pages` and `menu-bus`. |
+| MAIN scratch RAM | `0xFF9868`–`0xFF98AB` (68 B) | Private FSM, band-hop masks, config cache, and UI cursor state (shared UTC clock, DDS2/VFO/BFO/Clarifier snapshot, 42 B tone buffer, and 10 B edit scratch live in `beacon-bus` RAM `0xFF9800`–`0xFF9867`). |
 | External SPI FRAM | `0x6000`–`0x6019` (26 B) | Versioned (`v3`), 16-bit checksummed WSPR config + callsign/grid + custom 11-bit band mask + tune policy. |
 
 See [the bench verification card](bench-card.md) before testing on physical hardware.
