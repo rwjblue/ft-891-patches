@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Added"
+summary = "Add 600 Hz and 700 Hz CW Normal receive filter width steps between 500 Hz and 800 Hz (MAIN 01-10 + DSP 02-05 CS4270 only, 0 B PANEL, CAT SH0118/SH0119, conflicts with upstream ft891_eq)."
+mods = ["cw-filter-600-700"]

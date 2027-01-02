@@ -1,0 +1,147 @@
+name = "FT-891 CW 600 Hz & 700 Hz Receive Filter Widths (DSP 02-05 + MAIN)"
+version = "0.1.0"
+conflicts = ["eq"]
+note = "Adds true 600 Hz and 700 Hz CW Normal (NAR off) receive filter width steps between stock 500 Hz and 800 Hz across MAIN 01-10 and DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) with 0 B PANEL changes, 0 B MAIN RAM, and 0 B FRAM. Appends internal 5-bit width codes 17 (600 Hz) and 18 (700 Hz) so all 17 stock codes (0..16), CAT SH000..SH0117, FRAM storage, band-filters, and profiles remain 100% backward-compatible while CAT SH0118;/SH0119; round-trip the new steps. Uses the sharp 24-biquad CW prototype bank in DSP 02-05 (exact -6 dB = 600/700 Hz, -60 dB = 870/970 Hz, shape factor 1.45/1.39) with full runtime IF-SHIFT tracking and LO/BFO pitch compensation. Places DSP code in the ft891_eq-reclaimed L2 arena (0x1183C400, conflicts = [\"eq\"]) and trims 544 B of mathematically redundant stock RX IF filter .cinit tables reconstructed bit-exact at boot, giving net negative DSP .dat overhead (-40 B to -80 B) so all 7 DSP mods (ft891_scope, dsp-idle, cat-dvs-upload, cessb, spectral-dnr, rx-eq, and cw-filter-600-700) stack simultaneously under the 128 KiB 2-sector NOR ceiling."
+
+[testing]
+status = "cpu"
+note = "Verified offline (H8SX + C674x assembly, host C99 unit tests, H8SX CPU sim, static C674x load/FP4/write-port/CFG/EMIFA audit, solo + 5-way/6-way/7-way DSP stacking under 131,072 B), in Dual-MCU RadioSim acceptance (CW Normal MULTI stepping 500->600->700->800 Hz and reverse, CW Narrow stock parity, PANEL Hz display with 0 B PANEL patch, CAT SH0118;/SH0119; round-trip & SH0120; rejection, CW->USB->CW mode switch & FRAM reboot persistence, band-filters stacking), and on the native C674x emulator (cold-boot bit-exact .cinit reconstruction from poisoned L2, 12-biquad vs 24-biquad passband/ringing verification, exact -6 dB / -60 dB response at 600 & 700 Hz, runtime IF-SHIFT tracking, and glitch-free stepping). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+[[allocations.dsp_l2_cave]]
+start = 0x1183c400
+end = 0x1183c620
+note = "CW 600/700 Hz boot .cinit reconstructor and 24-biquad CW width builder wrapper (reclaimed ft891_eq arena, 100% ft891_scope-compatible)"
+
+[[allocations.dsp_l2_ram]]
+start = 0x1183c700
+end = 0x1183c710
+note = "16 B DSP save scratch (B3, A4, B4) for CW 600/700 Hz boot and width builder hooks"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x4e800
+sources = ["entry.s"]
+over = "erased"
+size = 206
+
+# MULTI knob WIDTH handler (0x00c34e): jsr knob_step_u8_clamped (0x00c85c)
+[[target.main.hook]]
+address = 0x00c34e
+insn = "jsr"
+symbol = "_cw600_knob_step"
+
+# width_display_lookup (0x01f66c): jsr rx_width_selector_dispatch (0x01f680)
+[[target.main.hook]]
+address = 0x01f66c
+insn = "jmp"
+symbol = "_cw600_width_display_lookup"
+
+# synth_calc_lo_offsets_by_mode CW-U (0x028db0): mov.w @(0x1f59e,er0),r0 (8 B)
+[[target.main.hook]]
+address = 0x028db0
+insn = "jsr"
+symbol = "_cw600_lo_width_word"
+
+[[target.main.bytes]]
+address = 0x028db4
+hex = "00000000"
+
+# synth_calc_lo_offsets_by_mode CW-L (0x028e44): mov.w @(0x1f59e,er0),r0 (8 B)
+[[target.main.hook]]
+address = 0x028e44
+insn = "jsr"
+symbol = "_cw600_lo_width_word"
+
+[[target.main.bytes]]
+address = 0x028e48
+hex = "00000000"
+
+# CAT SH0 CW Normal write upper bound (0x01cc0c: cmp.b #0x11,r0l -> #0x13)
+# Accepts SH0118; (code 17 = 600 Hz) and SH0119; (code 18 = 700 Hz) while
+# keeping stock SH0100;..SH0117; and CW Narrow / RTTY / DATA unchanged.
+[[target.main.bytes]]
+address = 0x01cc0d
+hex = "13"
+
+[target.main.symbols]
+multi_knob_dir_flags = 0xff2016
+operating_mode = 0xff2070
+cw_normal_width_code = 0xff208b
+knob_step_u8_clamped = 0x00c85c
+cw_width_selector = 0x01f560
+cw_width_words = 0x01f59e
+width_display_lookup_tail = 0x01f670
+rx_width_selector_dispatch = 0x01f680
+get_effective_rx_mode_id = 0x0269d6
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x1183c400
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 544
+
+# 1. dsp_entry_c_int00 (0x11816f28): replaces B.S2 B4 (non-compact FP, p=0)
+#    calling dsp_auto_init(0x11817400), preserving all 5 delay slots.
+#    Writes 0 sentinels at the 3 trimmed .cinit boundaries (cold-SRAM safe),
+#    unpacks all 4 remaining .cinit segments, and reconstructs the 6 trimmed
+#    RX IF filter tables bit-exact before dsp_args_main/dsp_main run.
+[[target.dsp.hook]]
+address = 0x11816f28
+insn = "b"
+symbol = "cw_boot_cinit_hook"
+parallel = false
+
+# 2. dsp_rx_if_filter_run (0x118038cc): replaces CALLP.S2 dsp_rx_if_filter_cw_rtty_data_build, B3 ||
+#    (preserves p=1). Zero-overhead tail branch to stock for codes 0..16 & >=19;
+#    builds exact 24-biquad 600 Hz (17) and 700 Hz (18) filters with IF-SHIFT tracking.
+[[target.dsp.hook]]
+address = 0x118038cc
+insn = "callp"
+symbol = "cw_width_build_hook"
+parallel = true
+
+# Trim 544 B (520 B conservative savings) of mathematically redundant stock RX IF
+# filter .cinit records inside dsp_boot_sec5 (strictly disjoint from spectral-dnr
+# and rx-eq trims in dsp_boot_sec2):
+#   - 0x118188a8 (192 B): ssb_hi_edge (= lsb+usb) & ssb_lo_edge (= 0.5*ssb_hi)
+#   - 0x118189b8 (160 B): cw_hi_edge (= 2*cw_center) & cw_lo_edge (= cw_center)
+#   - 0x11818ab8 (192 B): usb_center_offset (= -lsb_center_offset) & cw_bw (= 0.0f)
+[[target.dsp.trim]]
+address = 0x118188a8
+size = 192
+note = "Reconstructed bit-exact at boot from lsb_center + usb_center"
+
+[[target.dsp.trim]]
+address = 0x118189b8
+size = 160
+note = "Reconstructed bit-exact at boot from cw_center"
+
+[[target.dsp.trim]]
+address = 0x11818ab8
+size = 192
+note = "Reconstructed bit-exact at boot from -lsb_center_offset and 0.0f"
+
+[target.dsp.symbols]
+dsp_rx_if_filter_cw_rtty_data_build = 0x118028a0
+dsp_auto_init = 0x118164e0
+cinit_chunk0 = 0x11817400
+cinit_trim0 = 0x118188a8
+cinit_chunk1 = 0x11818968
+cinit_chunk2 = 0x11818a58
+cinit_chunk3 = 0x11818b78
+dsp_rx_if_lsb_center_hz_table = 0x1182cfe0
+dsp_rx_if_cw_hi_slot9 = 0x1182d1ac
+dsp_rx_filter_active_mode = 0x1182db8c
+dsp_rx_filter_cached_widths = 0x1182db8e
+dsp_rx_if_filter_desc_ptr = 0x11835df4
+dsp_rx_if_filter_width_sel = 0x11835e04
+cw600_scratch = 0x1183c700

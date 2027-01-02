@@ -185,6 +185,16 @@ in the client manifest, not as overlapping physical RAM allocations. The
   megamodule `IDLE` (`PDCCMD.MEGPD = 1`) between idle main-loop passes.
   **DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
   `V02-08` (`TLV320AIC3204`) radios; untested offline prototype.**
+- [CW 600 Hz & 700 Hz Receive Filter Widths](cw-filter-600-700/README.md) adds
+  true `600 Hz` and `700 Hz` CW Normal (`NAR` off) receive filter steps between
+  stock `500 Hz` and `800 Hz` using the sharp 24-biquad CW prototype bank
+  (`-6 dB = 600/700 Hz`, `-60 dB = 870/970 Hz`), full runtime IF-SHIFT and
+  LO/BFO pitch tracking, and `CAT SH0118;`/`SH0119;` round-trip support while
+  preserving all 17 stock width codes, `0 B` PANEL changes, `0 B` MAIN RAM, and
+  `0 B` FRAM. Uses the reclaimed `ft891_eq` DSP L2 arena (`conflicts = ["eq"]`,
+  100% `ft891_scope`-compatible). **MAIN `01-10` + DSP `02-05` (`CS4270` codec)
+  only — incompatible with `V02-06` and rev-5 `V02-08` (`TLV320AIC3204`)
+  radios; simulator tested only.**
 - [Spectral Digital Noise Reduction / NR2](spectral-dnr/README.md) replaces the
   stock FT-891 leaky-LMS `DNR` in USB and LSB with a clean-room Ephraim-Malah
   MMSE-LSA + Gerkmann-Hendriks MMSE-SPP 128-point STFT spectral noise reducer
@@ -325,6 +335,7 @@ conflict is declared, not that every combination has been tested.
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1232 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
+| [`cw-filter-600-700`](cw-filter-600-700/patch.toml) · [test](cw-filter-600-700/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 206, DSP (02-05 CS4270): 544 | 16 | 0 | — | eq |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 98 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
