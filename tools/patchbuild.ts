@@ -61,7 +61,10 @@ export const PROFILE_PATH = join(ROOT, "data", "stock-2022-12.toml");
 export const HOOK_SIZE = 4;
 export const PTR_SIZE = 4;
 export const LIFECYCLE_TABLE_START = 0x48200;
-export const LIFECYCLE_TABLE_END = 0x48220; // MAIN ABI 1, byte addresses [start, end)
+export const LIFECYCLE_TABLE_END = 0x48220; // MAIN ABI 1 base slots 0..7, [start, end)
+export const LIFECYCLE_TABLE_EXT_START = 0x58e40;
+export const LIFECYCLE_TABLE_EXT_END = 0x58e60; // MAIN ABI 1 (1.2.0+) extended slots 8..15
+export const LIFECYCLE_SLOT_COUNT = 16;
 export const MODS_TOOLS_BASE: readonly number[] = [
   0x49000, 0x49004, 0x49008, 0x4900c, 0x49010, 0x49014,
 ];
@@ -131,7 +134,36 @@ const MENU_BUS_KIND_SET = new Set<string>(MENU_BUS_KINDS);
 const STOCK_MENU_KIND_SET = new Set<string>(STOCK_MENU_KINDS);
 
 export function inLifecycleTable(address: number): boolean {
-  return address >= LIFECYCLE_TABLE_START && address < LIFECYCLE_TABLE_END;
+  return (
+    (address >= LIFECYCLE_TABLE_START && address < LIFECYCLE_TABLE_END) ||
+    (address >= LIFECYCLE_TABLE_EXT_START && address < LIFECYCLE_TABLE_EXT_END)
+  );
+}
+
+export function lifecycleSlotAddress(slot: number): number {
+  if (slot >= 0 && slot < 8) return LIFECYCLE_TABLE_START + PTR_SIZE * slot;
+  if (slot >= 8 && slot < LIFECYCLE_SLOT_COUNT) {
+    return LIFECYCLE_TABLE_EXT_START + PTR_SIZE * (slot - 8);
+  }
+  throw new Error(`lifecycle slot out of range: ${slot}`);
+}
+
+export function lifecycleSlotIndex(address: number): number | null {
+  if (
+    address >= LIFECYCLE_TABLE_START &&
+    address < LIFECYCLE_TABLE_END &&
+    (address - LIFECYCLE_TABLE_START) % PTR_SIZE === 0
+  ) {
+    return (address - LIFECYCLE_TABLE_START) / PTR_SIZE;
+  }
+  if (
+    address >= LIFECYCLE_TABLE_EXT_START &&
+    address < LIFECYCLE_TABLE_EXT_END &&
+    (address - LIFECYCLE_TABLE_EXT_START) % PTR_SIZE === 0
+  ) {
+    return 8 + (address - LIFECYCLE_TABLE_EXT_START) / PTR_SIZE;
+  }
+  return null;
 }
 
 export function inMenuBusTable(address: number): boolean {

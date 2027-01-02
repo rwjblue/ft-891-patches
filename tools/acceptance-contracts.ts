@@ -10,7 +10,14 @@ import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { bytesEqual, bytesToHex } from "./c674x/index.ts";
-import { PTR_SIZE, ROOT, readSpec, type Region } from "./patchbuild.ts";
+import {
+  LIFECYCLE_SLOT_COUNT,
+  PTR_SIZE,
+  ROOT,
+  lifecycleSlotAddress,
+  readSpec,
+  type Region,
+} from "./patchbuild.ts";
 import type { ObsEvent, ObsRule, RadioSimLike, RadioSimModule } from "./radiosim.ts";
 import {
   ContractFailure,
@@ -1397,7 +1404,7 @@ export function buildComposedContractPlan(
     let lcEntry: number | null = null;
     if (spec.lifecycle !== null) {
       lcSlot = spec.lifecycle.slot;
-      const slotAddr = LC_HANDLERS_BASE + lcSlot * PTR_SIZE;
+      const slotAddr = lifecycleSlotAddress(lcSlot);
       lcEntry = readU32Be(mainImage, slotAddr);
     }
 
@@ -1461,8 +1468,8 @@ export function buildComposedContractPlan(
 
   const lifecycleSlots: Record<number, readonly [number, string]> = {};
   if (active.includes("lifecycle-bus")) {
-    for (let slot = 0; slot < 8; slot++) {
-      const addr = LC_HANDLERS_BASE + slot * PTR_SIZE;
+    for (let slot = 0; slot < LIFECYCLE_SLOT_COUNT; slot++) {
+      const addr = lifecycleSlotAddress(slot);
       const ptr = readU32Be(mainImage, addr);
       if (ptr === 0 || ptr === 0xffffffff || !(0x040000 <= ptr && ptr < 0x060000) || (ptr & 1) !== 0) {
         continue;

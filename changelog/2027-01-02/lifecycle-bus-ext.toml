@@ -1,0 +1,5 @@
+audience = "developer"
+section = "Changed"
+mods = ["lifecycle-bus"]
+summary = "Expand `lifecycle-bus` to `1.2.0` with eight extended ABI 1 foreground event slots (`8..15` at `0x58e40..0x58e5f`) following the backward-compatible `key-bus 1.2.0` (`0x58e00`) and `display-bus 0.8.0` (`0x58e20`) table layout, preserving slots `0..7` (`0x48200..0x4821f`), fixed `_lc_cancel` (`0x48220`), and callback stack depth unchanged, and updating `patchbuild`, `check-allocations`, `acceptance-contracts`, and `sim-contracts` to validate and observe all 16 slots."
+links = []

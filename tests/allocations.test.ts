@@ -240,7 +240,8 @@ test("bus registry validates lifecycle and workspace clients", () => {
       [base + lifecycle, /missing workspace/],
       [valid.replace(', "scratch-bus"', ""), /both providers/],
       [valid.replace("slot = 1", "slot = 0"), /slot 0/],
-      [valid.replace("slot = 1", "slot = 8"), /lifecycle ABI/],
+      [valid.replace("slot = 1", "slot = 16"), /lifecycle ABI/],
+      [valid.replace("slot = 1", "slot = 8"), /matching callback/],
       [valid.replace("slot = 1", "slot = 2"), /matching callback/],
       [valid.replace("abi = 1", "abi = 2"), /lifecycle ABI/],
       [base + lifecycle + workspace.replace("abi = 1", "abi = 2"), /workspace ABI/],
@@ -266,6 +267,20 @@ test("bus registry validates lifecycle and workspace clients", () => {
     assert.throws(() => validateAllocations([...providers, a, b]), /owner ID already/);
     writeFileSync(b, second.replace("owner_id = 1", "owner_id = 2"));
     validateAllocations([...providers, a, b]);
+
+    // Extended lifecycle slots 8..15 at 0x58e40..0x58e5f validate cleanly.
+    const c = makePatch(root, "third", 0x49200, 32, null, null, {
+      requires: ["lifecycle-bus"],
+      ptrs: [[0x58e40, "erased"]],
+    });
+    writeFileSync(c, readFileSync(c, "utf8") + "[lifecycle]\nabi = 1\nslot = 8\n");
+    validateAllocations([...providers, a, c]);
+    const d = makePatch(root, "fourth", 0x49300, 32, null, null, {
+      requires: ["lifecycle-bus"],
+      ptrs: [[0x58e5c, "erased"]],
+    });
+    writeFileSync(d, readFileSync(d, "utf8") + "[lifecycle]\nabi = 1\nslot = 15\n");
+    validateAllocations([...providers, a, c, d]);
   });
 });
 

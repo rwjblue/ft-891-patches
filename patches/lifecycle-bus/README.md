@@ -13,12 +13,14 @@ untouched. See [normal-loop ordering](https://github.com/rwjblue/ft-891-firmware
 
 ## Calling convention
 
-Eight 4-byte big-endian pointers at [0x48200, 0x48220), ascending slot
-order. Slot zero is reserved for [scratch-bus](../scratch-bus/README.md).
-Declare one callback with an erased pointer at 0x48200 + 4 × slot. Use a
-placed even code address in [0x40000, 0x60000). The dispatcher skips null,
-erased, odd and out-of-range values. Only the link audit can verify actual
-code boundaries. Never jump through a writable pointer.
+Sixteen 4-byte big-endian pointers in ascending slot order: base slots 0–7
+at `[0x48200, 0x48220)` and (since 1.2.0) extended slots 8–15 at
+`[0x58E40, 0x58E60)`. Slot zero is reserved for [scratch-bus](../scratch-bus/README.md).
+Declare one callback with an erased pointer at `0x48200 + 4 × slot` (slots
+0–7) or `0x58E40 + 4 × (slot − 8)` (slots 8–15). Use a placed even code
+address in `[0x40000, 0x60000)`. The dispatcher skips null, erased, odd and
+out-of-range values. Only the link audit can verify actual code boundaries.
+Never jump through a writable pointer.
 
 - R0L = event, R0H = reason (zero for INIT and TICK). ER0–3 and CCR are
   scratch. Preserve ER4–6 and SP. Return normally; **do not chain to stock**.
@@ -43,8 +45,9 @@ Timer callbacks must be bounded. They run before the rest of the main loop.
 
 ## Footprint
 
-190 bytes of code at [0x48220, 0x482DE), 32 reserved slot bytes and two
-RAM bytes at [0xFF9090, 0xFF9092) for initialized and pending reason. No
+206 bytes of code at `[0x48220, 0x482EE)`, 64 reserved slot bytes (32 base at
+`[0x48200, 0x48220)` and 32 extended at `[0x58E40, 0x58E60)`) and two
+RAM bytes at `[0xFF9090, 0xFF9092)` for initialized and pending reason. No
 FRAM. The wrapper adds one return address during stock, then saves 30 bytes
 and uses two 4-byte calls through callback entry (38 bytes additional,
 excluding the client and interrupts). Not hardware-qualified.

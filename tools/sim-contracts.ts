@@ -31,6 +31,9 @@ export const HOOK_SIZE = 4;
 export const PTR_SIZE = 4;
 export const LIFECYCLE_TABLE_START = 0x48200;
 export const LIFECYCLE_TABLE_END = 0x48220;
+export const LIFECYCLE_TABLE_EXT_START = 0x58e40;
+export const LIFECYCLE_TABLE_EXT_END = 0x58e60;
+export const LIFECYCLE_SLOT_COUNT = 16;
 
 export const SCHEMA_VERSION = 1;
 export const OBSERVER_PROTOCOL_VERSION = 1;
@@ -47,6 +50,8 @@ export const HARNESS_PASS_RAM = 0xff9204;
 export const DIAL_MOTION_FLAGS = 0xff200d;
 export const LC_HANDLERS_BASE = 0x048200;
 export const LC_HANDLERS_END = 0x048220;
+export const LC_HANDLERS_EXT_BASE = 0x058e40;
+export const LC_HANDLERS_EXT_END = 0x058e60;
 export const LC_CANCEL_ENTRY = 0x048220;
 
 export const SB_ACQUIRE_ENTRY = 0x048400;
@@ -1753,10 +1758,13 @@ export function buildSidecar(options: {
         insnAddrs.push(...region.insnAddrs);
       } else if (
         region.kind === "ptr" &&
-        region.address >= LIFECYCLE_TABLE_START &&
-        region.address < LIFECYCLE_TABLE_END
+        ((region.address >= LIFECYCLE_TABLE_START && region.address < LIFECYCLE_TABLE_END) ||
+          (region.address >= LIFECYCLE_TABLE_EXT_START && region.address < LIFECYCLE_TABLE_EXT_END))
       ) {
-        const slotIdx = Math.floor((region.address - LC_HANDLERS_BASE) / PTR_SIZE);
+        const slotIdx =
+          region.address < LIFECYCLE_TABLE_END
+            ? Math.floor((region.address - LC_HANDLERS_BASE) / PTR_SIZE)
+            : 8 + Math.floor((region.address - LC_HANDLERS_EXT_BASE) / PTR_SIZE);
         lifecycleSlots[String(slotIdx)] = {
           patch: art.patchId,
           symbol: region.targetSymbol ?? "",
@@ -3049,9 +3057,12 @@ function defaultExpectedPasses(): SidecarExpectedPass[] {
 
 function buildErasedUnusedSlots(occupiedSlots: ReadonlySet<number>): LinkedRegion[] {
   const regions: LinkedRegion[] = [];
-  for (let slot = 0; slot < 8; slot++) {
+  for (let slot = 0; slot < LIFECYCLE_SLOT_COUNT; slot++) {
     if (occupiedSlots.has(slot)) continue;
-    const addr = LC_HANDLERS_BASE + slot * PTR_SIZE;
+    const addr =
+      slot < 8
+        ? LC_HANDLERS_BASE + slot * PTR_SIZE
+        : LC_HANDLERS_EXT_BASE + (slot - 8) * PTR_SIZE;
     regions.push(
       new LinkedRegion({
         patch: "lifecycle-bus",

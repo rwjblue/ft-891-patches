@@ -164,6 +164,8 @@ test("lifecycle pointer must be dispatchable even at an instruction", () => {
   for (const [slot, target] of [
     [0x48200, 0x40000],
     [0x4821c, 0x5fffe],
+    [0x58e40, 0x40000],
+    [0x58e5c, 0x5fffe],
   ] as const) {
     const ptr: Region = { address: slot, data: u32Be(target), erased: true, expect: null };
     auditPtrRegion(ptr, { board: "main", knownAddrs: new Set([target]) });
