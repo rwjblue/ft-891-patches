@@ -671,6 +671,34 @@ export function validateAllocations(
     }
   }
 
+  const lowMainCave = arenas.experimental_main_low_cave;
+  const highMainCave = arenas.experimental_main_cave;
+  if (highMainCave) {
+    for (const [start, end, owner] of buckets.main_cave) {
+      if (owner.startsWith("slots:")) {
+        if (start < highMainCave[0] || end > highMainCave[1]) {
+          throw new Error(
+            `main_cave: ${owner} [${hexAddr(start)}, ${hexAddr(end)}) outside high arena ` +
+              `[${hexAddr(highMainCave[0])}, ${hexAddr(highMainCave[1])})`,
+          );
+        }
+      } else if (owner.startsWith("patch:")) {
+        const inHigh = start >= highMainCave[0] && end <= highMainCave[1];
+        const inLow =
+          lowMainCave !== undefined && start >= lowMainCave[0] && end <= lowMainCave[1];
+        if (!inHigh && !inLow) {
+          const allowed = lowMainCave
+            ? `[${hexAddr(lowMainCave[0])}, ${hexAddr(lowMainCave[1])}) or ` +
+              `[${hexAddr(highMainCave[0])}, ${hexAddr(highMainCave[1])})`
+            : `[${hexAddr(highMainCave[0])}, ${hexAddr(highMainCave[1])})`;
+          throw new Error(
+            `main_cave: ${owner} [${hexAddr(start)}, ${hexAddr(end)}) outside experimental arenas ${allowed}`,
+          );
+        }
+      }
+    }
+  }
+
   const [framArenaLo, framArenaHi] = arenas.experimental_fram;
   for (const [slug, spec] of specsBySlug.entries()) {
     if (spec.allocations.fram_access.length === 0) continue;

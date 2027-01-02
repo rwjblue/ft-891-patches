@@ -5,7 +5,15 @@
 [arenas]
 main_cave = [0x2F12E, 0x60000]
 panel_cave = [0x0C637, 0x60000]
-# Experimental high-cave defaults reserved for ft-891-patches development:
+# Experimental MAIN flash arenas reserved for ft-891-patches development:
+# - experimental_main_cave [0x40000, 0x60000) holds bus slot tables, bus
+#   callbacks, menu-bus descriptors/options, and default patch caves.
+# - experimental_main_low_cave [0x32000, 0x40000) (+57,344 B) sits cleanly
+#   above upstream 891flash's 0x312C2 ceiling (leaving ~3.3 KiB of upstream
+#   headroom in [0x312C2, 0x32000)) for shared libraries, tables, encoders,
+#   and patch bodies called directly or via >= 0x40000 thunks without
+#   modifying existing bus dispatchers.
+experimental_main_low_cave = [0x32000, 0x40000]
 experimental_main_cave = [0x40000, 0x60000]
 experimental_panel_cave = [0x10000, 0x60000]
 # Extend down into the cleared scratch gap above the community reservations

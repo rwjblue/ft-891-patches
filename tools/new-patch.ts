@@ -138,8 +138,12 @@ export function scaffoldPatch(
   const spans = collectClaimedSpans(patchesDir, upstream);
 
   // Start experimental patches in the high reserved band (0x40000+ on MAIN,
-  // 0x10000+ on PANEL) so published low-cave 891flash patches stay untouched.
-  const caveFloor = board === "main" ? 0x40000 : 0x10000;
+  // 0x10000+ on PANEL) so published low-cave 891flash patches stay untouched
+  // and bus callbacks/descriptors remain eligible for >= 0x40000 dispatchers.
+  const caveFloor =
+    board === "main"
+      ? (arenas.experimental_main_cave?.[0] ?? 0x40000)
+      : (arenas.experimental_panel_cave?.[0] ?? 0x10000);
   const caveKey = `${board}_cave` as "main_cave" | "panel_cave";
   const caveAddr = nextFreeAddress(
     Math.max(arenas[caveKey][0], caveFloor),

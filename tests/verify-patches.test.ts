@@ -175,8 +175,10 @@ test("lifecycle pointer must be dispatchable even at an instruction", () => {
 });
 
 test("display and badge callbacks must be dispatchable", () => {
-  for (const slot of [0x44308, 0x4430c, 0x44310, 0x44314, 0x44318, 0x4d000, 0x4d00c]) {
-    for (const target of [0x3fffe, 0x40001, 0x60000]) {
+  for (const slot of [
+    0x44308, 0x4430c, 0x44310, 0x44314, 0x44318, 0x4431c, 0x58e20, 0x58e3c, 0x4d000, 0x4d00c,
+  ]) {
+    for (const target of [0x32000, 0x3fffe, 0x40001, 0x60000]) {
       assert.throws(
         () =>
           auditPtrRegion(
@@ -186,6 +188,13 @@ test("display and badge callbacks must be dispatchable", () => {
         /callback/,
       );
     }
+  }
+  // key-bus slots (modal_key / turn) have no 0x40000 lower bound and may target low-cave code.
+  for (const slot of [0x402a0, 0x402c0, 0x58e00]) {
+    auditPtrRegion(
+      { address: slot, data: u32Be(0x32000), erased: true, expect: null },
+      { board: "main", knownAddrs: new Set([0x32000]) },
+    );
   }
 });
 

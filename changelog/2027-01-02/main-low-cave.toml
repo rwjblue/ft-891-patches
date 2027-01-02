@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Added"
+summary = "Unlocked the MAIN low flash cave (`experimental_main_low_cave = [0x32000, 0x40000)`, +57,344 B) above upstream `891flash`'s `0x312C2` ceiling for shared libraries and patch bodies called directly or via `>= 0x40000` thunks, enforced experimental MAIN arena bounds in `check-allocations.ts`, and extended `auditPtrRegion` to cover all 16 `display-bus` slots."

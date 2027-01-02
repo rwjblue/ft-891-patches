@@ -966,3 +966,35 @@ callback = "_e"
     assert.throws(() => validateAllocations([fp, rogue], loadUpstream()), /not listed in requires/);
   });
 });
+
+test("experimental MAIN low cave arena bounds and upstream headroom guard", () => {
+  withTempDir(tmp => {
+    const lowStart = makePatch(tmp, "low_start", 0x32000, 0x1000);
+    const lowEnd = makePatch(tmp, "low_end", 0x3ff00, 0x100);
+    const high = makePatch(tmp, "high_mod", 0x40000, 0x100);
+    validateAllocations([lowStart, lowEnd, high], loadUpstream());
+  });
+  withTempDir(tmp => {
+    const belowFloor = makePatch(tmp, "too_low", 0x31400, 0x100);
+    assert.throws(
+      () => validateAllocations([belowFloor], loadUpstream()),
+      /main_cave:.*outside experimental arenas/,
+    );
+  });
+  withTempDir(tmp => {
+    const straddle = makePatch(tmp, "straddle", 0x3ff80, 0x100);
+    assert.throws(
+      () => validateAllocations([straddle], loadUpstream()),
+      /main_cave:.*outside experimental arenas/,
+    );
+  });
+  withTempDir(tmp => {
+    const lowSlots = makePatch(tmp, "low_slots", 0x40400, 64, null, null, {
+      slotsRange: [0x32000, 0x32020],
+    });
+    assert.throws(
+      () => validateAllocations([lowSlots], loadUpstream()),
+      /main_cave:.*outside high arena/,
+    );
+  });
+});
