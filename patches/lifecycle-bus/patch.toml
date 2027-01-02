@@ -1,17 +1,22 @@
 name = "FT-891 MAIN Lifecycle Bus"
-version = "1.0.0"
+version = "1.2.0"
 bus_abi = 1
-note = "Opt-in normal-loop initialization, slow tick and deferred cancellation notifications. No key, TX or panel hooks."
+note = "Opt-in normal-loop initialization, slow tick and deferred cancellation notifications across base slots 0..7 (0x48200..0x4821f) and extended slots 8..15 (0x58e40..0x58e5f). No key, TX or panel hooks."
 
 [testing]
 status = "bench"
 tested_version = "1.0"
-note = "Verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26): live init/tick/cancel dispatch exercised by eco-dim, band-badge, cw-decode, and voice-memory-repeat."
+note = "1.0 verified on physical FT-891 (Dist 20 09KJQ1GK3M, 2026-12-26); 1.2.0 extended slots 8..15 verified in host C, H8SX CPU sim, and dual-MCU RadioSim."
 
 [[allocations.main_slots]]
 start = 0x48200
 end = 0x48220
-note = "Eight ABI 1 foreground event handlers; slot zero is for scratch-bus."
+note = "Base eight ABI 1 foreground event handlers (slots 0..7); slot zero is for scratch-bus."
+
+[[allocations.main_slots]]
+start = 0x58e40
+end = 0x58e60
+note = "Extended eight ABI 1 foreground event handlers (slots 8..15, 1.2.0+)."
 
 [[allocations.main_ram]]
 start = 0xff9090
@@ -25,7 +30,7 @@ release = "01-10"
 address = 0x48220
 sources = ["entry.s"]
 over = "erased"
-size = 190
+size = 206
 
 [[target.main.hook]]
 address = 0x015ba
@@ -36,5 +41,6 @@ symbol = "_lc_scheduler"
 scheduler_and_timers_task = 0x02a86c
 dial_motion_flags = 0xff200d
 lc_handlers = 0x48200
+lc_handlers_ext = 0x58e40
 lc_initialized = 0xff9090
 lc_pending = 0xff9091

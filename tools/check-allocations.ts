@@ -10,11 +10,12 @@ import {
 } from "./c674x/index.ts";
 import {
   HOOK_SIZE,
-  LIFECYCLE_TABLE_START,
+  LIFECYCLE_SLOT_COUNT,
   PTR_SIZE,
   discoverPatchSpecPaths,
   inLifecycleTable,
   inMenuBusTable,
+  lifecycleSlotAddress,
   menuItemPtrAddress,
   readSpec,
   validateActions,
@@ -187,7 +188,7 @@ function validateBusClients(specs: ReadonlyMap<string, Spec>): void {
 
     const client = spec.lifecycle;
     if (client) {
-      if (client.abi !== 1 || client.slot < 0 || client.slot >= 8) {
+      if (client.abi !== 1 || client.slot < 0 || client.slot >= LIFECYCLE_SLOT_COUNT) {
         throw new Error(`${slug}: invalid lifecycle ABI or slot`);
       }
       if (slots.has(client.slot)) {
@@ -199,7 +200,7 @@ function validateBusClients(specs: ReadonlyMap<string, Spec>): void {
       if ((client.slot === 0) !== (slug === "scratch-bus")) {
         throw new Error(`${slug}: lifecycle slot 0 reserved for scratch-bus`);
       }
-      const expectedCallback = LIFECYCLE_TABLE_START + PTR_SIZE * client.slot;
+      const expectedCallback = lifecycleSlotAddress(client.slot);
       if (
         !spec.requires.includes("lifecycle-bus") ||
         callbacks.length !== 1 ||

@@ -19,6 +19,11 @@ export class EmptyLifecycleBus extends RadioTestCase {
       Buffer.compare(patched.subarray(0x15be, 0x48220), stock.subarray(0x15be, 0x48220)),
       0,
     );
+    // Extended slots 8..15 at 0x58e40..0x58e60 remain erased (0xFF) with no subscribers.
+    assert.equal(
+      Buffer.compare(patched.subarray(0x58e40, 0x58e60), Buffer.alloc(32, 0xff)),
+      0,
+    );
     this.assertRam(0xff9090, new Uint8Array([0x01, 0x00]));
 
     const exercise = (): readonly [Uint8Array, Uint8Array, Uint8Array, Uint8Array] => {

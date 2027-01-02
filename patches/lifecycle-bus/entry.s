@@ -63,22 +63,29 @@ _lc_scheduler:
 	ldm.l @er7+, er2-er3
 	bra .Llc_ret:8
 
-; Immutable, ordered table. ABI clients preserve er4-er6 and SP.
-; Build-time audit checks that a pointer targets placed code. Runtime
-; range/alignment checks are not a substitute for checking the stack.
+; Immutable, ordered tables (base slots 0..7, then extended slots 8..15).
+; ABI clients preserve er4-er6 and SP. Uses direct jsr @er1 with zero extra
+; stack depth compared to 1.0.0. Build-time audit checks that a pointer
+; targets placed code. Runtime range/alignment checks are not a substitute
+; for checking the stack.
 .Ldispatch:
 	mov.l #lc_handlers, er5
 .Lslot:
 	mov.l @er5+, er1
 	cmp.l #0x40000, er1
-	blo .Lnext
+	blo .Lnext:8
 	cmp.l #0x60000, er1
-	bhs .Lnext
+	bhs .Lnext:8
 	btst #0, r1l
-	bne .Lnext
+	bne .Lnext:8
 	mov.w r4, r0
 	jsr @er1
 .Lnext:
 	cmp.l #lc_handlers+32, er5
-	bne .Lslot
+	beq .Lext:8
+	cmp.l #lc_handlers_ext+32, er5
+	bne .Lslot:8
 	rts
+.Lext:
+	mov.l #lc_handlers_ext, er5
+	bra .Lslot:8
