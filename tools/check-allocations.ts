@@ -31,7 +31,12 @@ export interface UpstreamRow {
   readonly start: number;
   readonly end: number;
   readonly patch: string;
+  readonly conflict?: string;
 }
+
+export type OverlapSpanEntry =
+  | readonly [number, number, string]
+  | readonly [number, number, string, string | undefined];
 
 export interface UpstreamAllocations {
   readonly arenas: Readonly<Record<string, readonly [number, number]>>;
@@ -55,12 +60,22 @@ function cmpAscii(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function ownerSlug(owner: string, includeUpstream = false): string | null {
-  const prefixes = includeUpstream ? ["patch:", "slots:", "upstream:"] : ["patch:", "slots:"];
-  for (const prefix of prefixes) {
+function ownerSlug(
+  owner: string,
+  includeUpstream = false,
+  explicitSlug?: string,
+  explicitUpstreamOnly = false,
+): string | null {
+  for (const prefix of ["patch:", "slots:"]) {
     if (owner.startsWith(prefix)) {
       return owner.slice(prefix.length);
     }
+  }
+  if (includeUpstream && owner.startsWith("upstream:")) {
+    if (explicitSlug !== undefined) {
+      return explicitSlug;
+    }
+    return explicitUpstreamOnly ? null : owner.slice("upstream:".length);
   }
   return null;
 }
@@ -70,27 +85,31 @@ function conflictKey(a: string, b: string): string {
 }
 
 export function checkNoOverlaps(
-  entries: Iterable<readonly [number, number, string]>,
+  entries: Iterable<OverlapSpanEntry>,
   kind: string,
   options?: {
     readonly allowedConflicts?: ReadonlySet<string>;
     readonly includeUpstream?: boolean;
+    readonly explicitUpstreamOnly?: boolean;
   },
 ): void {
   const allowedConflicts = options?.allowedConflicts ?? new Set<string>();
   const includeUpstream = options?.includeUpstream ?? false;
+  const explicitUpstreamOnly = options?.explicitUpstreamOnly ?? false;
   const ordered = [...entries].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let active: Array<[number, string]> = [];
-  for (const [start, end, owner] of ordered) {
+  let active: Array<[number, string, string | undefined]> = [];
+  for (const entry of ordered) {
+    const [start, end, owner] = entry;
+    const explicitSlug = entry[3];
     if (end <= start) {
       throw new Error(
         `${kind}: invalid empty span [${hexAddr(start)}, ${hexAddr(end)}) in ${owner}`,
       );
     }
     active = active.filter(([aEnd]) => aEnd > start);
-    const slug = ownerSlug(owner, includeUpstream);
-    for (const [aEnd, aOwner] of active) {
-      const aSlug = ownerSlug(aOwner, includeUpstream);
+    const slug = ownerSlug(owner, includeUpstream, explicitSlug, explicitUpstreamOnly);
+    for (const [aEnd, aOwner, aExplicitSlug] of active) {
+      const aSlug = ownerSlug(aOwner, includeUpstream, aExplicitSlug, explicitUpstreamOnly);
       if (
         slug !== null &&
         aSlug !== null &&
@@ -104,7 +123,7 @@ export function checkNoOverlaps(
           `collides with prior span ending ${hexAddr(aEnd)} (${aOwner})`,
       );
     }
-    active.push([end, owner]);
+    active.push([end, owner, explicitSlug]);
   }
 }
 
@@ -436,12 +455,31 @@ export function validateAllocations(
     }
   }
 
-  const upstreamSpans = (kind: string): Array<[number, number, string]> => {
+  const eqReclaimDspL2 = arenas.eq_reclaim_dsp_l2;
+  const inArena = (start: number, end: number, [lo, hi]: readonly [number, number]): boolean =>
+    start >= lo && end <= hi;
+  const dspL2ArenaAllowed = (
+    start: number,
+    end: number,
+    baseArena: readonly [number, number],
+    conflicts: readonly string[],
+  ): boolean =>
+    inArena(start, end, baseArena) ||
+    (eqReclaimDspL2 !== undefined &&
+      conflicts.includes("eq") &&
+      inArena(start, end, eqReclaimDspL2));
+
+  const upstreamSpans = (kind: string): Array<[number, number, string, string | undefined]> => {
     const rows = (activeUpstream[kind] as readonly UpstreamRow[] | undefined) ?? [];
-    return rows.map(r => [r.start, r.end, `upstream:${r.patch}`]);
+    return rows.map(r => [
+      r.start,
+      r.end,
+      r.conflict ? `upstream:${r.conflict} (${r.patch})` : `upstream:${r.patch}`,
+      r.conflict,
+    ]);
   };
 
-  const buckets: Record<string, Array<[number, number, string]>> = {
+  const buckets: Record<string, Array<OverlapSpanEntry>> = {
     main_cave: upstreamSpans("main_cave"),
     panel_cave: upstreamSpans("panel_cave"),
     main_ram: upstreamSpans("main_ram"),
@@ -449,7 +487,7 @@ export function validateAllocations(
     dsp_l2_cave: upstreamSpans("dsp_l2_cave"),
     dsp_l2_ram: upstreamSpans("dsp_l2_ram"),
   };
-  const flashHooks: Record<string, Array<[number, number, string]>> = {
+  const flashHooks: Record<string, Array<OverlapSpanEntry>> = {
     main_hooks: upstreamSpans("main_hooks"),
     panel_hooks: upstreamSpans("panel_hooks"),
     dsp_hooks: upstreamSpans("dsp_hooks"),
@@ -500,6 +538,21 @@ export function validateAllocations(
             throw new Error(
               `${label}: DSP scratch symbol ${symbol} at ${hexAddr(address)} ` +
                 "is not declared in allocations.dsp_l2_ram",
+            );
+          }
+          if (
+            eqReclaimDspL2 !== undefined &&
+            address >= eqReclaimDspL2[0] &&
+            address < eqReclaimDspL2[1] &&
+            !spec.allocations.dsp_l2_ram.some(c => c.start <= address && address < c.end) &&
+            !spec.allocations.dsp_l2_cave.some(c => c.start <= address && address < c.end) &&
+            !target.places.some(
+              p => p.over === "erased" && p.size !== null && p.address <= address && address < p.address + p.size,
+            )
+          ) {
+            throw new Error(
+              `${label}: DSP scratch symbol ${symbol} at ${hexAddr(address)} ` +
+                "is not declared in allocations.dsp_l2_ram or allocations.dsp_l2_cave",
             );
           }
         }
@@ -566,7 +619,11 @@ export function validateAllocations(
             );
           }
           const end = place.address + place.size;
-          if (place.address < lo || end > hi) {
+          const allowedPlace =
+            board === "dsp"
+              ? dspL2ArenaAllowed(place.address, end, [lo, hi], spec.conflicts)
+              : inArena(place.address, end, [lo, hi]);
+          if (!allowedPlace) {
             throw new Error(
               `${key}: ${label} cave [${hexAddr(place.address)}, ${hexAddr(end)}) ` +
                 `outside arena [${hexAddr(lo)}, ${hexAddr(hi)})`,
@@ -647,7 +704,12 @@ export function validateAllocations(
   }
 
   for (const [kind, items] of Object.entries(buckets)) {
-    checkNoOverlaps(items, kind, { allowedConflicts });
+    const isDspL2 = kind === "dsp_l2_cave" || kind === "dsp_l2_ram";
+    checkNoOverlaps(items, kind, {
+      allowedConflicts,
+      includeUpstream: isDspL2,
+      explicitUpstreamOnly: isDspL2,
+    });
   }
   for (const [kind, items] of Object.entries(flashHooks)) {
     checkNoOverlaps(items, kind, { allowedConflicts, includeUpstream: true });
@@ -663,7 +725,14 @@ export function validateAllocations(
   for (const kind of ["main_ram", "fram", "dsp_l2_cave", "dsp_l2_ram"] as const) {
     const [lo, hi] = arenas[`experimental_${kind}`];
     for (const [start, end, owner] of buckets[kind]) {
-      if (owner.startsWith("patch:") && (start < lo || end > hi)) {
+      if (!owner.startsWith("patch:")) continue;
+      const slug = owner.slice("patch:".length);
+      const spec = specsBySlug.get(slug)!;
+      const allowed =
+        kind === "dsp_l2_cave" || kind === "dsp_l2_ram"
+          ? dspL2ArenaAllowed(start, end, [lo, hi], spec.conflicts)
+          : inArena(start, end, [lo, hi]);
+      if (!allowed) {
         throw new Error(
           `${kind}: ${owner} [${hexAddr(start)}, ${hexAddr(end)}) outside arena [${hexAddr(lo)}, ${hexAddr(hi)})`,
         );

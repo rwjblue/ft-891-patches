@@ -926,6 +926,197 @@ symbol = "dsp_entry"
   });
 });
 
+test("DSP L2 ft891_eq reclaim arena [0x1183C400, 0x1183F000) requires conflicts = [\"eq\"] and protects ft891_scope", () => {
+  const makeDspReclaim = (
+    root: string,
+    name: string,
+    options: {
+      caveAddr: number;
+      caveSize: number;
+      ram?: readonly [number, number];
+      conflicts?: readonly string[];
+      hookAddr?: number;
+      extraSymbols?: Readonly<Record<string, number>>;
+      declareCaveAlloc?: boolean;
+    },
+  ): string => {
+    const pdir = join(root, name);
+    mkdirSync(pdir);
+    writeFileSync(
+      join(pdir, "dsp_entry.s"),
+      "dsp_entry:\n  B.S1 dsp_entry\n  NOP 5\n  .align 32\n",
+      "utf8",
+    );
+    const conflictsLine = options.conflicts?.length
+      ? `conflicts = [${options.conflicts.map(c => `"${c}"`).join(", ")}]\n`
+      : "";
+    const allocParts: string[] = [];
+    if (options.declareCaveAlloc) {
+      allocParts.push(
+        `[[allocations.dsp_l2_cave]]\nstart = ${hexAddr(options.caveAddr)}\nend = ${hexAddr(options.caveAddr + options.caveSize)}\nnote = "reclaimed cave"\n`,
+      );
+    }
+    if (options.ram) {
+      allocParts.push(
+        `[[allocations.dsp_l2_ram]]\nstart = ${hexAddr(options.ram[0])}\nend = ${hexAddr(options.ram[1])}\nnote = "reclaimed ram"\n`,
+      );
+    }
+    const allocBlock = allocParts.length ? `\n[allocations]\n${allocParts.join("\n")}` : "";
+    const symLines = Object.entries(options.extraSymbols ?? {})
+      .map(([k, v]) => `${k} = ${hexAddr(v)}`)
+      .join("\n");
+    const symBlock = symLines ? `\n[target.dsp.symbols]\n${symLines}\n` : "";
+    const spec = join(pdir, "patch.toml");
+    writeFileSync(
+      spec,
+      `name = "${name}"
+version = "0.1.0"
+note = "dsp eq-reclaim fixture"
+${conflictsLine}${allocBlock}
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = ${hexAddr(options.caveAddr)}
+sources = ["dsp_entry.s"]
+over = "erased"
+size = ${options.caveSize}
+
+[[target.dsp.hook]]
+address = ${hexAddr(options.hookAddr ?? 0x11815170)}
+insn = "b"
+symbol = "dsp_entry"
+${symBlock}`,
+      "utf8",
+    );
+    return spec;
+  };
+
+  withTempDir(root => {
+    // 1. Declaring conflicts = ["eq"] unlocks cave + RAM across [0x1183C400, 0x1183F000).
+    const okCaveAndRam = makeDspReclaim(root, "eq-reclaim-ok", {
+      caveAddr: 0x1183c400,
+      caveSize: 256,
+      ram: [0x1183e780, 0x1183f000],
+      conflicts: ["eq"],
+      declareCaveAlloc: true,
+      extraSymbols: { scratch_buf: 0x1183e780 },
+    });
+    validateAllocations([okCaveAndRam], loadUpstream());
+
+    // 2. Two disjoint conflicts = ["eq"] patches coexist cleanly inside [0x1183C400, 0x1183F000).
+    const okPeer = makeDspReclaim(root, "eq-reclaim-peer", {
+      caveAddr: 0x1183c500,
+      caveSize: 128,
+      ram: [0x1183d000, 0x1183d100],
+      conflicts: ["eq"],
+      hookAddr: 0x11815180,
+    });
+    validateAllocations([okCaveAndRam, okPeer], loadUpstream());
+
+    // 3. Two overlapping conflicts = ["eq"] patches still collide with each other.
+    const overlapPeer = makeDspReclaim(root, "eq-reclaim-overlap", {
+      caveAddr: 0x1183c480,
+      caveSize: 64,
+      conflicts: ["eq"],
+      hookAddr: 0x11815190,
+    });
+    assert.throws(
+      () => validateAllocations([okCaveAndRam, overlapPeer], loadUpstream()),
+      /dsp_l2_cave: overlap/,
+    );
+
+    // 4. Cave-vs-RAM overlap inside [0x1183C400, 0x1183F000) is still rejected by unified dsp_l2 check.
+    const selfOverlap = makeDspReclaim(root, "eq-reclaim-self-overlap", {
+      caveAddr: 0x1183c400,
+      caveSize: 256,
+      ram: [0x1183c480, 0x1183c500],
+      conflicts: ["eq"],
+    });
+    assert.throws(() => validateAllocations([selfOverlap], loadUpstream()), /dsp_l2: overlap/);
+
+    // 5. Missing conflicts = ["eq"] fails for both eq-occupied rows and alignment gaps in [0x1183C400, 0x1183F000).
+    const missingConflictRow = makeDspReclaim(root, "eq-missing-conflict-row", {
+      caveAddr: 0x1183c400,
+      caveSize: 64,
+    });
+    assert.throws(
+      () => validateAllocations([missingConflictRow], loadUpstream()),
+      /dsp_l2_cave.*outside arena/,
+    );
+    const missingConflictGap = makeDspReclaim(root, "eq-missing-conflict-gap", {
+      caveAddr: 0x1183df80,
+      caveSize: 32,
+    });
+    assert.throws(
+      () => validateAllocations([missingConflictGap], loadUpstream()),
+      /dsp_l2_cave.*outside arena/,
+    );
+    const missingConflictRam = makeDspReclaim(root, "eq-missing-conflict-ram", {
+      caveAddr: 0x11836000,
+      caveSize: 32,
+      ram: [0x1183e780, 0x1183e7c0],
+    });
+    assert.throws(
+      () => validateAllocations([missingConflictRam], loadUpstream()),
+      /dsp_l2_ram: overlap/,
+    );
+    const missingConflictRamGap = makeDspReclaim(root, "eq-missing-conflict-ram-gap", {
+      caveAddr: 0x11836000,
+      caveSize: 32,
+      ram: [0x1183df80, 0x1183dfa0],
+    });
+    assert.throws(
+      () => validateAllocations([missingConflictRamGap], loadUpstream()),
+      /dsp_l2_ram.*outside arena/,
+    );
+
+    // 6. ft891_scope RAM (0x1183A000..0x1183C400) and cave (0x1183F000..0x11840000) remain 100% protected even with conflicts = ["eq"].
+    const scopeRamClash = makeDspReclaim(root, "eq-scope-ram-clash", {
+      caveAddr: 0x1183c400,
+      caveSize: 32,
+      ram: [0x1183c3c0, 0x1183c400],
+      conflicts: ["eq"],
+    });
+    assert.throws(() => validateAllocations([scopeRamClash], loadUpstream()), /dsp_l2_ram: overlap/);
+
+    const scopeCaveClash = makeDspReclaim(root, "eq-scope-cave-clash", {
+      caveAddr: 0x1183f000,
+      caveSize: 32,
+      conflicts: ["eq"],
+    });
+    assert.throws(
+      () => validateAllocations([scopeCaveClash], loadUpstream()),
+      /dsp_l2_cave.*outside arena/,
+    );
+
+    const straddleHigh = makeDspReclaim(root, "eq-straddle-high", {
+      caveAddr: 0x1183efe0,
+      caveSize: 64,
+      conflicts: ["eq"],
+    });
+    assert.throws(
+      () => validateAllocations([straddleHigh], loadUpstream()),
+      /dsp_l2_cave.*outside arena/,
+    );
+
+    // 7. Undeclared DSP scratch symbols in [0x1183C400, 0x1183F000) are rejected.
+    const undeclaredSym = makeDspReclaim(root, "eq-undeclared-sym", {
+      caveAddr: 0x1183c400,
+      caveSize: 32,
+      conflicts: ["eq"],
+      extraSymbols: { rogue_scratch: 0x1183e000 },
+    });
+    assert.throws(
+      () => validateAllocations([undeclaredSym], loadUpstream()),
+      /DSP scratch symbol rogue_scratch/,
+    );
+  });
+});
+
 test("optional function-pages action without requires", () => {
   withTempDir(root => {
     const fp = makePatch(root, "function-pages", 0x49020, 32, null, null, {

@@ -14,11 +14,17 @@ experimental_panel_cave = [0x10000, 0x60000]
 experimental_main_ram = [0xFF8F40, 0xFFB000]
 experimental_fram = [0x5800, 0x7000]
 # DSP (TMS320C6746 L2 SRAM, 0x11800000..0x11840000; stock ends at 0x11835edd):
-# Reserve [0x11836000, 0x11838000) for ft-891-patches DSP caves so they stay
-# strictly disjoint from both ft891_scope and ft891_eq (which share 0x1183A000..0x11840000).
+# Reserve [0x11836000, 0x11838000) for ft-891-patches DSP caves and
+# [0x11838000, 0x1183A000) for DSP L2 scratch RAM so they stay strictly
+# disjoint from both ft891_scope and ft891_eq. Patches that declare
+# conflicts = ["eq"] may additionally reclaim ft891_eq's [0x1183C400, 0x1183F000)
+# region (11,264 B contiguous L2 SRAM) for DSP caves and/or scratch RAM while
+# keeping ft891_scope (RAM 0x1183A000..0x1183C400, cave 0x1183F000..0x1183FE88,
+# virtual peek 0x1183FF00..0x11840000) fully protected.
 dsp_l2_cave = [0x11836000, 0x11840000]
 experimental_dsp_l2_ram = [0x11838000, 0x1183A000]
 experimental_dsp_l2_cave = [0x11836000, 0x11838000]
+eq_reclaim_dsp_l2 = [0x1183C400, 0x1183F000]
 
 [[main_hooks]]
 start = 0xce82
@@ -385,41 +391,49 @@ patch = "scope"
 start = 0x1183C400
 end = 0x1183DF60
 patch = "FT-891 RX Audio Equalizer (rec0 above scope FFT RAM)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183E000
 end = 0x1183E208
 patch = "FT-891 RX Audio Equalizer (GAINI8/PARAM v2.0)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183E220
 end = 0x1183E620
 patch = "FT-891 RX Audio Equalizer (GAINTAB v2.0)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183E640
 end = 0x1183E6AC
 patch = "FT-891 RX Audio Equalizer (PCOEF/PSTATE)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183E700
 end = 0x1183E704
 patch = "FT-891 RX Audio Equalizer (MODE)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183E800
 end = 0x1183EAA0
 patch = "FT-891 RX Audio Equalizer (eqpar design/tables v2.0)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183EC00
 end = 0x1183EEA4
 patch = "FT-891 RX Audio Equalizer (eqpar kernel v2.0)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183EF00
 end = 0x1183EF08
 patch = "FT-891 RX Audio Equalizer (coeff mailbox v2.0)"
+conflict = "eq"
 
 [[dsp_l2_cave]]
 start = 0x1183F000
@@ -440,3 +454,4 @@ patch = "FT-891 DSP-FFT Scope / RX Audio Equalizer"
 start = 0x1183E780
 end = 0x1183E800
 patch = "FT-891 RX Audio Equalizer (eqpar SIG_ADDR)"
+conflict = "eq"
