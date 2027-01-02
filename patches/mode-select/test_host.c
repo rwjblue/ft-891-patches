@@ -7,8 +7,16 @@
 enum { LEFT, CENTER, RIGHT };
 enum { LSB, USB, STOCK }; /* STOCK delegates to the original dispatcher. */
 
-static unsigned effective(unsigned mode, unsigned menu, bool allowed) {
-    return allowed && mode < 2 && (menu & 3) == 2 ? mode : STOCK;
+static bool per_record_ssb(unsigned menu, bool allows_bfo) {
+    return !allows_bfo || (menu & 3) == 2;
+}
+
+static bool can_select_ssb(bool mem_only, bool mem_editable) {
+    return !mem_only || mem_editable;
+}
+
+static unsigned effective(unsigned mode, unsigned menu, bool allows_bfo) {
+    return mode < 2 && per_record_ssb(menu, allows_bfo) ? mode : STOCK;
 }
 
 struct state {
@@ -16,14 +24,20 @@ struct state {
     unsigned saves;
 };
 
-static void accept(struct state *vfo, unsigned cell, unsigned hz, bool permitted) {
+static void accept(
+    struct state *vfo,
+    unsigned cell,
+    unsigned hz,
+    bool permitted,
+    bool allows_bfo
+) {
     if (!permitted)
         return;
     bool standard_usb = (hz >= 5000000 && hz < 5500000) || hz >= 10000000;
     unsigned usb = cell == CENTER ? standard_usb : cell == RIGHT;
     vfo->mode = (vfo->mode & 0xf0) | usb;
     vfo->flags = (vfo->flags & 0x7f) | (usb << 7);
-    if ((vfo->menu & 3) != 2) {
+    if (allows_bfo && (vfo->menu & 3) != 2) {
         vfo->menu = (vfo->menu & 0xfc) | 2;
         vfo->saves++;
     }
@@ -59,26 +73,39 @@ int main(void) {
     };
     for (unsigned menu = 0; menu <= 255; ++menu) {
         for (unsigned mode = 0; mode <= 10; ++mode) {
-            assert(effective(mode, menu, false) == STOCK);
+            assert(effective(mode, menu, false) == (mode <= USB ? mode : STOCK));
             unsigned expected = (menu % 4 == 2 && mode <= USB) ? mode : STOCK;
             assert(effective(mode, menu, true) == expected);
         }
+        assert(per_record_ssb(menu, false));
+        assert(per_record_ssb(menu, true) == ((menu & 3) == 2));
         for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
             const unsigned modes[] = {LSB, cases[i].standard, USB};
             for (unsigned cell = LEFT; cell <= RIGHT; ++cell) {
                 struct state vfo = {menu, 0x55, 0xa2, 0};
-                accept(&vfo, cell, cases[i].hz, false);
+                accept(&vfo, cell, cases[i].hz, false, true);
                 assert(vfo.mode == 0xa2 && vfo.flags == 0x55);
                 assert(vfo.menu == menu && !vfo.saves);
-                accept(&vfo, cell, cases[i].hz, true);
+                accept(&vfo, cell, cases[i].hz, true, true);
                 assert(vfo.mode == 0xa0 + modes[cell]);
                 assert(vfo.flags == (modes[cell] == USB ? 0xd5 : 0x55));
                 assert(vfo.menu == (menu & 0xfc) + 2);
-                accept(&vfo, cell, cases[i].hz, true);
+                accept(&vfo, cell, cases[i].hz, true, true);
                 assert(vfo.saves == ((menu & 3) != 2));
+
+                /* Non-VFO (QMB / MT / M-CH / PMS): apply sideband without rewriting 11-07. */
+                struct state mem = {menu, 0x55, 0xa2, 0};
+                accept(&mem, cell, cases[i].hz, true, false);
+                assert(mem.mode == 0xa0 + modes[cell]);
+                assert(mem.flags == (modes[cell] == USB ? 0xd5 : 0x55));
+                assert(mem.menu == menu && mem.saves == 0);
             }
         }
     }
+    assert(can_select_ssb(false, false));
+    assert(can_select_ssb(false, true));
+    assert(can_select_ssb(true, true));
+    assert(!can_select_ssb(true, false));
     assert(mode_id_to_cursor(0) == 0 && mode_id_to_cursor(1) == 0);
     assert(mode_id_to_cursor(2) == 1 && mode_id_to_cursor(3) == 1);
     assert(mode_id_to_cursor(6) == 2 && mode_id_to_cursor(7) == 2);

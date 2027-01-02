@@ -1,8 +1,8 @@
 # Mode & Sideband Select (`mode-select`)
 
-![RadioSim FT-891 LCD strip showing the MODE SELECT grid and SSB SIDEBAND (LSB / AUTO / USB) picker](../../docs/screenshots/mode-select.png)
+![RadioSim FT-891 LCD strip showing the MODE SELECT grid, SSB SIDEBAND (LSB / AUTO / USB) picker, and confirmed Memory Tune USB result](../../docs/screenshots/mode-select.png)
 
-**1.1.0 · MAIN 01-10 · Simulator tested (`1.0.0` radio tested).** Requires [Key Bus](../key-bus/README.md)
+**1.2.0 · MAIN 01-10 · Simulator tested (`1.0.0` radio tested).** Requires [Key Bus](../key-bus/README.md)
 1.1 or newer. Works with stock PANEL and DSP. Hold **BAND** works standalone with no favorite, key assignment, or Function Pages dependency; when [Function Pages 1.2+](../function-pages/README.md) is installed, **MODE** (`TOOL:MODE`, code `0xa8`) also appears on **MODS** and can be bound to plain **A/B/C**, **F + A/B/C**, or **F + MULTI**.
 
 ## Pick a mode
@@ -12,7 +12,10 @@ dial or MULTI**. Click **MULTI** or press **BAND** to choose the highlighted mod
 You can change knobs mid-selection. The VFO dial moves one cell per 16 counts (stock needs 64).
 Normal tuning is unchanged.
 
-In VFO mode, choosing **SSB** opens **SSB SIDEBAND** with **AUTO** highlighted.
+In VFO, QMB recall, Memory (`001`–`099`), Memory Tune (`MT`), and PMS
+(`P1L`–`P9U` / `PMS-MT`), choosing **SSB** opens **SSB SIDEBAND** with **AUTO**
+highlighted. Read-only 5 MHz (`501`–`513`) and `EMG` channels keep the stock
+SSB path.
 
 | To choose | From the center cell |
 | --- | --- |
@@ -39,9 +42,26 @@ boundary no longer flips sidebands. Use BAND to recall a band's saved choice.
 **A fixed 11-07 setting still overrides all bands and both VFOs**, including
 CAT requests. You can set it from the menu or [Favorites](../menu-favorites/README.md).
 If upgrading from 0.1.0, check for an existing override. Confirming **any**
-sideband in the picker restores 11-07 to AUTO so your VFO choice takes effect.
-Memory and QMB recall keep the stock SSB path. Other modes keep their own
-settings.
+sideband in VFO restores 11-07 to AUTO so your VFO choice takes effect.
+
+**Non-VFO operating contexts** follow stock FT-891 storage rules while giving you
+direct `LSB / AUTO / USB` control without a CW pitch jump:
+
+- **QMB recall:** applies LSB/USB directly and stays in QMB at the same
+  frequency. The stored QMB slot stays untouched (power cycling or re-recalling
+  QMB reloads the original slot).
+- **Memory (`M-CH` `001`–`099`) and `PMS` (`P1L`–`P9U`):** confirming a
+  sideband promotes to Memory Tune (`MT`) and writes only the temporary `MT`
+  record, leaving the stored memory channel untouched. Tapping **V/M** returns
+  to the original stored channel.
+- **Memory Tune (`MT`) and `PMS-MT`:** updates the active `MT` / `PMS-MT`
+  record in place at the exact frequency (no `±2 × CW pitch` jump or PMS edge
+  wrap).
+- **Read-only 5 MHz (`501`–`513`) and `EMG`:** stock blocks mode changes on
+  these channels, so **SSB** skips the sideband picker and keeps the stock path.
+- **Fixed Menu 11-07 preservation:** stock ignores Menu 11-07 in QMB, Memory,
+  `MT`, and `PMS-MT`, so confirming a sideband there does not overwrite a fixed
+  VFO 11-07 setting. Other modes keep their own settings.
 
 ## Bind Mode Select to a hotkey (optional)
 
@@ -71,11 +91,13 @@ make a VFO dial step 16 counts and drop the leftover count after each step. Stoc
 picker state. Stock mode handlers update the VFO record, not a new FRAM slot.
 Only a confirmed selection with a fixed override saves Menu 11-07.
 
-The effective-mode hook preserves eligible AUTO SSB IDs for the display,
-synthesizer and DSP. The pitch calculation still uses the stock frequency rule
-in AUTO, so a direct flip does not move the dial by two CW pitches. When
-leaving CW with a fixed override, unwind the pitch before clearing the override.
-See [patch.toml](patch.toml) for addresses.
+The effective-mode hook preserves stored SSB IDs whenever Menu 11-07 is AUTO
+(or in non-VFO contexts where stock already honors the stored ID) for the
+display, synthesizer and DSP. The pitch calculation uses the stock frequency
+rule whenever per-record SSB is active, so direct LSB ↔ USB flips in VFO, QMB,
+Memory, MT, and PMS-MT do not shift the dial by two CW pitches (or wrap past a
+PMS edge). When leaving CW in VFO with a fixed 11-07 override, unwind the pitch
+before clearing the override. See [patch.toml](patch.toml) for addresses.
 
 Run `mise -E h8 run verify-all mode-select`, then the [dual-MCU tests](../../CONTRIBUTING.md#dual-mcu-acceptance-tests-running-locally-requires-your-own-stock-firmware)
 with filters `mode-select recommended_pack`. Follow the [receive-only bench card](bench-card.md)

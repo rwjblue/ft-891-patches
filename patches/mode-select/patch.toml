@@ -1,6 +1,6 @@
 name = "FT-891 Mode & Sideband Select"
-version = "1.1.0"
-note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB or USB per band and VFO, or click AUTO for the standard sideband. Confirming restores Menu 11-07 to AUTO. Optionally registers MODS -> MODE (TOOL:MODE, code 0xa8) when Function Pages 1.2+ is installed so Mode Select can also be launched from MODS or bound to plain A/B/C, F+A/B/C, or F+MULTI without requiring Function Pages for standalone hold-BAND use."
+version = "1.2.0"
+note = "Turn MULTI or the VFO dial in MODE and BAND SELECT, then click MULTI or press BAND to choose. Lists stay open until you choose or cancel, and the VFO dial needs 16 counts per step instead of 64. Choose LSB, AUTO, or USB in VFO, QMB recall, Memory (promoting to Memory Tune without altering the stored channel), Memory Tune, and PMS/PMS-MT; read-only 5 MHz and EMG channels keep the stock path. Confirming in VFO restores Menu 11-07 to AUTO, while non-VFO contexts preserve any fixed 11-07 VFO override. Optionally registers MODS -> MODE (TOOL:MODE, code 0xa8) when Function Pages 1.2+ is installed so Mode Select can also be launched from MODS or bound to plain A/B/C, F+A/B/C, or F+MULTI without requiring Function Pages for standalone hold-BAND use."
 requires = ["key-bus"]
 
 [[actions]]
@@ -31,7 +31,7 @@ release = "01-10"
 address = 0x43180
 sources = ["entry.s"]
 over = "erased"
-size = 948
+size = 964
 
 # Replace the first compare/branch pair of get_effective_rx_mode_id.
 [[target.main.hook]]
@@ -137,7 +137,7 @@ port2 = 0xffff41
 save_menu = 0x002576
 vfo_load_rx = 0x003a52
 refresh = 0x003b90
-plain_vfo = 0x003b9e
+mode_is_memory_only = 0x003bea
 panel_popup_aux_close = 0x004024
 save_cursor = 0x00277c
 open_timer = 0x0069c2
@@ -149,6 +149,7 @@ close_mode = 0x006aea
 prepare_mode = 0x006b7a
 apply_lsb = 0x006c5e
 apply_usb = 0x006c6c
+active_mem_editable = 0x006e5a
 pitch_shift = 0x006e64
 get_operating_mode_id = 0x026952
 allows_bfo = 0x026996
