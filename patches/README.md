@@ -279,6 +279,14 @@ in the client manifest, not as overlapping physical RAM allocations. The
   stop and report an ATAS-120A tune like TNR (`AC002;` / `AC012;` from Hamlib
   and flrig, `AC000;` to stop, `AC;` reports `AC002;` / `AC000;`).
   **A CAT start transmits.** Other tuner selections keep stock `AC`.
+- [ATAS-120A Park Mode](atas-park/README.md) adds one-tap, RF-free DC-only
+  timed retract (`MODS → PARK`, `TOOL:PARK`, code `0xac`, bindable to plain
+  `A`/`B`/`C`, `F+A/B/C`, and `F+MULTI`) with stock overcurrent supervision,
+  live `PARK 60s`..`1s` countdown, instant abort on any front-panel key or PTT
+  through the stock 100 ms brake-to-off sequence, and clean post-park position
+  persistence so the next `TNR` tune extends directly. Coexists with
+  `atas-tune` and `cat-atas-tune`. **Simulator tested; physical FT-891 +
+  ATAS-120A bench verification required.**
 - [SSB Voice-Memory CQ Repeat](voice-memory-repeat/README.md) lets a short press
   of `[A]`/`[B]`/`[C]` (assigned to `CH1`–`CH5`, on Page 1 or Page 2) play once
   (stock) and a long hold (~1 s) repeat on USB/LSB simplex using F-LIST **`PB`**,
@@ -339,6 +347,7 @@ conflict is declared, not that every combination has been tested.
 
 | Patch | Version | Status | Board: cave bytes | RAM | FRAM | Requires | Conflicts |
 | --- | --- | --- | --- | ---: | ---: | --- | --- |
+| [`atas-park`](atas-park/patch.toml) · [test](atas-park/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1288 | 8 | 0 | key-bus, lifecycle-bus, function-pages, display-bus | — |
 | [`atas-tune`](atas-tune/patch.toml) · [test](atas-tune/bench-card.md) | `0.5.0` | Simulator tested | MAIN: 1668 | 10 | 2 | menu-bus | — |
 | [`badge-bus`](badge-bus/patch.toml) · [test](badge-bus/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 340 | 8 | 0 | display-bus | — |
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 428 | 4 | 0 | lifecycle-bus, display-bus | — |
@@ -366,7 +375,7 @@ conflict is declared, not that every combination has been tested.
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 206 | 2 | 0 | — | — |
 | [`mem-repeater-offset`](mem-repeater-offset/patch.toml) · [test](mem-repeater-offset/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1556 | 20 | 808 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 3408 | 2 | 12 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7727 | 14 | 8 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7740 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 964 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
@@ -380,7 +389,7 @@ conflict is declared, not that every combination has been tested.
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5799 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5812 | 92 | 112 | key-bus | modekeys |
 | [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 12783 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`spectral-dnr`](spectral-dnr/patch.toml) · [test](spectral-dnr/bench-card.md) | `1.0.0` | Radio tested | MAIN: 360, DSP (02-05 CS4270): 3264 | 2916 | 2 | menu-bus | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
@@ -401,6 +410,7 @@ conflict is declared, not that every combination has been tested.
 
 | Consumer | Lifecycle ABI | Slot | Workspace ABI | Owner ID | Max bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| [`atas-park`](atas-park/patch.toml) | 1 | 9 | — | — | — |
 | [`band-badge`](band-badge/patch.toml) | 1 | 7 | — | — | — |
 | [`cw-decode`](cw-decode/patch.toml) | 1 | 4 | — | — | — |
 | [`eco-dim`](eco-dim/patch.toml) | 1 | 3 | — | — | — |
@@ -472,6 +482,7 @@ Zero-based indexes in each [key table](key-bus/README.md).
 
 | Consumer | `press` | `short_release` | `long_hold` | `multi_press` | `f_chord` | `f_preview` | `modal_key` | `turn` | `modal_key_ext` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [`atas-park`](atas-park/patch.toml) | — | — | — | — | — | — | — | — | 2 |
 | [`band-key`](band-key/patch.toml) | 12 | 11, 12 | 12 | 11, 12 | — | — | — | — | — |
 | [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — | — |
 | [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | — | — | 7 | — | — |

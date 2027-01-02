@@ -1,0 +1,102 @@
+name = "FT-891 ATAS-120A Park Mode"
+version = "0.1.0"
+requires = ["key-bus", "lifecycle-bus", "function-pages", "display-bus"]
+note = "One-tap hands-free, RF-free DC-only ATAS-120A retract to bottom limit switch from MODS -> PARK (TOOL:PARK, code 0xac, bindable to plain A/B/C, F+A/B/C, and F+MULTI). Drives stock ATAS DOWN DC voltage (RF DAC CH10 = 0x51, zero RF TX) for a bounded 60-second retract ceiling with stock overcurrent/fault supervision active, live top-center countdown (PARK 60s -> PARKED), instant abort on any front-panel key, PTT, TX, menu, or fault with clean stock 100 ms brake-to-off (0x60 -> 0x00), and updates persisted ATAS position (60 MHz, bit 6 set, bit 7 UP) on clean completion so the next TNR tune extends directly instead of re-homing. Coexists cleanly with atas-tune and cat-atas-tune. MAIN 01-10 only (0 B PANEL, 0 B DSP, 0 B extra FRAM). Requires lifecycle-bus 1.2+, key-bus 1.2+, function-pages 1.2+, and display-bus 0.8+."
+
+[[actions]]
+type = "tool"
+id = "PARK"
+label = "PARK"
+assignable = true
+code = 0xac
+callback = "_ap_tool"
+
+[testing]
+status = "cpu"
+note = "Verified in host C99 state-machine tests, H8SX CPU sim (motor start/brake/stop, 60 s timer, post-park 60 MHz / flags update, instant key/PTT/overcurrent abort, non-ATAS refusal), and dual-MCU RadioSim acceptance with the virtual ATAS-120A motor model (RF-free retract from extended posUm to 0 with tx_rx_seq_state == 0 throughout, 100 ms brake-to-off, post-park TNR direct extension, instant front-panel key abort, PTT abort, overcurrent fault abort, non-ATAS refusal, softkey shortcut launch/abort, and coexistence with atas-tune + cat-atas-tune). Physical FT-891 + ATAS-120A bench verification required."
+
+[lifecycle]
+abi = 1
+slot = 9
+
+[allocations]
+fram = []
+
+[[allocations.main_ram]]
+start = 0xff9a58
+end = 0xff9a60
+note = "8 B ATAS Park state (state, result, 2 B countdown timer, toast kind, abort_req, key_swallow, key_armed)"
+
+[[allocations.fram_access]]
+start = 0x017c
+end = 0x0182
+access = "write"
+note = "Stock ATAS persisted flags (0x017c..0x017e) and last-tuned frequency (0x017e..0x0182) via fram_save_setting_17c and atas_save_tuned_freq"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x56700
+sources = ["entry.s"]
+over = "erased"
+size = 1288
+
+# Lifecycle Bus 1.2+ extended slot 9 (0x58e40 + 1 * 4)
+[[target.main.ptr]]
+address = 0x58e44
+symbol = "_ap_lifecycle"
+over = "erased"
+
+# Key Bus 1.2+ modal_key_ext slot 2 (0x58e00 + 2 * 4)
+[[target.main.ptr]]
+address = 0x58e08
+symbol = "_ap_key"
+over = "erased"
+
+# Display Bus 0.8+ extended slot 9 (0x58e20 + 1 * 4)
+[[target.main.ptr]]
+address = 0x58e24
+symbol = "_ap_draw"
+over = "erased"
+
+# Function Pages 1.2+ extended MODS slot 10 (0x49e80 + 4 * 4, TOOL:PARK code 0xac)
+[[target.main.ptr]]
+address = 0x49e90
+symbol = "_ap_tool"
+over = "erased"
+
+[target.main.symbols]
+fram_save_setting_17c = 0x002798
+atas_get_tuner_select = 0x01df98
+atas_motor_start = 0x01e372
+atas_motor_stop_voltage = 0x01e38a
+atas_motor_stop = 0x01e396
+atas_save_tuned_freq = 0x01e3c6
+beep_key_click = 0x01e7f4
+beep_error_tone = 0x01e86c
+beep_atas_complete_tone = 0x01e894
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+cw_keyer_ctrl_flags = 0xff2020
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+wait_tuner_flags = 0xff2027
+tuner_active_flags = 0xff202b
+panel_list_screen_flags = 0xff2032
+cat_control_flags = 0xff2034
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+atas_manual_ctrl_flags = 0xff2055
+tx_rx_seq_state = 0xff23fc
+debounced_key_matrix = 0xff2410
+cw_keyer_state = 0xff8974
+atas_seq_state = 0xff8b7f
+atas_target_freq_hz = 0xff8b82
+atas_persisted_flags = 0xff8cfd
+ap_ram = 0xff9a58
+io_phdr = 0xfffba4
+io_port2 = 0xffff41
+io_porta = 0xffff49

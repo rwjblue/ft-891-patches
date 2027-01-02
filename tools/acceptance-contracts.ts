@@ -607,6 +607,7 @@ export interface DefaultExceptionsOptions {
   hasSwrPlot?: boolean;
   hasSwrSweep?: boolean;
   hasVoiceMemoryRepeat?: boolean;
+  hasAtasPark?: boolean;
 }
 
 /** Build explicit, documented exceptions (never blanket stock/RAM exemptions). */
@@ -622,6 +623,7 @@ export function defaultContractExceptions(
     hasSwrPlot = false,
     hasSwrSweep = false,
     hasVoiceMemoryRepeat = false,
+    hasAtasPark = false,
   } = options;
 
   const excs: ContractException[] = [
@@ -1126,6 +1128,143 @@ export function defaultContractExceptions(
         rationale:
           "voice-memory-repeat _vmr_lifecycle queries TX Bus status via tx_call (0x042504) during TICK.",
         testRef: "patches/voice-memory-repeat/test-acceptance.ts",
+      }),
+    );
+  }
+
+  if (hasAtasPark) {
+    excs.push(
+      new ContractException({
+        id: "atas_park.tuner_select_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01df98,
+        hi: 0x01df9a,
+        rationale:
+          "atas-park checks Menu 16-15 TUNER SELECT == ATAS via stock atas_get_tuner_select (0x01DF98).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.motor_start_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e372,
+        hi: 0x01e374,
+        rationale:
+          "atas-park starts DC-only DOWN retract via stock atas_motor_start (0x01E372).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.motor_brake_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e38a,
+        hi: 0x01e38c,
+        rationale:
+          "atas-park drives 100 ms brake voltage (0x60) via stock atas_motor_stop_voltage (0x01E38A).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.motor_stop_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e396,
+        hi: 0x01e398,
+        rationale:
+          "atas-park cuts motor drive (0x00) after 100 ms brake via stock atas_motor_stop (0x01E396).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.save_freq_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e3c6,
+        hi: 0x01e3c8,
+        rationale:
+          "atas-park persists 60 MHz bottom-park anchor via stock atas_save_tuned_freq (0x01E3C6).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.save_17c_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x002798,
+        hi: 0x00279a,
+        rationale:
+          "atas-park persists atas_persisted_flags via stock fram_save_setting_17c (0x002798).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.beep_click_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e7f4,
+        hi: 0x01e7f6,
+        rationale:
+          "atas-park confirms park start via stock beep_key_click (0x01E7F4).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.beep_error_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e86c,
+        hi: 0x01e86e,
+        rationale:
+          "atas-park signals refusal or abort via stock beep_error_tone (0x01E86C).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.beep_complete_call",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01e894,
+        hi: 0x01e896,
+        rationale:
+          "atas-park signals clean park completion via stock beep_atas_complete_tone (0x01E894).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.active_flags_write",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "data_write",
+        lo: 0xff2054,
+        hi: 0xff2055,
+        rationale:
+          "atas-park toggles ATAS busy bit 5 and clears stale overcurrent bit 1 in atas_active_and_tx_flags (0xFF2054).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.persisted_flags_write",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "data_write",
+        lo: 0xff8cfd,
+        hi: 0xff8cfe,
+        rationale:
+          "atas-park updates direction/known bits (bits 7..6) in atas_persisted_flags (0xFF8CFD).",
+        testRef: "patches/atas-park/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "atas_park.target_freq_write",
+        actor: "atas-park",
+        entryOrPhase: "*",
+        accessKind: "data_write",
+        lo: 0xff8b82,
+        hi: 0xff8b86,
+        rationale:
+          "atas-park writes 60,000,000 Hz into atas_target_freq_hz (0xFF8B82..0xFF8B85) before atas_save_tuned_freq.",
+        testRef: "patches/atas-park/test-acceptance.ts",
       }),
     );
   }
@@ -1657,6 +1796,7 @@ export function buildComposedContractPlan(
       hasSwrPlot: Object.hasOwn(actors, "swr-plot"),
       hasSwrSweep: Object.hasOwn(actors, "swr-sweep"),
       hasVoiceMemoryRepeat: Object.hasOwn(actors, "voice-memory-repeat"),
+      hasAtasPark: Object.hasOwn(actors, "atas-park"),
     }),
   );
 
