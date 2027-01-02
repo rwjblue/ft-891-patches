@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["morse-cues"]
+summary = "Add opt-in MAIN-only phased Morse code audio cues (`morse-cues` `0.1.0`, `0 B` PANEL / `0 B` DSP, requires `lifecycle-bus` 1.2+ and `menu-bus`) for eyes-free / mobile and accessibility operation. Menu `19-40 MORSE CUES` (CAT `EX1940`, persisted in 4 B versioned FRAM) defaults to `OFF` and offers `MODE` (`L`/`U`/`C`/`A`/`F`/`R`/`D` while scrolling Mode Select and on mode changes, composing with `mode-select`), `BAND` (`160`/`80`/`60`/`40`/`30`/`20`/`17`/`15`/`12`/`10`/`6`/`MW`/`G` on RX band changes), and `MODE+BAND` (`20 U`, etc.). Reuses MAIN's built-in TPU3 beep generator at ~20 WPM following Menu `05-04 GENERAL BEEP LEVEL` and live CW pitch (`300..1050 Hz`), cancels and restarts immediately on fast turns, and locks out during TX, PTT, CW keying, menus, and active stock tones. Simulator tested — physical radio bench verification pending."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/267"]

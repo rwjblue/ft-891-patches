@@ -607,6 +607,7 @@ export interface DefaultExceptionsOptions {
   hasSwrPlot?: boolean;
   hasSwrSweep?: boolean;
   hasVoiceMemoryRepeat?: boolean;
+  hasMorseCues?: boolean;
 }
 
 /** Build explicit, documented exceptions (never blanket stock/RAM exemptions). */
@@ -622,6 +623,7 @@ export function defaultContractExceptions(
     hasSwrPlot = false,
     hasSwrSweep = false,
     hasVoiceMemoryRepeat = false,
+    hasMorseCues = false,
   } = options;
 
   const excs: ContractException[] = [
@@ -1126,6 +1128,121 @@ export function defaultContractExceptions(
         rationale:
           "voice-memory-repeat _vmr_lifecycle queries TX Bus status via tx_call (0x042504) during TICK.",
         testRef: "patches/voice-memory-repeat/test-acceptance.ts",
+      }),
+    );
+  }
+
+  if (hasMorseCues) {
+    excs.push(
+      new ContractException({
+        id: "morse_cues.fram_read_call",
+        actor: "morse-cues",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x00379c,
+        hi: 0x00379e,
+        rationale:
+          "morse-cues _mc_lifecycle lazy-loads its 4 B FRAM config via stock fram_read_block (0x00379C).",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.effective_mode_call",
+        actor: "morse-cues",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x0269d6,
+        hi: 0x0269d8,
+        rationale:
+          "morse-cues _mc_lifecycle calls stock get_effective_rx_mode_id (0x0269D6) to resolve live RX mode.",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.standard_usb_call",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "call",
+        lo: 0x026a9e,
+        hi: 0x026aa0,
+        rationale:
+          "morse-cues _mc_lifecycle calls stock standard_usb (0x026A9E) when Mode Select highlights SSB with AUTO BFO.",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.sidetone_enable_call",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "call",
+        lo: 0x01ea30,
+        hi: 0x01ea32,
+        rationale:
+          "morse-cues _mc_lifecycle starts each Morse element via stock sidetone_pwm_enable (0x01EA30).",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.sidetone_stop_call",
+        actor: "morse-cues",
+        entryOrPhase: "*",
+        accessKind: "call",
+        lo: 0x01ea62,
+        hi: 0x01ea64,
+        rationale:
+          "morse-cues _mc_lifecycle ends or aborts its own Morse element via stock sidetone_stop (0x01EA62).",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.audio_dac_call",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "call",
+        lo: 0x02c06e,
+        hi: 0x02c070,
+        rationale:
+          "morse-cues _mc_lifecycle routes volume via stock audio_dac_ch8_beep_moni_vol (0x02C06E).",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.sidetone_phase_write",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "data_write",
+        lo: 0xff2460,
+        hi: 0xff2464,
+        rationale:
+          "morse-cues _mc_lifecycle loads sidetone_phase_accum/step (0xFF2460..0xFF2463) for CW pitch tracking.",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.sidetone_flags_write",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "data_write",
+        lo: 0xff2042,
+        hi: 0xff2043,
+        rationale:
+          "morse-cues _mc_lifecycle clears stale un-stepped decay bit 7 / bit 5 in sidetone_active_flags (0xFF2042).",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.sidetone_env_failsafe_write",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "data_write",
+        lo: 0xff2471,
+        hi: 0xff2474,
+        rationale:
+          "morse-cues _mc_lifecycle resets sidetone envelope/sample RAM (0xFF2471..0xFF2473) on un-stepped decay failsafe.",
+        testRef: "patches/morse-cues/test-acceptance.ts",
+      }),
+      new ContractException({
+        id: "morse_cues.tpu3_failsafe_io",
+        actor: "morse-cues",
+        entryOrPhase: "TICK",
+        accessKind: "data_write",
+        lo: 0xfffff4,
+        hi: 0xfffffc,
+        rationale:
+          "morse-cues _mc_lifecycle clears io_tier_3 bit 0 and resets io_tgrb_3 (0xFFFFF4/0xFFFFFA) on un-stepped decay failsafe.",
+        testRef: "patches/morse-cues/test-acceptance.ts",
       }),
     );
   }
@@ -1657,6 +1774,7 @@ export function buildComposedContractPlan(
       hasSwrPlot: Object.hasOwn(actors, "swr-plot"),
       hasSwrSweep: Object.hasOwn(actors, "swr-sweep"),
       hasVoiceMemoryRepeat: Object.hasOwn(actors, "voice-memory-repeat"),
+      hasMorseCues: Object.hasOwn(actors, "morse-cues"),
     }),
   );
 
