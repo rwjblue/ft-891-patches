@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Added"
+mods = ["cw-wpm-badge"]
+summary = "Add `cw-wpm-badge` (`0.1.0`, Menu `19-33 CW WPM BADGE` / CAT `EX1933`, default `ON`): displays your live CW keyer speed (`WPM` stacked over `4`–`60`) on the operating screen in CW and CW-R modes via Badge Bus slot 4, updating immediately on F-LIST `WPM` / `MULTI` and CAT `KS;` changes and stacking cleanly with voltmeter, `NAR`, `FST`, `swr-hold`, `s-meter-hold`, and `P1`/`P2`. MAIN-only (`0 B` PANEL/DSP). Simulator tested; physical radio bench verification pending."

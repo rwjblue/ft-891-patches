@@ -163,6 +163,10 @@ in the client manifest, not as overlapping physical RAM allocations. The
   **Simulator tested only.**
 - [SWR Hold](swr-hold/README.md) shows the last transmission’s peak
   indicated SWR for ten seconds after returning to RX.
+- [Live CW Keyer Speed (WPM) Badge](cw-wpm-badge/README.md) shows your live CW
+  keyer speed (`WPM` stacked over `4`–`60`) on the operating screen in CW and
+  CW-R modes via Badge Bus slot 4 (`19-33 CW WPM BADGE` / `EX1933`, default
+  `ON`). Requires `badge-bus` and `menu-bus`. **Simulator tested only.**
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
   peak RX indication as a TX reminder badge (`19-09 TX SMETER HOLD`, default
   `5s`; separate from stock RX `02-05 PEAK HOLD`).
@@ -341,6 +345,7 @@ conflict is declared, not that every combination has been tested.
 | [`clar-xit`](clar-xit/patch.toml) · [test](clar-xit/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 616 | 1 | 0 | key-bus | — |
 | [`ctcss-lpf-sync`](ctcss-lpf-sync/patch.toml) · [test](ctcss-lpf-sync/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 40 | 0 | 0 | — | — |
 | [`cw-decode`](cw-decode/patch.toml) · [test](cw-decode/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 1232 | 28 | 2 | menu-bus, display-bus, function-pages, lifecycle-bus | — |
+| [`cw-wpm-badge`](cw-wpm-badge/patch.toml) · [test](cw-wpm-badge/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 304 | 4 | 2 | badge-bus, menu-bus | — |
 | [`data-wide-default`](data-wide-default/patch.toml) · [test](data-wide-default/bench-card.md) | `1.0.0` | Radio tested | MAIN: 428 | 4 | 2 | menu-bus | — |
 | [`display-bus`](display-bus/patch.toml) · [test](display-bus/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 98 | 0 | 0 | — | — |
 | [`dsp-idle`](dsp-idle/patch.toml) · [test](dsp-idle/bench-card.md) | `0.2.2` | Simulator tested | DSP (02-05 CS4270): 288 | 0 | 0 | — | — |
@@ -435,6 +440,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-30` | `EX1930` | [`sotamat`](sotamat/patch.toml) | `SMAT TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
 | `19-31` | `EX1931` | [`rx-eq`](rx-eq/patch.toml) | `RX EQ` | `enum` | `OFF` | OFF, VOICE, CW, DX, USR1, USR2 |
 | `19-32` | `EX1932` | [`fm-smeter`](fm-smeter/patch.toml) | `FM SMETER` | `enum` | `STOCK` | STOCK, DSP |
+| `19-33` | `EX1933` | [`cw-wpm-badge`](cw-wpm-badge/patch.toml) | `CW WPM BADGE` | `bool` | `ON` | OFF, ON |
 
 ### Modified stock menu items
 

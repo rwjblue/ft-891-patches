@@ -1,0 +1,60 @@
+name = "FT-891 Live CW Keyer Speed (WPM) Badge"
+version = "0.1.0"
+requires = ["badge-bus", "menu-bus"]
+note = "Displays the live CW keyer speed (WPM / 4..60) as a two-row non-inverted Badge Bus readout in CW and CW-R operating modes (hidden on SSB, AM, FM, RTTY, and DATA). Updates immediately on front-panel WPM/MULTI adjustments and CAT KS; commands, never collapses to an ambiguous single-row number, and stacks cleanly via Badge Bus slot 4 with voltmeter, NAR, FST, swr-hold, s-meter-hold, us-60m-vfo, and P1/P2. Controlled via Menu 19-33 CW WPM BADGE (CAT EX1933, default ON). MAIN 01-10 only (0 B PANEL, 0 B DSP)."
+
+[[menu_items]]
+menu = "19-33"
+descriptor = "cwb_menu_desc"
+title = "CW WPM BADGE"
+kind = "bool"
+default = 1
+summary = "Show the live CW keyer speed (WPM) side badge in CW and CW-R operating modes."
+options = [
+  { value = 0, label = "OFF", description = "Hide the CW WPM side badge." },
+  { value = 1, label = "ON", description = "Show the two-row WPM side badge in CW and CW-R modes (default)." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified offline (host C model, H8SX CPU sim) and in Dual-MCU RadioSim acceptance (CW and CW-R display, hidden on USB/LSB/AM/FM/RTTY/DATA, immediate updates via CAT KS; and front-panel WPM/MULTI across single-digit 4..9 and two-digit 10..60 WPM, Menu 19-33 / CAT EX1933 toggle and FRAM persistence, [CLAR] reset, and stacking with voltmeter, NAR, FST, swr-hold, s-meter-hold, and P1/P2). Physical radio bench verification pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9984
+end = 0xff9988
+note = "4 B CW WPM Badge Menu 19-33 RAM cache (2 B cold-boot magic 0x4357 + 1 B enabled 0|1 + 1 B pad)"
+
+[[allocations.fram]]
+start = 0x5ede
+end = 0x5ee0
+note = "2 B persisted Menu 19-33 CW WPM BADGE toggle (magic 0xA6 + enabled 0=OFF, 1=ON)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x4e500
+sources = ["entry.s"]
+over = "erased"
+size = 304
+
+# badge-bus slot 4 (0x4d000 + 4 * 4)
+[[target.main.ptr]]
+address = 0x4d010
+symbol = "_cwb_badge"
+over = "erased"
+
+# menu-bus slot 32 (Menu 19-33 / CAT EX1933)
+[[target.main.ptr]]
+address = 0x51080
+symbol = "cwb_menu_desc"
+over = "erased"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+synth_rx_mode_id = 0xff23aa
+cw_key_speed_wpm = 0xff8d18
+cwb_ram_magic = 0xff9984
+cwb_enabled = 0xff9986
