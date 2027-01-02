@@ -353,7 +353,7 @@ conflict is declared, not that every combination has been tested.
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1092, PANEL: 152 | 9 | 4 | key-bus, lifecycle-bus, menu-bus | — |
 | [`fm-smeter`](fm-smeter/patch.toml) · [test](fm-smeter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 284 | 4 | 2 | menu-bus | — |
-| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 2380 | 8 | 0 | key-bus, lifecycle-bus | — |
+| [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `1.3.0` | Simulator tested | MAIN: 2896 | 9 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 244, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 190 | 2 | 0 | — | — |

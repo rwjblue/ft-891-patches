@@ -7,6 +7,7 @@
 fp_tools: .long -1, tool, 0, 0x40001, 0x60000, tool
 fp_tools_ext: .long -1, -1, -1, -1, -1, -1
 	.global fp_descriptors, fp_descriptors_ext, fp_press, fp_feedback, fp_slot, fp_notice
+	.global fp_f_cue, menu_fm_rec_atas_flags, key_dispatch_state, active_key_code, key_hold_timer
 	.global skp_marker, skp_bind
 	.global fav_bind_marker, fav_bind_mods
 	.global fk_multi_marker, fk_multi_valid, fk_multi_bind
@@ -26,6 +27,12 @@ fp_press: .byte 0
 fp_feedback: .byte 0
 fp_slot: .byte 0
 fp_notice: .byte 0
+fp_f_cue: .byte 0
+menu_fm_rec_atas_flags: .byte 0
+key_dispatch_state: .byte 0
+active_key_code: .byte 0
+key_hold_timer: .byte 200
+fram_170_saves: .byte 0
 skp_marker: .long -1
 fav_bind_marker: .long -1
 fk_multi_marker: .long -1
@@ -75,7 +82,14 @@ picked: .byte 0
 bound: .byte 0
 grid: .space 109
 	.text
-	.global stock_page_save, stock_build_grid, beep_key_click, _main
+	.global stock_page_save, stock_build_grid, beep_key_click, fram_write_byte, _main
+fram_write_byte:
+	cmp.w #0x0171, r1
+	bne .Lfail:16
+	mov.b @fram_170_saves:24, r0l
+	inc.b r0l
+	mov.b r0l, @fram_170_saves:24
+	rts
 beep_key_click:
 	mov.b @clicks:24, r0l
 	inc.b r0l
@@ -507,6 +521,123 @@ _main:
 	jsr @_fp_cycle
 	check fp_active, 0
 	check fp_cursor, 0
+
+	; === Brief [F] hold (~0.5 s) backward page stepping (Issue #332) ===
+	; 1. Short [F] tap (< 0.5 s, timer=160) on stock page passes to stock (r0l == 0).
+	mov.b #0x80, r0l
+	mov.b r0l, @popup:24
+	mov.b #0, r0l
+	mov.b r0l, @fp_active:24
+	mov.b r0l, @fp_f_cue:24
+	mov.b r0l, @stock_page:24
+	mov.b #0xa0, r0l              ; FM (bit 7) + ATAS (bit 5) enabled; REC (bit 6) disabled
+	mov.b r0l, @menu_fm_rec_atas_flags:24
+	mov.b #160, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0             ; F short_release
+	jsr @_fp_key
+	cmp.b #0, r0l
+	bne .Lfail:16
+	check fp_active, 0
+	check stock_page, 0
+
+	; 2. Holding [F] to timer=100 (~0.5 s) triggers single cue beep on _fp_frame.
+	mov.b #0, r0l
+	mov.b r0l, @clicks:24
+	mov.b #1, r0l
+	mov.b r0l, @key_dispatch_state:24
+	mov.b r0l, @active_key_code:24
+	mov.b #0, r0l
+	mov.b r0l, @key_flags:24
+	mov.b #100, r0l
+	mov.b r0l, @key_hold_timer:24
+	jsr @_fp_frame
+	check fp_f_cue, 1
+	check clicks, 1
+	; Second frame while still held does not re-beep.
+	jsr @_fp_frame
+	check clicks, 1
+
+	; 3. Brief [F] release on FUNCTION-1 (0) wraps back into MODS 2/2 (fp_count=7).
+	mov.b #0, r0l
+	mov.b r0l, @fram_170_saves:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	cmp.b #1, r0l
+	bne .Lfail:16
+	check fp_active, 1
+	check fp_cursor, 6
+	check stock_page, 5           ; RAM updated to last enabled page (ATAS)
+	check fram_170_saves, 0       ; no FRAM write entering MODS
+	check fp_f_cue, 0
+	check clicks, 1               ; no extra beep on release
+
+	; 4. Brief [F] release on MODS 2/2 steps back to MODS 1/2 (fp_cursor=0).
+	mov.b #90, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	cmp.b #1, r0l
+	bne .Lfail:16
+	check fp_active, 1
+	check fp_cursor, 0
+	check fram_170_saves, 0
+
+	; 5. Brief [F] release on MODS 1/2 leaves MODS to last enabled stock page (ATAS=5).
+	mov.b #90, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	cmp.b #1, r0l
+	bne .Lfail:16
+	check fp_active, 0
+	check stock_page, 5
+	check fram_170_saves, 1
+
+	; 6. Brief [F] release on ATAS (5) skips disabled REC (4) -> lands on FM (3).
+	mov.b #85, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	cmp.b #1, r0l
+	bne .Lfail:16
+	check stock_page, 3
+	check fram_170_saves, 2
+
+	; 7. Brief [F] release on FM (3) -> CW (2) -> FUNCTION-2 (1) -> FUNCTION-1 (0).
+	mov.b #85, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	check stock_page, 2
+	mov.b #85, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	check stock_page, 1
+	mov.b #85, r0l
+	mov.b r0l, @key_hold_timer:24
+	mov.w #0x0101, r0
+	jsr @_fp_key
+	check stock_page, 0
+
+	; 8. Long [F] hold (r0h=2) on stock page clears cue and passes through to close.
+	mov.b #1, r0l
+	mov.b r0l, @fp_f_cue:24
+	mov.w #0x0201, r0
+	jsr @_fp_key
+	cmp.b #0, r0l
+	bne .Lfail:16
+	check fp_f_cue, 0
+
+	; 9. Chord (r0h=3) on stock page clears cue and passes through to key-bus f_chord.
+	mov.b #1, r0l
+	mov.b r0l, @fp_f_cue:24
+	mov.w #0x0301, r0
+	jsr @_fp_key
+	cmp.b #0, r0l
+	bne .Lfail:16
+	check fp_f_cue, 0
 
 	cmp.l er6, er7
 	bne .Lfail:16

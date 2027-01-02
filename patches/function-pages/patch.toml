@@ -1,6 +1,6 @@
 name = "FT-891 F-LIST Function Pages"
-version = "1.2.0"
-note = "Optional MAIN-only MODS grid at F-LIST wrap with up to 12 selectable tool slots (two 6-tool wide-box pages when more than six tools are installed). Hidden without subscribers. Supports plain A/B/C (Soft-key pages 1.1+ SKA1 / 2.0+ SKA2), on-panel F+A/B/C (Menu Favorites 1.14+ FBM1), and F+MULTI (Shift MULTI 0.8+ FKM2) binding for PAGE:MODS (via CLAR) and all assignable MODS tools, including direct child-picker and preview launch on SHORTCUT. Requires key-bus 1.1."
+version = "1.3.0"
+note = "Optional MAIN-only MODS grid at F-LIST wrap with up to 12 selectable tool slots (two 6-tool wide-box pages when more than six tools are installed) plus brief [F] hold (~0.5 s) backward F-LIST page stepping across stock pages and MODS while preserving [F]+A/B/C and [F]+MULTI bind chords and 1.0 s [F] close. Hidden without subscribers. Supports plain A/B/C (Soft-key pages 1.1+ SKA1 / 2.0+ SKA2), on-panel F+A/B/C (Menu Favorites 1.14+ FBM1), and F+MULTI (Shift MULTI 0.8+ FKM2) binding for PAGE:MODS (via CLAR) and all assignable MODS tools, including direct child-picker and preview launch on SHORTCUT. Requires key-bus 1.1."
 requires = ["key-bus", "lifecycle-bus"]
 
 [[actions]]
@@ -34,6 +34,17 @@ start = 0xff8f90
 end = 0xff8f94
 note = "Pending MODS key, binding prompt/result, destination and notice timeout."
 
+[[allocations.main_ram]]
+start = 0xff9988
+end = 0xff9989
+note = "1 B brief-[F]-hold 0.5 s audio cue latch inside F-LIST."
+
+[[allocations.fram_access]]
+start = 0x0171
+end = 0x0172
+access = "write"
+note = "Persist func_grid_page_index (0xff8cf1) via stock fram_write_byte when stepping backward to a stock F-LIST page."
+
 [[allocations.main_slots]]
 start = 0x49e00
 end = 0x49e68
@@ -57,7 +68,13 @@ expect = "ffffffff"
 address = 0x49020
 sources = ["entry.s"]
 over = "erased"
-size = 2380
+size = 2492
+
+[[target.main.place]]
+address = 0x4e700
+sources = ["prev_page.s"]
+over = "erased"
+size = 404
 
 [[target.main.hook]]
 address = 0x004ee4
@@ -97,6 +114,7 @@ fp_press = 0xff8f90
 fp_feedback = 0xff8f91
 fp_slot = 0xff8f92
 fp_notice = 0xff8f93
+fp_f_cue = 0xff9988
 skp_marker = 0x45dfc
 skp_bind = 0x45e00
 fav_bind_marker = 0x43ff4
@@ -106,13 +124,18 @@ fk_multi_valid = 0x46a00
 fk_multi_bind = 0x46a08
 key_bus_api = 0x41dfc
 stock_page = 0xff8cf1
+menu_fm_rec_atas_flags = 0xff8da0
 stock_page_save = 0x004eea
+fram_write_byte = 0x0037e2
 beep_key_click = 0x01e7f4
 beep_long_hold_confirm = 0x01e83a
 stock_build_grid = 0x024690
 grid = 0xff2601
 popup = 0xff2031
 key_flags = 0xff200f
+key_dispatch_state = 0xff2408
+active_key_code = 0xff2409
+key_hold_timer = 0xff240b
 held_keys = 0xff2410
 radio_mode = 0xff2023
 cw_edit = 0xff2024

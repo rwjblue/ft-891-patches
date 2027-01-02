@@ -6,9 +6,14 @@
 · [Test checklist](bench-card.md)
 
 Tap F through the stock pages. With subscribers, MODS appears between the
-last enabled page and FUNCTION-1. Turn MULTI to highlight a tool and push
-it once to select. Tap F to continue or hold F to close. The MODS cursor
-survives a visit, not a restart. A saved shortcut survives both.
+last enabled page and FUNCTION-1. Hold F briefly (~0.5 s until the short cue
+click, then release before 1.0 s) on any stock F-LIST page or MODS root page
+to step **backward** to the previous enabled page (skipping disabled `05-10`–`05-12`
+pages and wrapping cleanly through `MODS` / `MODS 2/2` → `MODS 1/2`). Turn
+MULTI to highlight a tool and push it once to select. Tap F (< 0.5 s) to
+advance or hold F (~1.0 s) to close. Holding F with A/B/C or MULTI still binds
+Shift favorites and Shift MULTI without stepping pages on release. The MODS
+cursor survives a visit, not a restart. A saved shortcut survives both.
 
 **The patch alone adds no visible page.** [Profiles](../profiles/README.md)
 registers PROFL, which opens its own four-slot selection screen. Tap F there

@@ -554,9 +554,13 @@ export class ProfileSubpage extends RadioTestCase {
   }
 
   testDocScreenshot(): void {
-    for (let i = 0; i < 4; i++) {
-      this.tap("F");
-    }
+    // Open F-LIST on FUNCTION-1, then brief-hold [F] (~0.5 s) to wrap backward into MODS.
+    this.tap("F");
+    assert.deepEqual(this.panelRam(GRID + 3, 10), asciiBytes("FUNCTION-1"));
+    this.sim.keyDown("F");
+    this.advance(600);
+    this.sim.keyUp("F");
+    this.advance(260);
     assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
     this.captureScreenshot("function-pages");
   }
@@ -1217,5 +1221,163 @@ export class DynamicCATTests extends AssignmentsTestCase {
     this.exchange("FK01W,MODEKEYS,SSBB,PAGE:MODS;", "FK01E,SAVE;");
     assert.equal(this.sim.status().framWriteCount, writes);
     assert.deepEqual(this.sim.framBytes(), image);
+  }
+}
+
+export class BriefFHoldStepBack extends AssignmentsTestCase {
+  static override readonly patches = [
+    ...BASE,
+    "menu-bus",
+    "display-bus",
+    "menu-favorites",
+    "shift-multi",
+    "softkey-pages",
+    "profiles",
+    "dynamic-power",
+  ] as const;
+
+  protected briefHoldF(holdMs = 600): void {
+    this.sim.keyDown("F");
+    this.watchRx(holdMs);
+    this.sim.keyUp("F");
+    this.watchRx(260);
+  }
+
+  test_brief_f_hold_steps_back_across_all_optional_pages_and_mods(): void {
+    const cls = this.constructor as typeof BriefFHoldStepBack;
+    for (const bits of [0, 2, 5, 7]) {
+      this.sim.restore(cls._bootSnapshot!);
+      const image = Uint8Array.from(this.sim.framBytes());
+      image[0x220] = (image[0x220] & 0x1f) | (bits << 5);
+      this.sim.loadFram(image);
+      this.powerCycle();
+
+      const pages = [0, 1, 2, ...[3, 4, 5].filter(p => (bits & (1 << (5 - p))) !== 0)];
+      // Open F-LIST on FUNCTION-1 (page 0).
+      this.tap("F");
+      this.assertInFlist();
+      this.assertRam(PAGE, new Uint8Array([0]));
+      assert.deepEqual(this.panelRam(GRID + 3, 10), asciiBytes("FUNCTION-1"));
+
+      // Brief [F] hold (~600 ms) wraps backward from FUNCTION-1 -> MODS without writing FRAM.
+      const writesBeforeMods = this.sim.status().framWriteCount;
+      this.briefHoldF(600);
+      this.assertInFlist();
+      this.assertRam(STATE, new Uint8Array([1, 0, 2]));
+      assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+      assert.equal(this.sim.status().framWriteCount, writesBeforeMods);
+
+      // Forward short tap from MODS returns cleanly to FUNCTION-1, then step back to MODS again.
+      this.tap("F");
+      this.assertRam(STATE, new Uint8Array([0, 0, 2]));
+      this.assertRam(PAGE, new Uint8Array([0]));
+      this.briefHoldF(600);
+      assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+
+      // Step backward through every enabled stock page down to FUNCTION-1.
+      for (let i = pages.length - 1; i >= 0; i--) {
+        this.briefHoldF(600);
+        this.assertInFlist();
+        this.assertRam(STATE, new Uint8Array([0, 0, 2]));
+        this.assertRam(PAGE, new Uint8Array([pages[i]]));
+        assert.deepEqual(this.panelRam(GRID + 1), new Uint8Array([pages[i]]), `bits=${bits}`);
+      }
+
+      // Stock 1.0 s [F] long-hold still closes F-LIST cleanly.
+      this.longHold("F");
+      this.assertOnOperatingScreen();
+    }
+    this.assertWdtHealthy();
+  }
+
+  test_audio_cue_at_500ms_and_bind_chords_preserved(): void {
+    this.cat("FA014200000;MD02;");
+    this.tap("F");
+    this.assertInFlist();
+    this.assertRam(PAGE, new Uint8Array([0]));
+
+    // Hold [F] past ~500 ms and verify the cue beep fires before release.
+    this.sim.keyDown("F");
+    this.watchRx(320); // let press-down click finish
+    this.waitUntil(() => this.sim.status().sidetoneHz === 880, {
+      timeoutMs: 350,
+      pollMs: 2,
+      description: "0.5 s brief-hold audio cue inside F-LIST",
+    });
+    this.sim.keyUp("F");
+    this.watchRx(260);
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+
+    // Inside MODS: [F]+A binds PROFL (code 0xa3) to Shift favorite A and closes MODS cleanly.
+    this.chord("F", "A");
+    this.assertOnOperatingScreen();
+    assert.equal(this.fram(0x5801, 1)[0], 0xa3, "F+A on MODS should bind PROFL");
+
+    // Reopen F-LIST (opens on CW SETTING = page 2, matching closing from MODS)
+    // and verify [F]+B bind chord still works even when [F] is held > 500 ms.
+    this.tap("F");
+    this.assertRam(PAGE, new Uint8Array([2]));
+    const pageBeforeChord = this.ram(PAGE)[0];
+    this.chord("F", "B", { preMs: 560 });
+    this.assertOnOperatingScreen();
+    assert.equal(this.ram(PAGE)[0], pageBeforeChord, "F+B bind chord must not fire page step");
+
+    // Reopen F-LIST and verify F+MULTI bind chord cleanly binds and closes.
+    this.tap("F");
+    this.assertInFlist();
+    const smBefore = this.fram(0x5806, 1)[0];
+    this.chord("F", "MULTI", { preMs: 120 });
+    this.assertOnOperatingScreen();
+    assert.notEqual(this.fram(0x5806, 1)[0], smBefore, "F+MULTI on stock F-LIST should bind");
+
+    // Verify 1.0 s long-hold [F] closes F-LIST cleanly from MODS too.
+    this.tap("F"); // opens CW SETTING (page 2)
+    this.tap("F"); // wraps forward to MODS
+    assert.deepEqual(this.panelRam(GRID + 3, 4), asciiBytes("MODS"));
+    this.longHold("F");
+    this.assertOnOperatingScreen();
+    this.assertWdtHealthy();
+  }
+}
+
+export class BriefFHoldTwoPageMods extends RadioTestCase {
+  static override readonly patches = [
+    ...BASE,
+    "menu-bus",
+    "display-bus",
+    "tx-bus",
+    "swr-meter",
+    "quick-tune",
+    "profiles",
+    "dynamic-power",
+    "cw-decode",
+    "mode-select",
+    "wspr-beacon",
+    "sotamat",
+  ] as const;
+
+  protected briefHoldF(holdMs = 600): void {
+    this.sim.keyDown("F");
+    this.advance(holdMs);
+    this.sim.keyUp("F");
+    this.advance(260);
+  }
+
+  test_reverse_wrap_through_two_page_mods(): void {
+    this.tap("F");
+    this.assertRam(PAGE, new Uint8Array([0]));
+    // FUNCTION-1 -> MODS 2/2 -> MODS 1/2 -> CW SETTING (page 2)
+    this.briefHoldF(600);
+    this.assertRam(STATE, new Uint8Array([1, 6, 7]));
+    assert.deepEqual(this.panelRam(GRID + 3, 8), asciiBytes("MODS 2/2"));
+    this.briefHoldF(600);
+    this.assertRam(STATE, new Uint8Array([1, 0, 7]));
+    assert.deepEqual(this.panelRam(GRID + 3, 8), asciiBytes("MODS 1/2"));
+    this.briefHoldF(600);
+    this.assertRam(STATE, new Uint8Array([0, 0, 7]));
+    this.assertRam(PAGE, new Uint8Array([2]));
+    this.longHold("F");
+    this.assertOnOperatingScreen();
+    this.assertWdtHealthy();
   }
 }
