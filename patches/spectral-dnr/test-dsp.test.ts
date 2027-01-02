@@ -61,7 +61,7 @@ describe("patches/spectral-dnr DSP target", () => {
   const obj = assembledObjs[0];
 
   test("spec metadata, allocations, and hardware guard", () => {
-    assert.equal(spec.version, "0.1.0");
+    assert.equal(spec.version, "1.0.0");
     assert.deepEqual(spec.conflicts, []);
     assert.deepEqual(new Set(spec.targetNames), new Set(["main", "dsp"]));
     assert.deepEqual(spec.requires, ["menu-bus"]);
