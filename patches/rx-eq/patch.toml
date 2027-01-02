@@ -1,0 +1,160 @@
+name = "FT-891 Native 3-Band RX Parametric Equalizer (DSP 02-05 / CS4270 only)"
+version = "0.1.0"
+requires = ["menu-bus", "function-pages"]
+note = "Native 3-band 12 kHz RX Parametric Equalizer for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) covering all 10 RX modes (USB, LSB, CW-U/L, RTTY-U/L, DATA-U/L, AM, FM) with zero PANEL changes, zero key-bus modal slots, and zero BAND/FAST chords. Reuses stock 12 kHz peaking EQ coefficient math and stock 2nd-order floating-point biquad sections on the post-Low-Cut RX AF chain with click-free history flushes and a [-0.95f, +0.95f] output limiter. Controlled via Menu 19-31 RX EQ (CAT EX1931) — including an interactive 4-row 0x40 sub-screen editor with live DSP auditioning across OFF, VOICE, CW, DX, USR1, and USR2 presets — and a fast [F] -> MODS -> EQ (TOOL:EQ) 6-cell preset picker bindable to plain A/B/C, F+A/B/C, and F+MULTI. Mixed-flash safe (unused UART0 opcodes 0x26..0x2f; DSP boots bypassed OFF). Reconstructs the trimmed 2,048 B stock dsp_fft_twiddles_512 table bit-exact at boot from dsp_fft_twiddles_1024 so all six DSP mods (ft891_scope, dsp-idle, cat-dvs-upload, cessb, spectral-dnr, and rx-eq) stack simultaneously under the 128 KiB 2-sector NOR ceiling."
+
+[[actions]]
+type = "tool"
+id = "EQ"
+label = "EQ"
+assignable = true
+code = 0xab
+callback = "_rxeq_tool"
+
+[[menu_items]]
+menu = "19-31"
+descriptor = "rxeq_menu_desc"
+title = "RX EQ"
+kind = "enum"
+default = 0
+subscreen = true
+summary = "Select or interactively edit the 3-band RX Parametric Equalizer curve (OFF, VOICE, CW, DX, USR1, USR2)."
+options = [
+  { value = 0, label = "OFF",   description = "Bypass RX Parametric EQ (bit-exact stock RX audio, default)." },
+  { value = 1, label = "VOICE", description = "Warm SSB voice preset (300 Hz -3 dB, 1400 Hz +3 dB, 2600 Hz -3 dB)." },
+  { value = 2, label = "CW",    description = "CW focus preset (300 Hz -6 dB, 700 Hz Q4 +4 dB, 1800 Hz -6 dB)." },
+  { value = 3, label = "DX",    description = "DX/POTA intelligibility preset (300 Hz -8 dB, 1200 Hz +2 dB, 2200 Hz +6 dB)." },
+  { value = 4, label = "USR1",  description = "User-editable 3-band curve slot 1 (persisted in FRAM)." },
+  { value = 5, label = "USR2",  description = "User-editable 3-band curve slot 2 (persisted in FRAM)." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified offline (H8SX + C674x assembly, host C99 unit tests, H8SX CPU sim, static C674x load/FP4/write-port/CFG/EMIFA audit, solo + 6-way DSP stacking with ft891_scope + dsp-idle + cat-dvs-upload + cessb + spectral-dnr under 131,072 B), in Dual-MCU RadioSim acceptance (Menu 19-31 sub-screen open/edit/save/return, FRAM persistence across reboot, CAT EX1931, MODS -> EQ picker & hotkey bindings on A/B/C, F+A/B/C, and F+MULTI, DSP 0x26..0x2f sync), and on the native C674x emulator (bit-exact stock bypass when OFF, real boost/cut frequency response across target center frequencies, history flush and limiter stability). Physical radio bench verification pending. Strictly DSP 02-05 (CS4270) only."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9a10
+end = 0xff9a40
+note = "48 B RX EQ RAM cache (magic 'RQ', preset, sub-screen row/field, MODS cursor, DSP dirty mask, USR1/USR2/active curves)"
+
+[[allocations.fram]]
+start = 0x6050
+end = 0x6070
+note = "32 B versioned, CRC-16/CCITT-FALSE RX EQ record ('RQ' + ver + preset + USR1[9] + USR2[9] + reserved[8] + CRC)"
+
+[[allocations.dsp_l2_ram]]
+start = 0x11839d00
+end = 0x11839e00
+note = "256 B RX EQ persistent L2 state (3 x 72 B stock-layout band records + 40 B active/mode/callee-save block)"
+
+[[allocations.dsp_l2_cave]]
+start = 0x11837b00
+end = 0x11837ee0
+note = "RX EQ DSP boot init (+ 2048 B bit-exact twiddle copy), L-Cut AF chain hook, clamp/biquad cascade, limiter, and history flush (992 B)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x4b400
+sources = ["entry.s"]
+over = "erased"
+size = 2532
+
+# dsp_link_task (0x01ef4e): jsr dsp_sync_cmd_3d (0x01fb14) — disjoint from scope @ 0x01ef57
+[[target.main.hook]]
+address = 0x01ef4e
+insn = "jsr"
+symbol = "_rxeq_dsp_sync"
+
+# Menu Bus slot 30 (Menu 19-31 RX EQ / CAT EX1931)
+[[target.main.ptr]]
+address = 0x51078
+symbol = "rxeq_menu_desc"
+over = "erased"
+
+# Function Pages 1.2+ MODS extended slot 9 (TOOL:EQ, code 0xab)
+[[target.main.ptr]]
+address = 0x49e8c
+symbol = "_rxeq_tool"
+over = "erased"
+
+[target.main.symbols]
+rxeq_ram = 0xff9a10
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+dsp_sync_cmd_3d = 0x01fb14
+dsp_queue_push = 0x01f0ec
+dsp_tx_queue_count = 0xff2d52
+beep_key_click = 0x01e7f4
+beep_long_hold_confirm = 0x01e83a
+wait_display_flags = 0xff2011
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_special_mode_flags = 0xff2045
+tx_rx_seq_state = 0xff23fc
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+cat_control_flags = 0xff2034
+io_phdr = 0xfffba4
+tuner_active_flags = 0xff202b
+vfo_temp_and_tx_flags = 0xff201a
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x11837b00
+sources = ["dsp_entry.s"]
+over = "erased"
+size = 992
+
+# 1. dsp_main (0x11815120): CALLP.S2 rx_eq_boot_init, B3 (non-compact FP, p=0).
+#    Runs stock dsp_contour_init, copies 2,048 B dsp_fft_twiddles_1024 -> _512,
+#    enables UART0 opcodes 0x26..0x2f, zeroes registers (enable=0 bypassed) and L2 state.
+[[target.dsp.hook]]
+address = 0x11815120
+insn = "callp"
+symbol = "rx_eq_boot_init"
+parallel = false
+
+# 2. dsp_af_filter_chain_run (0x118092b8): CALLP.S2 rx_eq_lcut_hook, B3 || (preserves p=1).
+#    Runs on all 10 RX modes immediately after stock dsp_rx_lcut_run(A4, B4).
+#    Bit-exact zero-overhead bypass when 0x26 == 0; 3-band biquad + limiter when active.
+[[target.dsp.hook]]
+address = 0x118092b8
+insn = "callp"
+symbol = "rx_eq_lcut_hook"
+parallel = true
+writable_args = ["B4"]
+
+# Trim the 2,048 B stock dsp_fft_twiddles_512 table (0x1181e090..0x1181e890),
+# reconstructed bit-exact at boot from the identical prefix of dsp_fft_twiddles_1024
+# (0x1181d090) by rx_eq_boot_init (after spectral_dnr_boot_init @ 0x11815114).
+[[target.dsp.trim]]
+address = 0x1181e090
+size = 2048
+note = "Copied bit-exact at boot from dsp_fft_twiddles_1024[0..255] by rx_eq_boot_init"
+
+[target.dsp.symbols]
+dsp_rx_lcut_run = 0x11810d38
+dsp_tx_eq_band_update = 0x118110b0
+dsp_biquad_iir_section = 0x11811aa8
+dsp_contour_init = 0x11811e6c
+dsp_memset = 0x11816780
+dsp_fft_twiddles_1024 = 0x1181d090
+dsp_fft_twiddles_512 = 0x1181e090
+dsp_reg_rx_eq_enable = 0x11832058
+dsp_reg_rx_eq1_freq = 0x1183205a
+dsp_reg_rx_mode = 0x1183206e
+dsp_reg_valid_mask_26 = 0x11832158
+rxeq_b0 = 0x11839d00
+rxeq_b1 = 0x11839d48
+rxeq_b2 = 0x11839d90
+rxeq_meta = 0x11839dd8

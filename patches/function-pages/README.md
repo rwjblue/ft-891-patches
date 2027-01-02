@@ -28,7 +28,7 @@ Use Function Pages `1.1.0+` with any combination of [Soft-key pages](../softkey-
 1. In receive, if binding a plain key, choose the desired mode bank on **P1** (SSB, CW, DATA, FM) or **P2**
    with **F + CLAR**. Tap **F** through F-LIST until **MODS** appears. Stay on
    the grid, not a tool's own screen.
-2. **For a tool**, highlight **QTUNE**, **SWEEP**, **PROFL**, **PLOT**, **PWR**, **CWDEC**, **MODE**, **WSPR**, or **SMAT** with MULTI (when more than six tools are installed, tap **F** or keep turning **MULTI** past the sixth tool to flip between **MODS 1/2** and **MODS 2/2**). Don't push
+2. **For a tool**, highlight **QTUNE**, **SWEEP**, **PROFL**, **PLOT**, **PWR**, **CWDEC**, **MODE**, **WSPR**, **SMAT**, or **EQ** with MULTI (when more than six tools are installed, tap **F** or keep turning **MULTI** past the sixth tool to flip between **MODS 1/2** and **MODS 2/2**). Don't push
    MULTI: that runs the tool. **For the grid itself**, tap **CLAR** on the
    grid and check for `BIND MODS: A B C` (with Soft-key pages) or `BIND MODS: F+KEY` (with Menu Favorites or Shift MULTI alone). Tap CLAR or F again to cancel.
    A short letter tap, MULTI push or turn also cancels the prompt.
@@ -111,7 +111,8 @@ Use ER0–3 and flags for scratch; preserve ER4–6 and SP. Return normally.
   Mode & Sideband Select (`TOOL:MODE`, code `0xa8`) optionally occupies
   extended slot 6 (`0x49e80`); Standalone WSPR Beacon (`TOOL:WSPR`, code `0xa9`)
   occupies extended slot 7 (`0x49e84`); SOTAmāt FT8 Self-Spotter (`TOOL:SMAT`,
-  code `0xaa`) occupies extended slot 8 (`0x49e88`).
+  code `0xaa`) occupies extended slot 8 (`0x49e88`); Native 3-Band RX Parametric
+  EQ (`TOOL:EQ`, code `0xab`) occupies extended slot 9 (`0x49e8c`).
 - R0L = 8: SHORTCUT, on the initial press of a bound plain key (`A`/`B`/`C`) or
   Shift hotkey (`F + A/B/C`, `F + push MULTI`). Recheck the actual held matrix
   and all normal tool guards. Returning `0x5047` (`PG`) or `0x5056` (`PV`) opens

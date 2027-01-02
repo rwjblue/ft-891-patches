@@ -1,7 +1,7 @@
 name = "FT-891 Spectral Digital Noise Reduction / NR2 (DSP 02-05 / CS4270 only)"
 version = "1.0.0"
 requires = ["menu-bus"]
-note = "Clean-room Ephraim-Malah MMSE-LSA + Gerkmann-Hendriks MMSE-SPP spectral noise reduction (NR2-class) for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) with a live Menu 19-16 DNR TYPE / CAT EX1916 A/B toggle (SPECTRAL [default] vs. YAESU stock leaky-LMS). When DNR is ON (1..15) in USB or LSB and 19-16 DNR TYPE is SPECTRAL, runs a 128-point radix-2 STFT (64-sample hop, symmetric sqrt-Hann OLA at 12 kHz) reusing stock DSP FFT and math primitives with an analytic E1(v) gain evaluation (0 B gain LUT), 3-bin frequency smoothing, asymmetric temporal smoothing, and a [-0.98f, +0.98f] clip guard. Setting 19-16 DNR TYPE to YAESU (or CAT EX19160;) sends mixed-flash-safe unused DSP opcode 0x48 = 0 so patched DSP falls back bit-exact to stock leaky-LMS DNR; turning DNR OFF or selecting CW/AM/FM/RTTY/DATA always runs bit-exact stock behavior. Reconstructs the 6,144 B stock FFT twiddle prefix at boot via stock dsp_math_cosf/sinf and trims it from the .dat boot table so all five DSP mods (ft891_scope, dsp-idle, cat-dvs-upload, cessb, and spectral-dnr) stack simultaneously under the 128 KiB 2-sector NOR ceiling with ~2.9 KiB headroom."
+note = "Clean-room Ephraim-Malah MMSE-LSA + Gerkmann-Hendriks MMSE-SPP spectral noise reduction (NR2-class) for DSP 02-05 (CS4270 codec hardware only — incompatible with V02-06 and rev-5 V02-08 TLV320AIC3204 radios) with a live Menu 19-16 DNR TYPE / CAT EX1916 A/B toggle (SPECTRAL [default] vs. YAESU stock leaky-LMS). When DNR is ON (1..15) in USB or LSB and 19-16 DNR TYPE is SPECTRAL, runs a 128-point radix-2 STFT (64-sample hop, symmetric sqrt-Hann OLA at 12 kHz) reusing stock DSP FFT and math primitives with an analytic E1(v) gain evaluation (0 B gain LUT), 3-bin frequency smoothing, asymmetric temporal smoothing, and a [-0.98f, +0.98f] clip guard. Setting 19-16 DNR TYPE to YAESU (or CAT EX19160;) sends mixed-flash-safe unused DSP opcode 0x48 = 0 so patched DSP falls back bit-exact to stock leaky-LMS DNR; turning DNR OFF or selecting CW/AM/FM/RTTY/DATA always runs bit-exact stock behavior. Reconstructs the 4,096 B stock 1024-pt FFT twiddle table at boot via stock dsp_math_cosf/sinf and trims it from the .dat boot table (leaving the adjacent 2,048 B 512-pt table trim disjoint for rx-eq) so all DSP mods stack simultaneously under the 128 KiB 2-sector NOR ceiling."
 
 [[menu_items]]
 menu = "19-16"
@@ -102,13 +102,13 @@ symbol = "spectral_dnr_hook"
 parallel = false
 writable_args = ["A13"]
 
-# Trim the 6,144 B stock FFT twiddle prefix of dsp_boot_sec2 (0x1181d090..0x1181e890:
-# dsp_fft_twiddles_1024 + dsp_fft_twiddles_512), reconstructed identically to < 5.2e-7
-# at boot by spectral_dnr_boot_init before GIE is enabled. Reclaims 6,144 B of NOR flash
-# with zero extra boot-table sections so all 5 DSP mods stack under 131,072 B.
+# Trim the 4,096 B stock dsp_fft_twiddles_1024 prefix of dsp_boot_sec2
+# (0x1181d090..0x1181e090), reconstructed identically to < 5.2e-7 at boot by
+# spectral_dnr_boot_init before GIE is enabled. Leaves the adjacent 2,048 B
+# dsp_fft_twiddles_512 table (0x1181e090..0x1181e890) disjoint for patches/rx-eq.
 [[target.dsp.trim]]
 address = 0x1181d090
-size = 6144
+size = 4096
 note = "Rebuilt at boot by spectral_dnr_boot_init via stock dsp_math_cosf/dsp_math_sinf"
 
 [target.dsp.symbols]

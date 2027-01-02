@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Added"
+summary = "Add native 3-band 12 kHz RX Parametric Equalizer (`rx-eq`, DSP 02-05 / CS4270 only) across all 10 RX modes with an interactive Menu 19-31 RX EQ sub-screen editor (CAT EX1931, FRAM-persisted USR1/USR2, live DSP auditioning), fast [F] -> MODS -> EQ preset picker bindable to plain A/B/C, F+A/B/C, and F+MULTI, zero PANEL changes, and full 6-way DSP stacking under the 128 KiB 2-sector NOR ceiling."
+mods = ["rx-eq", "spectral-dnr", "function-pages", "softkey-pages", "menu-favorites"]
