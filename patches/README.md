@@ -166,6 +166,11 @@ in the client manifest, not as overlapping physical RAM allocations. The
 - [S-Meter Hold](s-meter-hold/README.md) shows the last five seconds’
   peak RX indication as a TX reminder badge (`19-09 TX SMETER HOLD`, default
   `5s`; separate from stock RX `02-05 PEAK HOLD`).
+- [FM DSP S-Meter Path](fm-smeter/README.md) adds opt-in Menu `19-32 FM SMETER`
+  (CAT `EX1932`, default `STOCK`); selecting `DSP` routes FM and FM-N LCD
+  S-meter readings through the 11-point `05-01..05-11` DSP S-meter curve so the
+  LCD bar agrees with CAT `SM0;` / `RM1;`, bypassing cleanly in `STOCK` and
+  Service Alignment Mode. Requires `menu-bus`. **Simulator tested only.**
 - [Rolling Average Meter (Ghost Meter)](meter-avg/README.md) draws a 2×3 px
   rolling 1-second average notch/tick directly on the primary RX S-meter and
   optionally TX PO bar (`19-17 METER AVG` / `EX1917`: `OFF` default, `RX`,
@@ -342,6 +347,7 @@ conflict is declared, not that every combination has been tested.
 | [`dual-tx-meter`](dual-tx-meter/patch.toml) · [test](dual-tx-meter/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 488, PANEL: 232 | 4 | 2 | menu-bus | — |
 | [`dynamic-power`](dynamic-power/patch.toml) · [test](dynamic-power/bench-card.md) | `0.2.2` | Simulator tested | MAIN: 276 | 0 | 0 | function-pages | — |
 | [`eco-dim`](eco-dim/patch.toml) · [test](eco-dim/bench-card.md) | `1.0.0` | Radio tested | MAIN: 1092, PANEL: 152 | 9 | 4 | key-bus, lifecycle-bus, menu-bus | — |
+| [`fm-smeter`](fm-smeter/patch.toml) · [test](fm-smeter/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 284 | 4 | 2 | menu-bus | — |
 | [`function-pages`](function-pages/patch.toml) · [test](function-pages/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 2380 | 8 | 0 | key-bus, lifecycle-bus | — |
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 244, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
@@ -428,6 +434,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-29` | `EX1929` | [`sotamat`](sotamat/patch.toml) | `SMAT FREQ` | `enum` | `RANDOM` | RANDOM, 1000Hz, 1500Hz, 2000Hz, 2500Hz |
 | `19-30` | `EX1930` | [`sotamat`](sotamat/patch.toml) | `SMAT TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
 | `19-31` | `EX1931` | [`rx-eq`](rx-eq/patch.toml) | `RX EQ` | `enum` | `OFF` | OFF, VOICE, CW, DX, USR1, USR2 |
+| `19-32` | `EX1932` | [`fm-smeter`](fm-smeter/patch.toml) | `FM SMETER` | `enum` | `STOCK` | STOCK, DSP |
 
 ### Modified stock menu items
 

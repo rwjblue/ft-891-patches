@@ -1,0 +1,60 @@
+name = "FT-891 FM DSP S-Meter Path"
+version = "0.1.0"
+requires = ["menu-bus"]
+note = "Opt-in MAIN 01-10 mod adding Menu 19-32 FM SMETER (CAT EX1932: STOCK default, DSP). When set to DSP, FM and FM-N LCD S-meter readings skip analog AN2 (meter_calc_fm_smeter / 07-01..07-03 3-point curve) and fall through to the stock DSP S-meter path (dsp_rx_smeter_avg / 05-01..05-11 11-point curve) so the front-panel LCD S-meter matches CAT SM0; / RM1; and SSB calibration. Automatically bypasses whenever STOCK (0) or Service Alignment Mode (radio_mode_flags bit 7) is active. Zero PANEL or DSP changes, zero squelch/scan/TX side effects; composes automatically with stock 02-05 peak hold, s-meter-hold, and meter-avg."
+
+[[menu_items]]
+menu = "19-32"
+descriptor = "fms_menu_desc"
+title = "FM SMETER"
+kind = "enum"
+default = 0
+summary = "Choose whether FM and FM-N LCD S-meter uses stock analog AN2 or the 11-point DSP S-meter path matching CAT SM0;."
+options = [
+  { value = 0, label = "STOCK", description = "Stock FM LCD S-meter via analog AN2 and 07-01..07-03 alignment (default)." },
+  { value = 1, label = "DSP", description = "Route FM and FM-N LCD S-meter through dsp_rx_smeter_avg and 05-01..05-11 calibration to match CAT SM0;." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified offline (host C model, H8SX CPU sim) and in Dual-MCU RadioSim acceptance (STOCK vs DSP in FM and FM-N, LCD-to-CAT SM0;/RM1; parity, Service Alignment bypass, FRAM persistence across reboot, [CLAR] reset, CAT EX1932, unaffected FM squelch and TX PO, and composition with s-meter-hold and meter-avg). Physical radio bench verification pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9980
+end = 0xff9984
+note = "4 B FM S-Meter Menu 19-32 RAM cache (2 B cold-boot magic 0x4653 + 1 B mode 0|1 + 1 B pad)"
+
+[[allocations.fram]]
+start = 0x5edc
+end = 0x5ede
+note = "2 B persisted Menu 19-32 FM SMETER choice (magic 0xA5 + mode 0=STOCK, 1=DSP)"
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x4e300
+sources = ["entry.s"]
+over = "erased"
+size = 284
+
+# meter_calc_rx_smeter (0x02b66c): jsr synth_rx_mode_is_fm (0x003ee2)
+[[target.main.hook]]
+address = 0x02b678
+insn = "jsr"
+symbol = "_fms_check_fm"
+
+# menu-bus slot 31 (Menu 19-32 / CAT EX1932)
+[[target.main.ptr]]
+address = 0x5107c
+symbol = "fms_menu_desc"
+over = "erased"
+
+[target.main.symbols]
+synth_rx_mode_is_fm = 0x003ee2
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+radio_mode_flags = 0xff2023
+fms_ram_magic = 0xff9980
+fms_mode = 0xff9982

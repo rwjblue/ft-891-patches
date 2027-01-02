@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Added"
+mods = ["fm-smeter"]
+summary = "Add `fm-smeter` (`0.1.0`, Menu `19-32 FM SMETER` / CAT `EX1932`, default `STOCK`): opt-in `DSP` mode routes FM and FM-N front-panel LCD S-meter readings through the 11-point `05-01..05-11` DSP S-meter curve so LCD and CAT `SM0;` / `RM1;` agree, bypassing cleanly in `STOCK` and Service Alignment Mode and composing with `02-05` peak hold, `s-meter-hold`, and `meter-avg`. Simulator tested; physical radio bench verification pending."
