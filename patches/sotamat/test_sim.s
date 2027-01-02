@@ -428,6 +428,9 @@ _main:
 	; Seed 07-07 CW BFO = AUTO (2) + 07-10 upper bits = 0x08 -> 0x0a
 	mov.b	#0x0a, r0l
 	mov.b	r0l, @menu_cw_bfo:24
+	; Seed vfo_a_record+2 = 0x8f (Clarifier bit 7 ON + bit 3 FC-50 IN + bits 2..0)
+	mov.b	#0x8f, r0l
+	mov.b	r0l, @vfo_a_record+2:24
 	; Set fixed +1500 Hz offset (Menu 19-29 = 2)
 	mov.l	@smat_freq_desc+12:24, er3
 	mov.b	#MB_OP_SET, r0l
@@ -443,6 +446,10 @@ _main:
 	bsr	send_sf:16
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	cmp.b	#SMAT_ST_ARMED, r0l
+	bne	.Lf15:16
+	; Verify Clarifier bit 7 cleared while preserving bit 3 and bits 2..0 (0x0f)!
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x0f, r0l
 	bne	.Lf15:16
 	; Verify parked on 20m FT8 USB dial 14.074.000
 	mov.l	@vfo_a_record+74:24, er0
@@ -577,19 +584,71 @@ _main:
 	mov.l	@vfo_a_record+74:24, er0
 	cmp.l	#14285000, er0
 	bne	.Lf26:16
-	; Verify 07-07 CW BFO + upper bits (0x0a) restored cleanly on completion!
+	; Verify 07-07 CW BFO + upper bits (0x0a) and Clarifier bit 7 (0x8f) restored cleanly!
 	mov.b	@menu_cw_bfo:24, r0l
 	cmp.b	#0x0a, r0l
+	bne	.Lf26:16
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x8f, r0l
 	bne	.Lf26:16
 	mov.b	@smat_ram+SMAT_OFF_NOTICE_CODE:24, r0l
 	cmp.b	#SMAT_N_SENT, r0l
 	bne	.Lf27:16
 
-	; === TEST 8: FC-50 cancel dispatches ext_tuner_handle_abort_request ===
+	; === TEST 8: smat_start_tune FC-50 presence/bypass/ATAS gate + cancel abort ===
 	mov.l	@smat_tune_desc+12:24, er3
 	mov.b	#MB_OP_SET, r0l
-	mov.b	#1, r0h			; FC-50
+	mov.b	#1, r0h			; 19-30 = FC-50
 	jsr	@er3
+	; 8a. With 16-15 = 2 (ATAS) and no FC-50: auto SF1 must NOT enter TUNING!
+	mov.b	#2, r0l
+	mov.b	r0l, @tuner_select:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @tuner:24
+	mov.b	r0l, @tuner_active:24
+	mov.l	#.Lcmd_1, er0
+	mov.b	#1, r3l
+	bsr	send_sf:16
+	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	cmp.b	#SMAT_ST_ARMED, r0l
+	bne	.Lf28:16
+	mov.b	@mock_ext_tuner_st:24, r0l
+	bne	.Lf28:16
+	; Manual smat_start_tune(1) under ATAS must NOT call ext_tuner_start_tune (falls back to ATU)!
+	mov.b	#1, r0l
+	jsr	@smat_start_tune:24
+	cmp.b	#1, r0l
+	bne	.Lf28:16
+	mov.b	@smat_ram+SMAT_OFF_TUNE_KIND:24, r0l
+	cmp.b	#0x82, r0l		; manual ATU, NOT FC-50!
+	bne	.Lf28:16
+	mov.b	@mock_ext_tuner_st:24, r0l
+	bne	.Lf28:16
+	mov.b	#SMAT_N_STOP, r0l
+	jsr	@smat_request_stop:24
+	mov.b	#10, r4l
+	mov.b	#1, r4h
+	bsr	step_ms:16
+	; 8b. With 16-15 = 1 (EXT), FC-50 detected (bit 4) but BYPASSED (tuner_active bit 0 == 0): must NOT tune!
+	mov.b	#1, r0l
+	mov.b	r0l, @tuner_select:24
+	mov.b	#0x10, r0l
+	mov.b	r0l, @tuner:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @tuner_active:24
+	mov.l	#.Lcmd_1, er0
+	mov.b	#1, r3l
+	bsr	send_sf:16
+	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	cmp.b	#SMAT_ST_ARMED, r0l
+	bne	.Lf28:16
+	mov.b	@mock_ext_tuner_st:24, r0l
+	bne	.Lf28:16
+	mov.b	#SMAT_N_STOP, r0l
+	jsr	@smat_request_stop:24
+	; 8c. With 16-15 = 1 (EXT), FC-50 detected (bit 4) AND IN (tuner_active bit 0 == 1): MUST tune & abort cleanly!
+	mov.b	#1, r0l
+	mov.b	r0l, @tuner_active:24
 	mov.l	#.Lcmd_1, er0
 	mov.b	#1, r3l
 	bsr	send_sf:16
@@ -607,6 +666,10 @@ _main:
 	bsr	step_ms:16
 	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
 	bne	.Lf30:16
+	sub.b	r0l, r0l
+	mov.b	r0l, @tuner_select:24
+	mov.b	r0l, @tuner:24
+	mov.b	r0l, @tuner_active:24
 
 	; === TEST 9: Calibrated >= 3.0:1 TX SWR guard aborts with sticky SMAT_N_SWR ===
 	mov.l	@smat_tune_desc+12:24, er3
@@ -813,6 +876,46 @@ _main:
 	bne	.Lf43:16
 	mov.b	@smat_ram+SMAT_OFF_PRESETS+5:24, r0l
 	cmp.b	#'4', r0l
+	bne	.Lf44:16
+
+	; === TEST 12: VFO-B active suppresses & restores vfo_a_record+2 bit 7 on external cancel ===
+	sub.b	r0l, r0l
+	mov.b	r0l, @smat_ram+SMAT_OFF_STATE:24
+	mov.b	r0l, @smat_ram+SMAT_OFF_UI_MODE:24
+	mov.b	#0x80, r0l		; select VFO-B
+	mov.b	r0l, @proc_eq_and_split_flags:24
+	mov.l	#14285000, er0
+	mov.l	er0, @vfo_b_record+74:24
+	mov.b	#0x01, r0l
+	mov.b	r0l, @vfo_b_record:24
+	mov.b	#0x8b, r0l		; VFO-A clarifier bit 7 ON + bit 3 FC-50 + bits 1..0
+	mov.b	r0l, @vfo_a_record+2:24
+	mov.b	#0x05, r0l		; VFO-B +2 untouched
+	mov.b	r0l, @vfo_b_record+2:24
+	sub.b	r0l, r0l		; panel arm
+	jsr	@smat_arm_or_spot:24
+	cmp.b	#1, r0l
+	bne	.Lf44:16
+	; While armed on VFO-B: vfo_a_record+2 bit 7 cleared (0x0b), vfo_b_record+2 untouched (0x05)
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x0b, r0l
+	bne	.Lf44:16
+	mov.b	@vfo_b_record+2:24, r0l
+	cmp.b	#0x05, r0l
+	bne	.Lf44:16
+	; Simulate external CAT FB retune away -> triggers .Larm_cancel_ext -> .Larm_ext_dis!
+	mov.l	#7074000, er0
+	mov.l	er0, @vfo_b_record+74:24
+	mov.b	#10, r4l
+	mov.b	#1, r4h
+	bsr	step_ms:16
+	mov.b	@smat_ram+SMAT_OFF_STATE:24, r0l
+	bne	.Lf44:16
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x8b, r0l		; bit 7 restored!
+	bne	.Lf44:16
+	mov.b	@vfo_b_record+2:24, r0l
+	cmp.b	#0x05, r0l		; VFO-B +2 untouched!
 	bne	.Lf44:16
 
 	sub.l	er0, er0

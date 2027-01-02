@@ -22,7 +22,7 @@
 	.equ SMAT_OFF_RX_FREQ,     0x1c		; u32: active FT8 USB dial Hz
 	.equ SMAT_OFF_SAVED_VFO,   0x20		; u8: saved bit 7 of proc_eq_and_split_flags
 	.equ SMAT_OFF_SAVED_MODE,  0x21		; u8: saved active VFO operating mode byte (+0)
-	.equ SMAT_OFF_SAVED_CLAR,  0x22		; u8: saved clarifier_flags byte (+2)
+	.equ SMAT_OFF_SAVED_CLAR,  0x22		; u8: saved vfo_a_record+2 clarifier_flags byte (bit 7 = CLAR ON/OFF)
 	.equ SMAT_OFF_SAVED_BFO,   0x23		; u8: saved Menu 11-07 SSB BFO
 	.equ SMAT_OFF_ENC1_SNAP,   0x24		; u8: saved panel_enc1_raw
 	.equ SMAT_OFF_NOTICE_CODE, 0x25		; u8: notice ID

@@ -389,6 +389,9 @@ _main:
 	; Seed 07-07 CW BFO = LSB (1) + 07-10 upper bits (0x08) -> 0x09
 	mov.b	#0x09, r0l
 	mov.b	r0l, @menu_cw_bfo:24
+	; Seed vfo_a_record+2 = 0x8f (Clarifier bit 7 ON + bit 3 FC-50 IN + bits 2..0)
+	mov.b	#0x8f, r0l
+	mov.b	r0l, @vfo_a_record+2:24
 	mov.l	#14074000, er0
 	mov.l	er0, @vfo_a_record+74:24
 	mov.b	#1, r0l			; from_cat = 1
@@ -401,6 +404,10 @@ _main:
 	; Verify 07-07 CW BFO cleared to USB (0) while preserving upper bits (0x08)
 	mov.b	@menu_cw_bfo:24, r0l
 	cmp.b	#0x08, r0l
+	bne	.Lfail:16
+	; Verify Clarifier bit 7 cleared while preserving bit 3 and bits 2..0 (0x0f)!
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x0f, r0l
 	bne	.Lfail:16
 
 	; Trigger :01 window by advancing 1000 ms (00:00:00 -> 00:00:01)
@@ -556,7 +563,7 @@ _main:
 	cmp.b	#WSPR_ST_ARMED, r0l
 	bne	.Lfail:16
 
-	; Cancel -> restores original 14,074,000 Hz VFO and 07-07 CW BFO cleanly!
+	; Cancel -> restores original 14,074,000 Hz VFO, 07-07 CW BFO, and Clarifier bit 7 cleanly!
 	mov.b	#WSPR_N_STOP, r0l
 	jsr	@wspr_request_stop:24
 	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
@@ -566,6 +573,9 @@ _main:
 	bne	.Lfail:16
 	mov.b	@menu_cw_bfo:24, r0l
 	cmp.b	#0x09, r0l
+	bne	.Lfail:16
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x8f, r0l
 	bne	.Lfail:16
 
 	; --- Test 7: Band-hopping helpers (SEQ wrap, RAND no-repeat, RANDOM offset) ---
@@ -1064,6 +1074,47 @@ _main:
 	cmp.b	#'W', r0l
 	bne	.Lfail:16
 	mov.b	@wspr_ram+WSPR_OFF_CFG_IDSRC:24, r0l
+	bne	.Lfail:16
+
+	; --- Test 83: VFO-B active suppresses & restores vfo_a_record+2 bit 7 on external cancel ---
+	mov.b	#83, r6l
+	sub.b	r0l, r0l
+	mov.b	r0l, @wspr_ram+WSPR_OFF_STATE:24
+	mov.b	r0l, @wspr_ram+WSPR_OFF_UI_MODE:24
+	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_BANDS:24	; CURRENT (1-band)
+	mov.b	r0l, @tuner_select:24
+	mov.b	#0x80, r0l		; select VFO-B
+	mov.b	r0l, @proc_eq_and_split_flags:24
+	mov.l	#14074000, er0
+	mov.l	er0, @vfo_b_record+74:24
+	mov.b	#0x01, r0l
+	mov.b	r0l, @vfo_b_record:24
+	mov.b	#0x8b, r0l		; VFO-A clarifier bit 7 ON + bit 3 FC-50 + bits 1..0
+	mov.b	r0l, @vfo_a_record+2:24
+	mov.b	#0x05, r0l		; VFO-B +2 untouched
+	mov.b	r0l, @vfo_b_record+2:24
+	mov.b	#1, r0l			; from_cat = 1
+	jsr	@wspr_try_arm:24
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	; While armed on VFO-B: vfo_a_record+2 bit 7 cleared (0x0b), vfo_b_record+2 untouched (0x05)
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x0b, r0l
+	bne	.Lfail:16
+	mov.b	@vfo_b_record+2:24, r0l
+	cmp.b	#0x05, r0l
+	bne	.Lfail:16
+	; Simulate external CAT FB retune away -> triggers .Larm_cancel_ext -> .Larm_ext_disarm!
+	mov.l	#7074000, er0
+	mov.l	er0, @vfo_b_record+74:24
+	jsr	@_wspr_tick:24
+	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
+	bne	.Lfail:16
+	mov.b	@vfo_a_record+2:24, r0l
+	cmp.b	#0x8b, r0l		; bit 7 restored!
+	bne	.Lfail:16
+	mov.b	@vfo_b_record+2:24, r0l
+	cmp.b	#0x05, r0l		; VFO-B +2 untouched!
 	bne	.Lfail:16
 
 	sub.l	er0, er0

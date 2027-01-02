@@ -19,11 +19,14 @@ import { RadioTestCase } from "../../tools/acceptance.ts";
 const MAIN_DDS1_LO = 0xff2344;
 const MAIN_DDS2_FREQ0 = 0xff2348;
 const MAIN_DDS2_FREQ1 = 0xff234c;
+const MAIN_VFOA_CLAR = 0xff20cc;
+const MAIN_PROC_EQ_SPLIT = 0xff8cd3;
 const MAIN_SMAT_STATE = 0xff98c2;
 const MAIN_SMAT_SYNCED = 0xff98c3;
 const MAIN_SMAT_SYM_IDX = 0xff98cc;
 const MAIN_SMAT_DDS2_BASE = 0xff98d0;
 const MAIN_SMAT_NOTICE = 0xff98e5;
+const MAIN_SMAT_TUNED_CUR = 0xff9949;
 const MAIN_SMAT_UI_MODE = 0xff9950;
 const MAIN_SMAT_EDIT_BUF = 0xff9954;
 const MAIN_IO_PHDR = 0xfffba4;
@@ -319,6 +322,156 @@ export class SotamatTests extends RadioTestCase {
     assert.equal(this.cat("EX0710;", { waitMs: 140 }), "EX07101;");
     assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014285000;");
     assert.equal(this.cat("MD0;", { waitMs: 140 }), "MD02;");
+  }
+
+  test_clarifier_suppressed_and_restored_vfo_a_and_vfo_b(): void {
+    this.pokeMainRam(0xff8c77, new Uint8Array(12).fill(0x80));
+    this.setMeters({ smeter: 0x3a, fwdPower: 0x80, revPower: 0x10 });
+
+    assert.equal(this.cat("SFC N1RWJ;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFM 1FDG;", { waitMs: 120 }), "");
+    assert.equal(this.cat("EX19283;", { waitMs: 120 }), ""); // 1 BURST
+    assert.equal(this.cat("EX19292;", { waitMs: 120 }), ""); // +1500 Hz -> 14.075.500 Hz
+
+    // 1. Capture exact unshifted TX baseline (Clarifier OFF) on 14.075.500 Hz
+    assert.equal(this.cat("MD02;", { waitMs: 120 }), "");
+    assert.equal(this.cat("FA014285000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("CF000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFT143014;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3);
+    const baselineDds1 = this.#u32(MAIN_DDS1_LO);
+    const baselineDds2 = this.#u32(MAIN_SMAT_DDS2_BASE);
+    assert.equal(this.cat("SF0;", { waitMs: 140 }), "");
+    for (let w = 0; w < 30 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+
+    // 2. Enable Clarifier TRX (+1500 Hz) via EX05182; + CF010; + RU1500;
+    const idleRxLoOff = this.#u32(MAIN_DDS1_LO);
+    assert.equal(this.cat("EX05182;", { waitMs: 120 }), ""); // TRX (shifts RX and TX!)
+    assert.equal(this.cat("RC;", { waitMs: 120 }), "");
+    assert.equal(this.cat("RU1500;", { waitMs: 120 }), "");
+    assert.equal(this.cat("CF010;", { waitMs: 140 }), "");
+    this.advance(120);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be ON before arm");
+    assert.notEqual(this.#u32(MAIN_DDS1_LO), idleRxLoOff, "Stock Clarifier must actually shift LO when ON");
+
+    // 3. VFO-A: normal 1-burst completion suppresses Clarifier bit 7 (exact < 1 Hz TX carrier) and restores bit 7!
+    assert.equal(this.cat("SFT143014;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "Clarifier bit 7 must be cleared while armed");
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "Clarifier bit 7 must stay cleared during TX");
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1, "VFO-A TX 1st LO must match exact unshifted carrier");
+    assert.equal(this.#u32(MAIN_SMAT_DDS2_BASE), baselineDds2, "VFO-A TX DDS2 base must match unshifted carrier");
+    for (let w = 0; w < 150 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be restored on completion");
+    assert.equal(this.#u32(0xff20ca + 74), 14_285_000, "Raw VFO-A carrier must be restored to 14.285 MHz");
+    assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014286500;", "Stock FA; must include restored +1500 Hz RX Clarifier");
+
+    // 4. VFO-A: mid-TX [CLAR] abort also restores Clarifier bit 7!
+    assert.equal(this.cat("SFT143029;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3);
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1);
+    this.tap("CLAR", { settleMs: 300 });
+    for (let w = 0; w < 30 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be restored on abort");
+
+    // 5. VFO-B active with VFO-A Clarifier bit 7 ON: suppresses vfo_a_record+2 bit 7 during TX & restores on completion + abort!
+    assert.equal(this.cat("FB014285000;", { waitMs: 120 }), "");
+    this.pokeMainRam(MAIN_PROC_EQ_SPLIT, new Uint8Array([this.#u8(MAIN_PROC_EQ_SPLIT) | 0x80]));
+    this.advance(150);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80);
+    assert.equal(this.cat("SFT143044;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "VFO-B arm must clear vfo_a_record+2 bit 7");
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) !== 3; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 3);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0);
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1, "VFO-B TX 1st LO must match exact unshifted carrier");
+    assert.equal(this.#u32(MAIN_SMAT_DDS2_BASE), baselineDds2, "VFO-B TX DDS2 base must match unshifted carrier");
+    for (let w = 0; w < 150 && this.#u8(MAIN_SMAT_STATE) !== 0; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "VFO-B completion must restore vfo_a_record+2 bit 7");
+
+    // 6. VFO-B external CAT FB retune cancel must also restore vfo_a_record+2 bit 7!
+    assert.equal(this.cat("SFT143005;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 140 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0);
+    assert.equal(this.cat("FB007074000;", { waitMs: 200 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "External cancel must restore vfo_a_record+2 bit 7");
+  }
+
+  test_start_tune_fc50_presence_bypass_and_atas(): void {
+    assert.equal(this.cat("SFC N1RWJ;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFM 1FDG;", { waitMs: 120 }), "");
+    assert.equal(this.cat("EX19283;", { waitMs: 120 }), ""); // 1 BURST
+    assert.equal(this.cat("EX19292;", { waitMs: 120 }), ""); // +1500 Hz
+    assert.equal(this.cat("EX19301;", { waitMs: 120 }), ""); // 19-30 = FC-50
+    assert.equal(this.cat("MD02;", { waitMs: 120 }), "");
+    assert.equal(this.cat("FA014285000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SFT143005;", { waitMs: 120 }), "");
+
+    // 1. No FC-50 attached (16-15 = EXTERNAL): must NOT enter TUNING or report false TUNE OK!
+    assert.equal(this.cat("EX16151;", { waitMs: 140 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1, "No FC-50 attached must stay ARMED (not TUNING)");
+    this.advance(500);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1);
+    assert.equal(this.#u8(MAIN_SMAT_TUNED_CUR), 0);
+    assert.notEqual(this.#u8(MAIN_SMAT_NOTICE), 10, "Must never report false SMAT_N_TUNE_OK");
+    assert.equal(this.cat("SF0;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+
+    // 2. 16-15 = 2 (ATAS): must NOT enter FC-50 TUNING or report false TUNE OK!
+    assert.equal(this.cat("EX16152;", { waitMs: 140 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1, "ATAS (16-15=2) must NOT trigger FC-50 tune");
+    this.advance(500);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1);
+    assert.equal(this.#u8(MAIN_SMAT_TUNED_CUR), 0);
+    assert.notEqual(this.#u8(MAIN_SMAT_NOTICE), 10);
+    assert.equal(this.cat("SF0;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+
+    // 3. FC-50 attached: BYPASSED (AC000;) refuses FC-50 tune; IN (AC001;) runs FC-50 tune cleanly!
+    this.setFc50({ attached: true });
+    this.powerCycle();
+    assert.equal(this.cat("EX16151;", { waitMs: 150 }), ""); // 16-15 EXTERNAL
+    assert.equal(this.cat("EX19301;", { waitMs: 150 }), ""); // 19-30 FC-50
+    assert.equal(this.cat("FA014285000;", { waitMs: 150 }), "");
+    assert.equal(this.cat("SFT143005;", { waitMs: 150 }), "");
+
+    // 3a. FC-50 bypassed (AC000;) -> must NOT enter TUNING!
+    assert.equal(this.cat("AC000;", { waitMs: 200 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1, "Bypassed FC-50 must NOT enter TUNING");
+    assert.equal(this.#u8(MAIN_SMAT_TUNED_CUR), 0);
+    assert.equal(this.cat("SF0;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
+
+    // 3b. FC-50 IN (AC001;) -> MUST enter TUNING on 14.075.500 CW-U and complete with TUNE OK!
+    assert.equal(this.cat("AC001;", { waitMs: 200 }), "");
+    assert.equal(this.cat("SFT143002;", { waitMs: 120 }), "");
+    assert.equal(this.cat("SF1;", { waitMs: 180 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 5, "FC-50 present + IN must enter SMAT_ST_TUNING");
+    assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014075500;");
+    for (let w = 0; w < 40 && this.#u8(MAIN_SMAT_STATE) === 5; w++) this.advance(100);
+    for (let w = 0; w < 20 && this.#u8(MAIN_SMAT_STATE) === 4; w++) this.advance(100);
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 1, "Expected return to ARMED after FC-50 tune");
+    assert.equal(this.#u8(MAIN_SMAT_TUNED_CUR), 1, "Expected TUNED_CUR == 1 after FC-50 tune");
+    assert.equal(this.#u8(MAIN_SMAT_NOTICE), 10, "Expected SMAT_N_TUNE_OK after FC-50 tune");
+    assert.equal(this.cat("FA;", { waitMs: 140 }), "FA014074000;");
+    assert.equal(this.cat("SF0;", { waitMs: 160 }), "");
+    assert.equal(this.#u8(MAIN_SMAT_STATE), 0);
   }
 
   testDocScreenshotStrip(): void {

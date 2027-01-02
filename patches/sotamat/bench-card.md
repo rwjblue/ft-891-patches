@@ -16,7 +16,7 @@
 - [ ] **Polarity & tone spacing check:** Confirm 8 distinct FT8 tones spaced `6.25 Hz` apart (`+43.75 Hz` total width) starting at `+1500 Hz` (`14.075.500 MHz` RF) with **non-inverted** tone order (`DDS2_BASE − delta` across the high-side 1st TX mixer, accounting for the inverting `PH3`/`FSK` → `FSELECT` hardware stage so `PH3 = 1` selects `FREQ0` and `PH3 = 0` selects `FREQ1`; WSJT-X decodes the exact Free Text message cleanly with `0.0 s`–`0.5 s` DT).
 - [ ] **CW BFO (`07-07`) display & restore check:** With Menu `07-07` set to `AUTO` on 40 m (`7.074 MHz`) and `LSB` on 20 m (`14.074 MHz`), confirm the LCD displays `CWU` (never `CWL`) during TX and restores Menu `07-07` unchanged after completion and `[CLAR]` abort.
 - [ ] **Spectral cleanliness check:** Inspect ±100 Hz around the 50 Hz FT8 signal on SDR waterfall for phase-continuous 8-FSK key-click shoulders; note whether stepped GFSK shaping is desired in a follow-up.
-- [ ] **Auto-restore check:** Confirm that after the final burst completes, the radio displays `SPOT SENT!` and automatically restores `14.285.000 USB` (and test from `7.032.000 CW` as well, verifying exact CW mode + frequency + `11-07`/`07-07` BFO restoration).
+- [ ] **Auto-restore & Clarifier check:** Confirm that after the final burst completes, the radio displays `SPOT SENT!` and automatically restores `14.285.000 USB` (and test from `7.032.000 CW` as well as with Clarifier `RIT`/`XIT`/`TRX` enabled on VFO-A and VFO-B, verifying unshifted FT8 TX and exact mode + frequency + `11-07`/`07-07` BFO + Clarifier restoration).
 
 ## Safety & interoperability checks
 

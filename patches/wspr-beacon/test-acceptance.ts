@@ -6,6 +6,8 @@ import { RadioTestCase } from "../../tools/acceptance.ts";
 const MAIN_DDS1_LO = 0xff2344;
 const MAIN_DDS2_FREQ0 = 0xff2348;
 const MAIN_DDS2_FREQ1 = 0xff234c;
+const MAIN_VFOA_CLAR = 0xff20cc;
+const MAIN_PROC_EQ_SPLIT = 0xff8cd3;
 const MAIN_TX_RX_SEQ_STATE = 0xff23fc;
 const MAIN_TX_POWER_BIAS_B_TARGET = 0xff2401;
 const MAIN_TX_POWER_ALC_TARGET = 0xff2403;
@@ -449,11 +451,11 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     this.advance(150);
     assert.equal(this.#u8(MAIN_WSPR_UI_MODE), 0);
 
-    // Stop via [CLAR] ([OFF]) and verify ZERO Clarifier bleed-through (vfo_a_record+2 bits 0..1 == 0)!
+    // Stop via [CLAR] ([OFF]) and verify ZERO Clarifier bleed-through (vfo_a_record+2 bit 7 == 0)!
     this.tap("CLAR");
     this.advance(250);
     assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
-    assert.equal(this.#u8(0xff20ca + 2) & 0x03, 0); // Clarifier NOT toggled!
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0); // Clarifier NOT toggled!
   }
 
   test_safety_guards_tot_atas_honest_power_swr3_and_sticky_fault(): void {
@@ -763,6 +765,90 @@ export class WsprBeaconAcceptanceTests extends RadioTestCase {
     assert.equal(this.cat("EX0710;", { waitMs: 150 }), "EX07101;");
     assert.equal(this.cat("FA;", { waitMs: 150 }), "FA014074000;");
     assert.equal(this.cat("MD0;", { waitMs: 150 }), "MD02;");
+  }
+
+  test_clarifier_suppressed_and_restored_vfo_a_and_vfo_b(): void {
+    assert.equal(this.cat("BMC N1RWJ FN41;", { waitMs: 200 }), "");
+    assert.equal(this.cat("EX19214;", { waitMs: 150 }), ""); // 100% duty
+    assert.equal(this.cat("MD02;", { waitMs: 150 }), "");
+    assert.equal(this.cat("FA014074000;", { waitMs: 150 }), "");
+
+    // 1. Capture exact unshifted TX baseline (Clarifier OFF) on 14.097.100 Hz
+    assert.equal(this.cat("CF000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("DT1120000;", { waitMs: 120 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 200 }), "");
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3);
+    const baselineDds1 = this.#u32(MAIN_DDS1_LO);
+    const baselineDds2 = this.#u32(MAIN_WSPR_DDS2_BASE);
+    assert.equal(this.cat("BM0;", { waitMs: 350 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+
+    // 2. Enable Clarifier TRX (+1500 Hz) via EX05182; + CF010; + RU1500;
+    const idleRxLoOff = this.#u32(MAIN_DDS1_LO);
+    assert.equal(this.cat("EX05182;", { waitMs: 140 }), ""); // TRX (shifts RX and TX!)
+    assert.equal(this.cat("RC;", { waitMs: 120 }), "");
+    assert.equal(this.cat("RU1500;", { waitMs: 120 }), "");
+    assert.equal(this.cat("CF010;", { waitMs: 150 }), "");
+    this.advance(120);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be ON before arm");
+    assert.notEqual(this.#u32(MAIN_DDS1_LO), idleRxLoOff, "Stock Clarifier must actually shift LO when ON");
+
+    // 3. VFO-A: TX suppresses Clarifier bit 7 (exact < 1 Hz carrier), frame completion + BM0; restores bit 7!
+    assert.equal(this.cat("DT1120200;", { waitMs: 120 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 200 }), "");
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "Clarifier bit 7 must be cleared while armed");
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "Clarifier bit 7 must stay cleared during TX");
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1, "VFO-A TX 1st LO must match exact unshifted carrier");
+    assert.equal(this.#u32(MAIN_WSPR_DDS2_BASE), baselineDds2, "VFO-A TX DDS2 base must match unshifted carrier");
+    // Complete frame -> ARMED -> stop via BM0; -> Clarifier bit 7 restored!
+    this.pokeMainRam(MAIN_WSPR_SYM_IDX, new Uint8Array([161]));
+    this.pokeMainRam(MAIN_WSPR_SYM_MS, new Uint8Array([0x00, 0x14]));
+    this.advance(600);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 1);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "Clarifier bit 7 must stay cleared while re-armed");
+    assert.equal(this.cat("BM0;", { waitMs: 350 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be restored on stop");
+
+    // 4. VFO-A: mid-TX [CLAR] abort also restores Clarifier bit 7!
+    assert.equal(this.cat("DT1120400;", { waitMs: 120 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 200 }), "");
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3);
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1);
+    this.tap("CLAR");
+    this.advance(450);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "Clarifier bit 7 must be restored on [CLAR] abort");
+
+    // 5. VFO-B active with VFO-A Clarifier bit 7 ON: suppresses vfo_a_record+2 bit 7 during TX & restores on stop + external cancel!
+    assert.equal(this.cat("FB014074000;", { waitMs: 140 }), "");
+    this.pokeMainRam(MAIN_PROC_EQ_SPLIT, new Uint8Array([this.#u8(MAIN_PROC_EQ_SPLIT) | 0x80]));
+    this.advance(150);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80);
+    assert.equal(this.cat("DT1120600;", { waitMs: 120 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 200 }), "");
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0, "VFO-B arm must clear vfo_a_record+2 bit 7");
+    this.advance(1200);
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 3);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0);
+    assert.equal(this.#u32(MAIN_DDS1_LO), baselineDds1, "VFO-B TX 1st LO must match exact unshifted carrier");
+    assert.equal(this.#u32(MAIN_WSPR_DDS2_BASE), baselineDds2, "VFO-B TX DDS2 base must match unshifted carrier");
+    assert.equal(this.cat("BM0;", { waitMs: 350 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "VFO-B stop must restore vfo_a_record+2 bit 7");
+
+    // 6. VFO-B external CAT FB retune cancel must also restore vfo_a_record+2 bit 7!
+    assert.equal(this.cat("DT1120800;", { waitMs: 120 }), "");
+    assert.equal(this.cat("BM1;", { waitMs: 200 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 1);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0);
+    assert.equal(this.cat("FB007074000;", { waitMs: 200 }), "");
+    assert.equal(this.#u8(MAIN_WSPR_STATE), 0);
+    assert.equal(this.#u8(MAIN_VFOA_CLAR) & 0x80, 0x80, "External cancel must restore vfo_a_record+2 bit 7");
   }
 
   testDocScreenshotWsprBeacon(): void {
