@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["mem-repeater-offset"]
+summary = "Add `mem-repeater-offset` (`0.1.0`, `MAIN 01-10` only, standalone): stores per-memory FM repeater offsets and arbitrary odd-split TX frequencies for memory channels `01`–`99` in a rollback-safe external SPI FRAM sidecar (`0x6C00`–`0x6F27`) while leaving stock 90-byte memory records untouched. Supports both Kenwood-style `SPL` + `A→M` odd-split capture (e.g., 6 m `53.130` RX / `51.430` TX `-1.700 MHz`) and automatic Menu `09-05` (6 m) / `09-04` (10 m) offset snapshots on `A→M` and CAT `MW`, integrates natively with stock `+`/`-` shift indicators, `REV` input listening, and TX band-edge checks, restores non-matching splits as VFO-A/VFO-B + `SPL` on `M→A`, and clears sidecar entries when channels are cleared or overwritten with simplex/non-FM modes. Simulator tested; awaiting physical radio bench verification."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/275"]

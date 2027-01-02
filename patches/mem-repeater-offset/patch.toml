@@ -1,0 +1,90 @@
+name = "FT-891 Per-Memory Repeater Offsets & Odd-Split TX"
+version = "0.1.0"
+note = "Stores per-memory FM repeater offsets and arbitrary odd-split TX frequencies for standard memory channels 01-99 in a rollback-safe external SPI FRAM sidecar (0x6C00-0x6F27), leaving stock 90-byte memory records untouched. Supports both Kenwood-style SPL + A->M odd-split capture and automatic Menu 09-04 (10m) / 09-05 (6m) offset snapshots on A->M and CAT MW, integrates natively with stock +/- shift, REV listening, and TX band-edge checks, clears sidecar entries when channels are cleared or overwritten with simplex/non-FM modes, and restores non-matching splits as VFO-A/VFO-B + SPL on M->A. Standalone MAIN 01-10 mod (0 B PANEL, 0 B DSP, 0 bus slots). Simulator tested only."
+
+[testing]
+status = "cpu"
+note = "Verified in host C unit tests, H8SX CPU simulation, and dual-MCU RadioSim acceptance tests across 6m/10m distinct repeater offsets, odd-split SPL+A->M (e.g. 53.130/51.430 MHz -1.700 MHz), REV input listening, TX band-edge checks, M->A round-trip, clear/overwrite hygiene, non-FM preservation, reboot persistence, stock rollback safety, and Recommended stack coexistence; physical bench verification pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xffa400
+end = 0xffa414
+note = "20 B RAM cache and FRAM I/O scratch buffer for per-memory repeater offset sidecar."
+
+[[allocations.fram]]
+start = 0x6c00
+end = 0x6f28
+note = "808 B per-memory FM repeater offset sidecar (16 B MRO1 header + 99 x 8 B slots for M-01..M-99)."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x38000
+sources = ["entry.s"]
+over = "erased"
+size = 1556
+
+# vfo_apply_fm_repeater_shift (0x026818): replace jsr mode_is_fm (0x003eea)
+[[target.main.hook]]
+address = 0x026820
+insn = "jmp"
+symbol = "_mro_apply_fm_shift"
+expect = "5e003eea"
+
+# vfo_a_to_memory_commit (0x006420): replace jsr fram_save_memory_and_mark (0x002f28)
+[[target.main.hook]]
+address = 0x006442
+insn = "jsr"
+symbol = "_mro_save_a_to_m"
+expect = "5e002f28"
+
+# CAT MW/MT memory write: replace jsr fram_save_memory_and_mark (0x002f28)
+[[target.main.hook]]
+address = 0x01b832
+insn = "jsr"
+symbol = "_mro_save_cat_mw"
+expect = "5e002f28"
+
+# memory_toggle_channel_skip (0x003000): replace jsr fram_write_byte (0x0037e2)
+[[target.main.hook]]
+address = 0x00303c
+insn = "jsr"
+symbol = "_mro_clear_on_mask"
+expect = "5e0037e2"
+
+# memory_to_vfo_a_commit (0x006280): replace jsr vfo_update_band_and_save (0x002d1c)
+[[target.main.hook]]
+address = 0x0062be
+insn = "jsr"
+symbol = "_mro_m_to_a_after_clear"
+expect = "5e002d1c"
+
+[target.main.symbols]
+fram_save_fast_lock_flags = 0x002682
+vfo_update_band_and_save = 0x002d1c
+fram_save_memory_and_mark = 0x002f28
+memory_slot_occupied_bit = 0x0030a0
+fram_read_block = 0x00379c
+fram_write_byte = 0x0037e2
+fram_write_block = 0x00387c
+vfo_load_a = 0x003a74
+vfo_load_b = 0x003a84
+vfo_store_working = 0x003aa6
+mode_is_fm = 0x003eea
+stock_rpt_band_check = 0x026828
+stock_rpt_set_flags = 0x0268a2
+vfo_synth_flags = 0xff2012
+band_step_flags = 0xff2016
+vfo_rx_option_flags = 0xff2073
+active_vfo_freq_hz = 0xff20ba
+vfo_a_record = 0xff20ca
+vfo_b_record = 0xff2124
+synth_work_freq_hz = 0xff236e
+vfo_memory_mode_flags = 0xff8cd0
+proc_eq_and_split_flags = 0xff8cd3
+menu_fm_rpt_shift_28m = 0xff8d92
+menu_fm_rpt_shift_50m = 0xff8d94
+active_mem_ch = 0xff8e37
+mro_ram = 0xffa400
