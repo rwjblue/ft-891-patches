@@ -21,16 +21,18 @@ const MAIN_DDS2_FREQ0 = 0xff2348;
 const MAIN_DDS2_FREQ1 = 0xff234c;
 const MAIN_VFOA_CLAR = 0xff20cc;
 const MAIN_PROC_EQ_SPLIT = 0xff8cd3;
-const MAIN_SMAT_STATE = 0xff98c2;
-const MAIN_SMAT_SYNCED = 0xff98c3;
-const MAIN_SMAT_SYM_IDX = 0xff98cc;
-const MAIN_SMAT_DDS2_BASE = 0xff98d0;
-const MAIN_SMAT_NOTICE = 0xff98e5;
-const MAIN_SMAT_TUNED_CUR = 0xff9949;
-const MAIN_SMAT_UI_MODE = 0xff9950;
-const MAIN_SMAT_EDIT_BUF = 0xff9954;
+const MAIN_SMAT_STATE = 0xff98ae;
+const MAIN_SMAT_SYNCED = 0xff9803;
+const MAIN_SMAT_SYM_IDX = 0xff9830;
+const MAIN_SMAT_DDS2_BASE = 0xff980a;
+const MAIN_SMAT_NOTICE = 0xff98b1;
+const MAIN_SMAT_BAND_LEGAL = 0xff98e7;
+const MAIN_SMAT_TUNED_CUR = 0xff98e8;
+const MAIN_SMAT_UI_MODE = 0xff98e9;
+const MAIN_SMAT_EDIT_BUF = 0xff985c;
 const MAIN_IO_PHDR = 0xfffba4;
 const PANEL_OP_VFOA_MODE = 0xff295c;
+const PANEL_SOFTKEYS = 0xff29bf;
 
 const DDS2_LSB_HZ = 34_500_000 / 268_435_456;
 const SMAT_TONE_DELTAS = [0, 49, 97, 146, 195, 243, 292, 340] as const;
@@ -46,6 +48,7 @@ export class SotamatTests extends RadioTestCase {
     "tx-bus",
     "display-bus",
     "swr-meter",
+    "beacon-bus",
     "sotamat",
   ] as const;
 
@@ -108,11 +111,19 @@ export class SotamatTests extends RadioTestCase {
     assert.equal(this.#u8(MAIN_SMAT_UI_MODE), 0);
     assert.equal(this.cat("FA;", { waitMs: 120 }), "FA014074000;");
     assert.equal(this.cat("SFX;", { waitMs: 120 }), "SFXSM N1RWJ/1FDG;");
+    // Softkey A must show ":15" while unsynced, then flip to "GO!" once UTC is synced!
+    const skA = () => {
+      const raw = this.panelRam(PANEL_SOFTKEYS, 6);
+      return Buffer.from(raw.subarray(1, 1 + (raw[0] & 7))).toString("ascii").trim();
+    };
+    assert.equal(skA(), ":15", "Softkey A must show :15 before UTC sync");
 
     // Configure 1 burst & fixed +1500 Hz offset for fast deterministic burst check
     assert.equal(this.cat("EX19283;", { waitMs: 120 }), ""); // 1 BURST
     assert.equal(this.cat("EX19292;", { waitMs: 120 }), ""); // 1500Hz
     assert.equal(this.cat("SFT143013;", { waitMs: 120 }), "");
+    this.advance(120);
+    assert.equal(skA(), "GO!", "Softkey A must show GO! after UTC sync");
 
     // Tap [A] GO! -> spots at 14:30:15!
     this.tap("A", { settleMs: 180 });
@@ -227,12 +238,12 @@ export class SotamatTests extends RadioTestCase {
     this.turnMulti(-1, { settleMs: 140 });
     this.turnMulti(-1, { settleMs: 160 });
     assert.equal(this.cat("FA;", { waitMs: 120 }), "FA005357000;");
-    assert.equal(this.#u8(0xff98c0 + 0x85), 0, "60m must be OOB without us-60m-vfo");
+    assert.equal(this.#u8(MAIN_SMAT_BAND_LEGAL), 0, "60m must be OOB without us-60m-vfo");
 
     // Step CW back to 40m (7.074 MHz, legal)
     this.turnMulti(1, { settleMs: 160 });
     assert.equal(this.cat("FA;", { waitMs: 120 }), "FA007074000;");
-    assert.equal(this.#u8(0xff98c0 + 0x85), 1, "40m must be legal");
+    assert.equal(this.#u8(MAIN_SMAT_BAND_LEGAL), 1, "40m must be legal");
 
     // Sync & fire with high SWR (>3.5:1) -> calibrated 3.0:1 guard aborts with sticky SMAT_N_SWR (3)!
     assert.equal(this.cat("SFT143014;", { waitMs: 120 }), "");
@@ -560,6 +571,7 @@ export class SotamatCoexistStackTests extends RadioTestCase {
     "badge-bus",
     "swr-meter",
     "us-60m-vfo",
+    "beacon-bus",
     "wspr-beacon",
     "sotamat",
   ] as const;

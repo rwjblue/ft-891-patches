@@ -1,4 +1,5 @@
 ; Cold-boot init, FRAM persistence (0x6000..0x6019, v3), and Menu Bus 19-20..19-26.
+; Delegates checksum calculation & shared UTC init to patches/beacon-bus.
 ; Original clean-room H8SX assembly (MIT).
 	.h8300sx
 	.include "include/menu_bus.inc"
@@ -16,34 +17,12 @@
 	.global wspr_hop_desc
 	.global wspr_tune_desc
 
-; ---------------------------------------------------------------------------
-; 16-bit checksum over 24 bytes at er3 -> r0. Clobbers er0, er1, er2, r3l.
-; ---------------------------------------------------------------------------
-.Lfram_cksum:
-	mov.w	#0xa55a, r0
-	mov.l	er3, er2
-	mov.b	#24, r3l
-.Lfc_loop:
-	sub.w	r1, r1
-	mov.b	@er2+, r1l
-	add.w	r1, r0
-	rotl.w	r0
-	dec.b	r3l
-	bne	.Lfc_loop:8
-	not.w	r0
-	rts
-
-; ---------------------------------------------------------------------------
-; wspr_ensure_init
-;   Initializes volatile RAM (192 B) and lazy-loads 26-byte FRAM record once per boot.
-;   Preserves er4-er6. Clobbers er0-er3.
-; ---------------------------------------------------------------------------
 wspr_ensure_init:
+	jsr	@bb_ensure_init:24
 	mov.w	@wspr_ram+WSPR_OFF_MAGIC:24, r0
 	cmp.w	#WSPR_RAM_MAGIC, r0
 	beq	.Lei_done:16
 
-	; Zero entire 192 B volatile block first
 	mov.l	#wspr_ram, er2
 	mov.b	#WSPR_OFF_RAM_SIZE, r0h
 	sub.b	r0l, r0l
@@ -52,22 +31,10 @@ wspr_ensure_init:
 	dec.b	r0h
 	bne	.Lei_zero:8
 
-	; Initialize non-zero runtime defaults
-	mov.b	@main_dial_counter:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_PREV_TICK:24
-	mov.w	#0xace1, r1
-	xor.b	r0l, r1l
-	bne	.Lei_lfsr_ok:8
-	mov.w	#0xace1, r1
-.Lei_lfsr_ok:
-	mov.w	r1, @wspr_ram+WSPR_OFF_LFSR:24
 	mov.b	#0xff, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_CUR_TONE:24
 	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_MIN:24
 	mov.b	r0l, @wspr_ram+WSPR_OFF_PRETUNE_MIN:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_LAST_SWR:24
 
-	; Read 26-byte FRAM record into stack buffer (28 B aligned)
 	sub.l	#28, er7
 	mov.w	#WSPR_FRAM_ADDR, r1
 	mov.w	#WSPR_FRAM_SIZE, r2
@@ -82,42 +49,42 @@ wspr_ensure_init:
 	bne	.Lei_defaults:16
 
 	mov.l	er7, er3
-	bsr	.Lfram_cksum:16
+	mov.b	#24, r0l
+	mov.w	#WSPR_FRAM_SEED, r1
+	jsr	@bb_fram_cksum:24
 	mov.w	@(24:16, er7), r1
 	cmp.w	r1, r0
 	bne	.Lei_defaults:16
 
-	; Validate ranges before accepting
-	mov.b	@(12:16, er7), r0l	; pwr (0..1)
+	mov.b	@(12:16, er7), r0l
 	cmp.b	#1, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(13:16, er7), r0l	; duty (0..5)
+	mov.b	@(13:16, er7), r0l
 	cmp.b	#5, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(14:16, er7), r0l	; freq_off (0..9)
+	mov.b	@(14:16, er7), r0l
 	cmp.b	#9, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(15:16, er7), r0l	; id_src (0..2)
+	mov.b	@(15:16, er7), r0l
 	cmp.b	#2, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(16:16, er7), r0l	; call_valid (0..1)
+	mov.b	@(16:16, er7), r0l
 	cmp.b	#1, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(18:16, er7), r0l	; bands preset (0..7)
+	mov.b	@(18:16, er7), r0l
 	cmp.b	#7, r0l
 	bhi	.Lei_defaults:16
-	mov.b	@(19:16, er7), r0l	; hop mode (0..3)
+	mov.b	@(19:16, er7), r0l
 	cmp.b	#3, r0l
 	bhi	.Lei_defaults:16
-	mov.w	@(20:16, er7), r0	; custom 11-bit mask (0x001..0x7ff)
+	mov.w	@(20:16, er7), r0
 	beq	.Lei_defaults:16
 	cmp.w	#0x07ff, r0
 	bhi	.Lei_defaults:16
-	mov.b	@(22:16, er7), r0l	; tune mode (0..4)
+	mov.b	@(22:16, er7), r0l
 	cmp.b	#4, r0l
 	bhi	.Lei_defaults:16
 
-	; Copy persisted config into RAM cache
 	mov.b	@(12:16, er7), r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_PWR:24
 	mov.b	@(13:16, er7), r0l
@@ -139,20 +106,14 @@ wspr_ensure_init:
 	mov.b	@(22:16, er7), r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_TUNE:24
 
-	mov.l	er7, er2
-	adds	#2, er2			; call[6] + grid[4] = 10 B
+	mov.l	er7, er0
+	adds	#2, er0
 	mov.l	#wspr_ram+WSPR_OFF_CALL, er3
-	mov.b	#10, r0h
-.Lei_cp_id:
-	mov.b	@er2+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lei_cp_id:8
+	mov.b	#10, r2l
+	jsr	@bb_disp_copy:24
 	bra	.Lei_finish:8
 
 .Lei_defaults:
-	; Factory defaults: 5W (0), 25% duty (1), CENTER (4), AUTO ID (0),
-	; CURRENT band (0), SEQ STOP hop (0), TUNE OFF (0), mask 0x02A8 (40/20/15/10m)
 	sub.b	r0l, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_PWR:24
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_IDSRC:24
@@ -175,11 +136,6 @@ wspr_ensure_init:
 .Lei_done:
 	rts
 
-; ---------------------------------------------------------------------------
-; wspr_save_fram
-;   Persists current RAM config + callsign/grid + band mask + tune to FRAM 0x6000..0x6019.
-;   Preserves er4-er6. Clobbers er0-er3.
-; ---------------------------------------------------------------------------
 wspr_save_fram:
 	sub.l	#28, er7
 	mov.b	#WSPR_FRAM_MAGIC, r0l
@@ -187,15 +143,11 @@ wspr_save_fram:
 	mov.b	#WSPR_FRAM_VER, r0l
 	mov.b	r0l, @(1:16, er7)
 
-	mov.l	#wspr_ram+WSPR_OFF_CALL, er2
+	mov.l	#wspr_ram+WSPR_OFF_CALL, er0
 	mov.l	er7, er3
 	adds	#2, er3
-	mov.b	#10, r0h
-.Lsf_cp:
-	mov.b	@er2+, r0l
-	mov.b	r0l, @er3+
-	dec.b	r0h
-	bne	.Lsf_cp:8
+	mov.b	#10, r2l
+	jsr	@bb_disp_copy:24
 
 	mov.b	@wspr_ram+WSPR_OFF_CFG_PWR:24, r0l
 	mov.b	r0l, @(12:16, er7)
@@ -221,7 +173,9 @@ wspr_save_fram:
 	mov.b	r0l, @(23:16, er7)
 
 	mov.l	er7, er3
-	bsr	.Lfram_cksum:16
+	mov.b	#24, r0l
+	mov.w	#WSPR_FRAM_SEED, r1
+	jsr	@bb_fram_cksum:24
 	mov.w	r0, @(24:16, er7)
 
 	mov.w	#WSPR_FRAM_ADDR, r1
@@ -231,9 +185,6 @@ wspr_save_fram:
 	add.l	#28, er7
 	rts
 
-; ---------------------------------------------------------------------------
-; Menu Bus ABI 1 callbacks (19-20..19-26). Preserve er4-er6 and SP.
-; ---------------------------------------------------------------------------
 wspr_pwr_ops:
 	mov.l	#wspr_ram+WSPR_OFF_CFG_PWR, er1
 	bra	.Lm_common:8
@@ -273,9 +224,6 @@ wspr_tune_ops:
 	mov.b	@er1, r0l
 	rts
 
-; ---------------------------------------------------------------------------
-; Menu Bus descriptors & 10-byte space-padded option label tables (.rodata)
-; ---------------------------------------------------------------------------
 	.section .rodata
 	.align 2
 	MENU_BUS_DESC wspr_pwr_desc,   MB_KIND_ENUM, 0, 0, 1, 1, wspr_pwr_labels,   wspr_pwr_ops,   "WSPR PWR       "

@@ -1,19 +1,6 @@
-; Extended CAT commands DT (UTC clock sync) and BM (WSPR beacon control/config).
+; Extended CAT commands DT (shared UTC clock sync) and BM (WSPR beacon control).
+; Uses beacon-bus shared UTC clock, 2-digit parse/format, and sym_idx API.
 ; Original clean-room H8SX assembly (MIT).
-;
-; DT (cat_handler_table[26], 0x01941C):
-;   DT1;          -> replies DT1HHMMSS; (live UTC clock)
-;   DT1HHMMSS;    -> sets UTC clock (ms=0, marks synced), silent ack
-;
-; BM (cat_handler_table[11], 0x0193E0):
-;   BM;           -> replies BM<state><synced><rem3><sym3>; (11 B)
-;   BM0;          -> stop beacon immediately, silent ack
-;   BM1;          -> arm/start beacon on current band, silent ack (or ?;)
-;   BMS;          -> sync clock to even minute :00, silent ack
-;   BMC;          -> replies BMC<call6><grid4>; (or BMC----------;)
-;   BMC<C> <G>;   -> parse & save callsign + 4-char grid to FRAM, silent ack
-;   BMB;          -> replies BMB<3 uppercase hex>; (custom 11-bit band mask)
-;   BMB<HHH>;     -> save custom 11-bit band mask (001..7FF) + set BANDS=CUSTOM
 	.h8300sx
 	.include "patches/wspr-beacon/wspr_defs.inc"
 	.text
@@ -22,52 +9,18 @@
 	.global _wspr_cat_dt
 	.global _wspr_cat_bm
 
-; ---------------------------------------------------------------------------
-; Parse 2 ASCII digits at @er2 into r0l (0..99). Carry clear = OK, Carry set = err.
-; Advances er2 by 2. Clobbers r0, r1l.
-; ---------------------------------------------------------------------------
-.Lparse_2dec:
-	mov.b	@er2+, r0l
-	add.b	#-'0', r0l
-	cmp.b	#9, r0l
-	bhi	.Lp2_bad:8
-	mov.b	#10, r0h
-	mulxu.b	r0h, r0
-	mov.b	@er2+, r1l
-	add.b	#-'0', r1l
-	cmp.b	#9, r1l
-	bhi	.Lp2_bad:8
-	add.b	r1l, r0l
-	andc	#0xfe, ccr		; clear C (valid)
-	rts
-.Lp2_bad:
-	orc	#0x01, ccr		; set C (invalid)
-	rts
-
-; Format u8 (0..99) in r0l as 2 ASCII digits at @er2+. Clobbers r0, r1l.
-.Lfmt_2dec:
-	sub.b	r0h, r0h
-	mov.b	#10, r1l
-	divxu.b	r1l, r0			; r0l = tens, r0h = ones
-	add.b	#'0', r0l
-	add.b	#'0', r0h
-	mov.b	r0l, @er2+
-	mov.b	r0h, @er2+
-	rts
-
-; Format u16 (0..999) in r0 as 3 ASCII digits at @er2+. Clobbers er0, r1.
+; Format u16 (0..999) in r0 as 3 ASCII digits at @er3+.
 .Lfmt_3dec:
 	sub.w	e0, e0
 	mov.w	#100, r1
-	divxu.w	r1, er0			; r0 = hundreds, e0 = rem (0..99)
+	divxu.w	r1, er0
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	mov.w	e0, r0
-	bra	.Lfmt_2dec:8
+	jmp	@bb_disp_fmt2:24
 
 ; ---------------------------------------------------------------------------
-; _wspr_cat_dt (cat_handler_table[26])
-;   r3l = parameter length. Must preserve er4-er6 and SP.
+; _wspr_cat_dt (cat_handler_table[26]): DT1; / DT1HHMMSS; (shared UTC clock!)
 ; ---------------------------------------------------------------------------
 _wspr_cat_dt:
 	mov.w	r3, @-er7
@@ -85,16 +38,20 @@ _wspr_cat_dt:
 	mov.b	@cat_cmd_buffer+2:24, r0l
 	cmp.b	#'1', r0l
 	bne	.Ldt_err:8
-	mov.l	#cat_cmd_buffer+3, er2
-	mov.b	@wspr_ram+WSPR_OFF_UTC_H:24, r0l
-	bsr	.Lfmt_2dec:16
-	mov.b	@wspr_ram+WSPR_OFF_UTC_M:24, r0l
-	bsr	.Lfmt_2dec:16
-	mov.b	@wspr_ram+WSPR_OFF_UTC_S:24, r0l
-	bsr	.Lfmt_2dec:16
+	mov.l	#cat_cmd_buffer+3, er3
+	jsr	@bb_utc_get:24		; r0h=h, r1l=m, r1h=s
+	mov.w	r1, @-er7
+	mov.b	r0h, r0l
+	jsr	@bb_disp_fmt2:24
+	mov.w	@er7, r1
+	mov.b	r1l, r0l
+	jsr	@bb_disp_fmt2:24
+	mov.w	@er7+, r1
+	mov.b	r1h, r0l
+	jsr	@bb_disp_fmt2:24
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
-	mov.b	#10, r0l		; "DT1HHMMSS;"
+	mov.b	r0l, @er3
+	mov.b	#10, r0l
 	jmp	@cat_send_reply:24
 
 .Ldt_set:
@@ -102,37 +59,29 @@ _wspr_cat_dt:
 	cmp.b	#'1', r0l
 	bne	.Ldt_err:16
 	mov.l	#cat_cmd_buffer+3, er2
-	bsr	.Lparse_2dec:16
+	jsr	@bb_parse_2dec:24
 	bcs	.Ldt_err:16
 	cmp.b	#23, r0l
 	bhi	.Ldt_err:16
-	mov.b	r0l, r3h		; save HH
-	bsr	.Lparse_2dec:16
+	mov.b	r0l, r3h
+	jsr	@bb_parse_2dec:24
 	bcs	.Ldt_err:16
 	cmp.b	#59, r0l
 	bhi	.Ldt_err:16
-	mov.b	r0l, r1h		; save MM
-	bsr	.Lparse_2dec:16
+	mov.b	r0l, r1h
+	jsr	@bb_parse_2dec:24
 	bcs	.Ldt_err:16
 	cmp.b	#59, r0l
 	bhi	.Ldt_err:16
-
-	; Commit UTC HH:MM:SS, ms=0, snapshot TPU0 counter, mark synced
-	mov.b	r3h, @wspr_ram+WSPR_OFF_UTC_H:24
-	mov.b	r1h, @wspr_ram+WSPR_OFF_UTC_M:24
-	mov.b	r0l, @wspr_ram+WSPR_OFF_UTC_S:24
-	sub.w	r0, r0
-	mov.w	r0, @wspr_ram+WSPR_OFF_UTC_MS:24
-	mov.b	@main_dial_counter:24, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_PREV_TICK:24
-	mov.b	#1, r0l
-	mov.b	r0l, @wspr_ram+WSPR_OFF_SYNCED:24
+	mov.b	r3h, r0h		; h
+	mov.b	r1h, r1l		; m
+	mov.b	r0l, r1h		; s
+	jsr	@bb_utc_set:24
 	mov.b	#0xff, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_TX_MIN:24
 	mov.b	r0l, @wspr_ram+WSPR_OFF_PRETUNE_MIN:24
 	rts
 
-; Parse 1 ASCII hex digit in r0l -> r0l (0..15). Carry clear = OK, set = err.
 .Lparse_hex1:
 	cmp.b	#'0', r0l
 	blo	.Lph_bad:8
@@ -161,22 +110,20 @@ _wspr_cat_dt:
 	orc	#0x01, ccr
 	rts
 
-; Format low nibble of r0l (0..15) as uppercase ASCII hex at @er2+. Clobbers r0l.
 .Lfmt_hex1:
 	and.b	#0x0f, r0l
 	cmp.b	#9, r0l
 	bhi	.Lfh_af:8
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	rts
 .Lfh_af:
 	add.b	#('A' - 10), r0l
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	rts
 
 ; ---------------------------------------------------------------------------
 ; _wspr_cat_bm (cat_handler_table[11])
-;   r3l = parameter length. Must preserve er4-er6 and SP.
 ; ---------------------------------------------------------------------------
 _wspr_cat_bm:
 	mov.w	r3, @-er7
@@ -187,7 +134,6 @@ _wspr_cat_bm:
 	beq	.Lbm_status:16
 	cmp.b	#1, r3l
 	beq	.Lbm_one:8
-	; BMB<HHH>; -> r3l == 4 and buf[2] == 'B'
 	mov.b	@cat_cmd_buffer+2:24, r0l
 	cmp.b	#'B', r0l
 	bne	.Lbm_chk_c:8
@@ -195,7 +141,6 @@ _wspr_cat_bm:
 	bne	.Lbm_err:8
 	bra	.Lbm_set_mask:16
 .Lbm_chk_c:
-	; BMC<call> <grid>; -> r3l >= 9 and buf[2] == 'C'
 	cmp.b	#'C', r0l
 	bne	.Lbm_err:8
 	cmp.b	#9, r3l
@@ -223,7 +168,7 @@ _wspr_cat_bm:
 	rts
 
 .Lbm_start:
-	mov.b	#1, r0l			; from_cat = 1
+	mov.b	#1, r0l
 	jsr	@wspr_try_arm:24
 	cmp.b	#0, r0l
 	beq	.Lbm_err:8
@@ -235,116 +180,103 @@ _wspr_cat_bm:
 
 .Lbm_status:
 	; "BM<state><synced><rem3><sym3>;" (11 bytes)
-	mov.l	#cat_cmd_buffer+2, er2
-	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r0l
-	mov.b	r0l, r3h		; save state
+	mov.l	er4, @-er7
+	mov.l	#cat_cmd_buffer+2, er3
+	mov.b	@wspr_ram+WSPR_OFF_STATE:24, r4h
+	mov.b	r4h, r0l
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
-	mov.b	@wspr_ram+WSPR_OFF_SYNCED:24, r0l
-	mov.b	r0l, r3l		; save synced
+	mov.b	r0l, @er3+
+	jsr	@bb_utc_get:24		; r0l = synced
+	mov.b	r0l, r4l
 	add.b	#'0', r0l
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 
-	; rem3: only meaningful when ARMED and synced
 	sub.w	r0, r0
-	cmp.b	#WSPR_ST_ARMED, r3h
+	cmp.b	#WSPR_ST_ARMED, r4h
 	bne	.Lbms_rem_fmt:8
-	mov.b	r3l, r3l
+	mov.b	r4l, r4l
 	beq	.Lbms_rem_fmt:8
-	mov.l	er2, @-er7
 	jsr	@wspr_calc_sec_to_tx:24
-	mov.l	@er7+, er2
 .Lbms_rem_fmt:
 	bsr	.Lfmt_3dec:16
 
-	; sym3: active symbol index during TX_WAIT/TX_MOD, else 000
 	sub.w	r0, r0
-	cmp.b	#WSPR_ST_TX_WAIT, r3h
+	cmp.b	#WSPR_ST_TX_WAIT, r4h
 	beq	.Lbms_sym:8
-	cmp.b	#WSPR_ST_TX_MOD, r3h
+	cmp.b	#WSPR_ST_TX_MOD, r4h
 	bne	.Lbms_sym_fmt:8
 .Lbms_sym:
-	mov.b	@wspr_ram+WSPR_OFF_SYM_IDX:24, r0l
+	sub.b	r0l, r0l
+	jsr	@bb_sym_io:24
+	extu.w	r0
 .Lbms_sym_fmt:
 	bsr	.Lfmt_3dec:16
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
+	mov.l	@er7+, er4
 	mov.b	#11, r0l
 	jmp	@cat_send_reply:24
 
 .Lbm_get_call:
-	; "BMC<call6><grid4>;" (14 bytes) or "BMC----------;" if unset
-	mov.l	#cat_cmd_buffer+3, er2
+	mov.l	#cat_cmd_buffer+3, er3
 	mov.b	@wspr_ram+WSPR_OFF_CALL_VALID:24, r0l
 	beq	.Lbmc_unset:8
-	mov.l	#wspr_ram+WSPR_OFF_CALL, er1
-	mov.b	#10, r0h
-.Lbmc_cp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lbmc_cp:8
+	mov.l	#wspr_ram+WSPR_OFF_CALL, er0
+	mov.b	#10, r2l
+	jsr	@bb_disp_copy:24
 	bra	.Lbmc_send:8
 .Lbmc_unset:
 	mov.b	#'-', r0l
 	mov.b	#10, r0h
 .Lbmc_dash:
-	mov.b	r0l, @er2+
+	mov.b	r0l, @er3+
 	dec.b	r0h
 	bne	.Lbmc_dash:8
 .Lbmc_send:
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#14, r0l
 	jmp	@cat_send_reply:24
 
 .Lbm_set_call:
-	; Parse into 12-byte stack buffer so invalid input never corrupts RAM/FRAM
-	sub.l	#12, er7		; [0..5]=call6, [6..9]=grid4
+	sub.l	#12, er7
 	mov.l	#cat_cmd_buffer+3, er0
 	mov.b	r3l, r1l
-	dec.b	r1l			; exclude 'C'
-	mov.l	er7, er2		; out_call6
+	dec.b	r1l
+	mov.l	er7, er2
 	mov.l	er7, er3
-	add.l	#6, er3			; out_grid4
+	add.l	#6, er3
 	jsr	@_wspr_parse_call_grid:24
 	cmp.b	#0, r0l
 	beq	.Lbmc_bad:8
 
-	; Commit to RAM + FRAM
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CALL_LEN:24
 	mov.b	#1, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CALL_VALID:24
-	mov.l	er7, er1
-	mov.l	#wspr_ram+WSPR_OFF_CALL, er2
-	mov.b	#10, r0h
-.Lbmc_save_cp:
-	mov.b	@er1+, r0l
-	mov.b	r0l, @er2+
-	dec.b	r0h
-	bne	.Lbmc_save_cp:8
+	mov.l	er7, er0
+	mov.l	#wspr_ram+WSPR_OFF_CALL, er3
+	mov.b	#10, r2l
+	jsr	@bb_disp_copy:24
 	add.l	#12, er7
 	jsr	@wspr_save_fram:24
 	rts
-
 .Lbmc_bad:
 	add.l	#12, er7
 	jmp	@cat_send_error:24
 
 .Lbm_get_mask:
-	; "BMB<HHH>;" (7 bytes)
-	mov.l	#cat_cmd_buffer+3, er2
+	mov.l	#cat_cmd_buffer+3, er3
 	mov.w	@wspr_ram+WSPR_OFF_CFG_MASK:24, r1
 	mov.b	r1h, r0l
-	bsr	.Lfmt_hex1:16		; bits 11..8
+	bsr	.Lfmt_hex1:16
 	mov.b	r1l, r0l
 	shlr.b	#2, r0l
 	shlr.b	#2, r0l
-	bsr	.Lfmt_hex1:16		; bits 7..4
+	bsr	.Lfmt_hex1:16
 	mov.b	r1l, r0l
-	bsr	.Lfmt_hex1:16		; bits 3..0
+	bsr	.Lfmt_hex1:16
 	mov.b	#';', r0l
-	mov.b	r0l, @er2
+	mov.b	r0l, @er3
 	mov.b	#7, r0l
 	jmp	@cat_send_reply:24
 
@@ -353,9 +285,9 @@ _wspr_cat_bm:
 	mov.b	@er2+, r0l
 	bsr	.Lparse_hex1:16
 	bcs	.Lbmb_err:16
-	cmp.b	#7, r0l			; bit 11 must be 0 (11-bit mask 0x001..0x7ff)
+	cmp.b	#7, r0l
 	bhi	.Lbmb_err:16
-	mov.b	r0l, r1h		; high nibble (bits 10..8)
+	mov.b	r0l, r1h
 	mov.b	@er2+, r0l
 	bsr	.Lparse_hex1:16
 	bcs	.Lbmb_err:16
@@ -367,9 +299,9 @@ _wspr_cat_bm:
 	bcs	.Lbmb_err:16
 	or.b	r0l, r1l
 	mov.w	r1, r1
-	beq	.Lbmb_err:16		; reject empty mask 000
+	beq	.Lbmb_err:16
 	mov.w	r1, @wspr_ram+WSPR_OFF_CFG_MASK:24
-	mov.b	#7, r0l			; auto-select Menu 19-24 = CUSTOM
+	mov.b	#7, r0l
 	mov.b	r0l, @wspr_ram+WSPR_OFF_CFG_BANDS:24
 	jsr	@wspr_save_fram:24
 	rts

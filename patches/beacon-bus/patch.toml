@@ -1,0 +1,126 @@
+name = "FT-891 MAIN Beacon Bus"
+version = "0.1.0"
+note = "Shared MAIN-only beacon infrastructure provider in the MAIN low cave [0x32000, 0x40000) for AD9834 DDS2 FSK beacons (wspr-beacon, sotamat). Consolidates the 1 ms TPU0 shared UTC clock (syncing UTC once keeps both WSPR and SOTAmāt synced), session mutual exclusion, AD9834 DDS2 SPI/FSK keying and glitch-free restore, VFO/mode/clarifier/BFO snapshot & restore, TX-bus Owner 3 + FC-50/ATU pre-TX tuning + sustained 3:1 SWR guard, 0x20 operating-frame display helpers, and unified main_task_loop/display-bus/key-bus client dispatchers."
+requires = ["key-bus", "tx-bus", "display-bus", "swr-meter"]
+
+[testing]
+status = "cpu"
+note = "Verified in host C99, isolated H8SX CPU sim, and dual-MCU RadioSim acceptance tests (including shared UTC sync and mutual exclusion between wspr-beacon and sotamat); physical dummy-load SDR bench check pending."
+
+[allocations]
+fram = []
+
+[[allocations.main_ram]]
+start = 0xff9800
+end = 0xff9868
+note = "104 B shared beacon-bus state: active session owner, shared 1 ms TPU0 UTC clock, DDS2 base & saved PH3, saved VFO/mode/clarifier/BFO snapshot, TX/tune/SWR monitor state, shared 16-bit LFSR, active TX/RX frequencies, FSK symbol timing, 42 B shared packed tone buffer, and 10 B shared editor scratch."
+
+[[allocations.main_slots]]
+start = 0x59000
+end = 0x59040
+note = "Four 4-slot erased client callback tables: tick[0..3] (0x59000), display[0..3] (0x59010), modal_key[0..3] (0x59020), turn[0..3] (0x59030)."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x32000
+sources = ["entry.s", "rf.s", "ui_disp.s"]
+over = "erased"
+size = 4436
+
+[[target.main.place]]
+address = 0x59040
+sources = ["thunk.s"]
+over = "erased"
+size = 12
+
+# main_task_loop (0x0015DE): jsr pll_lock_debounce_task (0x029AFC)
+[[target.main.hook]]
+address = 0x0015de
+insn = "jsr"
+symbol = "_bb_tick"
+
+# Display Bus slot 7 (0x4431C) -> 4-byte high-cave trampoline _bb_display_thunk
+[[target.main.ptr]]
+address = 0x4431c
+symbol = "_bb_display_thunk"
+over = "erased"
+
+# Key Bus 1.2+ extended modal_key_ext[0] (0x58E00) and turn[4] (0x402D0) via >= 0x40000 thunks
+[[target.main.ptr]]
+address = 0x58e00
+symbol = "_bb_modal_key_thunk"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x402d0
+symbol = "_bb_turn_thunk"
+over = "erased"
+
+[target.main.symbols]
+bb_ram = 0xff9800
+bb_tick_slots = 0x59000
+bb_display_slots = 0x59010
+bb_modal_key_slots = 0x59020
+bb_turn_slots = 0x59030
+tx_abi = 0x42500
+tx_call = 0x42504
+swr_sample = 0x48600
+pll_lock_debounce_task = 0x029afc
+vfo_load_rx = 0x003a52
+vfo_load_a = 0x003a74
+vfo_load_b = 0x003a84
+vfo_flush_to_fram = 0x002c2c
+vfo_save_to_fram = 0x002d1c
+vfo_mark_dirty = 0x003b7e
+tx_band_check_update = 0x02eed2
+ext_tuner_start_tune = 0x02d8e8
+ext_tuner_get_state = 0x02d7c0
+ext_tuner_handle_abort_request = 0x02e0b4
+port_a_select_dds_bus = 0x029218
+dds_program_2nd_3rd_lo = 0x028526
+vfo_a_record = 0xff20ca
+vfo_b_record = 0xff2124
+dds_2nd_lo_word = 0xff2348
+dds_3rd_lo_word = 0xff234c
+power_group = 0xff23af
+main_dial_counter = 0xff23c4
+tx_rx_seq_state = 0xff23fc
+held_keys = 0xff2410
+panel_enc1_raw = 0xff241f
+forward = 0xff243b
+reflected = 0xff243c
+dial_motion_flags = 0xff200d
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+vfo_temp_and_tx_flags = 0xff201a
+quick_dial_rounding_flags = 0xff201c
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_status_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner = 0xff2027
+tuner_active = 0xff202b
+panel_link = 0xff202f
+panel_tx_trigger_flags = 0xff2030
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+panel_test_mode_flags = 0xff2033
+cat_control_flags = 0xff2034
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+scale_low = 0xff8c77
+scale_mid = 0xff8c7b
+scale_high = 0xff8c7f
+vfo_memory_mode_flags = 0xff8cd0
+proc_eq_and_split_flags = 0xff8cd3
+menu_ssb_bfo = 0xff8d6c
+menu_cw_bfo = 0xff8d6e
+menu_hf_other_pwr = 0xff8dce
+menu_50m_other_pwr = 0xff8dd1
+tuner_select = 0xff8e09
+io_porti = 0xfffba1
+io_phdr = 0xfffba4

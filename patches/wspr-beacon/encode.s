@@ -453,7 +453,7 @@ _wspr_parse_call_grid:
 ; ---------------------------------------------------------------------------
 _wspr_encode:
 	stm.l	er4-er6, @-er7
-	sub.l	#12, er7		; [0..5]=c6, [6..9]=g4, [10]=dbm, [11]=pad
+	sub.l	#76, er7		; [0..5]=c6, [6..9]=g4, [10]=dbm, [11]=pad, [12..32]=conv_tmp, [33..73]=packed
 	mov.b	r1h, @(10:16, er7)
 	mov.l	er2, @-er7		; save grid4 ptr
 
@@ -559,9 +559,10 @@ _wspr_encode:
 	add.l	er2, er0
 	mov.l	er0, er5		; er5 = M (22-bit)
 
-	; --- Step 3: K=32 rate-1/2 convolutional encoder -> 162 bits in wspr_conv_tmp ---
-	; Zero wspr_conv_tmp (21 bytes)
-	mov.l	#wspr_ram+WSPR_OFF_CONV_TMP, er2
+	; --- Step 3: K=32 rate-1/2 convolutional encoder -> 162 bits in stack conv_tmp [12..32] ---
+	; Zero conv_tmp (21 bytes)
+	mov.l	er7, er2
+	add.l	#12, er2
 	mov.b	#21, r0h
 	sub.b	r0l, r0l
 .Lenc_zconv:
@@ -620,9 +621,10 @@ _wspr_encode:
 	cmp.b	#81, r3l
 	blo	.Lenc_conv_loop:16
 
-	; --- Step 4: Bit-reversal interleave + sync merge -> wspr_packed (41 bytes) ---
-	; Zero wspr_packed (41 bytes)
-	mov.l	#wspr_ram+WSPR_OFF_PACKED, er2
+	; --- Step 4: Bit-reversal interleave + sync merge -> stack packed [33..73] (41 bytes) ---
+	; Zero packed (41 bytes)
+	mov.l	er7, er2
+	add.l	#33, er2
 	mov.b	#41, r0h
 	sub.b	r0l, r0l
 .Lenc_zpack:
@@ -666,11 +668,12 @@ _wspr_encode:
 	beq	.Lenc_sync0:8
 	or.b	#1, r6l			; sym = sync[j] + 2*data_bit
 .Lenc_sync0:
-	; Pack sym (r6l) into wspr_packed[j >> 2] at shift (j & 3) * 2
+	; Pack sym (r6l) into stack packed[j >> 2] at shift (j & 3) * 2
 	sub.l	er2, er2
 	mov.b	r5h, r2l
 	shlr.b	#2, r2l			; byte = j >> 2
-	add.l	#wspr_ram+WSPR_OFF_PACKED, er2
+	add.l	er7, er2
+	add.l	#33, er2
 	mov.b	r5h, r0h
 	and.b	#3, r0h
 	beq	.Lenc_sh_done:8
@@ -692,7 +695,13 @@ _wspr_encode:
 	blo	.Lenc_intl_loop:16
 
 .Lenc_done:
-	add.l	#12, er7
+	; Copy 41 packed bytes into beacon-bus shared tone buffer
+	mov.l	er7, er1
+	add.l	#33, er1
+	mov.b	#41, r0h
+	sub.b	r0l, r0l		; op 0 = write_block
+	jsr	@bb_tone_io:24
+	add.l	#76, er7
 	ldm.l	@er7+, er4-er6
 	mov.b	#1, r0l
 	rts
@@ -700,12 +709,12 @@ _wspr_encode:
 .Lenc_fail_pop:
 	adds	#4, er7
 .Lenc_fail:
-	add.l	#12, er7
+	add.l	#76, er7
 	ldm.l	@er7+, er4-er6
 	sub.b	r0l, r0l
 	rts
 
-; Set bit r0l (0..161) in wspr_conv_tmp if r2l != 0. Clobbers er0, er1, er2.
+; Set bit r0l (0..161) in stack conv_tmp (er7+4+12) if r2l != 0. Clobbers er0, er1, er2.
 .Lset_conv_bit:
 	mov.b	r2l, r2l
 	beq	.Lscb_ret:8
@@ -713,7 +722,8 @@ _wspr_encode:
 	mov.b	r0l, r2l
 	shlr.b	#2, r2l
 	shlr.b	r2l			; byte index = bit >> 3
-	add.l	#wspr_ram+WSPR_OFF_CONV_TMP, er2
+	add.l	er7, er2
+	add.l	#16, er2
 	and.b	#7, r0l
 	mov.b	@er2, r1l
 	bset	r0l, r1l
@@ -721,13 +731,14 @@ _wspr_encode:
 .Lscb_ret:
 	rts
 
-; Get bit r0l (0..161) from wspr_conv_tmp -> r0l (0 or 1). Clobbers er0, er2.
+; Get bit r0l (0..161) from stack conv_tmp (er7+4+12) -> r0l (0 or 1). Clobbers er0, er2.
 .Lget_conv_bit:
 	sub.l	er2, er2
 	mov.b	r0l, r2l
 	shlr.b	#2, r2l
 	shlr.b	r2l
-	add.l	#wspr_ram+WSPR_OFF_CONV_TMP, er2
+	add.l	er7, er2
+	add.l	#16, er2
 	and.b	#7, r0l
 	mov.b	@er2, r0h
 	btst	r0l, r0h
@@ -742,19 +753,19 @@ _wspr_encode:
 ; _wspr_unpack_sym: r0l = sym_idx (0..161) -> r0l = tone (0..3). Clobbers er0, er2.
 ; ---------------------------------------------------------------------------
 _wspr_unpack_sym:
-	sub.l	er2, er2
-	mov.b	r0l, r2l
-	shlr.b	#2, r2l
-	add.l	#wspr_ram+WSPR_OFF_PACKED, er2
-	mov.b	@er2, r0h
-	and.b	#3, r0l
+	mov.w	r0, @-er7
+	mov.b	r0l, r0h
+	shlr.b	#2, r0h
+	mov.b	#1, r0l			; op 1 = read_byte
+	jsr	@bb_tone_io:24
+	mov.w	@er7+, r2
+	and.b	#3, r2l
 	beq	.Lus_mask:8
 .Lus_sh:
-	shlr.b	#2, r0h
-	dec.b	r0l
+	shlr.b	#2, r0l
+	dec.b	r2l
 	bne	.Lus_sh:8
 .Lus_mask:
-	mov.b	r0h, r0l
 	and.b	#3, r0l
 	rts
 
@@ -836,21 +847,11 @@ _wspr_band_bit:
 	rts
 
 ; ---------------------------------------------------------------------------
-; _wspr_lfsr_next: steps 16-bit Galois LFSR (poly 0xB400) -> r0.
-; Preserves er4-er6. Clobbers r0, r1.
+; _wspr_lfsr_next: delegates to beacon-bus shared 16-bit Galois LFSR -> r0.
+; Preserves er1-er6.
 ; ---------------------------------------------------------------------------
 _wspr_lfsr_next:
-	mov.w	@wspr_ram+WSPR_OFF_LFSR:24, r0
-	bne	.Llf_nz:8
-	mov.w	#0xace1, r0
-.Llf_nz:
-	shlr.w	r0
-	bcc	.Llf_st:8
-	mov.w	#0xb400, r1
-	xor.w	r1, r0
-.Llf_st:
-	mov.w	r0, @wspr_ram+WSPR_OFF_LFSR:24
-	rts
+	jmp	@bb_lfsr_next:24
 
 ; ---------------------------------------------------------------------------
 ; _wspr_popcount11: r0 = 11-bit mask -> r0l = count of set bits (0..11).

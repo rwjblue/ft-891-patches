@@ -41,7 +41,12 @@ is a thorough QA checklist for deeper verification and upstreaming.
   for Menu Favorites and Quick Tune. It shares the final operating frame and
   adds no display or control on its own. Tested only in simulation.
 - [TX bus](tx-bus/README.md) manages requests, timeouts and the power lock for
-  Quick Tune and SWR Sweep. Installing the service alone adds no TX control.
+  Quick Tune, SWR Sweep, and Beacon Bus. Installing the service alone adds no TX control.
+- [Beacon bus](beacon-bus/README.md) shares the AD9834 DDS2 FSK keying engine,
+  1 ms UTC clock, VFO/mode/clarifier/BFO snapshot and restore, FC-50/ATU tune
+  supervision, TX-bus Owner 3 burst/SWR control, editor/display helpers, and
+  FRAM checksum helper between WSPR Beacon and SOTAmāt. Installing the service
+  alone adds no operator controls.
 - [Scratch bus](scratch-bus/README.md) uses lifecycle slot zero to supervise
   one 96-byte temporary workspace. It does not borrow stock scope data.
 - [Function pages](function-pages/README.md) adds a virtual MODS grid after
@@ -317,6 +322,7 @@ conflict is declared, not that every combination has been tested.
 | [`band-badge`](band-badge/patch.toml) · [test](band-badge/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 428 | 4 | 0 | lifecycle-bus, display-bus | — |
 | [`band-filters`](band-filters/patch.toml) · [test](band-filters/bench-card.md) | `1.1.0` | Radio tested | MAIN: 424 | 4 | 2 | menu-bus | ifshift_preserve |
 | [`band-key`](band-key/patch.toml) · [test](band-key/bench-card.md) | `1.0.0` | Radio tested | MAIN: 512 | 4 | 2 | key-bus, menu-bus | bandupdown |
+| [`beacon-bus`](beacon-bus/patch.toml) · [test](beacon-bus/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 4448 | 104 | 0 | key-bus, tx-bus, display-bus, swr-meter | — |
 | [`build-version`](build-version/patch.toml) · [test](build-version/bench-card.md) | `1.0.0` | Radio tested | MAIN: 376 | 0 | 0 | — | — |
 | [`cat-atas-tune`](cat-atas-tune/patch.toml) · [test](cat-atas-tune/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 180 | 0 | 0 | — | — |
 | [`cat-dvs-upload`](cat-dvs-upload/patch.toml) · [test](cat-dvs-upload/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 1588, DSP (02-05 CS4270): 1088 | 1176 | 0 | — | — |
@@ -350,7 +356,7 @@ conflict is declared, not that every combination has been tested.
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
 | [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5788 | 92 | 112 | key-bus | modekeys |
-| [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 12783 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 9803 | 68 | 40 | beacon-bus, function-pages, menu-bus | — |
 | [`spectral-dnr`](spectral-dnr/patch.toml) · [test](spectral-dnr/bench-card.md) | `1.0.0` | Radio tested | MAIN: 360, DSP (02-05 CS4270): 3264 | 2916 | 2 | menu-bus | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
 | [`swr-meter`](swr-meter/patch.toml) · [test](swr-meter/bench-card.md) | `1.0.0` | Radio tested | MAIN: 104 | 0 | 0 | — | — |
@@ -364,7 +370,7 @@ conflict is declared, not that every combination has been tested.
 | [`vfo-accel`](vfo-accel/patch.toml) · [test](vfo-accel/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1560 | 24 | 4 | menu-bus | — |
 | [`vfo-dial-steps`](vfo-dial-steps/patch.toml) · [test](vfo-dial-steps/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 720 | 0 | 0 | — | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) · [test](voice-memory-repeat/bench-card.md) | `1.5.0` | Simulator tested | MAIN: 3220 | 26 | 4 | key-bus, lifecycle-bus, display-bus, menu-bus | — |
-| [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 15852 | 192 | 26 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`wspr-beacon`](wspr-beacon/patch.toml) · [test](wspr-beacon/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 12536 | 68 | 26 | beacon-bus, function-pages, menu-bus | — |
 
 ### MAIN bus consumers
 
@@ -439,6 +445,7 @@ Zero-based indexes in each [key table](key-bus/README.md).
 | Consumer | `press` | `short_release` | `long_hold` | `multi_press` | `f_chord` | `f_preview` | `modal_key` | `turn` | `modal_key_ext` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [`band-key`](band-key/patch.toml) | 12 | 11, 12 | 12 | 11, 12 | — | — | — | — | — |
+| [`beacon-bus`](beacon-bus/patch.toml) | — | — | — | — | — | — | — | 4 | 0 |
 | [`clar-xit`](clar-xit/patch.toml) | 4 | 4 | 4 | — | — | — | — | — | — |
 | [`eco-dim`](eco-dim/patch.toml) | — | — | — | — | — | — | 7 | — | — |
 | [`function-pages`](function-pages/patch.toml) | — | — | — | — | — | — | 4 | 0 | — |
@@ -447,10 +454,8 @@ Zero-based indexes in each [key table](key-bus/README.md).
 | [`quick-tune`](quick-tune/patch.toml) | — | — | — | — | — | — | 1 | — | — |
 | [`shift-multi`](shift-multi/patch.toml) | 1 | 1 | 1 | — | 0 | 2 | — | — | — |
 | [`softkey-pages`](softkey-pages/patch.toml) | — | — | — | — | 4 | 1 | 3 | — | — |
-| [`sotamat`](sotamat/patch.toml) | — | — | — | — | — | — | — | 5 | 1 |
 | [`swr-plot`](swr-plot/patch.toml) | — | — | — | — | — | — | — | — | — |
 | [`swr-sweep`](swr-sweep/patch.toml) | — | — | — | — | — | — | 0 | 1 | — |
 | [`voice-memory-repeat`](voice-memory-repeat/patch.toml) | — | — | — | — | — | — | 6 | 3 | — |
-| [`wspr-beacon`](wspr-beacon/patch.toml) | — | — | — | — | — | — | — | 4 | 0 |
 
 <!-- catalog:end -->

@@ -1,7 +1,7 @@
 name = "FT-891 Standalone WSPR Beacon"
-version = "0.1.3"
-note = "MAIN-only standalone WSPR-2 beacon with automatic band hopping using the 28-bit AD9834 DDS2 (FREQ0/FREQ1 + PH3 FSELECT ping-pong, -0/-11/-23/-34 LSBs for upright +1.4648 Hz 4-FSK across the high-side 1st TX mixer) and 1 ms TPU0 Bresenham symbol timing (682/683/683 ms). Works on every FT-891 hardware revision (0 B DSP/PANEL flash). Sits on standard WSPR USB dial (e.g. 7.038.600 USB) during RX wait so you can hear live WSPR signals, shifting internally to the RF carrier during TX while preserving 11-07/07-07 BFO. Features an interactive front-panel cockpit ([SYNC] EVEN :00, [TUNE] pre-flight FC-50/ATU SWR check, [SET] on-radio Callsign/Grid/Custom 11-Band/Clock/Power/Duty/Tune editor, [STOP]), quiet-gap (:52-:58) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop, sustained 3:1 SWR + 05-10 TX TOT + ATAS guards, Menus 19-20..19-26, and CAT BM/BMC/BMB/DT1. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
-requires = ["key-bus", "function-pages", "tx-bus", "display-bus", "menu-bus", "swr-meter"]
+version = "0.2.0"
+note = "MAIN-only standalone WSPR-2 beacon with automatic band hopping built on beacon-bus (shared UTC clock, AD9834 DDS2 ping-pong 4-FSK keying, VFO/BFO/clarifier restore, TX-bus Owner 3 & FC-50/ATU quiet-gap tuning). Uses -0/-11/-23/-34 DDS2 LSBs for upright +1.4648 Hz 4-FSK across the high-side 1st TX mixer and 1 ms TPU0 Bresenham symbol timing (682/683/683 ms, 0 B DSP/PANEL flash). Sits on standard WSPR USB dial (e.g. 7.038.600 USB) during RX wait so you can hear live WSPR signals, shifting internally to the RF carrier during TX while preserving 11-07/07-07 BFO and clarifier. Features an interactive front-panel cockpit ([SYNC] EVEN :00, [TUNE] pre-flight FC-50/ATU SWR check, [SET] on-radio Callsign/Grid/Custom 11-Band/Clock/Power/Duty/Tune editor, [STOP]), quiet-gap (:52-:58) FC-50 and inline ATU auto-tuning with calibrated SWR early-stop, sustained 3:1 SWR + 05-10 TX TOT + ATAS guards, Menus 19-20..19-26, and CAT BM/BMC/BMB/DT1. Shares UTC sync and coexists cleanly with sotamat. Simulator tested only; requires dummy-load SDR bench verification before on-air use."
+requires = ["beacon-bus", "function-pages", "menu-bus"]
 
 [[actions]]
 type = "tool"
@@ -125,9 +125,9 @@ note = "Prototype verified in host C99 (plus WSJT-X wsprd WAV decode), isolated 
 
 [allocations]
 [[allocations.main_ram]]
-start = 0xff9800
-end = 0xff98c0
-note = "192 B WSPR beacon state: UTC clock, FSM, saved VFO snapshot (freq/mode/clar), RX/TX frequencies, config cache, 41 B packed symbols, tuning/SWR monitor state, and interactive [SET] editor buffer."
+start = 0xff9868
+end = 0xff98ac
+note = "68 B WSPR beacon client state: FSM, Bresenham phase, config/callsign/grid/band-mask cache, and UI indices (shared UTC, DDS2, VFO snapshot, TX/tune, tones, and editor scratch live in beacon-bus)."
 
 [[allocations.fram]]
 start = 0x6000
@@ -144,16 +144,10 @@ note = "Read-only lookup of stock CW keyer memory CH5 (52 B) for standalone CALL
 release = "01-10"
 
 [[target.main.place]]
-address = 0x59000
+address = 0x59050
 sources = ["entry.s", "ui.s", "encode.s", "cat.s", "menu.s", "display.s"]
 over = "erased"
-size = 15852
-
-# main_task_loop (0x0015B6): jsr pll_lock_debounce_task (0x029AFC)
-[[target.main.hook]]
-address = 0x0015de
-insn = "jsr"
-symbol = "_wspr_tick"
+size = 12536
 
 # Function Pages 1.2+ MODS extended slot 7 (TOOL:WSPR, code 0xa9)
 [[target.main.ptr]]
@@ -161,20 +155,24 @@ address = 0x49e84
 symbol = "_wspr_tool"
 over = "erased"
 
-# Display Bus slot 7 (0x44300 + 7 * 4)
+# Beacon Bus client slot 0 (tick, display, modal_key, turn)
 [[target.main.ptr]]
-address = 0x4431c
+address = 0x59000
+symbol = "_wspr_tick"
+over = "erased"
+
+[[target.main.ptr]]
+address = 0x59010
 symbol = "_wspr_display"
 over = "erased"
 
-# Key Bus 1.2+ extended modal_key_ext[0] (logical modal_key[8], all 6 phases) and turn[4]
 [[target.main.ptr]]
-address = 0x58e00
+address = 0x59020
 symbol = "_wspr_modal_key"
 over = "erased"
 
 [[target.main.ptr]]
-address = 0x402d0
+address = 0x59030
 symbol = "_wspr_turn"
 over = "erased"
 
@@ -227,25 +225,54 @@ symbol = "_wspr_cat_bm"
 over = "stock"
 
 [target.main.symbols]
-wspr_ram = 0xff9800
-tx_abi = 0x42500
-tx_call = 0x42504
-swr_sample = 0x48600
-pll_lock_debounce_task = 0x029afc
+wspr_ram = 0xff9868
+bb_ensure_init = 0x32000
+bb_session_claim = 0x32004
+bb_session_release = 0x32008
+bb_utc_get = 0x3200c
+bb_utc_set = 0x32010
+bb_utc_sync_slot = 0x32014
+bb_utc_nudge = 0x32018
+bb_lfsr_next = 0x3201c
+bb_dds2_begin = 0x32020
+bb_dds2_apply_delta = 0x32024
+bb_dds2_restore = 0x32028
+bb_vfo_snapshot = 0x3202c
+bb_vfo_set = 0x32030
+bb_vfo_restore = 0x32034
+bb_vfo_restore_ext = 0x32038
+bb_vfo_check_drift = 0x3203c
+bb_check_band_legal = 0x32040
+bb_calc_eff_pwr = 0x32044
+bb_check_rx_idle = 0x32048
+bb_tx_start = 0x32050
+bb_tx_cancel = 0x32054
+bb_tx_status = 0x32058
+bb_tx_swr_guard = 0x3205c
+bb_rx_drained = 0x32060
+bb_tune_start = 0x32064
+bb_tune_step = 0x32068
+bb_tune_info = 0x3206c
+bb_disp_copy = 0x32070
+bb_disp_spaces = 0x32074
+bb_disp_open_dlg = 0x32078
+bb_disp_fmt2 = 0x3207c
+bb_disp_fmt_hms = 0x32080
+bb_disp_fmt_swr = 0x32084
+bb_disp_set_sk24 = 0x32088
+bb_disp_enable_sub = 0x3208c
+bb_disp_edit_caret = 0x32090
+bb_ui_step_wrap = 0x32094
+bb_edit_step_char37 = 0x32098
+bb_edit_io = 0x3209c
+bb_tone_io = 0x320a0
+bb_sym_io = 0x320a4
+bb_freq_io = 0x320a8
+bb_fram_cksum = 0x320ac
+bb_parse_2dec = 0x320b0
+bb_disp_edit_time = 0x320b4
 fram_read_block = 0x00379c
 fram_write_block = 0x00387c
-vfo_load_rx = 0x003a52
-vfo_load_a = 0x003a74
-vfo_load_b = 0x003a84
-vfo_flush_to_fram = 0x002c2c
-vfo_save_to_fram = 0x002d1c
-vfo_mark_dirty = 0x003b7e
-tx_band_check_update = 0x02eed2
-ext_tuner_start_tune = 0x02d8e8
-ext_tuner_get_state = 0x02d7c0
-ext_tuner_handle_abort_request = 0x02e0b4
-port_a_select_dds_bus = 0x029218
-dds_program_2nd_3rd_lo = 0x028526
 beep_key_click = 0x01e7f4
 beep_error_tone = 0x01e86c
 cat_send_error = 0x019358
@@ -253,47 +280,12 @@ cat_send_reply = 0x01936a
 cat_cmd_buffer = 0xff81c8
 vfo_a_record = 0xff20ca
 vfo_b_record = 0xff2124
-dds_2nd_lo_word = 0xff2348
-dds_3rd_lo_word = 0xff234c
-power_group = 0xff23af
-main_dial_counter = 0xff23c4
 tx_rx_seq_state = 0xff23fc
 held_keys = 0xff2410
-panel_enc1_raw = 0xff241f
-forward = 0xff243b
-reflected = 0xff243c
-dial_motion_flags = 0xff200d
 key_event_flags = 0xff200f
-wait_display_flags = 0xff2011
 swr_display_flags = 0xff2013
-mox_flags = 0xff2018
-cw_spot_flags = 0xff2019
-vfo_temp_and_tx_flags = 0xff201a
-quick_dial_rounding_flags = 0xff201c
-radio_mode_flags = 0xff2023
-cw_edit_and_list_flags = 0xff2024
-scan_status_flags = 0xff2026
-wait_tuner_flags = 0xff2027
-tuner = 0xff2027
-tuner_active = 0xff202b
-panel_link = 0xff202f
-panel_tx_trigger_flags = 0xff2030
-panel_popup_screen_flags = 0xff2031
-panel_list_screen_flags = 0xff2032
-panel_test_mode_flags = 0xff2033
-cat_control_flags = 0xff2034
-panel_special_mode_flags = 0xff2045
-atas_active_and_tx_flags = 0xff2054
-scale_low = 0xff8c77
-scale_mid = 0xff8c7b
-scale_high = 0xff8c7f
-vfo_memory_mode_flags = 0xff8cd0
 proc_eq_and_split_flags = 0xff8cd3
 menu_tx_tot_minutes = 0xff8d9c
-menu_ssb_bfo = 0xff8d6c
-menu_cw_bfo = 0xff8d6e
-menu_hf_other_pwr = 0xff8dce
-menu_50m_other_pwr = 0xff8dd1
 tuner_select = 0xff8e09
 io_porti = 0xfffba1
 io_phdr = 0xfffba4

@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+mods = ["beacon-bus", "wspr-beacon", "sotamat"]
+summary = "Extract shared MAIN-only `beacon-bus` (`0.1.0`) in the MAIN low flash cave (`0x32000`–`0x33153`, 4,436 B) and migrate `wspr-beacon` (`0.2.0`) and `sotamat` (`0.2.0`) onto it: consolidates the AD9834 DDS2 FSK keying/restore engine, VFO/mode/Clarifier/BFO snapshot & restore, FC-50/ATU pre-TX tuning & TX-bus Owner 3 SWR protection, 0x20 display/editor/FRAM helpers, and a single shared 1 ms TPU0 UTC clock (syncing UTC once via either WSPR or SOTAmāt now keeps both beacons synchronized with automatic session mutual exclusion), freeing 5,752 B of scarce high-cave MAIN flash (rescuing `sotamat` from 17 B to 4,533 B headroom), 144 B of MAIN scratch RAM, and 1 slot each of `main_task_loop`, `display-bus`, `key-bus` `modal_key`, and `key-bus` `turn`."
