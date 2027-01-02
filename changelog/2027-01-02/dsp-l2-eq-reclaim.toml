@@ -1,0 +1,3 @@
+audience = "developer"
+section = "Added"
+summary = "Unlock the 11,264 B ft891_eq DSP L2 region [0x1183C400, 0x1183F000) for DSP patches declaring conflicts = [\"eq\"] while keeping ft891_scope RAM and cave protected."
