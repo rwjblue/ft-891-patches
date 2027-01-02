@@ -235,6 +235,7 @@ test("auditMenuItemDescriptors verifies binary parity", () => {
     unit: null,
     readOnly: false,
     vfoRefresh: true,
+    subscreen: false,
   };
   const opsAddr = 0x52000;
   const descAddr = 0x52020;
@@ -258,6 +259,14 @@ test("auditMenuItemDescriptors verifies binary parity", () => {
   auditMenuItemDescriptors([item], {
     ptrRegions,
     placeRegions,
+    knownAddrs: new Set([opsAddr]),
+  });
+
+  const subCave = new Uint8Array(cave);
+  subCave[0x21] = 0x61; // ENUM (1) | VFO_REFRESH (0x20) | SUBSCREEN (0x40)
+  auditMenuItemDescriptors([{ ...item, subscreen: true }], {
+    ptrRegions,
+    placeRegions: [{ address: 0x52000, data: subCave, erased: true, expect: null }],
     knownAddrs: new Set([opsAddr]),
   });
 

@@ -245,6 +245,7 @@ export interface MenuItem {
   readonly unit: string | null;
   readonly readOnly: boolean;
   readonly vfoRefresh: boolean;
+  readonly subscreen: boolean;
 }
 
 export interface StockMenuOption {
@@ -436,6 +437,7 @@ export function menuItemKindFlagsByte(item: MenuItem): number {
   let code = MENU_BUS_KINDS.indexOf(item.kind);
   if (item.readOnly) code |= 0x10;
   if (item.vfoRefresh) code |= 0x20;
+  if (item.subscreen) code |= 0x40;
   return code;
 }
 
@@ -866,7 +868,7 @@ function parseMenuOption(entry: unknown, where: string): MenuOption {
 export function parseMenuItem(entry: unknown, where: string): MenuItem {
   const tbl = asTable(
     entry,
-    "menu descriptor title kind default min max step unit read_only vfo_refresh summary options",
+    "menu descriptor title kind default min max step unit read_only vfo_refresh subscreen summary options",
     where,
   );
   const menu = asText(tbl.menu, `${where}.menu`);
@@ -893,6 +895,10 @@ export function parseMenuItem(entry: unknown, where: string): MenuItem {
   const vfoRefresh = tbl.vfo_refresh === undefined ? false : tbl.vfo_refresh;
   if (typeof vfoRefresh !== "boolean") {
     throw new Error(`${where}.vfo_refresh: expected boolean`);
+  }
+  const subscreen = tbl.subscreen === undefined ? false : tbl.subscreen;
+  if (typeof subscreen !== "boolean") {
+    throw new Error(`${where}.subscreen: expected boolean`);
   }
   const unit = tbl.unit === undefined ? null : asText(tbl.unit, `${where}.unit`);
   const rawOpts = asArray(tbl.options ?? [], `${where}.options`);
@@ -989,6 +995,7 @@ export function parseMenuItem(entry: unknown, where: string): MenuItem {
     unit,
     readOnly,
     vfoRefresh,
+    subscreen,
   };
 }
 

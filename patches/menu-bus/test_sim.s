@@ -189,6 +189,140 @@ last_cat_reply_len:	.byte 0
 last_fram_156:		.word 0
 last_cat_r3l:		.byte 0
 cnt_bm_writes:		.byte 0
+cnt_multi_done:		.byte 0
+cnt_popup_close:	.byte 0
+sub_refuse_enter:	.byte 0
+sub_entered:		.byte 0
+sub_row:		.byte 0
+sub_editing:		.byte 0
+sub_val:		.byte 5
+sub_aborted:		.byte 0
+	.align 2
+desc_sub:
+	.byte 1, MB_KIND_INT | MB_FLAG_SUBSCREEN | MB_FLAG_VFO_REFRESH, 5, 0, 9, 1, 0, 0
+	.long 0
+	.long ops_sub
+	.ascii "SUB PROBE      "
+	.byte 0
+	.align 2
+ops_sub:
+	cmp.b	#MB_OP_GET, r0l
+	beq	.Lsub_get:16
+	cmp.b	#MB_OP_SET, r0l
+	beq	.Lsub_set:16
+	cmp.b	#MB_OP_COMMIT, r0l
+	beq	.Lsub_ret:16
+	cmp.b	#MB_OP_SUBSCREEN_ENTER, r0l
+	beq	.Lsub_enter:16
+	cmp.b	#MB_OP_SUBSCREEN_TURN, r0l
+	beq	.Lsub_turn:16
+	cmp.b	#MB_OP_SUBSCREEN_KEY, r0l
+	beq	.Lsub_key:16
+	cmp.b	#MB_OP_SUBSCREEN_RENDER, r0l
+	beq	.Lsub_render:16
+.Lsub_ret:
+	rts
+.Lsub_get:
+	mov.b	@sub_val:24, r0l
+	rts
+.Lsub_set:
+	mov.b	r0h, @sub_val:24
+	mov.b	r0h, r0l
+	rts
+.Lsub_enter:
+	mov.b	@sub_refuse_enter:24, r0l
+	bne	.Lsub_enter_no:8
+	mov.b	#1, r0l
+	mov.b	r0l, @sub_entered:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @sub_row:24
+	mov.b	r0l, @sub_editing:24
+	mov.b	#1, r0l
+	rts
+.Lsub_enter_no:
+	sub.b	r0l, r0l
+	rts
+.Lsub_turn:
+	mov.b	@sub_editing:24, r1l
+	bne	.Lsub_turn_val:8
+	mov.b	@sub_row:24, r1l
+	mov.b	r0h, r0h
+	bne	.Lsub_row_ccw:8
+	cmp.b	#3, r1l
+	bhs	.Lsub_ret:8
+	inc.b	r1l
+	mov.b	r1l, @sub_row:24
+	rts
+.Lsub_row_ccw:
+	mov.b	r1l, r1l
+	beq	.Lsub_ret:8
+	dec.b	r1l
+	mov.b	r1l, @sub_row:24
+	rts
+.Lsub_turn_val:
+	mov.b	@sub_val:24, r1l
+	mov.b	r0h, r0h
+	bne	.Lsub_val_ccw:8
+	cmp.b	#9, r1l
+	bhs	.Lsub_ret:8
+	inc.b	r1l
+	mov.b	r1l, @sub_val:24
+	rts
+.Lsub_val_ccw:
+	mov.b	r1l, r1l
+	beq	.Lsub_ret:8
+	dec.b	r1l
+	mov.b	r1l, @sub_val:24
+	rts
+.Lsub_key:
+	cmp.b	#MB_KEY_MULTI, r0h
+	beq	.Lsub_k_multi:8
+	cmp.b	#MB_KEY_F, r0h
+	beq	.Lsub_k_f:8
+	cmp.b	#MB_KEY_CLAR, r0h
+	beq	.Lsub_k_clar:8
+	cmp.b	#MB_KEY_ABORT, r0h
+	bne	.Lsub_k_stay:8
+	mov.b	#1, r0l
+	mov.b	r0l, @sub_aborted:24
+	sub.b	r0l, r0l
+	rts
+.Lsub_k_multi:
+	mov.b	@sub_editing:24, r0l
+	xor.b	#1, r0l
+	mov.b	r0l, @sub_editing:24
+	bra	.Lsub_k_stay:8
+.Lsub_k_clar:
+	mov.b	#5, r0l
+	mov.b	r0l, @sub_val:24
+	bra	.Lsub_k_stay:8
+.Lsub_k_f:
+	mov.b	@sub_editing:24, r0l
+	beq	.Lsub_k_exit:8
+	sub.b	r0l, r0l
+	mov.b	r0l, @sub_editing:24
+.Lsub_k_stay:
+	mov.b	#1, r0l
+	rts
+.Lsub_k_exit:
+	sub.b	r0l, r0l
+	rts
+.Lsub_render:
+	mov.b	@sub_row:24, r0l
+	mov.b	@sub_editing:24, r1l
+	beq	.Lsub_rnd_cur:8
+	or.b	#0x08, r0l
+.Lsub_rnd_cur:
+	mov.b	r0l, @er3
+	mov.b	#0x01, r0l
+	mov.b	r0l, @(1:16, er3)
+	; Write "SUB0 " at row 0 ID (+2) and digit at row 0 value (+37)
+	mov.l	#0x53554230, er0
+	mov.l	er0, @(2:16, er3)
+	mov.b	@sub_val:24, r0l
+	add.b	#'0', r0l
+	mov.b	r0l, @(37:16, er3)
+	rts
 	.align 2
 sim_bitmap_fram:
 	.rept MENU_BUS_BITMAP_BYTES
@@ -206,7 +340,22 @@ sim_bitmap_fram:
 	.global vfo_mark_full_refresh, panel_buf_clear_183, panel_tx_buf_clear_500
 	.global panel_build_operating_payload, panel_build_menu_screen_cont
 	.global memcpy_bytes, cat_send_error, cat_send_reply, cat_cmd_ex
+	.global menu_multi_done, panel_popup_close_all_and_save
 	.global _main
+
+menu_multi_done:
+	mov.b	@cnt_multi_done:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @cnt_multi_done:24
+	rts
+panel_popup_close_all_and_save:
+	mov.b	@cnt_popup_close:24, r0l
+	inc.b	r0l
+	mov.b	r0l, @cnt_popup_close:24
+	bclr	#3, @radio_mode_flags:24
+	jsr	@_mb_save_cursor_safe:24
+	orc	#0x01, ccr
+	rts
 
 menu_scroll_item:
 	rts
@@ -1067,6 +1216,184 @@ _main:
 	bne	.Lfail:16
 
 	; Confirm ER4..ER6 and SP preserved across all MBH1 calls
+	cmp.l	#0x13572468, er4
+	bne	.Lfail:16
+	cmp.l	#0x24681357, er5
+	bne	.Lfail:16
+
+	; 9. Interactive 0x40 sub-screen lifecycle (MB_FLAG_SUBSCREEN in slot 10)
+	mov.l	#desc_sub, er0
+	mov.l	er0, @menu_bus_slots+40:24	; slot 10 -> 19-11 (ordinal 4 -> live idx 163)
+
+	; 9a. Refused enter clears bit 2 and stays out of subscreen
+	mov.b	#1, r0l
+	mov.b	r0l, @sub_refuse_enter:24
+	mov.b	#163, r0l
+	mov.b	r0l, @menu_selected_index:24
+	mov.b	#2, r0l
+	mov.b	r0l, @menu_cursor_row:24
+	mov.b	#0x0c, r0l			; bit 3 (Menu) | bit 2 (set by stock 0x439a)
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@_mb_enter_edit_mode:24
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x08, r0l			; bit 2 cleared on refusal
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_multi_done:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; 9b. Accepted enter keeps bit 3 | bit 2 and sets MB_EDIT_SUBSCREEN + slot 10
+	sub.b	r0l, r0l
+	mov.b	r0l, @sub_refuse_enter:24
+	mov.b	#0x0c, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@_mb_enter_edit_mode:24
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x0c, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_slot:24, r0l
+	cmp.b	#10, r0l
+	bne	.Lfail:16
+
+	; 9c. Turn CCW at row 0 clamps at 0; Turn CW (row 0 -> 1), MULTI push (enter value edit),
+	;     CCW down to 0 and once more clamps at 0, then CW back to 6.
+	mov.b	#0x04, r0l			; CCW
+	mov.b	r0l, @band_step_flags:24
+	jsr	@_mb_edit_step:24
+	mov.b	@sub_row:24, r0l
+	bne	.Lfail:16
+	sub.b	r0l, r0l			; CW
+	mov.b	r0l, @band_step_flags:24
+	jsr	@_mb_edit_step:24
+	mov.b	@sub_row:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	jsr	@_mb_exit_edit_mode:24		; MULTI -> enter value edit, stays in subscreen
+	mov.b	@sub_editing:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lfail:16
+	; Set val = 0, turn CCW -> must clamp at 0 (not wrap to 255)
+	sub.b	r0l, r0l
+	mov.b	r0l, @sub_val:24
+	mov.b	#0x04, r0l
+	mov.b	r0l, @band_step_flags:24
+	jsr	@_mb_edit_step:24
+	mov.b	@sub_val:24, r0l
+	bne	.Lfail:16
+	; Restore val = 5 and turn CW -> 6
+	mov.b	#5, r0l
+	mov.b	r0l, @sub_val:24
+	sub.b	r0l, r0l
+	mov.b	r0l, @band_step_flags:24
+	jsr	@_mb_edit_step:24		; CW -> val 5 -> 6
+	mov.b	@sub_val:24, r0l
+	cmp.b	#6, r0l
+	bne	.Lfail:16
+
+	; 9d. Render 0x40 sub-screen: ext[0]=0x09 (row 1 | invert), ext[1]=1, row0="SUB0" val="6"
+	jsr	@_mb_build_menu_screen:24
+	mov.b	@panel_screen_stage_buf:24, r0l
+	cmp.b	#0x40, r0l
+	bne	.Lfail:16
+	mov.b	@panel_screen_stage_buf+0xb7:24, r0l
+	cmp.b	#0x09, r0l
+	bne	.Lfail:16
+	mov.l	@panel_screen_stage_buf+0xb9:24, er0
+	cmp.l	#0x53554230, er0
+	bne	.Lfail:16
+	mov.b	@panel_screen_stage_buf+0xb9+35:24, r0l
+	cmp.b	#'6', r0l
+	bne	.Lfail:16
+
+	; 9e. Live CAT EX19117; while subscreen open updates val=7 WITHOUT dropping subscreen!
+	mov.l	#0x45583139, er0
+	mov.l	er0, @cat_cmd_buffer:24
+	mov.l	#0x3131373b, er0
+	mov.l	er0, @cat_cmd_buffer+4:24
+	mov.b	#5, r0l
+	mov.b	r0l, @cat_cmd_param_len:24
+	jsr	@_mb_cat_ex:24
+	mov.b	@sub_val:24, r0l
+	cmp.b	#7, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lfail:16
+
+	; 9f. CLAR resets val -> 5 and stays in subscreen
+	jsr	@_mb_reset_default:24
+	mov.b	@sub_val:24, r0l
+	cmp.b	#5, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lfail:16
+
+	; 9g. First [F] via _mb_f_key_hook cancels inner edit, keeps bit 3 | bit 2, returns Carry=1
+	jsr	@_mb_f_key_hook:24
+	bcc	.Lfail:16
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x0c, r0l
+	bne	.Lfail:16
+	mov.b	@sub_editing:24, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_popup_close:24, r0l
+	bne	.Lfail:16
+
+	; 9h. Second [F] exits subscreen -> Menu stays active (bit 3=1, bit 2=0), cursor preserved, VFO refresh, Carry=1!
+	sub.b	r0l, r0l
+	mov.b	r0l, @cnt_vfo_refresh:24
+	jsr	@_mb_f_key_hook:24
+	bcc	.Lfail:16
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x08, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	bne	.Lfail:16
+	mov.b	@menu_selected_index:24, r0l
+	cmp.b	#163, r0l
+	bne	.Lfail:16
+	mov.b	@menu_cursor_row:24, r0l
+	cmp.b	#2, r0l
+	bne	.Lfail:16
+	mov.b	@cnt_vfo_refresh:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+
+	; 9i. Third [F] now delegates to stock panel_popup_close_all_and_save -> clamps FRAM 0x0156 to 0x9e03!
+	jsr	@_mb_f_key_hook:24
+	bcc	.Lfail:16
+	mov.b	@cnt_popup_close:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.w	@last_fram_156:24, r0
+	cmp.w	#0x9e03, r0
+	bne	.Lfail:16
+
+	; 9j. Forced popup close (ABORT) notifies consumer, clears bit 2 & mb_edit_state
+	mov.b	#0x0c, r0l
+	mov.b	r0l, @radio_mode_flags:24
+	jsr	@_mb_enter_edit_mode:24
+	bclr	#3, @radio_mode_flags:24
+	jsr	@_mb_save_cursor_safe:24
+	mov.b	@sub_aborted:24, r0l
+	cmp.b	#1, r0l
+	bne	.Lfail:16
+	mov.b	@radio_mode_flags:24, r0l
+	cmp.b	#0x00, r0l
+	bne	.Lfail:16
+	mov.b	@mb_edit_state:24, r0l
+	bne	.Lfail:16
+
+	; Confirm ER4..ER6 and SP still preserved
 	cmp.l	#0x13572468, er4
 	bne	.Lfail:16
 	cmp.l	#0x24681357, er5

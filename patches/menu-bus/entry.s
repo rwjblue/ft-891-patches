@@ -36,6 +36,9 @@
 	.global _mb_api_get_desc
 	.global _mb_api_step_and_commit
 	.global _mb_api_format_toast
+	.global mb_nth_slot
+	.global mb_get_slot_by_k
+	.global mb_call_op
 
 ; ---------------------------------------------------------------------------
 ; Internal helpers
@@ -165,9 +168,14 @@ mb_bitmap_update_slot:
 	; Any bitmap write/reset for the active Menu slot supersedes pending
 	; edit or CLAR-reset state (even when the FRAM bit is already at the
 	; target value) so a subsequent MULTI exit cannot undo a CAT write.
+	; Never clear MB_EDIT_SUBSCREEN so live CAT writes cannot drop an
+	; open interactive sub-screen.
 	mov.b	@mb_edit_slot:24, r1l
 	cmp.b	r0l, r1l
 	bne	.Lbm_no_inv:8
+	mov.b	@mb_edit_state:24, r1l
+	cmp.b	#MB_EDIT_SUBSCREEN, r1l
+	beq	.Lbm_no_inv:8
 	sub.b	r1l, r1l
 	mov.b	r1l, @mb_edit_state:24
 .Lbm_no_inv:
@@ -340,6 +348,13 @@ _mb_scroll_item:
 ; ---------------------------------------------------------------------------
 _mb_build_menu_screen:
 	stm.l	er4-er6, @-er7
+	btst	#2, @radio_mode_flags:24
+	beq	.Lbuild_not_sub:8
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lbuild_not_sub:8
+	jmp	@_mb_subscreen_build_screen:24
+.Lbuild_not_sub:
 	bsr	mb_count_slots:16
 	mov.b	r0l, r4l		; count (0..96)
 	beq	.Lbuild_stock:16
@@ -635,6 +650,12 @@ mb_step_desc:
 ; ---------------------------------------------------------------------------
 _mb_edit_step:
 	mov.l	er0, @-er7
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Ledit_chk_idx:8
+	mov.l	@er7+, er0
+	jmp	@_mb_subscreen_turn:24
+.Ledit_chk_idx:
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
 	bhs	.Ledit_bus:16
@@ -678,6 +699,12 @@ _mb_edit_step:
 ; ---------------------------------------------------------------------------
 _mb_reset_default:
 	mov.l	er0, @-er7
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lreset_chk_idx:8
+	mov.l	@er7+, er0
+	jmp	@_mb_subscreen_clar:24
+.Lreset_chk_idx:
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
 	bhs	.Lreset_bus:16
@@ -723,6 +750,12 @@ _mb_reset_default:
 ; ---------------------------------------------------------------------------
 _mb_exit_edit_mode:
 	mov.l	er0, @-er7
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lexit_chk_idx:8
+	mov.l	@er7+, er0
+	jmp	@_mb_subscreen_multi:24
+.Lexit_chk_idx:
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
 	bhs	.Lexit_bus:16
@@ -796,6 +829,13 @@ _mb_exit_edit_mode:
 ; ---------------------------------------------------------------------------
 _mb_save_cursor_safe:
 	mov.l	er0, @-er7
+	btst	#2, @radio_mode_flags:24
+	beq	.Lsave_no_sub:8
+	mov.b	@mb_edit_state:24, r0l
+	cmp.b	#MB_EDIT_SUBSCREEN, r0l
+	bne	.Lsave_no_sub:8
+	jsr	@_mb_subscreen_abort:24
+.Lsave_no_sub:
 	mov.b	@menu_selected_index:24, r0l
 	cmp.b	#MENU_BUS_STOCK_COUNT, r0l
 	bhs	.Lsave_clamp:16
