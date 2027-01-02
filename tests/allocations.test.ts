@@ -125,11 +125,12 @@ test("radio patches leave room for acceptance fixtures", () => {
     })
     .sort();
 
-  const excluded = new Set(["badge-probe", "swr-session", "swr-stop", "tx-interrupt"]);
+  const excluded = new Set(["badge-probe", "rx-decoder", "swr-session", "swr-stop", "tx-interrupt"]);
   const nonExclusiveFixtures = fixturePaths.filter(p => !excluded.has(basename(dirname(p))));
   validateAllocations([...patchPaths, ...nonExclusiveFixtures]);
 
   for (const [probes, owners] of [
+    [["rx-decoder"], new Set(["cessb"])],
     [["swr-session"], new Set(["eco-dim", "cw-decode"])],
     [["swr-stop", "tx-interrupt"], new Set(["cw-decode"])],
   ] as const) {

@@ -1,0 +1,34 @@
+# Simulation only. Not a catalog entry or a bench-kit input.
+name = "RX decoder detector probe"
+version = "0.1.0"
+note = "Internal DSP 02-05 test fixture, not for radio use."
+
+[[allocations.dsp_l2_cave]]
+start = 0x11837000
+end = 0x11837300
+note = "Test-only detector and pitch coefficients."
+
+[target.dsp]
+release = "02-05"
+hardware_codec = "CS4270"
+compatible_dsp_versions = ["02-05"]
+incompatible_dsp_versions = ["02-06", "02-08"]
+
+[[target.dsp.place]]
+address = 0x11837000
+sources = ["detector.s"]
+over = "erased"
+size = 768
+
+[[target.dsp.hook]]
+address = 0x1180929c
+insn = "callp"
+symbol = "rx_detect"
+parallel = true
+
+[target.dsp.symbols]
+dsp_contour_run = 0x11811e8c
+dsp_tx_active_flag = 0x11825c86
+dsp_reg_rx_mode = 0x1183206e
+dsp_reg_cw_pitch = 0x11832090
+rx_status = 0x11832068
