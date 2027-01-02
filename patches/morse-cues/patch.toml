@@ -1,0 +1,108 @@
+name = "FT-891 Phased Morse Code Audio Cues"
+version = "0.1.0"
+requires = ["lifecycle-bus", "menu-bus"]
+note = "Optional MAIN-only Morse code audio cues for eyes-free / mobile and accessibility operation (0 B PANEL, 0 B DSP). Reuses MAIN's existing TPU3 sine-wave beep path (following Menu 05-04 GENERAL BEEP LEVEL and live CW pitch 300..1050 Hz at ~20 WPM) with zero blocking or queuing behind fast knob turns. Controlled via Menu 19-40 MORSE CUES / CAT EX1940 (0 = OFF default, 1 = MODE, 2 = BAND, 3 = MODE+BAND; persisted in 4 B versioned FRAM at 0x6080..0x6083 with an extensible event-trigger bitmask table). Plays single-letter mode cues (L/U/C/A/F/R/D) on Mode Select scroll and operating mode changes (composing with mode-select) and short band cues (160/80/60/40/30/20/17/15/12/10/6/MW/G) on RX band changes. Strictly yields to TX, PTT, CW keying, menus, and stock TPU3 tones. Uses lifecycle-bus 1.2+ extended slot 8 (0x58e40)."
+
+[[menu_items]]
+menu = "19-40"
+descriptor = "morse_cues_menu_desc"
+title = "MORSE CUES"
+kind = "enum"
+default = 0
+summary = "Play crisp ~20 WPM Morse audio cues through the speaker/headphones on mode and/or band changes (volume follows Menu 05-04; pitch follows CW pitch)."
+options = [
+  { value = 0, label = "OFF",       description = "Silent — no Morse audio cues (default)." },
+  { value = 1, label = "MODE",      description = "Play a single-letter Morse cue (L/U/C/A/F/R/D) on mode changes and Mode Select scrolling." },
+  { value = 2, label = "BAND",      description = "Play a short Morse band cue (160/80/60/40/30/20/17/15/12/10/6/MW/G) on RX band changes." },
+  { value = 3, label = "MODE+BAND", description = "Play Morse cues on both mode and band changes." },
+]
+
+[testing]
+status = "cpu"
+note = "Verified in host C99 reference tests (all 20 ITU Morse glyphs, phased bitmask dispatch, cancel/restart, TX/CW/menu lockouts, FRAM persistence), H8SX CPU sim (assembly state machine, TPU3 pitch/DAC calls, preemption yield, Menu 19-40 ops), and dual-MCU RadioSim acceptance (default OFF, EX1940/Menu 19-40 persistence, MODE cues across Mode Select + CAT + mode-select sub-picker, BAND cues across band changes, MODE+BAND combined cue, Menu 05-04 mute, live CW pitch tracking, and strict TX/CW-keying/Menu lockout). Physical radio bench verification pending."
+
+[allocations]
+[[allocations.main_ram]]
+start = 0xff9a40
+end = 0xff9a58
+note = "24 B Morse Cues state (magic 'MC', setting, flags, last mode/band/cursor, playback state/timer/shift-reg, 6 B cue buffer)"
+
+[[allocations.fram]]
+start = 0x6080
+end = 0x6084
+note = "4 B versioned Morse Cues record (magic 'M'=0x4D, version=1, setting 0..3, reserved=0)"
+
+[lifecycle]
+abi = 1
+slot = 8
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x55700
+sources = ["entry.s"]
+over = "erased"
+size = 2144
+
+# Lifecycle Bus 1.2+ extended slot 8 (0x58e40 + 0 * 4)
+[[target.main.ptr]]
+address = 0x58e40
+symbol = "_mc_lifecycle"
+over = "erased"
+
+# Menu Bus slot 39 (Menu 19-40 MORSE CUES / CAT EX1940)
+[[target.main.ptr]]
+address = 0x5109c
+symbol = "morse_cues_menu_desc"
+over = "erased"
+
+[target.main.symbols]
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
+sidetone_pwm_enable = 0x01ea30
+sidetone_stop = 0x01ea62
+cw_sidetone_pitch_index_table = 0x01edcf
+sidetone_phase_step_table = 0x01ee24
+get_effective_rx_mode_id = 0x0269d6
+standard_usb = 0x026a9e
+audio_dac_ch8_beep_moni_vol = 0x02c06e
+wait_display_flags = 0xff2011
+swr_display_flags = 0xff2013
+mox_flags = 0xff2018
+cw_spot_flags = 0xff2019
+cw_keyer_ctrl_flags = 0xff2020
+radio_mode_flags = 0xff2023
+cw_edit_and_list_flags = 0xff2024
+scan_flags = 0xff2026
+wait_tuner_flags = 0xff2027
+tuner_active_flags = 0xff202b
+panel_popup_screen_flags = 0xff2031
+panel_list_screen_flags = 0xff2032
+cat_control_flags = 0xff2034
+sidetone_active_flags = 0xff2042
+beep_playback_flags = 0xff2043
+sidetone_1750_flags = 0xff2044
+panel_special_mode_flags = 0xff2045
+atas_active_and_tx_flags = 0xff2054
+operating_mode = 0xff2070
+splash_timer = 0xff23fa
+tx_rx_seq_state = 0xff23fc
+active_cw_pitch_code = 0xff2441
+sidetone_phase_accum = 0xff2460
+sidetone_phase_step = 0xff2462
+sidetone_env_state = 0xff2471
+sidetone_env_step = 0xff2472
+sidetone_pwm_sample = 0xff2473
+cw_keyer_state = 0xff8974
+vfo_mem_flags = 0xff8cd0
+vfo_band_indices = 0xff8cda
+qmb_flags = 0xff8ce4
+mode_select_cursor = 0xff8cf8
+menu_ssb_bfo = 0xff8d6c
+menu_beep_level = 0xff8dc1
+mc_ram = 0xff9a40
+io_phdr = 0xfffba4
+io_port2 = 0xffff41
+io_tier_3 = 0xfffff4
+io_tgrb_3 = 0xfffffa

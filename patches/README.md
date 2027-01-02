@@ -122,6 +122,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
   ~2 seconds on every band change on RX (`PICKER`, `UP-DN`, `bandupdown`, VFO
   crossing, or CAT), freeing side-badge slots. Requires `lifecycle-bus` and
   `display-bus` 0.6.
+- [Phased Morse Code Audio Cues](morse-cues/README.md) plays crisp ~20 WPM
+  MAIN-only Morse audio cues through the speaker/headphones on mode changes
+  (`L`/`U`/`C`/`A`/`F`/`R`/`D`), RX band changes (`160`..`6`/`MW`/`G`), or
+  both (`Menu 19-40 MORSE CUES` / CAT `EX1940`: `OFF` default, `MODE`, `BAND`,
+  `MODE+BAND`), following Menu `05-04 GENERAL BEEP LEVEL` and live CW pitch
+  with strict TX, CW-keying, and Menu lockouts. Requires `lifecycle-bus` 1.2+
+  and `menu-bus` (`0 B` PANEL, `0 B` DSP).
 - [Band Scope Auto Level](scope-auto-level/README.md) adds automatic noise-floor
   tracking and contrast scaling (**`AUT`**, inverted) as a 4th `[C]` softkey
   mode on the built-in LCD band scope (`LV1 → LV2 → LV3 → AUT → LV1`). Defaults
@@ -369,6 +376,7 @@ conflict is declared, not that every combination has been tested.
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7727 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 964 | 1 | 0 | key-bus | — |
+| [`morse-cues`](morse-cues/patch.toml) · [test](morse-cues/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 2144 | 24 | 4 | lifecycle-bus, menu-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.6.0` | Simulator tested | MAIN: 1412 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
@@ -405,6 +413,7 @@ conflict is declared, not that every combination has been tested.
 | [`cw-decode`](cw-decode/patch.toml) | 1 | 4 | — | — | — |
 | [`eco-dim`](eco-dim/patch.toml) | 1 | 3 | — | — | — |
 | [`function-pages`](function-pages/patch.toml) | 1 | 2 | — | — | — |
+| [`morse-cues`](morse-cues/patch.toml) | 1 | 8 | — | — | — |
 | [`scratch-bus`](scratch-bus/patch.toml) | 1 | 0 | — | — | — |
 | [`swr-plot`](swr-plot/patch.toml) | 1 | 5 | 1 | 4 | 52 |
 | [`swr-sweep`](swr-sweep/patch.toml) | 1 | 6 | 1 | 5 | 64 |
@@ -449,6 +458,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-31` | `EX1931` | [`rx-eq`](rx-eq/patch.toml) | `RX EQ` | `enum` | `OFF` | OFF, VOICE, CW, DX, USR1, USR2 |
 | `19-32` | `EX1932` | [`fm-smeter`](fm-smeter/patch.toml) | `FM SMETER` | `enum` | `STOCK` | STOCK, DSP |
 | `19-33` | `EX1933` | [`cw-wpm-badge`](cw-wpm-badge/patch.toml) | `CW WPM BADGE` | `bool` | `ON` | OFF, ON |
+| `19-40` | `EX1940` | [`morse-cues`](morse-cues/patch.toml) | `MORSE CUES` | `enum` | `OFF` | OFF, MODE, BAND, MODE+BAND |
 
 ### Modified stock menu items
 
