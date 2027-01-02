@@ -138,14 +138,14 @@ describe("patches/spectral-dnr DSP target", () => {
     assert.ok(verified > 500);
   });
 
-  test("clean-room dat-l2 with 6144 B twiddle trim and 5-way stack (incl. ft891_scope) under 2-sector ceiling", () => {
+  test("clean-room dat-l2 with 4096 B twiddle trim and 5-way stack (incl. ft891_scope) under 2-sector ceiling", () => {
     const dspDoc = buildDspDatL2Target(dsp, regions);
     assert.equal(dspDoc.format, "dat-l2");
     assert.equal(dspDoc.dsp_release, "02-05");
     assert.equal(dspDoc.sections?.length, 1);
     assert.equal(dspDoc.sections?.[0].address, "0x11836e00");
     assert.equal(dspDoc.regions?.length, 2);
-    assert.deepEqual(dspDoc.trim_sections, [{ address: "0x1181d090", size: 6144 }]);
+    assert.deepEqual(dspDoc.trim_sections, [{ address: "0x1181d090", size: 4096 }]);
     for (const row of dspDoc.regions ?? []) {
       assert.equal(row.expect, undefined);
     }
@@ -164,7 +164,7 @@ describe("patches/spectral-dnr DSP target", () => {
       (dvsLinked.assembledObjs[0].data.length + 8) +
       (cessbLinked.assembledObjs[0].data.length + 8) +
       (obj.data.length + 8) -
-      6144;
+      4096;
     assert.ok(
       fiveWayTotal <= DSP_TWO_SECTOR_CEILING,
       `5-way DSP stack ${fiveWayTotal} B exceeds 2-sector NOR ceiling ${DSP_TWO_SECTOR_CEILING} B`,
@@ -236,7 +236,7 @@ describe("patches/spectral-dnr DSP target", () => {
       {},
       { depTargets: { "menu-bus": ["main"] } },
     );
-    assert.deepEqual(doc.targets.dsp.trim_sections, [{ address: "0x1181d090", size: 6144 }]);
+    assert.deepEqual(doc.targets.dsp.trim_sections, [{ address: "0x1181d090", size: 4096 }]);
     const stock = syntheticStockDat();
     const sha = createHash("sha256").update(stock).digest("hex");
     const composed = composeDspDat(stock, [
@@ -245,6 +245,6 @@ describe("patches/spectral-dnr DSP target", () => {
         targets: { dsp: { ...doc.targets.dsp, base_size: stock.length, base_sha256: sha } },
       },
     ]);
-    assert.equal(composed.length, stock.length - 6144 + CAVE_SIZE + 8);
+    assert.equal(composed.length, stock.length - 4096 + CAVE_SIZE + 8);
   });
 });

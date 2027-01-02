@@ -194,6 +194,17 @@ in the client manifest, not as overlapping physical RAM allocations. The
   `DNR OFF` and non-SSB modes remain bit-exact stock). **MAIN `01-10` +
   DSP `02-05` (`CS4270` codec) only — incompatible with `V02-06` and rev-5
   `V02-08` (`TLV320AIC3204`) radios; simulator tested only.**
+- [Native 3-Band RX Parametric Equalizer](rx-eq/README.md) adds a clean-room
+  3-band `12 kHz` peaking RX EQ across all 10 RX modes (USB, LSB, CW-U/L,
+  RTTY-U/L, DATA-U/L, AM, FM) with an interactive Menu `19-31 RX EQ` `0x40`
+  sub-screen editor (CAT `EX1931`, FRAM-persisted `USR1`/`USR2`, live DSP
+  auditioning) and a fast `[F]` → `MODS` → `EQ` (`TOOL:EQ`) 6-preset picker
+  bindable to plain `A`/`B`/`C`, `F + A/B/C`, and `F + MULTI`. Zero `PANEL`
+  changes, zero `key-bus` modal slots, mixed-flash safe over unused DSP opcodes
+  `0x26..0x2f`, and stacks simultaneously with all five other DSP `02-05` mods
+  under the 128 KiB 2-sector NOR ceiling. **MAIN `01-10` + DSP `02-05`
+  (`CS4270` codec) only — incompatible with `V02-06` and rev-5 `V02-08`
+  (`TLV320AIC3204`) radios; simulator tested only.**
 - [USB CAT DVS Voice-Memory Upload & Readback](cat-dvs-upload/README.md) uploads
   standard `.wav` clips to DVS voice memories `CH1`–`CH5` and reads channels back
   over the existing single-cable USB CAT port (`DS01` protocol, 4-bit IMA-ADPCM
@@ -336,12 +347,13 @@ conflict is declared, not that every combination has been tested.
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 190 | 2 | 0 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 3408 | 2 | 12 | — | — |
-| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7716 | 14 | 8 | key-bus, display-bus | — |
+| [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7727 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
 | [`mode-select`](mode-select/patch.toml) · [test](mode-select/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 964 | 1 | 0 | key-bus | — |
 | [`panel-relay`](panel-relay/patch.toml) · [test](panel-relay/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 258 | 0 | 0 | — | — |
 | [`profiles`](profiles/patch.toml) · [test](profiles/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1588 | 7 | 848 | function-pages | — |
 | [`quick-tune`](quick-tune/patch.toml) · [test](quick-tune/bench-card.md) | `2.6.0` | Simulator tested | MAIN: 1412 | 16 | 4 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
+| [`rx-eq`](rx-eq/patch.toml) · [test](rx-eq/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 2532, DSP (02-05 CS4270): 992 | 304 | 32 | menu-bus, function-pages | — |
 | [`s-meter-hold`](s-meter-hold/patch.toml) · [test](s-meter-hold/bench-card.md) | `1.1.1` | Simulator tested | MAIN: 1208 | 68 | 2 | badge-bus, menu-bus | — |
 | [`scope-auto-level`](scope-auto-level/patch.toml) · [test](scope-auto-level/bench-card.md) | `1.0.0` | Radio tested | MAIN: 720 | 4 | 2 | menu-bus | — |
 | [`scope-band-switch`](scope-band-switch/patch.toml) · [test](scope-band-switch/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 8 | 0 | 0 | — | — |
@@ -349,7 +361,7 @@ conflict is declared, not that every combination has been tested.
 | [`shift-multi`](shift-multi/patch.toml) · [test](shift-multi/bench-card.md) | `0.8.0` | Simulator tested | MAIN: 3583 | 7 | 3 | key-bus | — |
 | [`smart-cw-bkin`](smart-cw-bkin/patch.toml) · [test](smart-cw-bkin/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 1664 | 3 | 0 | — | — |
 | [`smart-quick-dial`](smart-quick-dial/patch.toml) · [test](smart-quick-dial/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 496 | 0 | 0 | — | quickdial_fine |
-| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5788 | 92 | 112 | key-bus | modekeys |
+| [`softkey-pages`](softkey-pages/patch.toml) · [test](softkey-pages/bench-card.md) | `2.4.0` | Simulator tested | MAIN: 5799 | 92 | 112 | key-bus | modekeys |
 | [`sotamat`](sotamat/patch.toml) · [test](sotamat/bench-card.md) | `0.1.3` | Simulator tested | MAIN: 12783 | 192 | 40 | key-bus, function-pages, tx-bus, display-bus, menu-bus, swr-meter | — |
 | [`spectral-dnr`](spectral-dnr/patch.toml) · [test](spectral-dnr/bench-card.md) | `1.0.0` | Radio tested | MAIN: 360, DSP (02-05 CS4270): 3264 | 2916 | 2 | menu-bus | — |
 | [`swr-hold`](swr-hold/patch.toml) · [test](swr-hold/bench-card.md) | `1.1.0` | Simulator tested | MAIN: 912 | 14 | 2 | badge-bus, swr-meter, menu-bus | — |
@@ -415,6 +427,7 @@ Stable Group `19` (`MODS`) entries and CAT `EX19XX` bindings ([spec](../docs/men
 | `19-28` | `EX1928` | [`sotamat`](sotamat/patch.toml) | `SMAT RPTS` | `enum` | `3 BURSTS` | 3 BURSTS, 2 BURSTS, 4 BURSTS, 1 BURST |
 | `19-29` | `EX1929` | [`sotamat`](sotamat/patch.toml) | `SMAT FREQ` | `enum` | `RANDOM` | RANDOM, 1000Hz, 1500Hz, 2000Hz, 2500Hz |
 | `19-30` | `EX1930` | [`sotamat`](sotamat/patch.toml) | `SMAT TUNE` | `enum` | `OFF` | OFF, FC-50, ATU 5W, ATU 8W, ATU 10W |
+| `19-31` | `EX1931` | [`rx-eq`](rx-eq/patch.toml) | `RX EQ` | `enum` | `OFF` | OFF, VOICE, CW, DX, USR1, USR2 |
 
 ### Modified stock menu items
 

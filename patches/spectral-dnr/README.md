@@ -96,10 +96,10 @@ Verified on the native `TMS320C6746` system emulator (`c674x-run` and `c674x-cal
 
 - **MAIN 01-10 (`requires = ["menu-bus"]`):** `360 B` cave (`0x58800..0x58968`), `4 B` RAM (`0xFF9640..0xFF9644`), `2 B` FRAM (`0x5EC4..0x5EC6`), `1` hook (`0x01F784`), `menu-bus` slot 15 (`19-16 DNR TYPE` / `EX1916` at `0x5103C`). Zero PANEL changes.
 - **DSP L2 cave:** `0x11836E00..0x11837AC0` (`3,264 B`, 32-byte aligned, non-compact, including `192 B` boot-time FFT twiddle reconstruction).
-- **DSP boot-table trim (`trim_sections`):** Trims the `6,144 B` stock FFT twiddle prefix of `dsp_boot_sec2` (`0x1181D090..0x1181E890`: `dsp_fft_twiddles_1024` + `dsp_fft_twiddles_512`) and reconstructs both tables at boot in `0.42 ms` (`153k` cycles) via stock `dsp_math_cosf`/`dsp_math_sinf` before `GIE` is enabled (`maxErr = 7.3e-7` vs. stock). Net solo `.dat` size is **`121,388 B`** (`2,872 B` smaller than stock `124,260 B`).
+- **DSP boot-table trim (`trim_sections`):** Trims the `4,096 B` stock `dsp_fft_twiddles_1024` prefix of `dsp_boot_sec2` (`0x1181D090..0x1181E090`, leaving the adjacent `2,048 B` `dsp_fft_twiddles_512` table disjoint for `rx-eq`) and reconstructs both tables at boot in `0.42 ms` (`153k` cycles) via stock `dsp_math_cosf`/`dsp_math_sinf` before `GIE` is enabled (`maxErr = 7.3e-7` vs. stock). Net solo `.dat` size is **`123,436 B`** (`824 B` smaller than stock `124,260 B`).
 - **DSP L2 persistent RAM:** `0x11838480..0x11838FE0` (`2,912 B`, strictly inside `experimental_dsp_l2_ram`, disjoint from `cat-dvs-upload` `0x11838000..0x11838480` and `cessb` `0x11839000..0x11839D00`). Per-hop FFT/power/gain scratch reuses stock CW/FM-only `dsp_fft_work_buf` (`0x118288A0`, idle in SSB).
 - **Stack & flash safety:** `0 B` of `B15` stack; zero EMIFA (`0x60000000`) references; zero DVS state writes; passes `tools/c674x/` static load/FP4-latency/write-port/CFG audit.
-- **Stacking:** Stacks simultaneously with **all four** other DSP `02-05` mods — `ft891_scope`, `dsp-idle`, `cat-dvs-upload`, and `cessb` — at **`128,148 B <= 131,072 B`** (**`2,924 B` headroom** under the 2-sector NOR flash ceiling) with zero conflicts, and stays L2-disjoint from `ft891_eq` (`0x1183A000..0x1183FE60`).
+- **Stacking:** Stacks simultaneously with **all five** other DSP `02-05` mods — `ft891_scope`, `dsp-idle`, `cat-dvs-upload`, `cessb`, and `rx-eq` — under the `131,072 B` 2-sector NOR flash ceiling with zero conflicts, and stays L2-disjoint from `ft891_eq` (`0x1183A000..0x1183FE60`).
 
 ---
 
