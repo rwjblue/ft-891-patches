@@ -1,8 +1,8 @@
 # MAIN Menu Bus (`menu-bus`)
 
-![RadioSim FT-891 LCD showing custom Menu 19-xx MODS rows rendered on the native FT-891 Menu screen](../../docs/screenshots/menu-bus.png)
+![RadioSim FT-891 LCD showing custom Menu 19-xx MODS rows alongside an interactive 0x40 sub-screen rendered on the native FT-891 Menu screen](../../docs/screenshots/menu-bus.png)
 
-**1.1.0 · MAIN 01-10 · Radio tested** (v1.0.0: [2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md); v1.1.0 simulator tested). Shared provider (`bus_abi = 1`).
+**1.2.0 · MAIN 01-10 · Simulator tested** (v1.0.0: [2026-12-26, Dist 20 `09KJQ1GK3M`](../../docs/bench-2026-12-26.md); v1.2.0 simulator tested). Shared provider (`bus_abi = 1`).
 Works with stock PANEL and DSP. Uses 2 B volatile RAM and 12 B FRAM (`0x5ed0..0x5edc`), with no `key-bus` dependency.
 
 ## What it does
@@ -48,12 +48,16 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
   `MB_KIND_INT` (`2`, decimal `0..255`), `MB_KIND_CALLBACK` (`3`, custom
   `MB_OP_FORMAT`).
 - **Flags:** `MB_FLAG_READ_ONLY` (`0x10`), `MB_FLAG_VFO_REFRESH` (`0x20`,
-  calls `vfo_mark_full_refresh` after `COMMIT`).
+  calls `vfo_mark_full_refresh` after `COMMIT` or sub-screen exit),
+  `MB_FLAG_SUBSCREEN` (`0x40`, opens an interactive 4-row `0x40` sub-screen on
+  `MULTI` push while keeping Menu active so `[F]` returns to the exact `19-xx`
+  row with zero `key-bus` slots and zero PANEL patches).
 - **Callback (`ops_ptr`, even address in `[0x40000, 0x60000)`):**
   - `r0l = 0` (`MB_OP_GET`) → returns current value (`u8`) in `r0l`.
   - `r0l = 1` (`MB_OP_SET`), `r0h = value` → updates live state, returns accepted value in `r0l`.
   - `r0l = 2` (`MB_OP_COMMIT`) → persists to FRAM / finalizes edit.
   - `r0l = 3` (`MB_OP_FORMAT`), `r0h = value`, `er3 = 15-byte space-filled buffer` (`MB_KIND_CALLBACK` only; first 10 chars visible on LCD).
+  - `r0l = 4..7` (`MB_OP_SUBSCREEN_ENTER`, `MB_OP_SUBSCREEN_TURN`, `MB_OP_SUBSCREEN_KEY`, `MB_OP_SUBSCREEN_RENDER`, `MB_FLAG_SUBSCREEN` only) → interactive 4-row `0x40` sub-screen lifecycle.
   - Must preserve `ER4`–`ER6` and `ER7` (may clobber `ER0`–`ER3` and `CCR`).
 - **ABI markers:** `"MBB1"` at `0x51180` and optional `"MBH1"` helper ABI at `0x51184` followed by 5 fixed `jmp :24` entries (`0x51188..0x5119b`: `mb_api_live_to_slot`, `mb_api_slot_to_live`, `mb_api_get_desc`, `mb_api_step_and_commit`, `mb_api_format_toast`) for shortcut consumers.
 
@@ -76,9 +80,9 @@ Include [`include/menu_bus.inc`](../../include/menu_bus.inc) (or
 ## Footprint
 
 - **MAIN slots:** `0x51000..0x51180` (384 B erased, 96 × 4 B)
-- **MAIN cave:** `0x51180..0x51188` (8 B `"MBB1"` + `"MBH1"`), `0x51188..0x5119c` (20 B `MBH1` jump table), and `0x53700` (code)
+- **MAIN cave:** `0x51180..0x51188` (8 B `"MBB1"` + `"MBH1"`), `0x51188..0x5119c` (20 B `MBH1` jump table), `0x53700` (core), and `0x54c00` (interactive `0x40` sub-screen extension)
 - **MAIN hooks / ptrs:** `0x00b9ae`, `0x00b9b4`, `0x0252f8`, `0x005da8`,
-  `0x0043a6`, `0x004146`, `0x004e1a`, and `0x019434` (`cat_handler_table[32]`)
+  `0x0043a2`, `0x0043a6`, `0x004146`, `0x004d6a`, `0x004e1a`, and `0x019434` (`cat_handler_table[32]`)
 - **MAIN RAM / FRAM / PANEL:** 2 B (`0xff959c..0xff959e`) / 12 B (`0x5ed0..0x5edc`) / 0 B
 
 ## Verification

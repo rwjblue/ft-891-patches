@@ -23,6 +23,7 @@
 .equ MB_EDIT_NONE,                 0
 .equ MB_EDIT_DIRTY,                1
 .equ MB_EDIT_CLAR_RESET,           2
+.equ MB_EDIT_SUBSCREEN,            3
 
 .equ MB_KIND_MASK,          0x03
 .equ MB_KIND_BOOL,          0x00
@@ -32,11 +33,21 @@
 
 .equ MB_FLAG_READ_ONLY,     0x10
 .equ MB_FLAG_VFO_REFRESH,   0x20
+.equ MB_FLAG_SUBSCREEN,     0x40
 
 .equ MB_OP_GET,             0
 .equ MB_OP_SET,             1
 .equ MB_OP_COMMIT,          2
 .equ MB_OP_FORMAT,          3
+.equ MB_OP_SUBSCREEN_ENTER, 4
+.equ MB_OP_SUBSCREEN_TURN,  5
+.equ MB_OP_SUBSCREEN_KEY,   6
+.equ MB_OP_SUBSCREEN_RENDER, 7
+
+.equ MB_KEY_MULTI,          0
+.equ MB_KEY_F,              1
+.equ MB_KEY_CLAR,           2
+.equ MB_KEY_ABORT,          3
 
 ; Descriptor field offsets (32 bytes total, 4-byte aligned pointers)
 .equ MB_OFF_ABI,            0

@@ -28,6 +28,7 @@
 #define MB_EDIT_NONE                   0u
 #define MB_EDIT_DIRTY                  1u
 #define MB_EDIT_CLAR_RESET             2u
+#define MB_EDIT_SUBSCREEN              3u
 
 #define MB_KIND_MASK           0x03u
 #define MB_KIND_BOOL           0x00u
@@ -37,11 +38,21 @@
 
 #define MB_FLAG_READ_ONLY      0x10u
 #define MB_FLAG_VFO_REFRESH    0x20u
+#define MB_FLAG_SUBSCREEN      0x40u
 
 #define MB_OP_GET              0u
 #define MB_OP_SET              1u
 #define MB_OP_COMMIT           2u
 #define MB_OP_FORMAT           3u
+#define MB_OP_SUBSCREEN_ENTER  4u
+#define MB_OP_SUBSCREEN_TURN   5u
+#define MB_OP_SUBSCREEN_KEY    6u
+#define MB_OP_SUBSCREEN_RENDER 7u
+
+#define MB_KEY_MULTI           0u
+#define MB_KEY_F               1u
+#define MB_KEY_CLAR            2u
+#define MB_KEY_ABORT           3u
 
 #define MB_DESC_SIZE           32u
 #define MB_TITLE_LEN           15u

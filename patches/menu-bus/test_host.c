@@ -670,6 +670,15 @@ int main(void) {
     assert(mb_api_format_toast(slots, 1, toast, &overlay_flags) == 0);
     assert(overlay_flags == 0u);
 
+    /* MB_FLAG_SUBSCREEN constant & op code ABI checks. */
+    assert(MB_FLAG_SUBSCREEN == 0x40u);
+    assert(MB_EDIT_SUBSCREEN == 3u);
+    assert(MB_OP_SUBSCREEN_ENTER == 4u);
+    assert(MB_OP_SUBSCREEN_TURN == 5u);
+    assert(MB_OP_SUBSCREEN_KEY == 6u);
+    assert(MB_OP_SUBSCREEN_RENDER == 7u);
+    assert(MB_KEY_MULTI == 0u && MB_KEY_F == 1u && MB_KEY_CLAR == 2u && MB_KEY_ABORT == 3u);
+
     puts("menu-bus host C tests passed");
     return 0;
 }

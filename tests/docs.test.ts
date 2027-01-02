@@ -63,6 +63,7 @@ test("renderPatchReadme enforces menu-settings markers and syncs generated block
         unit: null,
         readOnly: false,
         vfoRefresh: false,
+        subscreen: false,
       },
     ],
     stockMenuItems: [

@@ -1,0 +1,4 @@
+audience = "developer"
+section = "Added"
+summary = "Add optional interactive 0x40 sub-screen support (MB_FLAG_SUBSCREEN, ops 4-7) to menu-bus 1.2.0 so Group 19 consumers can render 4-row Menu editors with zero key-bus slots or PANEL edits."
+mods = ["menu-bus"]

@@ -35,7 +35,8 @@ Every patch that registers an erased pointer in `menu-bus`'s slot table
 | `step` | No | `1..255` (default `1`) | MULTI rotation increment/decrement step. Must be `1` for `bool`/`enum`. |
 | `unit` | No | String | Display/manual unit hint (e.g. `"s"`, `"Hz"`, `"ms"`). |
 | `read_only` | No | Boolean (default `false`) | Sets `MB_FLAG_READ_ONLY` (`0x10`); MULTI edit, `[CLAR]` reset, and CAT write become no-ops / `?;`. |
-| `vfo_refresh` | No | Boolean (default `false`) | Sets `MB_FLAG_VFO_REFRESH` (`0x20`); calls `vfo_mark_full_refresh` (`0x003b90`) after `COMMIT`. |
+| `vfo_refresh` | No | Boolean (default `false`) | Sets `MB_FLAG_VFO_REFRESH` (`0x20`); calls `vfo_mark_full_refresh` (`0x003b90`) after `COMMIT` (or sub-screen exit). |
+| `subscreen` | No | Boolean (default `false`) | Sets `MB_FLAG_SUBSCREEN` (`0x40`); pressing `MULTI` in Menu browse opens an interactive 4-row `0x40` sub-screen owned by the consumer via ops `4`–`7` while keeping Menu active (`radio_mode_flags` bit 3 + bit 2 set). |
 | `summary` | Yes | Non-empty string | Concise operator description rendered in the Operating Manual. |
 | `options` | `enum` (optional for `bool`/`callback`; forbidden for `int`) | Array of `{ value, label, description? }` | Discrete values (`label`: 1–10 printable ASCII chars). For `enum`, values must be contiguous `0..max` and labels must match the compiled 10-byte label table byte-for-byte. For `bool`, if provided, values must be `[0, 1]` with labels `["OFF", "ON"]`. |
 
@@ -88,7 +89,7 @@ options = [
   - `0x51198` (`mb_api_format_toast`): `r0l = slot_k (0..95)`, `er3 = 28-byte toast buf` → `r0l = 1` (`Z=0`) if formatted + `status_overlay_flags` (`0xff249b`) bit 0 set; `0` (`Z=1`) if uninstalled. Copies `desc->title[0..13]` to `[0..13]`, formats `MB_OP_GET` into a 15-byte stack buffer, and copies `[0..13]` to `[14..27]`.
 - **32-byte `.rodata` descriptor (`MENU_BUS_DESC`, even address in `[0x40000, 0x60000)`):**
   - `+0` `abi` (`1`)
-  - `+1` `kind_flags` (`bits 1..0`: `0=BOOL, 1=ENUM, 2=INT, 3=CALLBACK`; `0x10=READ_ONLY`; `0x20=VFO_REFRESH`)
+  - `+1` `kind_flags` (`bits 1..0`: `0=BOOL, 1=ENUM, 2=INT, 3=CALLBACK`; `0x10=READ_ONLY`; `0x20=VFO_REFRESH`; `0x40=SUBSCREEN`)
   - `+2` `default_val`, `+3` `min_val`, `+4` `max_val`, `+5` `step_val`
   - `+6` `group_id` (`0`), `+7` `reserved` (`0`)
   - `+8` `options_ptr` (`ENUM`: `(max_val+1) × 10`-byte space-padded ASCII labels; `0` otherwise)
@@ -100,6 +101,10 @@ options = [
   - `r0l = 1` (`MB_OP_SET`), `r0h = value` → updates live RAM/state, returns accepted value in `r0l`
   - `r0l = 2` (`MB_OP_COMMIT`) → persists FRAM / finalizes edit
   - `r0l = 3` (`MB_OP_FORMAT`), `r0h = value`, `er3 = 15-byte space-filled buffer` (`MB_KIND_CALLBACK` only; first 10 chars visible on LCD)
+  - `r0l = 4` (`MB_OP_SUBSCREEN_ENTER`, `MB_FLAG_SUBSCREEN` only), `r0h = 0` → returns `r0l = 1` to enter sub-screen or `0` to refuse and stay in Menu browse
+  - `r0l = 5` (`MB_OP_SUBSCREEN_TURN`, `MB_FLAG_SUBSCREEN` only), `r0h = dir` (`0` = CW, `1` = CCW) → handles `MULTI` rotation while sub-screen is active
+  - `r0l = 6` (`MB_OP_SUBSCREEN_KEY`, `MB_FLAG_SUBSCREEN` only), `r0h = key` (`0 = MB_KEY_MULTI`, `1 = MB_KEY_F`, `2 = MB_KEY_CLAR`, `3 = MB_KEY_ABORT`) → returns `r0l = 1` to stay in sub-screen or `0` to exit back to the exact `19-xx` Menu row (return ignored on `MB_KEY_ABORT`)
+  - `r0l = 7` (`MB_OP_SUBSCREEN_RENDER`, `MB_FLAG_SUBSCREEN` only), `r0h = 0`, `er3 = panel_screen_stage_buf + 0xb7` (`0xff2601`, **odd-aligned — use byte stores `mov.b`**; 202-byte `0x40` payload: `+0` cursor/invert byte `row | (invert ? 8 : 0)`, `+1` default-dot bitmask, `+2..+201` four pre-space-filled 50-byte rows `[5 ID | 10 group | 15 title | 5 pad | 15 value]`)
 
 ---
 

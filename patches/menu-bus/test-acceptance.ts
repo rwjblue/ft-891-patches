@@ -14,6 +14,7 @@ import {
 import { ROOT, binutilsDir, linkTarget, readSpec } from "../../tools/patchbuild.ts";
 
 const PROBE = join(ROOT, "tests", "acceptance", "menu-probe", "fixture.toml");
+const SUBSCREEN_PROBE = join(ROOT, "tests", "acceptance", "menu-subscreen-probe", "fixture.toml");
 const PANEL_MENU_ROWS_BASE = 0xff2a8c;
 const PANEL_MENU_ROW_STRIDE = 50;
 const MAIN_MENU_SELECTED_INDEX = 0xff8cd6;
@@ -356,6 +357,40 @@ export class MenuBusDocScreenshot extends RadioTestCase {
     "eco-dim",
   ] as const;
 
+  static override readonly contractOverlays: readonly ContractOverlaySpec[] = [
+    {
+      name: "menu-bus:subscreen-probe",
+      codeRanges: [[0x511a0, 0x51458]],
+      ramRanges: [[0xff9a00, 0xff9a08]],
+      framRanges: [[0x5f84, 0x5f88]],
+    },
+  ];
+
+  static override stackImages(
+    this: typeof MenuBusDocScreenshot,
+    session: AcceptanceSession,
+  ): readonly [Uint8Array, Uint8Array] {
+    const [main, panel] = session.buildStack(this.patches, this.upstreamPatches);
+    const image = Uint8Array.from(main);
+    const written = new Uint8Array(main.length);
+    const spec = readSpec(SUBSCREEN_PROBE);
+    const tmp = mkdtempSync(join(tmpdir(), "ft891-menu-doc-subprobe-"));
+    try {
+      for (const region of linkTarget(
+        spec.targets.main,
+        spec.root,
+        binutilsDir(),
+        null,
+        join(tmp, "subprobe"),
+      )) {
+        applyRegionChecked(image, written, region, { board: "main", owner: basename(spec.root) });
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+    return [image, panel];
+  }
+
   testDocScreenshot(): void {
     seedMenuCursor(this, 0x9e, 3); // 18-03 LCD VERSION
     this.longHold("F", { holdMs: 1250 });
@@ -369,7 +404,23 @@ export class MenuBusDocScreenshot extends RadioTestCase {
     assert.deepEqual(readPanelMenuRow(this, 2)[0], asciiBytes("19-03"));
     assert.deepEqual(readPanelMenuRow(this, 3)[0], asciiBytes("19-04"));
     assert.deepEqual(readPanelMenuRow(this, 0)[1], asciiBytes("MODS      "));
-    this.captureScreenshot("menu-bus");
+    const menuRowsFb = Uint8Array.from(this.lcd());
+
+    // Step to 19-92 SUBSCREEN DEMO, open the interactive 0x40 sub-screen, and invert row 1 in edit mode.
+    this.turnMulti(1);
+    assert.deepEqual(readPanelMenuRow(this, 3)[0], asciiBytes("19-92"));
+    this.tap("MULTI");
+    this.turnMulti(1);
+    this.tap("MULTI");
+    assert.equal(this.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0c, 0x0c);
+    assert.deepEqual(readPanelMenuRow(this, 0)[0], asciiBytes("SUB-0"));
+    assert.deepEqual(readPanelMenuRow(this, 1)[0], asciiBytes("SUB-1"));
+    const subscreenFb = Uint8Array.from(this.lcd());
+
+    this.captureScreenshotStrip("menu-bus", [
+      { fb: menuRowsFb, label: "Menu 19-xx MODS rows" },
+      { fb: subscreenFb, label: "Interactive 0x40 sub-screen (row 1 editing)" },
+    ]);
   }
 }
 
@@ -463,4 +514,143 @@ export class StackedMenuBusProbe extends MenuBusProbeBase {
     this.assertOnOperatingScreen();
     this.assertWdtHealthy();
   }
+}
+
+class MenuBusSubscreenProbeBase extends RadioTestCase {
+  static override readonly patches: readonly string[] = ["menu-bus"];
+  protected menuHoldMs = 1250;
+  protected leadingCount = 0;
+
+  static override readonly contractOverlays: readonly ContractOverlaySpec[] = [
+    {
+      name: "menu-bus:subscreen-probe",
+      codeRanges: [[0x511a0, 0x51458]],
+      ramRanges: [[0xff9a00, 0xff9a08]],
+      framRanges: [[0x5f84, 0x5f88]],
+    },
+  ];
+
+  static override stackImages(
+    this: typeof MenuBusSubscreenProbeBase,
+    session: AcceptanceSession,
+  ): readonly [Uint8Array, Uint8Array] {
+    const [main, panel] = session.buildStack(this.patches, this.upstreamPatches);
+    const image = Uint8Array.from(main);
+    const written = new Uint8Array(main.length);
+    const spec = readSpec(SUBSCREEN_PROBE);
+    const tmp = mkdtempSync(join(tmpdir(), "ft891-menu-subprobe-"));
+    try {
+      for (const region of linkTarget(
+        spec.targets.main,
+        spec.root,
+        binutilsDir(),
+        null,
+        join(tmp, "subprobe"),
+      )) {
+        applyRegionChecked(image, written, region, { board: "main", owner: basename(spec.root) });
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+    return [image, panel];
+  }
+
+  test_subscreen_enter_navigate_edit_clar_return_and_exit_menu(): void {
+    seedMenuCursor(this, 0x9e, 3); // 18-03 LCD VERSION
+    this.longHold("F", { holdMs: this.menuHoldMs });
+    this.assertInMenu(0x9e, { editing: false });
+
+    for (let i = 0; i < 1 + this.leadingCount; i++) {
+      this.turnMulti(1);
+    }
+    const targetIdx = 159 + this.leadingCount;
+    assert.equal(this.ram(MAIN_MENU_SELECTED_INDEX)[0], targetIdx);
+    const savedRow = this.ram(MAIN_MENU_CURSOR_ROW)[0];
+    assert.deepEqual(readPanelMenuRow(this, savedRow)[0], asciiBytes("19-92"));
+    assert.deepEqual(readPanelMenuRow(this, savedRow)[2], asciiBytes("SUBSCREEN DEMO "));
+    assert.deepEqual(readPanelMenuRow(this, savedRow)[3], asciiBytes("3         "));
+
+    // Press MULTI -> enters 4-row 0x40 sub-screen while keeping Menu bit 3 + edit bit 2 set.
+    this.tap("MULTI");
+    assert.equal(this.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0c, 0x0c);
+    assert.deepEqual(readPanelMenuRow(this, 0)[0], asciiBytes("SUB-0"));
+    assert.deepEqual(readPanelMenuRow(this, 0)[1], asciiBytes("DEMO      "));
+    assert.deepEqual(readPanelMenuRow(this, 0)[2], asciiBytes("ROW 0          "));
+    assert.deepEqual(readPanelMenuRow(this, 0)[3], asciiBytes("V=3       "));
+    assert.deepEqual(readPanelMenuRow(this, 1)[3], asciiBytes("V=4       "));
+    assert.deepEqual(readPanelMenuRow(this, 2)[3], asciiBytes("V=5       "));
+    assert.deepEqual(readPanelMenuRow(this, 3)[3], asciiBytes("V=6       "));
+
+    // CCW at row 0 must clamp to row 0 (not wrap to 255).
+    this.turnMulti(-1);
+    assert.equal(this.ram(0xff9a01)[0], 0);
+
+    // Turn MULTI CW -> selects row 1; press MULTI -> enter row-1 value edit;
+    // CCW past 0 clamps at 0 (not 255), then CW to V=6; press MULTI -> save.
+    this.turnMulti(1);
+    this.tap("MULTI");
+    for (let i = 0; i < 6; i++) {
+      this.turnMulti(-1);
+    }
+    assert.deepEqual(readPanelMenuRow(this, 1)[3], asciiBytes("V=0       "));
+    assert.equal(this.ram(0xff9a05)[0], 0);
+    for (let i = 0; i < 6; i++) {
+      this.turnMulti(1);
+    }
+    assert.deepEqual(readPanelMenuRow(this, 1)[3], asciiBytes("V=6       "));
+    this.tap("MULTI"); // exit inner edit & save to FRAM (still inside sub-screen)
+    assert.equal(this.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0c, 0x0c);
+
+    // Move back to row 0, edit -> CW -> V=4 -> CW -> V=5 -> CLAR reset -> V=3 -> CW -> V=4 -> [F] exits inner edit (stays in sub-screen!).
+    this.turnMulti(-1);
+    this.tap("MULTI");
+    this.turnMulti(1);
+    this.turnMulti(1);
+    assert.deepEqual(readPanelMenuRow(this, 0)[3], asciiBytes("V=5       "));
+    this.tap("CLAR");
+    assert.deepEqual(readPanelMenuRow(this, 0)[3], asciiBytes("V=3       "));
+    this.turnMulti(1);
+    assert.deepEqual(readPanelMenuRow(this, 0)[3], asciiBytes("V=4       "));
+    this.tap("F"); // 1st [F] exits inner value edit, stays in sub-screen
+    assert.equal(this.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0c, 0x0c);
+    assert.deepEqual(readPanelMenuRow(this, 0)[0], asciiBytes("SUB-0"));
+
+    // 2nd [F] exits sub-screen back to exact 19-92 Menu row (bit 3=1, bit 2=0, cursor preserved)!
+    this.tap("F");
+    assert.equal(this.ram(MAIN_RADIO_MODE_FLAGS)[0] & 0x0c, 0x08);
+    assert.equal(this.ram(MAIN_MENU_SELECTED_INDEX)[0], targetIdx);
+    assert.equal(this.ram(MAIN_MENU_CURSOR_ROW)[0], savedRow);
+    assert.deepEqual(readPanelMenuRow(this, savedRow)[0], asciiBytes("19-92"));
+    assert.deepEqual(readPanelMenuRow(this, savedRow)[3], asciiBytes("4         "));
+
+    // 3rd [F] exits Menu cleanly to operating screen with rollback-safe FRAM 0x0156 <= 0x9e!
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    const fram = this.sim.framBytes();
+    assert.ok(fram[0x0156] <= 0x9e);
+    assert.deepEqual(fram.subarray(0x5f84, 0x5f88), new Uint8Array([0x53, 4, 6, 5]));
+
+    // Power cycle -> CAT EX1992 reads persisted value 4, CAT write EX19927 persists 7.
+    this.powerCycle();
+    assert.equal(this.cat("EX1992;"), "EX19924;");
+    assert.equal(this.cat("EX19927;"), "");
+    assert.equal(this.cat("EX1992;"), "EX19927;");
+    this.assertWdtHealthy();
+  }
+}
+
+export class MenuBusSubscreenProbe extends MenuBusSubscreenProbeBase {}
+
+export class StackedMenuBusSubscreenProbe extends MenuBusSubscreenProbeBase {
+  static override readonly patches = [
+    "key-bus",
+    "display-bus",
+    "lifecycle-bus",
+    "function-pages",
+    "softkey-pages",
+    "menu-favorites",
+    "shift-multi",
+    "menu-bus",
+  ] as const;
+  protected override menuHoldMs = 2250;
 }

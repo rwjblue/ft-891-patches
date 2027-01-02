@@ -1,0 +1,45 @@
+name = "Menu Bus interactive 0x40 sub-screen probe (RadioSim only)"
+version = "0.1.0"
+note = "Registers one synthetic MB_FLAG_SUBSCREEN descriptor in ceiling slot 91 (19-92 / EX1992) to verify entering, navigating, editing, CLAR reset, [F] back to exact 19-xx row, and Menu exit in RadioSim."
+requires = ["menu-bus"]
+
+[[menu_items]]
+menu = "19-92"
+descriptor = "subprobe_desc"
+title = "SUBSCREEN DEMO"
+kind = "int"
+default = 3
+min = 0
+max = 9
+subscreen = true
+summary = "Synthetic RadioSim interactive 0x40 sub-screen Menu Bus probe."
+
+[[allocations.main_ram]]
+start = 0xff9a00
+end = 0xff9a08
+note = "Sub-screen probe RAM state: magic, row, editing, abort_count, v0..v3."
+
+[[allocations.fram]]
+start = 0x5f84
+end = 0x5f88
+note = "Sub-screen probe FRAM persistence: magic 0x53 + val + pad."
+
+[target.main]
+release = "01-10"
+
+[[target.main.place]]
+address = 0x511a0
+sources = ["probe.s"]
+size = 696
+over = "erased"
+
+# Slot 91 -> Menu 19-92 / CAT EX1992 (INT + MB_FLAG_SUBSCREEN)
+[[target.main.ptr]]
+address = 0x5116c
+symbol = "subprobe_desc"
+over = "erased"
+
+[target.main.symbols]
+subprobe_ram = 0xff9a00
+fram_read_block = 0x00379c
+fram_write_block = 0x00387c
