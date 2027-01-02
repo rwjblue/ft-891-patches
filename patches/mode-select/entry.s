@@ -14,11 +14,12 @@
 	.global _select_tool
 
 ; r0l is the requested ID. Fall through the original dispatch for every
-; other mode, fixed BFO and non-VFO context. Preserve the rest of er0.
+; other mode and for fixed 11-07 overrides in BFO-eligible VFO contexts.
+; Preserve the rest of er0.
 _effective_mode:
 	cmp.b #2, r0l
 	bhs .Lother
-	bsr per_vfo
+	bsr per_record_ssb
 	bcs .Lkeep
 	mov.b r0l, r0l
 	bne .Lother
@@ -28,27 +29,41 @@ _effective_mode:
 .Lkeep:
 	rts
 
-per_vfo:
+; Carry set when the active record's stored LSB/USB ID governs (either Menu
+; 11-07 is AUTO in a BFO-eligible context, or the current context ignores
+; 11-07, such as QMB, M-CH, MT, PMS, or lists). Carry clear only when a fixed
+; 11-07 override is in effect. Preserves er0.
+per_record_ssb:
+	jsr @allows_bfo:24
+	bcc .Lset_c                ; QMB / M-CH / MT / PMS / lists ignore 11-07
 	mov.w r0, @-er7
 	mov.b @bfo:24, r0l
 	and.b #3, r0l
 	cmp.b #2, r0l
-	bne .Lstock_bfo
+	bne .Lfixed_bfo
 	mov.w @er7+, r0
-selectable_vfo:
-	jsr @plain_vfo:24          ; excludes memory, MT, HOME and PMS
-	bcc .Lkeep
-	jmp @allows_bfo:24         ; also excludes QMB recall and lists
-.Lstock_bfo:
+.Lset_c:
+	orc #1, ccr
+	rts
+.Lfixed_bfo:
 	mov.w @er7+, r0
 	andc #0xfe, ccr
 	rts
 
+; Carry set in every context where stock allows changing the mode: VFO, QMB,
+; MT, PMS-MT, HOME, and editable memory channels (001-099, P1L-P9U). Carry
+; clear on read-only 5 MHz (501-513) and EMG memory channels. Clobbers r0l.
+can_select_ssb:
+	jsr @mode_is_memory_only:24
+	bcc .Lset_c
+	jmp @active_mem_editable:24
+
 ; OFFSET normally moves the dial by two pitches between opposite SSB
 ; IDs. Give only the pitch calculator the same frequency-derived SSB ID
-; on both sides of a transition. The real new mode is already in RAM.
+; on both sides of a transition whenever per-record SSB is active (AUTO
+; in VFO, or any non-VFO context). The real new mode is already in RAM.
 _pitch_shift:
-	bsr per_vfo
+	bsr per_record_ssb
 	bcc .Lpitch
 	and.b #15, r0h             ; old mode, without record flags
 	cmp.b #2, r0h
@@ -182,8 +197,8 @@ _select_tick:
 	bpl .Lapply                ; _select_key already resolved PENDING_AUTO
 	mov.b @mode_cursor:24, r0l
 	bne .Lfinish
-	bsr selectable_vfo:16
-	bcc .Lfinish               ; stock SSB selection outside plain VFO
+	bsr can_select_ssb:16
+	bcc .Lfinish               ; read-only 5 MHz / EMG channel: stock path
 	mov.b #PENDING_AUTO, r0l
 	mov.b r0l, @phase:24
 	mov.w #300, r0
@@ -201,10 +216,12 @@ _select_tick:
 .Lclose:
 	jmp @close_mode:24
 
-; Only now change 11-07. Leave the other six bits alone. Stock mode setup
-; handles CW pitch, memory tune, VFO storage and the full synth refresh.
+; Only restore 11-07 to AUTO when 11-07 actually governs the active context
+; (VFO, band-hopped MT, or HOME after prepare_mode exits to VFO). Leave the
+; other six bits alone. Stock mode setup handles CW pitch, memory tune, VFO
+; storage and the full synth refresh.
 .Lapply:
-	bsr selectable_vfo:16
+	bsr can_select_ssb:16
 	bcc .Labort
 	bset #0, @key_flags:24
 	bsr sync_knobs:16
@@ -227,6 +244,8 @@ _select_tick:
 .Llsb:
 	jsr @apply_lsb:24
 .Lmenu:
+	jsr @allows_bfo:24
+	bcc .Lbeep                 ; QMB / M-CH->MT / MT / PMS-MT ignore 11-07
 	mov.b @bfo:24, r0l
 	and.b #0xfc, r0l
 	or.b #2, r0l

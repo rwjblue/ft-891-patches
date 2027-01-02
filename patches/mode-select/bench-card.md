@@ -1,4 +1,4 @@
-# Mode & Sideband Select 1.1.0 — receive-only checks
+# Mode & Sideband Select 1.2.0 — receive-only checks
 
 ## Radio test · 2026-12-23 (`1.0.0`)
 
@@ -6,8 +6,10 @@ Version `1.0.0` was verified on a physical FT-891 (Dist 15 `072NWC6KEF`, Nallo_p
 [bench-2026-12-23.md](../../docs/bench-2026-12-23.md)): Mode & Sideband Select,
 16-count dial sensitivity, Menu `11-07 SSB BFO` restore to `AUTO` on sideband
 pick, and retention across a power cycle without mode change. Version `1.1.0`
-adds optional `MODS -> MODE` (`TOOL:MODE`, `0xa8`) hotkey binding (simulator
-tested; re-verify on hardware with the checks below).
+added optional `MODS -> MODE` (`TOOL:MODE`, `0xa8`) hotkey binding, and version
+`1.2.0` extends `SSB SIDEBAND` (`LSB / AUTO / USB`) to QMB recall, Memory,
+Memory Tune (`MT`), and `PMS` / `PMS-MT` (simulator tested; re-verify on
+hardware with the checks below).
 
 Keep transmit disabled during deeper checks. Record the build code,
 manifest, board versions, starting frequencies and modes for both VFOs,
@@ -40,9 +42,19 @@ Menu 11-07 and Menu 07-11. Restore the original settings after the checks.
 - [ ] On 40 and 20 m, try both 07-11 CW FREQ DISPLAY settings. Repeat CW →
   SSB → CW for all three cells using both knobs. Expect the exact starting
   CW frequency. Direct LSB ↔ USB changes must not move the dial.
-- [ ] Check a non-SSB choice by click. Check stock SSB selection
-  on memory and QMB recall. With stock BAND, try both knobs in BAND SELECT.
-  With Band Up/Down or Band Key check tap, FAST+BAND and hold.
+- [ ] Check a non-SSB choice by click. On **QMB recall**, open MODE SELECT
+  and pick `SSB → USB` / `LSB` / `AUTO`: expect the sideband to change at the
+  exact frequency while staying in QMB, with the stored QMB slot restored after
+  a power cycle.
+- [ ] On an occupied **Memory channel (`M-CH`)**, pick `SSB → USB` (or `LSB` on
+  20 m): expect clean promotion to `MT` at the exact frequency (no 1.4 kHz
+  jump), then tap `V/M` and confirm the stored memory channel is unchanged.
+  Repeat in **Memory Tune (`MT`)** (including `CW ↔ SSB`) and **`PMS-MT`** near
+  a lower PMS edge (no edge wrap). On a read-only **5 MHz (`501`–`513`)**
+  channel, confirm choosing `SSB` skips `SSB SIDEBAND` and leaves the channel
+  unchanged.
+- [ ] With stock BAND, try both knobs in BAND SELECT. With Band Up/Down or Band
+  Key check tap, FAST+BAND and hold.
 - [ ] With Function Pages 1.2+, open F-LIST → MODS (Page 2 if > 6 tools are
   installed), highlight **MODE**, and click MULTI. Expect MODE SELECT open with
   the current mode highlighted, MULTI/BAND accept (including SSB SIDEBAND), and

@@ -23,7 +23,8 @@ special_mode: .byte 0
 trigger: .byte 0
 popup: .byte 32
 cat_control: .byte 0
-plain: .byte 1
+mem_only: .byte 0
+mem_editable: .byte 1
 allowed: .byte 1
 standard: .byte 1
 dispatched: .byte 0
@@ -49,7 +50,8 @@ grid: .space 110
 	.text
 	.global _main, stock_tick, open_timer, short_timer, step_wrap, save_cursor
 	.global close_mode, close_band, dial_done, step_band, build_mode, apply_lsb, apply_usb
-	.global stock_lsb, stock_usb_or_other, plain_vfo, allows_bfo, standard_usb, pitch_shift
+	.global stock_lsb, stock_usb_or_other, mode_is_memory_only, active_mem_editable
+	.global allows_bfo, standard_usb, pitch_shift
 	.global prepare_mode, beep, beep_long_hold_confirm, refresh, save_menu
 	.global vfo_load_rx, get_operating_mode_id, panel_popup_aux_close
 open_timer:
@@ -93,8 +95,11 @@ close_band:
 prepare_mode:
 	bld #0, @permit:24
 	rts
-plain_vfo:
-	bld #0, @plain:24
+mode_is_memory_only:
+	bld #0, @mem_only:24
+	rts
+active_mem_editable:
+	bld #0, @mem_editable:24
 	rts
 allows_bfo:
 	bld #0, @allowed:24
@@ -165,11 +170,12 @@ save_menu:
 _main:
 	mov.l er7, er6
 	mov.l #0x56789abc, er4
-	; The two stock tails are distinct. Only eligible AUTO SSB skips them.
+	; Only fixed 11-07 in a BFO-eligible VFO context dispatches to stock SSB tails.
+	; Non-VFO contexts (allowed=0) and VFO AUTO (0xa6) keep the stored SSB ID directly.
 	.irp setting,0xa4,0xa5,0xa6,0xa7
 	put bfo, \setting
 	put allowed, 0
-	matrix 1, 2
+	matrix 0, 0
 	put allowed, 1
 	.if \setting == 0xa6
 	matrix 0, 0
@@ -178,11 +184,9 @@ _main:
 	.endif
 	.endr
 	put bfo, 0xa6
-	put plain, 0
-	effective 0, 1
-	effective 1, 2
-	put plain, 1
-	; Pitch sees the stock standard for both SSB arguments, not the flip.
+	; Pitch sees the stock standard for both SSB arguments in VFO AUTO and in
+	; non-VFO contexts (even when 11-07 is fixed), and raw arguments only when
+	; a fixed 11-07 override governs VFO.
 	mov.w #0x8001, r0
 	jsr @_pitch_shift
 	cmp.w #0x0101, r0
@@ -197,6 +201,16 @@ _main:
 	jsr @_pitch_shift
 	cmp.w #0x0201, r0
 	bne .Lfail:16
+	put allowed, 0
+	mov.w #0x8001, r0
+	jsr @_pitch_shift
+	cmp.w #0x0000, r0
+	bne .Lfail:16
+	mov.w #0x0201, r0
+	jsr @_pitch_shift
+	cmp.w #0x0200, r0
+	bne .Lfail:16
+	put allowed, 1
 	jsr @_select_open
 	check phase, 0xff
 	check dial_delta+1, 0
@@ -225,6 +239,33 @@ _main:
 	put standard, 1
 	put bfo, 0xa5
 	choose 1, 1, 2             ; AUTO after turning, forced LSB cleared
+	; Non-VFO editable context (QMB / M-CH->MT / MT / PMS-MT): SSB SIDEBAND
+	; opens and applies LSB/USB cleanly without overwriting a fixed 11-07.
+	put allowed, 0
+	put mem_only, 1
+	put mem_editable, 1
+	put bfo, 0xa4
+	put applied, 0xff
+	bset #5, @popup:24
+	jsr @_select_open
+	click
+	check phase, 3
+	put phase, 2
+	click
+	check applied, 1
+	check saved, 2
+	check bfo, 0xa4
+	check popup, 0
+	; Read-only M-CH (5 MHz / EMG): skips SSB SIDEBAND and falls through to stock.
+	put mem_editable, 0
+	bset #5, @popup:24
+	jsr @_select_open
+	click
+	check popup, 0
+	put mem_only, 0
+	put mem_editable, 1
+	put allowed, 1
+	put bfo, 0xa6
 	bset #5, @popup:24
 	jsr @_select_open
 	click

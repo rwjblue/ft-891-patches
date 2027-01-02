@@ -110,9 +110,15 @@ export class SelectTests extends RadioTestCase {
     this.tap("MULTI");
     this.side();
     const sbFb = Uint8Array.from(this.lcd());
+    this.tap("F");
+    // Show non-VFO Memory -> Memory Tune USB confirmation at exact 7.000 MHz.
+    this.tap("VM");
+    this.pick(1);
+    const mtFb = Uint8Array.from(this.lcd());
     this.captureScreenshotStrip("mode-select", [
       { fb: modeFb, label: "Mode picker" },
       { fb: sbFb, label: "SSB Sideband (LSB / AUTO / USB)" },
+      { fb: mtFb, label: "Memory Tune: USB at 7.000 MHz" },
     ]);
   }
 
@@ -215,20 +221,207 @@ export class SelectTests extends RadioTestCase {
     this.assertCat("FA;", "FA007000000;");
   }
 
-  test_qmb_and_memory_skip_sideband_picker(): void {
-    this.cat("MD02;");
+  test_qmb_recall_sideband_picker_and_cancel(): void {
+    // Store 40 m LSB at 7.123 MHz into QMB slot 0, switch VFO-A to 20 m, then recall QMB.
+    this.cat("FA007123000;MD01;");
     this.longHold("QMB");
+    const qmbSlotBefore = Uint8Array.from(this.fram(0x24c5, 90));
+    this.cat("BS05;");
     this.tap("QMB");
     assert.ok(Boolean(this.ram(0xff8ce4)[0] & 1));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6); // QMB
+    this.assertCat("FA;", "FA007123000;");
+    this.assertCat("MD0;", "MD01;");
+
+    // Cancel on SSB SIDEBAND changes nothing and stays in QMB.
     this.mode();
     this.tap("MULTI");
-    this.expectSsb(1);
+    this.side();
+    this.turnMulti(1);
+    this.side(2);
+    this.tap("F");
+    this.assertOnOperatingScreen();
+    assert.ok(Boolean(this.ram(0xff8ce4)[0] & 1));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    assert.equal(this.dsp().rxModeName, "LSB");
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA007123000;");
+
+    // Confirm USB in QMB: exact same frequency (no -1.4 kHz jump), stays in QMB,
+    // stored QMB FRAM slot untouched.
+    this.pick(1);
+    this.assertOnOperatingScreen();
+    assert.ok(Boolean(this.ram(0xff8ce4)[0] & 1));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA007123000;");
+    this.assertFram(0x24c5, qmbSlotBefore);
+
+    // Fixed 11-07 (LSB) does not override QMB USB, and confirming in QMB keeps 11-07 intact.
+    this.cat("EX11071;");
+    this.assertRam(BFO, new Uint8Array([0x0d]));
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.pick(0); // AUTO on 40 m -> LSB
+    this.assertOnOperatingScreen();
+    assert.ok(Boolean(this.ram(0xff8ce4)[0] & 1));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    assert.equal(this.dsp().rxModeName, "LSB");
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA007123000;");
+    this.assertRam(BFO, new Uint8Array([0x0d]));
+    this.assertFram(0x1ec, new Uint8Array([0x0d]));
+    this.assertFram(0x24c5, qmbSlotBefore);
+
+    // Power cycle reloads the original untouched QMB slot (7.123 MHz LSB).
+    this.pick(1);
+    this.assertCat("MD0;", "MD02;");
+    this.powerCycle();
+    assert.ok(Boolean(this.ram(0xff8ce4)[0] & 1));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    assert.equal(this.dsp().rxModeName, "LSB");
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA007123000;");
+    this.assertFram(0x24c5, qmbSlotBefore);
+    this.assertWdtHealthy();
+  }
+
+  test_memory_and_memory_tune_sideband_picker(): void {
+    const ch1Before = Uint8Array.from(this.fram(0x275c, 90));
+
+    // Enter M-CH (factory CH 001, 40 m LSB) and pick USB -> promotes cleanly to MT at exact 7.000 MHz.
     this.tap("VM");
-    assert.ok(Boolean(this.ram(0xff8cd0)[0] & 0x7e));
+    assert.equal(this.ram(0xff8cd0)[0], 0x40);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 2); // M-CH
+    this.pick(1);
+    this.assertOnOperatingScreen();
+    assert.equal(this.ram(0xff8cd0)[0], 0x60); // MT
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 3); // MT
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA007000000;");
+    this.assertFram(0x275c, ch1Before); // stored CH 001 untouched
+    assert.equal(this.fram(0x26e1, 1)[0] & 0x0f, 1); // MT FRAM updated to USB
+
+    // Fixed 11-07 (LSB) neither overrides MT USB nor gets overwritten on confirm in MT.
+    this.cat("EX11071;");
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.pick(1);
+    this.assertRam(BFO, new Uint8Array([0x0d]));
+    this.assertFram(0x1ec, new Uint8Array([0x0d]));
+
+    // CW <-> SSB round-trips in MT return to exact 7.000 MHz for USB, LSB, and AUTO.
+    this.cat("EX07111;MD03;");
+    this.assertCat("FA;", "FA006999300;");
+    for (const [step, expected] of [
+      [1, 1],
+      [-1, 0],
+      [0, 0],
+    ] as const) {
+      this.pick(step, { fromCw: true });
+      assert.equal(this.operatingPayload({ board: "panel" })[0], 3);
+      assert.equal(this.operatingPayload({ board: "panel" })[1], expected);
+      assert.equal(this.dsp().rxModeName, expected === 0 ? "LSB" : "USB");
+      this.assertCat("MD0;", `MD0${expected + 1};`);
+      this.assertCat("FA;", "FA007000000;");
+      this.cat("MD03;");
+      this.assertCat("FA;", "FA006999300;");
+    }
+    this.assertFram(0x275c, ch1Before);
+
+    // Tapping V/M exits MT back to untouched CH 001 (7.000 MHz LSB).
+    this.tap("VM");
+    assert.equal(this.ram(0xff8cd0)[0], 0x40);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 2);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA007000000;");
+    this.assertFram(0x275c, ch1Before);
+
+    // Program CH 002 (20 m USB) -> pick LSB -> promotes to MT at exact 14.200 MHz, AUTO -> USB.
+    this.cat("MW002014200000+000000200000;");
+    const ch2Before = Uint8Array.from(this.fram(0x275c + 90, 90));
+    this.cat("MC002;");
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 2);
+    this.pick(-1);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 3);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    assert.equal(this.dsp().rxModeName, "LSB");
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA014200000;");
+    this.assertFram(0x275c + 90, ch2Before);
+    this.pick(0);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA014200000;");
+    this.assertFram(0x275c + 90, ch2Before);
+    this.assertWdtHealthy();
+  }
+
+  test_pms_pms_mt_and_readonly_5mhz_channels(): void {
+    this.cat("MWP1L007050000+000000100000;");
+    this.cat("MWP1U007250000+000000100000;");
+    const p1lAddr = 0x275c + 99 * 90;
+    const p1lBefore = Uint8Array.from(this.fram(p1lAddr, 90));
+
+    // P1L direct pick -> promotes to MT at exact 7.050 MHz with P1L FRAM untouched.
+    this.cat("MCP1L;");
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 2);
+    this.pick(1);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 3);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA007050000;");
+    this.assertFram(p1lAddr, p1lBefore);
+
+    // Tune 50 Hz above P1L -> enters PMS-MT (kind 5, 0xff8cd0 == 0x48).
+    // Picking USB must stay in PMS-MT at exact 7.050.050 Hz (no -1.4 kHz wrap to P1U!).
+    this.cat("MCP1L;");
+    this.turnVfo(5);
+    assert.equal(this.ram(0xff8cd0)[0], 0x48);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 5); // PMS
+    this.assertCat("FA;", "FA007050050;");
+    this.pick(1);
+    assert.equal(this.ram(0xff8cd0)[0], 0x48);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 5);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA007050050;");
+    this.assertFram(p1lAddr, p1lBefore);
+
+    // AUTO in PMS-MT restores 40 m LSB at exact 7.050.050 Hz.
+    this.pick(0);
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 5);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 0);
+    assert.equal(this.dsp().rxModeName, "LSB");
+    this.assertCat("MD0;", "MD01;");
+    this.assertCat("FA;", "FA007050050;");
+    this.assertFram(p1lAddr, p1lBefore);
+
+    // Read-only 5 MHz channel (501 = MC118;, kind 8): choosing SSB skips SSB SIDEBAND
+    // and leaves the channel untouched on USB.
+    this.cat("MC118;");
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 8);
+    const freq5m = this.cat("FA;");
     this.mode();
     this.tap("MULTI");
     this.assertOnOperatingScreen();
-    this.assertRam(BFO, new Uint8Array([0x0e]));
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 8);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    assert.equal(this.dsp().rxModeName, "USB");
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", freq5m);
+    this.assertWdtHealthy();
   }
 
   test_click_twice_and_abandon_on_usb(): void {
@@ -788,6 +981,37 @@ export class SelectHotkeyTests extends RadioTestCase {
     this.assertModeOpen(1);
     this.tap("F");
     this.assertOnOperatingScreen();
+
+    // TOOL:MODE hotkey (F+B) also opens SSB SIDEBAND in QMB and Memory/MT cleanly.
+    this.cat("MD01;");
+    this.longHold("QMB");
+    this.cat("BS05;");
+    this.tap("QMB");
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6); // QMB
+    this.chord("F", "B");
+    this.assertModeOpen(0);
+    this.tap("MULTI");
+    this.assertSideOpen(1);
+    this.turnMulti(1);
+    this.tap("MULTI");
+    this.assertOnOperatingScreen();
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 6);
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    this.assertCat("MD0;", "MD02;");
+
+    this.tap("VM");
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 2); // M-CH
+    this.chord("F", "B");
+    this.assertModeOpen(0);
+    this.tap("MULTI");
+    this.assertSideOpen(1);
+    this.turnMulti(1);
+    this.tap("MULTI");
+    this.assertOnOperatingScreen();
+    assert.equal(this.operatingPayload({ board: "panel" })[0], 3); // MT
+    assert.equal(this.operatingPayload({ board: "panel" })[1], 1);
+    this.assertCat("MD0;", "MD02;");
+    this.assertCat("FA;", "FA007000000;");
     this.assertWdtHealthy();
   }
 

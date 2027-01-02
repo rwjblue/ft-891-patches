@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Changed"
+mods = ["mode-select"]
+summary = "Extend `mode-select` (`1.2.0`) `SSB SIDEBAND` (`LSB` / `AUTO` / `USB`) picker to QMB recall, Memory (`001`–`099`), Memory Tune (`MT`), and `PMS` / `PMS-MT` on both hold-`BAND` and `TOOL:MODE` hotkeys, with zero `±2 × CW pitch` frequency jump or PMS edge wrap, untouched stored memory/QMB FRAM slots, preserved fixed Menu `11-07` overrides outside VFO, and stock fallback on read-only 5 MHz (`501`–`513`) and `EMG` channels. Simulator tested; awaiting physical radio bench verification."
