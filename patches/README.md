@@ -138,6 +138,13 @@ in the client manifest, not as overlapping physical RAM allocations. The
 - [Band filters](band-filters/README.md) keeps filter and Clarifier settings
   across band changes and VFO swaps. Check XIT before transmitting and
   restore stock before service alignment. Don't combine with IF-SHIFT Preserve.
+- [Per-Memory Repeater Offsets & Odd-Split TX](mem-repeater-offset/README.md)
+  stores independent per-channel FM repeater offsets and arbitrary odd-split TX
+  frequencies for standard memory channels `01`–`99` in a rollback-safe FRAM
+  sidecar (`0x6C00`–`0x6F27`), supporting both Kenwood-style `SPL` + `A→M`
+  odd-split capture and Menu `09-05` (6 m) / `09-04` (10 m) snapshots with
+  native `REV` listening, TX band-edge checks, and `M→A` round-trip. Standalone
+  MAIN mod (`0 B` PANEL, `0 B` DSP, `0` bus slots). **Simulator tested only.**
 - [DATA wide default](data-wide-default/README.md) changes the normal DATA
   default from 500 to 3000 Hz without changing the 300 Hz narrow default.
 - [True IPO](true-ipo/README.md) makes the existing **IPO** control (`PA00;`)
@@ -357,6 +364,7 @@ conflict is declared, not that every combination has been tested.
 | [`idle-sleep`](idle-sleep/patch.toml) · [test](idle-sleep/bench-card.md) | `0.2.0` | Simulator tested | MAIN: 244, PANEL: 156 | 0 | 0 | — | — |
 | [`key-bus`](key-bus/patch.toml) · [test](key-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 1212 | 1 | 0 | — | — |
 | [`lifecycle-bus`](lifecycle-bus/patch.toml) · [test](lifecycle-bus/bench-card.md) | `1.0.0` | Radio tested | MAIN: 190 | 2 | 0 | — | — |
+| [`mem-repeater-offset`](mem-repeater-offset/patch.toml) · [test](mem-repeater-offset/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1556 | 20 | 808 | — | — |
 | [`menu-bus`](menu-bus/patch.toml) · [test](menu-bus/bench-card.md) | `1.2.0` | Simulator tested | MAIN: 3408 | 2 | 12 | — | — |
 | [`menu-favorites`](menu-favorites/patch.toml) · [test](menu-favorites/bench-card.md) | `1.15.0` | Simulator tested | MAIN: 7727 | 14 | 8 | key-bus, display-bus | — |
 | [`meter-avg`](meter-avg/patch.toml) · [test](meter-avg/bench-card.md) | `0.1.0` | Simulator tested | MAIN: 1436, PANEL: 204 | 136 | 4 | menu-bus, display-bus | — |
