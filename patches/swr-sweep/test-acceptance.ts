@@ -780,7 +780,15 @@ export class AutomaticScan extends ScanStack {
       }
       assert.equal(idx, 41);
       this.advance(350);
-      return this.lcd();
+      // Wait for PANEL's framebuffer flush to settle so we never sample mid-scan.
+      let prev = Uint8Array.from(this.lcd());
+      for (let i = 0; i < 10; i++) {
+        this.advance(20);
+        const cur = Uint8Array.from(this.lcd());
+        if (Buffer.compare(prev, cur) === 0) return cur;
+        prev = cur;
+      }
+      return prev;
     };
 
     // 1. 16-15 = ATAS (EX16152;): path == 3, header shows ATAS at 135..157 (no TNR ?).

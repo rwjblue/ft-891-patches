@@ -1,0 +1,4 @@
+audience = "operator"
+section = "Added"
+mods = ["function-pages"]
+summary = "Add brief `[F]` hold (~0.5 s cue click + release before 1.0 s) in `function-pages` (`1.3.0`) to step backward to the previous enabled F-LIST page, skipping disabled optional pages (`05-10`–`05-12`) and wrapping cleanly through `MODS` (`MODS 2/2` → `MODS 1/2` when 7+ tools are installed) while preserving short-tap advance, stock 1.0 s `[F]` close, and `[F]+A/B/C` / `[F]+MULTI` bind chords. Zero new `key-bus` or `lifecycle-bus` slots. Simulator tested; physical radio bench verification pending."

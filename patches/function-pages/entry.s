@@ -2,7 +2,7 @@
 	.h8300sx
 	.include "include/rx_guards.inc"
 	.text
-	.global _fp_event, _fp_cycle, _fp_turn, _fp_key, _fp_frame
+	.global _fp_event, _fp_cycle, _fp_turn, _fp_key, _fp_frame, _fp_grid_rx
 
 ; FPA1 at 0x49020: R0L = durable code. R0H = 0 for read-only lookup,
 ; 1 for a fresh operating press. ER1 = six-byte label or null on lookup.
@@ -153,6 +153,7 @@ _fp_event:
 	mov.b r0l, @fp_cursor:24
 	mov.b r0l, @fp_count:24
 	mov.b r0l, @fp_timer:24
+	mov.b r0l, @fp_f_cue:24
 	sub.l er1, er1
 	mov.l er1, @fp_press:24
 	mov.l @key_bus_api:24, er1
@@ -168,10 +169,10 @@ _fp_event:
 	mov.b r0l, @fp_count:24
 	rts
 .Levent:
+	cmp.b #1, r0l
+	bne .Levent_non_tick
 	mov.b @fp_active:24, r1l
 	beq .Ldone:16
-	cmp.b #1, r0l
-	bne .Lcancel
 	bsr grid_rx:16
 	beq .Lcancel
 	mov.b @fp_active:24, r1l
@@ -184,6 +185,12 @@ _fp_event:
 	bne .Ldone:16
 	mov.b r1l, @fp_feedback:24
 	rts
+.Levent_non_tick:
+	sub.b r1l, r1l
+	mov.b r1l, @fp_f_cue:24
+	mov.b @fp_active:24, r1l
+	beq .Ldone:16
+	bra .Lcancel
 .Lnot_root:
 	cmp.b #VIEW, r1l
 	beq .Ldone                 ; bounded by the preview's own lease
@@ -201,6 +208,7 @@ _fp_event:
 	bsr dismiss_view:16
 	sub.b r0l, r0l
 	mov.b r0l, @fp_active:24
+	mov.b r0l, @fp_f_cue:24
 	mov.w #0, r1
 	mov.w r1, @fp_press:24
 .Ldone:
@@ -209,6 +217,7 @@ _fp_event:
 ; Z clear only while the RX function grid has focus. Recheck at input,
 ; rather than relying on the timing of the slow lifecycle notification.
 ; Preserves r0, er4..er6; clobbers er2..er3; returns result in r1l (Z set/clear).
+_fp_grid_rx:
 grid_rx:
 	mov.b @popup:24, r1l
 	and.b #0xf8, r1l
@@ -299,7 +308,21 @@ dismiss_view:
 
 _fp_key:
 	mov.b @fp_active:24, r1l
+	bne .Lfp_active_key
+	cmp.b #1, r0l
+	bne .Lpass:16
+	mov.b @fp_f_cue:24, r1l
+	sub.b r1h, r1h
+	mov.b r1h, @fp_f_cue:24
+	cmp.b #1, r0h
+	bne .Lpass:16
+	jsr @_fp_is_brief_f:24
 	beq .Lpass:16
+	bsr grid_rx:16
+	beq .Lpass:16
+	jsr @_fp_step_prev_page:24
+	bra .Lhandled:16
+.Lfp_active_key:
 	bsr grid_rx:16
 	beq .Ldisarm:16
 	mov.b @fp_active:24, r1l
@@ -332,12 +355,20 @@ _fp_key:
 .Lordinary:
 	cmp.b #1, r0l
 	bne .Lbutton
-	; Let a short F release reach the stock cycle only at the root.
+	mov.b @fp_f_cue:24, r1l
+	sub.b r1h, r1h
+	mov.b r1h, @fp_f_cue:24
+	; Let a short F release reach the stock cycle only at the root;
+	; a brief hold (~0.5 s) steps backward to the previous enabled page.
 	cmp.b #1, r0h
 	bne .Lnot_back
-	mov.b @fp_active:24, r1l
-	cmp.b #1, r1l
+	mov.b @fp_active:24, r1h
+	cmp.b #1, r1h
+	bne .Lback_to_mods
+	jsr @_fp_is_brief_f:24
 	beq .Lpass:16
+	jsr @_fp_step_prev_page:24
+	bra .Lhandled:16
 .Lback_to_mods:
 	bsr dismiss_view:16
 	mov.b #1, r1l
@@ -537,6 +568,7 @@ cancel_bind:
 ; in the function-screen builder, before stock comparison and transmission.
 _fp_frame:
 	jsr @stock_build_grid:24
+	jsr @_fp_tick_f_cue:24
 	mov.b @fp_active:24, r0l
 	beq .Lreturn:16
 	cmp.b #1, r0l
