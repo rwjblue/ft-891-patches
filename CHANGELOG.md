@@ -2,6 +2,26 @@
 
 Generated from [dated notes](changelog/). [How to contribute](CONTRIBUTING.md#changelog).
 
+## 2027-01-02
+
+### Changed
+
+- Extend `mode-select` (`1.2.0`) `SSB SIDEBAND` (`LSB` / `AUTO` / `USB`) picker to QMB recall, Memory (`001`–`099`), Memory Tune (`MT`), and `PMS` / `PMS-MT` on both hold-`BAND` and `TOOL:MODE` hotkeys, with zero `±2 × CW pitch` frequency jump or PMS edge wrap, untouched stored memory/QMB FRAM slots, preserved fixed Menu `11-07` overrides outside VFO, and stock fallback on read-only 5 MHz (`501`–`513`) and `EMG` channels. Simulator tested; awaiting physical radio bench verification.
+
+## 2027-01-01
+
+### Added
+
+- Add `spectral-dnr` (`0.1.0`, `DSP 02-05` / `CS4270` only, requires `menu-bus`): a clean-room Ephraim-Malah MMSE-LSA + Gerkmann-Hendriks MMSE-SPP spectral noise reduction engine (`NR2`-class) for USB/LSB controlled by the stock `DNR 1..15` level with a live Menu `19-16 DNR TYPE` (`EX1916`) `SPECTRAL` / `YAESU` A/B toggle over mixed-flash-safe DSP opcode `0x48`. Uses 5.2% less DSP CPU than stock leaky-LMS DNR in emulation, falls back bit-exact to stock DNR when set to `YAESU`, `DNR OFF`, or non-SSB modes, and reconstructs the 6,144 B stock FFT twiddle tables at boot (`trim_sections`) so all five DSP mods (`ft891_scope`, `dsp-idle`, `cat-dvs-upload`, `cessb`, and `spectral-dnr`) stack simultaneously under the 128 KiB 2-sector NOR ceiling with 2,924 B to spare. Simulator tested; awaiting physical radio bench verification. [#333](https://github.com/rwjblue/ft-891-patches/issues/333)
+
+### Changed
+
+- Rename `s-meter-hold` (`1.1.1`) Menu `19-09` (`EX1909`) from `SMETER HOLD` to `TX SMETER HOLD` so it clearly identifies the pre-TX peak S-meter reminder badge rather than stock RX Menu `02-05 PEAK HOLD`. Simulator tested only. <https://www.youtube.com/watch?v=fiRJge2XL5c>
+
+### Fixed
+
+- Fix AD9834 DDS2 FSK modulation, CW BFO, Clarifier suppression, and SOTAmāt FC-50 detection (`sotamat` `0.1.3`, `wspr-beacon` `0.1.3`): invert DDS2 tone deltas (`DDS2_BASE - delta`) so FT8 and WSPR-2 tones step upward in RF across the high-side 1st TX mixer, flip `PH3` (`FSK`) → AD9834 `FSELECT` ping-pong polarity for the hardware inverter (`PH3 = 1 → FREQ0`, `PH3 = 0 → FREQ1`) with glitch-free base/`PH3` restore, save/force/restore RAM Menu `07-07` (`CW BFO`) to `USB` alongside `11-07` (`SSB BFO`) so the LCD stays on `CWU` during standalone carrier TX, suppress Clarifier (`RIT`/`XIT`/`TRX`) while armed/transmitting on both VFO-A and VFO-B without touching FC-50 tuner-in state and restore it on every exit path, and require an attached, in-circuit FC-50 (`16-15 = EXTERNAL`, detected, and IN) before running `sotamat` FC-50 pre-spot tuning. [#393](https://github.com/rwjblue/ft-891-patches/issues/393) [#392](https://github.com/rwjblue/ft-891-patches/issues/392) [#398](https://github.com/rwjblue/ft-891-patches/issues/398)
+
 ## 2026-12-31
 
 ### Added
