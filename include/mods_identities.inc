@@ -27,5 +27,7 @@
 	.asciz ",TOOL:SMAT;"
 	.byte 0xab
 	.asciz ",TOOL:EQ;"
+	.byte 0xac
+	.asciz ",TOOL:PARK;"
 	.byte 0
 	.endm

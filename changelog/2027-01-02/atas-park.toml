@@ -1,0 +1,5 @@
+audience = "operator"
+section = "Added"
+mods = ["atas-park"]
+summary = "Add one-tap RF-free ATAS-120A Park Mode (`atas-park` `0.1.0`, MAIN-only `0 B` PANEL / `0 B` DSP / `0 B` extra FRAM, requires `key-bus` 1.2+, `lifecycle-bus` 1.2+, `function-pages` 1.2+, and `display-bus` 0.8+): tap `MODS → PARK` (`TOOL:PARK`, permanent code `0xac`, bindable to plain `A`/`B`/`C`, `F+A/B/C`, and `F+MULTI`) on idle RX with Menu `16-15 = ATAS` to run a hands-free 60-second DC-only DOWN retract (`RF DAC CH10 = 0x51`, zero RF TX) with stock overcurrent supervision, live `PARK 60s`..`1s` countdown, instant abort on any front-panel key, PTT, TX, menu, `CAT AC000;`, or fault through the stock 100 ms brake-to-off sequence, and post-park position persistence (`60 MHz`, known UP) so the next `TNR` tune extends directly instead of re-homing. Coexists cleanly with `atas-tune` and `cat-atas-tune`. Simulator tested — physical FT-891 + ATAS-120A bench verification required."
+links = ["https://github.com/rwjblue/ft-891-patches/issues/401"]
